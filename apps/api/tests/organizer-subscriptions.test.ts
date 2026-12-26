@@ -873,7 +873,13 @@ test("Organizer drafts are owner-only and unlock the original workspace after ve
   assert.equal((await startDraft(organizer.id)).status, 409);
 
   assert.deepEqual((await profile()).organizerMemberships, [
-    { ...organizer, role: "owner", isPublic: false, setupRequired: false },
+    {
+      ...organizer,
+      role: "owner",
+      isPublic: false,
+      setupRequired: false,
+      subscriptionExpired: false,
+    },
   ]);
   assert.equal((await workspaceDetails()).status, 200);
   assert.equal((await publicCatalog()).status, 404);

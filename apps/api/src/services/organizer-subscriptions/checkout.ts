@@ -1,3 +1,4 @@
+import { subscriptionExpired } from "../../data/organizer-subscriptions/subscription-expiry.js";
 import type { Kysely, Selectable } from "kysely";
 import type { DB, OrganizerSubscriptionPayments } from "../../db/types.js";
 import { reconcilePendingCheckout } from "./fulfill-xendit-webhook.js";
@@ -36,17 +37,18 @@ export async function readOrganizerSubscription(
 
   const subscription = await db
     .selectFrom("organizer_subscriptions")
-    .select(["plan_code", "expires_at"])
+    .select([
+      "plan_code",
+      "expires_at",
+      subscriptionExpired("organizer_subscriptions.organizer_id").as("expired"),
+    ])
     .where("organizer_id", "=", organizerId)
     .executeTakeFirst();
 
   return {
     planCode: subscription?.plan_code ?? null,
     expiresAt: subscription?.expires_at?.toISOString() ?? null,
-    active: Boolean(
-      subscription?.expires_at &&
-      subscription.expires_at.getTime() > Date.now(),
-    ),
+    active: Boolean(subscription?.expires_at && !subscription.expired),
   };
 }
 

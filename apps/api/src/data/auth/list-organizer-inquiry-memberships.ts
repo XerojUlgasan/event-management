@@ -1,5 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { subscriptionExpired } from "../organizer-subscriptions/subscription-expiry.js";
 import { activeOrganizerManager } from "./can-admin-access-organizer.js";
 
 export function listOrganizerInquiryMembershipsData(
@@ -21,6 +22,7 @@ export function listOrganizerInquiryMembershipsData(
         and o.published_at is null and o.business_named_at is null`.as(
         "setupRequired",
       ),
+      subscriptionExpired("o.id").as("subscriptionExpired"),
     ])
     .where("m.user_id", "=", userId)
     .where((eb) =>

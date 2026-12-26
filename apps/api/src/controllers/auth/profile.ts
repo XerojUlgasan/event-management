@@ -15,6 +15,7 @@ const organizerMembershipSchema = organizerSummarySchema.extend({
   role: z.enum(["admin", "owner"]),
   isPublic: z.boolean(),
   setupRequired: z.boolean(),
+  subscriptionExpired: z.boolean(),
 });
 
 export const profileSchema = z.object({

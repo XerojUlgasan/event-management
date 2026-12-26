@@ -17,6 +17,7 @@ import type {
 } from "@event-management/contracts/organizer-catalog";
 import type { DB } from "../../db/types.js";
 import type { Database } from "../../data/catalog/catalog-types.js";
+import { publiclyVisibleOrganizer } from "../../data/organizer-subscriptions/subscription-expiry.js";
 import { activeVenues } from "../../data/venues/venue-queries.js";
 import { buildShowcaseDto } from "../showcase/showcase-dto.js";
 import { findAssetsForRecordsData } from "../../data/showcase-records/find-assets-for-records.js";
@@ -198,7 +199,7 @@ export async function findStorefrontOrganizer(db: Database, slug: string) {
     )
     .select(["o.id", "o.name", "o.slug", "b.information"])
     .where("o.slug", "=", slug)
-    .where("o.published_at", "is not", null)
+    .where(publiclyVisibleOrganizer("o"))
     .executeTakeFirst();
 
   if (!row) return;

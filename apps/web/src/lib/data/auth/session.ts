@@ -10,6 +10,7 @@ export type OrganizerMembership = OrganizerSummary & {
   role: "admin" | "owner" | "customer";
   isPublic?: boolean;
   setupRequired?: boolean;
+  subscriptionExpired?: boolean;
 };
 
 export type Profile = {

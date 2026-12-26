@@ -636,6 +636,7 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
       role: "admin",
       isPublic: true,
       setupRequired: false,
+      subscriptionExpired: false,
     },
   ]);
 

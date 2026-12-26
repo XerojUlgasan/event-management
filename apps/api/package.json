@@ -40,6 +40,7 @@
     "test:organizer-assistant-realtime": "tsx --test --test-name-pattern=\"Realtime permits organizer assistant discovery\" tests/dual-account-access.test.ts",
     "test:organizer-assistant": "tsx --test --test-concurrency=1 tests/ai/search-public-catalog.test.ts tests/conversational-booking.test.ts tests/guest-chat.test.ts tests/organizer-inquiries.test.ts",
     "test:guest-chat": "tsx --test tests/guest-chat.test.ts",
+    "test:organizer-expiry": "tsx --test --test-concurrency=1 tests/organizer-expiry-*.test.ts",
     "test:organizer-subscriptions": "tsx --test tests/organizer-subscriptions.test.ts",
     "test:organizer-operations": "tsx --test tests/organizer-operations.test.ts",
     "test:organizer-inquiries": "tsx --test tests/organizer-inquiries.test.ts",
