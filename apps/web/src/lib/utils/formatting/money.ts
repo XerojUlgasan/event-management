@@ -46,9 +46,3 @@ export function priceLabel(price: { amountMinor: number } | null) {
     ? `${new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(centavosToPesos(price.amountMinor))} total`
     : "Price on request";
 }
-
-export function bookingHoursLabel(hours: number | null) {
-  if (hours == null) return "Hours open";
-
-  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
-}

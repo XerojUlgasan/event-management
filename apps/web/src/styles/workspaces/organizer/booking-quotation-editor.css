@@ -38,15 +38,13 @@
   font-weight: 600;
 }
 .bq-row,
-.booking-quote-total,
 .bq-line,
 .bq-tools {
   display: flex;
   gap: 0.7rem;
   align-items: center;
 }
-.bq-row,
-.booking-quote-total {
+.bq-row {
   justify-content: space-between;
   flex-wrap: wrap;
 }
@@ -55,25 +53,8 @@
   max-width: 100%;
 }
 .bq-row > b:last-child,
-.bq-row > strong,
-.booking-quote-total strong {
+.bq-row > strong {
   margin-inline-start: auto;
-}
-.bq-hero strong {
-  display: block;
-  font-size: clamp(1.85rem, 7cqi, 2.6rem);
-  line-height: 1.2;
-  letter-spacing: -0.045em;
-  overflow-wrap: anywhere;
-}
-.bq .bq-pill,
-.bq-row .bq-pill:first-child {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: 2rem;
-  font-weight: 600;
-  font-size: 0.8rem;
-  padding: 0.36rem 0.76rem;
 }
 .bq-note,
 .bq-bill {
@@ -93,8 +74,7 @@
 .bq-bill strong {
   font-size: 1.23rem;
 }
-.bq-line + .bq-line,
-.booking-quote-total + .booking-quote-total {
+.bq-line + .bq-line {
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -136,32 +116,6 @@
   height: 2.75rem;
   color: var(--text-secondary);
 }
-.bq-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  padding-block: 0.6rem;
-  background: var(--surface-base);
-  box-shadow: 0 -1px var(--border-subtle);
-  display: flex;
-  gap: 0.6rem;
-  align-items: stretch;
-}
-.bq-actions .button {
-  min-height: 3.15rem;
-  border-radius: 0.85rem;
-  padding-inline: 0.85rem;
-  min-width: 3rem;
-}
-.bq-actions .button:first-child {
-  flex: 1;
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--text-on-accent);
-}
-.bq-actions .bq-danger {
-  color: var(--status-danger-text);
-}
 .bq-tabs {
   display: flex;
   overflow-x: auto;
@@ -202,9 +156,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.8rem;
 }
-.booking-quote-total + .booking-quote-total {
-  padding-top: 0.75rem;
-}
 .bq [role="alert"],
 .booking-quote-form [role="alert"] {
   color: var(--status-danger-text);
@@ -214,16 +165,6 @@
   outline-offset: 2px;
 }
 @container (max-width:420px) {
-  .bq-actions .button {
-    padding-inline: 0.55rem;
-    min-width: 2.75rem;
-    gap: 0.25rem;
-    font-size: 0.86rem;
-  }
-  .bq-actions .button:not(:first-child):has(svg) {
-    flex-direction: column;
-    font-size: 0.73rem;
-  }
   .bq-row {
     gap: 0.45rem;
   }
