@@ -40,6 +40,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
   });
   const originalFetch = globalThis.fetch;
   const originalAnimationFrame = globalThis.requestAnimationFrame;
+  const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
   let unmount;
 
   try {
@@ -64,6 +65,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
 
     globalThis.requestAnimationFrame =
       browser.requestAnimationFrame.bind(browser);
+    globalThis.cancelAnimationFrame =
+      browser.cancelAnimationFrame.bind(browser);
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const { act, createElement, useState } = await import("react");
     const { createRoot } = await import("react-dom/client");
@@ -912,6 +915,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
     await unmount?.();
     globalThis.fetch = originalFetch;
     globalThis.requestAnimationFrame = originalAnimationFrame;
+    globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
     await server.close();
     browser.close();
     await rm(cache, { recursive: true, force: true });
