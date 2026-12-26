@@ -1496,6 +1496,23 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       "scheduled",
       "scheduled",
     ]);
+
+    await tabs("Planning").click();
+    await planning
+      .getByRole("button", { name: /· Scheduled$/ })
+      .last()
+      .click();
+    const actions = planning.getByLabel("More day actions");
+    await actions.press("Enter");
+    await planning.getByRole("button", { name: "Postpone day" }).press("Enter");
+    const postpone = page.getByRole("dialog", { name: /^Postpone / });
+    await expect(postpone).toBeVisible();
+    await postpone.getByRole("button", { name: "Postpone day" }).press("Enter");
+    await expect(postpone).toHaveCount(0);
+    await expect(details.locator(".booking-progress")).toHaveText(
+      "Reschedule the postponed day",
+    );
+    await expect(actions).toBeFocused();
   } finally {
     await Promise.allSettled([
       context.request.post("/v1/auth/logout"),

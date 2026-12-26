@@ -111,6 +111,11 @@ function WorkflowContent({
     trigger: HTMLElement;
     menu?: HTMLElement | null;
   } | null>(null);
+  const restoreDayFocus = useRef<{
+    dayId?: string;
+    saved: boolean;
+    terminal?: InquiryWorkflow["terminalState"];
+  } | null>(null);
 
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<InquiryWorkflow>();
@@ -127,6 +132,7 @@ function WorkflowContent({
   const [loadedKey, setLoadedKey] = useState<string>();
   const refreshKey = `${refreshVersion}:${reloadAttempt}`;
   const refreshing = loadedKey !== refreshKey;
+  const pending = busy || historyBusy || refreshing;
 
   useEffect(
     () => () => {
@@ -196,19 +202,31 @@ function WorkflowContent({
     saved = false,
     terminal?: InquiryWorkflow["terminalState"],
   ) {
-    const opener = dayOpener.current;
+    restoreDayFocus.current = {
+      dayId: dayCommand && "dayId" in dayCommand ? dayCommand.dayId : undefined,
+      saved,
+      terminal,
+    };
     setDayCommand(undefined);
+  }
 
-    requestAnimationFrame(() => {
+  useEffect(() => {
+    if (dayCommand || pending || !restoreDayFocus.current) return;
+
+    const frame = requestAnimationFrame(() => {
+      const restore = restoreDayFocus.current;
       const panel = planningRef.current;
+      const opener = dayOpener.current;
 
-      if (!panel || panel.closest("[hidden]")) return;
+      restoreDayFocus.current = null;
+
+      if (!restore || !panel || panel.closest("[hidden]")) return;
 
       const heading = panel.querySelector<HTMLElement>(
         ".planning-day-rail-header h2",
       );
 
-      if (terminal === "declined" || terminal === "cancelled") {
+      if (restore.terminal === "declined" || restore.terminal === "cancelled") {
         focusPlanningControl(heading);
 
         return;
@@ -217,18 +235,20 @@ function WorkflowContent({
       const selectedDay = panel.querySelector<HTMLElement>(
         "[data-planning-day]",
       )?.dataset.planningDay;
-      const originalDay =
-        dayCommand && "dayId" in dayCommand ? dayCommand.dayId : undefined;
-      const sameDay = originalDay === undefined || originalDay === selectedDay;
+      const sameDay =
+        restore.dayId === undefined || restore.dayId === selectedDay;
       const trigger = sameDay ? opener?.trigger : undefined;
-      const menu = sameDay ? opener?.menu : undefined;
+      const menu =
+        sameDay && opener?.menu
+          ? panel.querySelector<HTMLElement>(".customer-day-menu summary")
+          : null;
       const details = menu?.closest("details");
 
       if (details) details.open = false;
 
       const action = trigger?.dataset.planningAction;
       const replacement =
-        !saved && action
+        !restore.saved && action
           ? panel.querySelector<HTMLElement>(
               `[data-planning-action="${action}"]`,
             )
@@ -243,7 +263,9 @@ function WorkflowContent({
         heading,
       );
     });
-  }
+
+    return () => cancelAnimationFrame(frame);
+  }, [dayCommand, pending]);
 
   async function save(section: WorkflowSection, action: InquiryWorkflowAction) {
     if (!state || locked.current || historyBusy || refreshing) return;
@@ -357,8 +379,6 @@ function WorkflowContent({
       if (ticket === generation.current) setHistoryBusy(false);
     }
   }
-
-  const pending = busy || historyBusy || refreshing;
 
   const feedback = (section?: WorkflowSection) =>
     error && errorSection === section ? (
