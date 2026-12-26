@@ -1137,43 +1137,38 @@ export function InquiryInlinePlanning({
                 Remove day
               </Button>
             )}
-            {canManageConfirmed &&
-              (day.status === "scheduled" || day.status === "postponed") && (
-                <div className="inquiry-inline-options">
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    disabled={busy}
-                    onClick={() =>
-                      onDayCommand({ kind: "move", dayId: day.id })
-                    }
-                  >
-                    Move day
-                  </Button>
-                  {day.status === "scheduled" && (
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      disabled={busy}
-                      onClick={() =>
-                        onDayCommand({ kind: "postpone", dayId: day.id })
-                      }
-                    >
-                      Postpone day
-                    </Button>
-                  )}
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    disabled={busy}
-                    onClick={() =>
-                      onDayCommand({ kind: "cancel", dayId: day.id })
-                    }
-                  >
-                    Cancel day
-                  </Button>
-                </div>
-              )}
+            {canManageConfirmed && day.status === "scheduled" && (
+              <div className="inquiry-inline-options">
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  onClick={() => onDayCommand({ kind: "move", dayId: day.id })}
+                >
+                  Move day
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  onClick={() =>
+                    onDayCommand({ kind: "postpone", dayId: day.id })
+                  }
+                >
+                  Postpone day
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  onClick={() =>
+                    onDayCommand({ kind: "cancel", dayId: day.id })
+                  }
+                >
+                  Cancel day
+                </Button>
+              </div>
+            )}
             {day.replacementEventDayId &&
               (() => {
                 const replacement = state.days.find(

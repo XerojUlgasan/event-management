@@ -36,11 +36,23 @@ const humanReviewRequested = z.strictObject({
   payload: z.strictObject({ conversationId: z.uuid() }),
 });
 
+const dayChangeDecided = z.strictObject({
+  type: z.literal("day_change_decided"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    kind: z.enum(["cancel", "reschedule"]),
+    decision: z.enum(["approved", "declined"]),
+    eventDayId: z.uuid(),
+    proposedDate: z.iso.date().nullable(),
+  }),
+});
+
 export const notificationContentSchema = z.discriminatedUnion("type", [
   bookingRequestCreated,
   bookingStatusUpdated,
   quotationSent,
   humanReviewRequested,
+  dayChangeDecided,
 ]);
 
 const notificationFields = {
@@ -64,6 +76,7 @@ export const notificationSchema = z.discriminatedUnion("type", [
   bookingStatusUpdated.extend(bookingNotificationFields),
   quotationSent.extend(bookingNotificationFields),
   humanReviewRequested.extend(notificationFields),
+  dayChangeDecided.extend(bookingNotificationFields),
 ]);
 
 export const notificationPageSchema = z.strictObject({

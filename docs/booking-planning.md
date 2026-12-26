@@ -8,6 +8,8 @@ Open **My events** or **Event details** in Messages to see each day's details an
 
 Select a day to see its details. The three-dot menu opens booking details and the shared quotation. A quotation covers the booking and shows the charges for each day. Older versions retain their quoted names and prices.
 
+If an event day is cancelled, moved, or postponed, a quotation covering that day expires. Its history remains available, including its original prices and any response. If other days are still requested, the organizer can send a new quotation for those days.
+
 Use the pencil on a confirmed day to request a new date or cancellation. The day stays booked while the organizer reviews the request. Open the three-dot menu to see the pending request. Each day can have one pending request at a time.
 
 When booking through the assistant, check the review before giving permission to submit. If you correct a detail, check the revised review first.
@@ -21,10 +23,12 @@ Open the customer's conversation in **Messages** and select **Event details**.
 1. In **Overview**, review the inquiry and the customer's stated budget. **Set follow-up** records the current next action. **Add consultation** schedules a call or site visit.
 2. In **Planning**, select a day and choose **Edit day details**. Save its date, times, guest count, setup, and catalog selections with **Save day**. Enter an end time on the next day for an overnight event. Record each day's applicable crew, venue and service checks. Use **Use private package** to reuse the booking's private package on another day.
 3. In **Quotes**, select the day to price. Each fixed charge and any included hours apply to that day. A standalone service at ₱5,000 with four included hours and ₱500 per extra hour costs ₱6,000 for six hours and ₱5,000 for three hours. The selected package covers its included services. Use **Add fee** or **Add discount** for adjustments to this day's quote. To charge different fees on days using the same private package, edit their quotation lines. Complete missing required rates and hours before sending.
-4. If the plan changes after a quote was sent, check the previous and current values in **Quotes**. Choose **Keep current quote** to record the review, or **Revise quote** to prepare a replacement version. **Save draft** keeps the edits private. Sending a replacement delivers the new quote and resolves the changes reviewed for it. Refresh the day if someone else saved changes first.
+4. Only requested days can be included in a new quotation. If an event day is cancelled, moved, or postponed, any sent whole-booking quotation that includes it expires; its history, prices and customer response remain visible. If other requested days remain, prepare a new quotation for them. If the plan changes after a quote was sent without changing an event-day status, check the previous and current values in **Quotes**. Choose **Keep current quote** to record the review, or **Revise quote** to prepare a replacement version. **Save draft** keeps the edits private. Sending a replacement delivers the new quote and resolves the changes reviewed for it. Refresh the day if someone else saved changes first.
 5. In **Booking**, select a day with complete checks, a current sent quote and resolved reviews. Choose **Confirm day** to schedule that day and preserve its exact quote version. The customer's budget is shown for information. To move a scheduled day, verify checks for the replacement day's times and arrangements. The original day retains its confirmation and quotation history, and the replacement uses a new staff link.
 
 Scheduling requires a start time, end time and time zone. Scheduling or revising one day leaves other days available for their own planning and confirmation. Customers see their messages, sent quotation versions and shared preparation items. Check notes, quotation reviews and staff history are private.
+
+Postponed days remain visible in Planning, but their per-day move and cancellation controls are unavailable.
 
 ## Event preparation
 

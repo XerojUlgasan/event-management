@@ -94,7 +94,7 @@ export async function sendQuotationService(
         .selectFrom("event_days")
         .select("id")
         .where("booking_request_id", "=", bookingId)
-        .where("status", "not in", ["cancelled", "moved"])
+        .where("status", "=", "requested")
         .orderBy("id")
         .forUpdate()
         .execute();
@@ -126,7 +126,7 @@ export async function sendQuotationService(
         if (
           basis.day.workflow_closed_at ||
           ["cancelled", "declined"].includes(basis.day.booking_status) ||
-          ["cancelled", "moved", "scheduled"].includes(basis.day.status)
+          basis.day.status !== "requested"
         )
           return serviceError("This event day is closed for quotation", 409);
 

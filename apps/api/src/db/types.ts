@@ -59,7 +59,7 @@ export type MediaSource = "sample" | "upload";
 
 export type MessageSenderRole = "admin" | "assistant" | "customer";
 
-export type NotificationType = "booking_request_created" | "booking_status_updated" | "human_review_requested" | "quotation_sent";
+export type NotificationType = "booking_request_created" | "booking_status_updated" | "human_review_requested" | "quotation_sent" | "day_change_decided";
 
 export type Numeric = ColumnType<string, number | string, number | string>;
 
@@ -73,7 +73,7 @@ export type QuotationItemType = "discount" | "fee" | "package" | "service" | "ve
 
 export type QuotationReviewStatus = "no_revision_needed" | "pending" | "revised";
 
-export type QuotationStatus = "draft" | "sent" | "superseded";
+export type QuotationStatus = "draft" | "expired" | "sent" | "superseded";
 
 export type SelectionAddedBy = "customer" | "organizer";
 
@@ -150,6 +150,8 @@ export interface BookingQuotations {
   currency: Generated<CurrencyCode>;
   customer_response: string | null;
   down_payment_minor: Int8 | null;
+  expiration_reason: string | null;
+  expired_at: Timestamp | null;
   expiry_days: Generated<number | null>;
   id: Generated<string>;
   previous_quotation_id: string | null;

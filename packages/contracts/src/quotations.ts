@@ -22,7 +22,18 @@ const uniqueIds = z
   .array(id)
   .refine((ids) => new Set(ids).size === ids.length, "IDs must be unique");
 
-export const quotationStatusSchema = z.enum(["draft", "sent", "superseded"]);
+export const quotationStatusSchema = z.enum([
+  "draft",
+  "sent",
+  "superseded",
+  "expired",
+]);
+
+export const quotationExpirationReasonSchema = z.enum([
+  "event_day_cancelled",
+  "event_day_moved",
+  "event_day_postponed",
+]);
 
 export const quotationItemTypeSchema = z.enum([
   "package",
@@ -256,7 +267,7 @@ export const quotationSchema = z.strictObject({
   eventDayId: id,
   version: z.number().int().positive(),
   currency: z.literal("PHP"),
-  status: z.enum(["sent", "superseded"]),
+  status: z.enum(["sent", "superseded", "expired"]),
   terms: z.string().nullable(),
   previousQuotationId: id.nullable(),
   revisionReason: z.string().nullable(),
@@ -271,7 +282,10 @@ export const quotationSchema = z.strictObject({
 export const bookingQuotationSchema = quotationSchema
   .omit({ eventDayId: true, revisionReason: true, items: true })
   .extend({
+    status: z.enum(["sent", "superseded", "expired"]),
     bookingRequestId: id,
+    expiredAt: timestamp.nullable(),
+    expirationReason: quotationExpirationReasonSchema.nullable(),
     days: z
       .array(
         quotationSchema.extend({
@@ -292,7 +306,14 @@ export const bookingQuotationSchema = quotationSchema
     withdrawnAt: timestamp.nullable(),
     canRespond: z.boolean(),
     canWithdraw: z.boolean(),
-  });
+  })
+  .refine(
+    ({ status, expiredAt, expirationReason }) =>
+      status === "expired"
+        ? expiredAt !== null && expirationReason !== null
+        : expiredAt === null && expirationReason === null,
+    "Only expired quotations have expiration metadata",
+  );
 
 export type BookingQuotation = z.infer<typeof bookingQuotationSchema>;
 
@@ -354,6 +375,10 @@ export const organizerQuotationComparisonSchema = z
   );
 
 export type QuotationStatus = z.infer<typeof quotationStatusSchema>;
+
+export type QuotationExpirationReason = z.infer<
+  typeof quotationExpirationReasonSchema
+>;
 
 export type QuotationItemType = z.infer<typeof quotationItemTypeSchema>;
 

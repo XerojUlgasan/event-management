@@ -437,7 +437,7 @@ export function validateBasis(
   if (
     basis.day.workflow_closed_at !== null ||
     ["cancelled", "declined"].includes(basis.day.booking_status) ||
-    ["cancelled", "moved", "scheduled"].includes(basis.day.status)
+    basis.day.status !== "requested"
   )
     return serviceError("This event day is closed for quotation", 409);
 

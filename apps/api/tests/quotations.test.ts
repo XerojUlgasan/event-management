@@ -890,6 +890,280 @@ test("stale and superseded offers reject customer responses", async () => {
   assert.equal(changed.responseMessage, "Adjust the menu");
 });
 
+test("cancelling a quoted event day expires it, clears stale drafts, and allows a fresh quote", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const { quotation } = await read(
+    await call(
+      `${prefix(bookingId)}/send`,
+      "POST",
+      await ready(bookingId, [friday, saturday]),
+    ),
+    200,
+  );
+  await saveDay(bookingId, friday, false);
+  const before = await persistedState(bookingId);
+  const draftHeader = before.headers.find(
+    (header) => header.status === "draft",
+  );
+  const sentSectionIds = before.days
+    .filter((day) => day.booking_quotation_id === quotation.id)
+    .map((day) => day.id);
+  const sentItemIds = before.items
+    .filter((item) => sentSectionIds.includes(item.quotation_id))
+    .map((item) => item.id)
+    .sort();
+  assert.ok(draftHeader);
+  assert.ok(
+    before.days.some(
+      (day) =>
+        day.booking_quotation_id === draftHeader.id &&
+        day.event_day_id === friday,
+    ),
+  );
+  const { endEventDayData } =
+    await import("../src/data/event-days/end-event-day.js");
+
+  await db
+    .transaction()
+    .execute((trx) => endEventDayData(trx, friday, "cancelled", null));
+
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const expired = await bookingQuotationDto(db, quotation.id);
+  const after = await persistedState(bookingId);
+
+  assert.equal(expired?.status, "expired");
+  assert.equal(expired?.expirationReason, "event_day_cancelled");
+  assert.ok(expired?.expiredAt);
+  const organizerPage = await read(
+    await call("/organizer-operations/quotations"),
+    200,
+  );
+  const listed = organizerPage.quotations.find(
+    (quote: { id: string }) => quote.id === quotation.id,
+  );
+  assert.equal(listed?.status, "expired");
+  assert.equal(listed?.expirationReason, "event_day_cancelled");
+  assert.ok(listed?.expiredAt);
+  const organizerDetail = await read(
+    await call(`/organizer-operations/quotations/${quotation.id}`),
+    200,
+  );
+  assert.equal(organizerDetail.status, "expired");
+  assert.equal(organizerDetail.expirationReason, "event_day_cancelled");
+  assert.equal(organizerDetail.days.length, quotation.days.length);
+  assert.deepEqual(
+    after.days
+      .filter((day) => day.booking_quotation_id === quotation.id)
+      .map((day) => day.id)
+      .sort(),
+    sentSectionIds.sort(),
+  );
+  assert.equal(
+    after.days.some(
+      (day) =>
+        day.booking_quotation_id === draftHeader.id &&
+        day.event_day_id === friday,
+    ),
+    false,
+  );
+  assert.deepEqual(
+    after.items
+      .filter((item) => sentSectionIds.includes(item.quotation_id))
+      .map((item) => item.id)
+      .sort(),
+    sentItemIds,
+  );
+  assert.equal(after.delivery.messages, before.delivery.messages);
+  await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "accepted", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+
+  const fresh = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(fresh.status, "sent");
+  assert.deepEqual(
+    fresh.days.map((day: { eventDayId: string }) => day.eventDayId),
+    [saturday],
+  );
+  const history = await read(
+    await call(
+      `/booking-requests/${bookingId}/quotations`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(history.currentOffer.id, fresh.id);
+  assert.equal(
+    history.quotations.find(
+      (quote: { id: string }) => quote.id === quotation.id,
+    )?.status,
+    "expired",
+  );
+});
+
+test("customer cancellation of a requested quoted day formally expires the quote", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const { quotation } = await read(
+    await call(
+      `${prefix(bookingId)}/send`,
+      "POST",
+      await ready(bookingId, [friday, saturday]),
+    ),
+    200,
+  );
+  const booking = (
+    await read(
+      await call(
+        `/booking-requests/${bookingId}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest;
+
+  await read(
+    await call(
+      `/booking-requests/${bookingId}/days/${friday}/requested-change`,
+      "POST",
+      {
+        kind: "cancel",
+        proposedDate: null,
+        expectedUpdatedAt: booking.updatedAt,
+      },
+      customerCookie,
+    ),
+    200,
+  );
+
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const expired = await bookingQuotationDto(db, quotation.id);
+
+  assert.equal(expired?.status, "expired");
+  assert.equal(expired?.expirationReason, "event_day_cancelled");
+  assert.ok(expired?.expiredAt);
+});
+
+test("customer reschedule of a requested quoted day keeps the review gate", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const { quotation } = await read(
+    await call(
+      `${prefix(bookingId)}/send`,
+      "POST",
+      await ready(bookingId, [friday, saturday]),
+    ),
+    200,
+  );
+  const booking = (
+    await read(
+      await call(
+        `/booking-requests/${bookingId}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest;
+
+  await read(
+    await call(
+      `/booking-requests/${bookingId}/days/${friday}/requested-change`,
+      "POST",
+      {
+        kind: "reschedule",
+        proposedDate: "2099-01-03",
+        expectedUpdatedAt: booking.updatedAt,
+      },
+      customerCookie,
+    ),
+    200,
+  );
+
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const current = await bookingQuotationDto(db, quotation.id);
+
+  assert.equal(current?.status, "sent");
+  assert.equal(current?.expirationReason, null);
+  assert.equal(current?.canRespond, false);
+  await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "accepted", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+});
+
+for (const [status, reason] of [
+  ["moved", "event_day_moved"],
+  ["postponed", "event_day_postponed"],
+] as const) {
+  test(`marking a quoted event day ${status} expires the booking offer`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+    const { quotation } = await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    );
+    await pool.query(
+      "update event_days set status='scheduled', starts_at='2099-01-01T10:00:00+08:00', ends_at='2099-01-01T18:00:00+08:00' where id=$1",
+      [friday],
+    );
+    if (status === "moved")
+      await pool.query(
+        "update event_days set status='scheduled', starts_at='2099-01-02T10:00:00+08:00', ends_at='2099-01-02T18:00:00+08:00' where id=$1",
+        [saturday],
+      );
+    const { endEventDayData } =
+      await import("../src/data/event-days/end-event-day.js");
+
+    await db
+      .transaction()
+      .execute((trx) =>
+        endEventDayData(
+          trx,
+          friday,
+          status,
+          status === "moved" ? saturday : null,
+        ),
+      );
+
+    const { bookingQuotationDto } =
+      await import("../src/services/quotations/booking-quotation.js");
+    const expired = await bookingQuotationDto(db, quotation.id);
+
+    assert.equal(expired?.status, "expired");
+    assert.equal(expired?.expirationReason, reason);
+    assert.ok(expired?.expiredAt);
+  });
+}
+
 test("revised lines require a reason and allow named fees and discounts", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const original = (

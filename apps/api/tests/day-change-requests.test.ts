@@ -276,6 +276,7 @@ async function fixture(
     ...tenant,
     booking: booking.id,
     customer: owner.cookie,
+    customerId: owner.id,
     day: day.id,
     other: other.id,
     submit: `/booking-requests/${booking.id}/days/${day.id}/change-requests`,
@@ -436,6 +437,61 @@ test("decline preserves the scheduled day and a new request can be submitted", a
   await json(await call(f.decision(next.id), f.manager, approve), 409);
   assert.equal((await persistedDay(f.day)).status, "scheduled");
   assert.deepEqual(await list(await call(f.queue, f.manager)), [next, closed]);
+});
+
+test("each decision notifies the customer once with booking details", async () => {
+  const f = await fixture();
+  const notices = () =>
+    db
+      .selectFrom("notifications")
+      .select(["type", "payload"])
+      .where("recipient_user_id", "=", f.customerId)
+      .execute();
+
+  assert.deepEqual(await notices(), []);
+
+  const pending = await request(await call(f.submit, f.customer, cancel), 201);
+  await request(await call(f.decision(pending.id), f.manager, decline), 200);
+  await request(await call(f.decision(pending.id), f.manager, decline), 200);
+
+  let rows = await notices();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.type, "day_change_decided");
+  const declined = rows[0]!.payload as {
+    bookingRequestId: string;
+    kind: string;
+    decision: string;
+    eventDayId: string;
+    proposedDate: string | null;
+  };
+  assert.equal(declined.bookingRequestId, f.booking);
+  assert.equal(declined.kind, "cancel");
+  assert.equal(declined.decision, "declined");
+  assert.equal(declined.eventDayId, f.day);
+  assert.equal(declined.proposedDate, null);
+
+  const next = await request(await call(f.submit, f.customer, cancel), 201);
+  await request(await call(f.decision(next.id), f.manager, approve), 200);
+  await request(await call(f.decision(next.id), f.manager, approve), 200);
+
+  rows = await notices();
+  assert.equal(rows.length, 2);
+  assert.deepEqual(
+    rows.map((row) => (row.payload as { decision: string }).decision).sort(),
+    ["approved", "declined"],
+  );
+
+  const feed = await json<{
+    notifications: {
+      type: string;
+      booking?: { eventType: string };
+    }[];
+  }>(await call("/notifications?includeBookingDetails=1", f.customer), 200);
+  const decided = feed.notifications.filter(
+    ({ type }) => type === "day_change_decided",
+  );
+  assert.equal(decided.length, 2);
+  assert.ok(decided.every(({ booking }) => booking?.eventType === "Wedding"));
 });
 
 test("move rolls back fully, then concurrent approvals create one replacement with its own selections", async () => {

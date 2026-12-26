@@ -12,7 +12,7 @@ export async function bookingQuotationDto(db: Database, id: string) {
     .selectFrom("booking_quotations")
     .selectAll()
     .where("id", "=", id)
-    .where("status", "in", ["sent", "superseded"])
+    .where("status", "in", ["sent", "superseded", "expired"])
     .executeTakeFirst();
 
   if (!header || !header.sent_at) return undefined;
@@ -99,6 +99,8 @@ export async function bookingQuotationDto(db: Database, id: string) {
     updatedAt: header.updated_at.toISOString(),
     sentAt: header.sent_at.toISOString(),
     supersededAt: header.superseded_at?.toISOString() ?? null,
+    expiredAt: header.expired_at?.toISOString() ?? null,
+    expirationReason: header.expiration_reason,
     days,
     totalAmountMinor: Number(total),
     downPaymentMinor:
@@ -140,7 +142,7 @@ export async function matchesBookingPlan(
     .leftJoin("inquiry_event_briefs as brief", "brief.event_day_id", "d.id")
     .select(["d.id", "d.status", "brief.quotation_id"])
     .where("d.booking_request_id", "=", bookingId)
-    .where("d.status", "not in", ["cancelled", "moved"])
+    .where("d.status", "not in", ["cancelled", "moved", "postponed"])
     .execute();
 
   if (days.length !== sections.length) return false;
