@@ -1,12 +1,10 @@
 import { sql, type Transaction } from "kysely";
 import { nextQuoteRevision } from "./quotation-revision.js";
 import type { DB } from "../../db/types.js";
-import type { QuotationExpirationReason } from "@event-management/contracts/quotations";
 
-export async function expireEventDayQuotationData(
+export async function outdateEventDayQuotationData(
   trx: Transaction<DB>,
   eventDayId: string,
-  reason: QuotationExpirationReason,
 ) {
   const drafts = trx
     .selectFrom("booking_quotations")
@@ -27,9 +25,8 @@ export async function expireEventDayQuotationData(
   await trx
     .updateTable("booking_quotations")
     .set({
-      status: "expired",
+      status: "outdated",
       expired_at: sql<Date>`clock_timestamp()`,
-      expiration_reason: reason,
       updated_at: nextQuoteRevision,
     })
     .where("status", "=", "sent")

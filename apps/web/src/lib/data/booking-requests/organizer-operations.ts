@@ -29,7 +29,6 @@ export type OrganizerQuotation = {
   currency: string;
   sentAt: BookingQuotation["sentAt"];
   expiredAt: BookingQuotation["expiredAt"];
-  expirationReason: BookingQuotation["expirationReason"];
 };
 
 export type OrganizerQuotationDetail = OrganizerQuotation &

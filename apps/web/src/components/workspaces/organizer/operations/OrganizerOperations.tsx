@@ -76,7 +76,6 @@ import {
 import { assertCursorMoved } from "../../../../lib/services/messages/older-page";
 import { formatEnPhDateTime } from "../../../../lib/utils/formatting/dates";
 import { initialsFromName } from "../../../../lib/utils/formatting/name";
-import { quotationExpirationMessage } from "../../../../lib/utils/quotations/expiration-message";
 import "../../../../styles/messages/messages.css";
 import "../../../../styles/workspaces/organizer/messages.css";
 import "../../../../styles/workspaces/organizer/quotations.css";
@@ -1587,8 +1586,8 @@ function QuotationStatus({ status }: Pick<OrganizerQuotation, "status">) {
       return <Badge tone="success">Sent</Badge>;
     case "superseded":
       return <Badge>Superseded</Badge>;
-    case "expired":
-      return <Badge tone="warning">Expired</Badge>;
+    case "outdated":
+      return <Badge tone="warning">Outdated</Badge>;
     default:
       return <Badge>{status}</Badge>;
   }
@@ -1639,17 +1638,12 @@ function QuotationDetail({
                     )}
                     {quote.expiredAt && (
                       <span>
-                        Expired{" "}
+                        Event dates changed{" "}
                         <time dateTime={quote.expiredAt}>
                           {quotationDateTime.format(new Date(quote.expiredAt))}
                         </time>{" "}
                         (PHT)
                       </span>
-                    )}
-                    {quote.expirationReason && (
-                      <p>
-                        {quotationExpirationMessage(quote.expirationReason)}
-                      </p>
                     )}
                   </div>
                 </div>
@@ -1778,15 +1772,10 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
                         )}
                         {quote.expiredAt && (
                           <span>
-                            Expired{" "}
+                            Event dates changed{" "}
                             <time dateTime={quote.expiredAt}>
                               {quotationDate.format(new Date(quote.expiredAt))}
                             </time>
-                          </span>
-                        )}
-                        {quote.expirationReason && (
-                          <span>
-                            {quotationExpirationMessage(quote.expirationReason)}
                           </span>
                         )}
                       </div>

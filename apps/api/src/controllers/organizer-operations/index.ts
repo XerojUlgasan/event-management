@@ -259,7 +259,6 @@ const quotationSummarySchema = z.object({
   currency: z.string(),
   sentAt: z.iso.datetime().nullable(),
   expiredAt: bookingQuotationSchema.shape.expiredAt,
-  expirationReason: bookingQuotationSchema.shape.expirationReason,
 });
 
 routes.openapi(
@@ -306,7 +305,6 @@ routes.openapi(
           previousVersion: bookingQuotationSchema.shape.version.nullable(),
           supersededAt: z.iso.datetime().nullable(),
           expiredAt: bookingQuotationSchema.shape.expiredAt,
-          expirationReason: bookingQuotationSchema.shape.expirationReason,
           days: bookingQuotationSchema.shape.days,
         }),
         "Saved organizer quotation version",

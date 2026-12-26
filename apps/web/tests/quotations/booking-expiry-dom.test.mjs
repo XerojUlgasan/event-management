@@ -9,15 +9,16 @@ import { createServer } from "vite";
 
 const bookingId = "booking-1";
 const createdAt = "2026-12-04T04:00:00.000Z";
+
 const webRoot = fileURLToPath(new URL("../../", import.meta.url));
 
-const expiredQuote = {
-  id: "expired-quote",
+const outdatedQuote = {
+  id: "outdated-quote",
   bookingRequestId: bookingId,
   version: 2,
   currency: "PHP",
   totalAmountMinor: 150000,
-  status: "expired",
+  status: "outdated",
   terms: null,
   previousQuotationId: null,
   createdAt,
@@ -25,14 +26,13 @@ const expiredQuote = {
   sentAt: createdAt,
   supersededAt: null,
   expiredAt: createdAt,
-  expirationReason: "event_day_postponed",
   days: [
     {
-      id: "expired-day-section",
+      id: "outdated-day-section",
       eventDayId: "day-postponed",
       version: 2,
       currency: "PHP",
-      status: "expired",
+      status: "outdated",
       terms: null,
       previousQuotationId: null,
       revisionReason: null,
@@ -74,7 +74,9 @@ let createRoot;
 let NotificationProvider;
 let Quotations;
 let root;
+
 const calls = [];
+
 const originalFetch = globalThis.fetch;
 
 before(async () => {
@@ -144,7 +146,7 @@ before(async () => {
     if (request.pathname.endsWith("/quotations"))
       return json({
         bookingRequestId: bookingId,
-        quotations: [expiredQuote],
+        quotations: [outdatedQuote],
         currentOffer: null,
         nextCursor: null,
       });
@@ -193,14 +195,19 @@ async function click(label) {
   });
 }
 
-test("expired quote remains visible and replacement prepares requested days only", async () => {
+test("outdated quote remains visible and replacement prepares requested days only", async () => {
   await render({ bookingId, admin: false });
 
-  assert.match(document.body.textContent, /Why this quotation expired/);
+  assert.ok(
+    [...document.querySelectorAll('[role="status"]')].some(
+      (pill) => pill.textContent === "Outdated",
+    ),
+  );
   assert.match(
     document.body.textContent,
-    /This quotation expired because an event day was postponed/,
+    /This quote no longer matches your event dates/,
   );
+  assert.doesNotMatch(document.body.textContent, /Expired/);
   assert.equal(
     [...document.querySelectorAll("button")].some((button) =>
       button.textContent.includes("Accept quotation"),

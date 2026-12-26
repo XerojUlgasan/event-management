@@ -12,6 +12,7 @@ const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 test("postponed event days are read-only and expired organizer quotes stay visible", async (t) => {
   const browser = new Window({ url: "http://localhost/app" });
   const cache = await mkdtemp(join(tmpdir(), "salikha-postponed-day-"));
+
   const server = await createServer({
     root: rootDir,
     cacheDir: cache,
@@ -46,6 +47,7 @@ test("postponed event days are read-only and expired organizer quotes stay visib
     },
     logLevel: "silent",
   });
+
   const originalAnimationFrame = globalThis.requestAnimationFrame;
   const originalFetch = globalThis.fetch;
   let unmount;
@@ -182,6 +184,7 @@ test("postponed event days are read-only and expired organizer quotes stay visib
 
           if (pathname === "/v1/organizer-operations/quotations")
             return Response.json({ quotations: [expired], nextCursor: null });
+
           if (pathname === `/v1/organizer-operations/quotations/${expired.id}`)
             return Response.json({ ...expired, days: [] });
 

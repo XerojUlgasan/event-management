@@ -1,5 +1,4 @@
 import { createPage } from "@event-management/contracts/pagination";
-import { quotationExpirationReasonSchema } from "@event-management/contracts/quotations";
 import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
 import { mapQuotationItem } from "../../data/quotations/find-quotation.js";
@@ -37,7 +36,6 @@ function query(db: Kysely<DB>, organizerId: string) {
       "q.currency",
       "q.sent_at as sentAt",
       "q.expired_at as expiredAt",
-      "q.expiration_reason as expirationReason",
     ])
     .where("b.organizer_id", "=", organizerId)
     .where("b.submitted_at", "is not", null)
@@ -104,14 +102,7 @@ export async function listOrganizerQuotationsService(
   }
 
   const quotations = page.items.map(
-    ({
-      cursor_created_at: _,
-      sentAt,
-      expiredAt,
-      expirationReason,
-      status,
-      ...row
-    }) => {
+    ({ cursor_created_at: _, sentAt, expiredAt, status, ...row }) => {
       if (status === "draft")
         throw new Error(
           "Draft quotations must not appear in organizer history",
@@ -128,10 +119,6 @@ export async function listOrganizerQuotationsService(
         amountMinor,
         sentAt: sentAt?.toISOString() ?? null,
         expiredAt: expiredAt?.toISOString() ?? null,
-        expirationReason:
-          expirationReason === null
-            ? null
-            : quotationExpirationReasonSchema.parse(expirationReason),
       };
     },
   );
@@ -149,6 +136,7 @@ export async function getOrganizerQuotationService(
     .executeTakeFirst();
 
   if (!row) return null;
+
   if (row.status === "draft")
     throw new Error("Draft quotations must not appear in organizer history");
 
@@ -178,7 +166,6 @@ export async function getOrganizerQuotationService(
     previousVersion: previous?.version ?? null,
     supersededAt: quote.supersededAt,
     expiredAt: quote.expiredAt,
-    expirationReason: quote.expirationReason,
     days: quote.days,
   };
 }

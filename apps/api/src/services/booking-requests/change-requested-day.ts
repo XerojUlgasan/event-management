@@ -2,7 +2,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
-import { expireEventDayQuotationData } from "../../data/quotations/expire-event-day-quotation.js";
+import { outdateEventDayQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
 import {
   bookingRevision,
   nextBookingRevision,
@@ -138,8 +138,7 @@ export async function changeRequestedDayService(
       status: input.kind === "cancel" ? "cancelled" : "requested",
     };
 
-    if (input.kind === "cancel")
-      await expireEventDayQuotationData(trx, dayId, "event_day_cancelled");
+    if (input.kind === "cancel") await outdateEventDayQuotationData(trx, dayId);
 
     await trx
       .updateTable("event_days")

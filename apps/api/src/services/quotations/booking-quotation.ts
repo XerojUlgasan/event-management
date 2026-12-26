@@ -12,7 +12,7 @@ export async function bookingQuotationDto(db: Database, id: string) {
     .selectFrom("booking_quotations")
     .selectAll()
     .where("id", "=", id)
-    .where("status", "in", ["sent", "superseded", "expired"])
+    .where("status", "in", ["sent", "superseded", "outdated"])
     .executeTakeFirst();
 
   if (!header || !header.sent_at) return undefined;
@@ -100,7 +100,6 @@ export async function bookingQuotationDto(db: Database, id: string) {
     sentAt: header.sent_at.toISOString(),
     supersededAt: header.superseded_at?.toISOString() ?? null,
     expiredAt: header.expired_at?.toISOString() ?? null,
-    expirationReason: header.expiration_reason,
     days,
     totalAmountMinor: Number(total),
     downPaymentMinor:

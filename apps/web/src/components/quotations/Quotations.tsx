@@ -10,7 +10,6 @@ import {
   respondToQuotation,
 } from "../../lib/data/quotations/quotations";
 import { formatEnPhDateTime } from "../../lib/utils/formatting/dates";
-import { quotationExpirationMessage } from "../../lib/utils/quotations/expiration-message";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 import {
   QuotationComposer,
@@ -251,17 +250,28 @@ function Offer({
 
     return () => clearTimeout(timer);
   }, [q.expiresAt, q.canRespond]);
+  const outdated = q.status === "outdated";
   const expired =
-    q.status === "expired" ||
-    (!!q.expiresAt && Date.parse(q.expiresAt) <= now && !q.customerResponse);
+    !outdated &&
+    !!q.expiresAt &&
+    Date.parse(q.expiresAt) <= now &&
+    !q.customerResponse;
   const old = q.status === "superseded";
-  const ready = !old && !expired && q.canRespond;
+  const ready = !old && !outdated && !expired && q.canRespond;
+
   const state = (() => {
     if (old) return "Previous version";
+
+    if (outdated) return "Outdated";
+
     if (expired) return "Expired";
+
     if (q.withdrawnAt) return "Approval withdrawn";
+
     if (q.customerResponse === "accepted") return "Accepted";
+
     if (q.customerResponse === "declined") return "Declined";
+
     if (q.customerResponse === "changes_requested") return "Changes requested";
 
     return ready
@@ -270,6 +280,7 @@ function Offer({
         : "Ready for review"
       : "Needs review";
   })();
+
   function close() {
     if (!busy) {
       setAction(undefined);
@@ -330,12 +341,6 @@ function Offer({
         <div className="bq-note">
           <b>{admin ? "Customer’s message" : "Your message"}</b>
           <p>{q.responseMessage}</p>
-        </div>
-      )}
-      {q.status === "expired" && q.expirationReason && (
-        <div className="bq-note">
-          <b>Why this quotation expired</b>
-          <p>{quotationExpirationMessage(q.expirationReason)}</p>
         </div>
       )}
       {q.days.some((d) => d.revisionReason) && (
@@ -427,6 +432,12 @@ function Offer({
       )}
       {old ? (
         <p>Only the latest version can receive a response.</p>
+      ) : outdated ? (
+        <p>
+          {admin
+            ? "Event dates changed after this quote was sent. Send an updated quote."
+            : "This quote no longer matches your event dates. Your organizer will send an updated quote."}
+        </p>
       ) : expired ? (
         <p>This offer has expired. A new version is needed.</p>
       ) : q.canWithdraw ? (
