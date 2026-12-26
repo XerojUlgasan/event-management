@@ -1,4 +1,6 @@
 .modal-backdrop:has(> .organizer-event-details) {
+  --event-details-width: min(1080px, 96vw);
+
   padding: 0;
   backdrop-filter: none;
 }
@@ -10,12 +12,12 @@
 }
 
 .modal-backdrop:has(> .organizer-event-details) > div > .ui-notification-stack {
-  inset-inline-end: calc((100vw - min(1080px, 96vw)) / 2 + 84px);
+  inset-inline-end: calc((100vw - var(--event-details-width)) / 2 + 84px);
   width: min(420px, calc(96vw - 100px));
 }
 
 .modal.organizer-event-details {
-  inline-size: min(1080px, 96vw);
+  inline-size: var(--event-details-width);
   block-size: min(860px, 92dvh);
   max-block-size: none;
   text-align: start;
@@ -438,6 +440,20 @@
 }
 
 @media (max-width: 570px) {
+  .modal-backdrop:has(> .organizer-event-details)
+    > div
+    > .ui-notification-stack {
+    inset-block-start: 0;
+  }
+
+  .modal-backdrop:has(> .organizer-event-details)
+    > div
+    > .ui-notification-stack
+    .toast-message {
+    min-height: 40px;
+    padding-block: 6px;
+  }
+
   .modal.organizer-event-details {
     --event-drawer-gutter: 16px;
   }
