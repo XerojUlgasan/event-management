@@ -4,7 +4,6 @@ import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { organizerConversationInboxSchema } from "@event-management/contracts/inquiry-desk";
 import {
-  applicableInquiryDayChecks,
   inquiryWorkflowSchema,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
@@ -905,6 +904,16 @@ test("Edge dispatch exposes the same organizer routes and OpenAPI document", asy
     "/v1/organizer-operations/inquiries/{id}/confirmation";
   assert.ok(paths[confirmationPath].get);
   assert.ok(paths[confirmationPath].post);
+  assert.deepEqual(
+    paths[confirmationPath].get.parameters.map(
+      ({ name }: { name: string }) => name,
+    ),
+    ["id"],
+  );
+  const confirmBody =
+    paths[confirmationPath].post.requestBody.content["application/json"].schema;
+  assert.deepEqual(confirmBody.required, ["quotationId"]);
+  assert.equal(confirmBody.additionalProperties, false);
   assert.equal(paths[`${confirmationPath}/budget`], undefined);
   assert.equal(paths[`${confirmationPath}/rule`], undefined);
   const deskResponse = await edge.request(
@@ -1562,7 +1571,7 @@ async function draftInquiryDay(
 
 async function activeInquiryDayIds(inquiryId: string) {
   const { rows } = await pool.query<{ id: string }>(
-    "select id from event_days where booking_request_id = $1 and status not in ('cancelled', 'moved') order by id",
+    "select id from event_days where booking_request_id = $1 and status in ('requested', 'scheduled') order by id",
     [inquiryId],
   );
 
@@ -1585,6 +1594,27 @@ async function sendInquiryQuotation(
     status?: number;
   } = {},
 ) {
+  const workflow = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+
+  for (const decision of workflow.dayDecisions) {
+    if (decision.confirmedAt) continue;
+
+    const day = workflow.days.find(({ id }) => id === decision.eventDayId)!;
+
+    if (!day.startsAt || !day.endsAt)
+      await changeDayWorkflow(call, {
+        kind: "save_day",
+        eventDayId: day.id,
+        day: {
+          ...eventDayPlan(day),
+          startsAt: `${day.date}T02:00:00Z`,
+          endsAt: `${day.date}T05:00:00Z`,
+        },
+      });
+
+    await changeDayWorkflow(call, { kind: "confirm_day", eventDayId: day.id });
+  }
+
   const dayIds = await activeInquiryDayIds(inquiryId);
   const revisions = new Map<string, string>();
 
@@ -1708,6 +1738,8 @@ test("organizers can quote and revise package-free storefront inquiries within t
       requestedDays: [
         {
           date: "2099-07-11",
+          startsAt: "2099-07-11T02:00:00Z",
+          endsAt: "2099-07-11T05:00:00Z",
           guestCount: 100,
           notes: "Customer garden",
           services: [{ serviceId: service.id, requestedHours: 3 }],
@@ -1810,6 +1842,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     404,
     sendBody(draft.revision),
   );
+  await changeDayWorkflow(call, { kind: "confirm_day", eventDayId: day.id });
   const sendRequestId = randomUUID();
   const original = bookingQuotationSchema.parse(
     (
@@ -1887,6 +1920,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
 
   await call("/quotations/send", 409, revisedBody([]));
   assert.equal((await call(historyPath, 200)).currentOffer.id, original.id);
+  await changeDayWorkflow(call, { kind: "confirm_day", eventDayId: day.id });
   const updateRequestId = randomUUID();
   const update = bookingQuotationSchema.parse(
     (await call("/quotations/send", 200, revisedBody(reviews, updateRequestId)))
@@ -2044,6 +2078,8 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     ...submission(),
     requestedDays: [date, siblingDate].map((date) => ({
       date,
+      startsAt: `${date}T02:00:00Z`,
+      endsAt: `${date}T05:00:00Z`,
       guestCount: 40,
       packageId,
       venueId,
@@ -2299,15 +2335,15 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   );
   const [sibling, originalDay] = initialWorkflow.days;
   const eventDayId = originalDay.id;
-  const confirmationPath = `/confirmation?eventDayId=${eventDayId}`;
+  const confirmationPath = "/confirmation";
   const initial = confirmationStateSchema.parse(
     await call(confirmationPath, 200),
   );
-  assert.equal(initial.eventDayId, eventDayId);
+  assert.equal(initial.bookingRequestId, inquiryId);
   assert.equal(initial.readOnly, false);
   assert.equal(initial.canConfirm, false);
-  assert.equal(initial.brief, null);
-  assert.equal(initial.currentQuote, null);
+  assert.equal(initial.confirmed, null);
+  assert.equal(initial.currentQuotation, null);
   assert.ok(initial.blockers.length > 0);
 
   await pool.query(
@@ -2353,14 +2389,11 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   await currentQuoteInput(call, eventDayId);
   const first = await sendInquiryQuotation(call, inquiryId, { terms });
   const firstDayQuote = quotationDay(first, eventDayId);
-  const firstConfirmation = {
-    eventDayId,
-    quotationId: firstDayQuote.id,
-  };
+  const firstConfirmation = { quotationId: first.id };
   assert.equal(firstDayQuote.totalAmountMinor, 1_500_000);
   assert.equal(
-    (await manager(confirmationPath, 200)).currentQuote.id,
-    firstDayQuote.id,
+    (await manager(confirmationPath, 200)).currentQuotation.id,
+    first.id,
   );
   await manager("/confirmation", 409, firstConfirmation);
 
@@ -2368,8 +2401,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     offerPackage,
   ]);
   assert.equal(
-    (await call(confirmationPath, 200)).currentQuote.totalAmountMinor,
-    firstDayQuote.totalAmountMinor,
+    (await call(confirmationPath, 200)).currentQuotation.totalAmountMinor,
+    first.totalAmountMinor,
   );
   assert.equal(
     (await currentQuoteInput(call, sibling.id)).items[0]?.fixedPriceMinor,
@@ -2403,8 +2436,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     draftInput,
   );
   assert.equal(
-    (await call(confirmationPath, 200)).currentQuote.id,
-    firstDayQuote.id,
+    (await call(confirmationPath, 200)).currentQuotation.id,
+    first.id,
   );
   const readyDraft = await currentQuoteInput(
     call,
@@ -2435,19 +2468,6 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     }),
   );
 
-  const sentDay = inquiryWorkflowSchema
-    .parse(await call("/workflow", 200))
-    .days.find(({ id }) => id === eventDayId)!;
-
-  for (const group of applicableInquiryDayChecks(sentDay))
-    await changeDayWorkflow(call, {
-      kind: "record_check",
-      eventDayId,
-      group,
-      status: "works",
-      note: null,
-    });
-
   const consultation = inquiryWorkflowSchema.parse(
     await changeDayWorkflow(call, {
       kind: "schedule_consultation",
@@ -2465,12 +2485,9 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     dueOn: null,
   });
   assert.equal((await manager(confirmationPath, 200)).canConfirm, true);
-  const confirmation = {
-    eventDayId,
-    quotationId: secondDayQuote.id,
-  };
+  const confirmation = { quotationId: second.id };
   await manager("/confirmation", 409, firstConfirmation);
-  await call("/confirmation", 400, { quotationId: second.id });
+  await call("/confirmation", 400, { quotationId: second.id, eventDayId });
 
   const { SMALL_JSON_BODY_LIMIT_BYTES } =
     await import("../src/constants/http.js");
@@ -2524,24 +2541,11 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     manager("/confirmation", 200, confirmation),
   ]);
   const pinned = confirmationStateSchema.parse(results[0]);
-  assert.deepEqual(results[0].brief, results[1].brief);
-  const {
-    eventDate: _eventDate,
-    guestCount: _guestCount,
-    startsAt: _startsAt,
-    endsAt: _endsAt,
-    setup: _setup,
-    ...pinnedDayQuote
-  } = secondDayQuote;
-  const { updatedAt: _pinnedUpdatedAt, ...pinnedQuotation } =
-    pinned.brief!.quotation;
-  const { updatedAt: _dayUpdatedAt, ...expectedQuotation } = pinnedDayQuote;
-  assert.deepEqual(pinnedQuotation, expectedQuotation);
-  assert.equal(pinned.brief?.timeZone, "Asia/Manila");
-  assert.equal(pinned.brief?.day.id, eventDayId);
-  assert.equal(pinned.brief?.day.status, "scheduled");
-  assert.equal(pinned.brief?.quotation.terms, terms);
-  assert.deepEqual(pinned.brief?.tasks, [
+  assert.deepEqual(results[0].confirmed, results[1].confirmed);
+  assert.equal(pinned.confirmed?.quotation.id, second.id);
+  assert.equal(pinned.timeZone, "Asia/Manila");
+  assert.equal(pinned.confirmed?.quotation.terms, terms);
+  assert.deepEqual(pinned.confirmed?.tasks, [
     { action: "Confirm venue access", dueOn: null },
   ]);
   assert.deepEqual(await call(confirmationPath, 200), pinned);
@@ -2552,15 +2556,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   const siblings = inquiryWorkflowSchema.parse(
     await call("/workflow", 200),
   ).days;
-  assert.equal(
-    siblings.find(({ id }) => id === sibling.id)?.status,
-    "requested",
-  );
-  const siblingState = confirmationStateSchema.parse(
-    await call(`/confirmation?eventDayId=${sibling.id}`, 200),
-  );
-  assert.equal(siblingState.brief, null);
-  assert.equal(siblingState.readOnly, false);
+  assert.ok(siblings.every(({ status }) => status === "scheduled"));
   assert.equal(
     (
       await pool.query(
@@ -2570,28 +2566,26 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     ).rowCount,
     1,
   );
-  assert.deepEqual(
-    (
-      await pool.query(
-        "select event_day_id, quotation_id, evidence from inquiry_event_briefs where booking_request_id=$1",
-        [inquiryId],
-      )
-    ).rows,
-    [
-      {
-        event_day_id: eventDayId,
-        quotation_id: secondDayQuote.id,
-        evidence: null,
-      },
-    ],
+  const { rows: briefs } = await pool.query(
+    "select event_day_id, quotation_id, evidence from inquiry_event_briefs where booking_request_id=$1",
+    [inquiryId],
   );
+  assert.deepEqual(
+    new Set(
+      briefs.map(
+        ({ event_day_id, quotation_id }) => `${event_day_id}:${quotation_id}`,
+      ),
+    ),
+    new Set(second.days.map(({ eventDayId, id }) => `${eventDayId}:${id}`)),
+  );
+  assert.ok(briefs.every(({ evidence }) => evidence === null));
   const thread = await request(
     `/messages/conversations/${conversationId}`,
     buyer,
   );
   assert.equal(thread.status, 200);
   const visible = await thread.text();
-  assert.match(visible, /Event day confirmed for quotation version 2/);
+  assert.match(visible, /Booking confirmed for quotation version 2/);
   assert.doesNotMatch(
     visible,
     /Confirm venue access|Record the signed agreement reference/,
@@ -2617,7 +2611,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     (await call("", 200)).bookingRequest.salesMilestone,
     "booking_confirmed",
   );
-  await call("/quotations/draft", 409, {
+  await call("/quotations/draft", 200, {
     ...(await currentQuoteInput(call, eventDayId, "After confirmation")),
     reviewed: true,
   });
@@ -2908,29 +2902,16 @@ test("inbox attention follows the last observed customer message across staff ro
     [alphaId],
   );
 
-  const updated = inquiryWorkflowSchema
-    .parse(
-      await changeDayWorkflow(call, {
-        kind: "save_day",
-        eventDayId: day.id,
-        day: {
-          ...eventDayPlan(day),
-          venueId: venue.id,
-          startsAt: `${day.date}T02:00:00Z`,
-          endsAt: `${day.date}T05:00:00Z`,
-        },
-      }),
-    )
-    .days.find(({ id }) => id === day.id)!;
-
-  for (const group of applicableInquiryDayChecks(updated))
-    await changeDayWorkflow(call, {
-      kind: "record_check",
-      eventDayId: day.id,
-      group,
-      status: "works",
-      note: null,
-    });
+  await changeDayWorkflow(call, {
+    kind: "save_day",
+    eventDayId: day.id,
+    day: {
+      ...eventDayPlan(day),
+      venueId: venue.id,
+      startsAt: `${day.date}T02:00:00Z`,
+      endsAt: `${day.date}T05:00:00Z`,
+    },
+  });
 
   const quote = await sendInquiryQuotation(call, inquiryId);
   await expectDeskResponse(
@@ -2940,8 +2921,7 @@ test("inbox attention follows the last observed customer message across staff ro
     }),
   );
   await call("/confirmation", 200, {
-    eventDayId: day.id,
-    quotationId: quotationDay(quote, day.id).id,
+    quotationId: quote.id,
   });
   await expectDeskResponse(
     request("/messages/conversation/messages", buyer, {

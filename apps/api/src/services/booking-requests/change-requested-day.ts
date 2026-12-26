@@ -9,7 +9,6 @@ import {
 } from "../../data/booking-requests/booking-revision.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 import { error } from "./booking-request-rules.js";
-import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 import {
   localClockInstant,
   localParts,
@@ -157,7 +156,6 @@ export async function changeRequestedDayService(
       actorId: customerId,
       changes: [{ type: "schedule", previous, current }],
     });
-    await refreshInquiryCheckStaleness(trx, id);
     const updated = await trx
       .updateTable("booking_requests")
       .set({ updated_at: nextBookingRevision })

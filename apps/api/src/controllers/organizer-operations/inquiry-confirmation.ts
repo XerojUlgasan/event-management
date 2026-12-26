@@ -1,4 +1,4 @@
-import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import {
   confirmationStateSchema,
@@ -45,16 +45,12 @@ export function registerInquiryConfirmationRoutes(
       path,
       tags,
       responses,
-      request: {
-        params: idParams,
-        query: z.object({ eventDayId: z.uuid().toLowerCase() }),
-      },
+      request: { params: idParams },
     }),
     async (c) => {
       const result = await getInquiryConfirmation(
         c.get("db"),
         viewer(c, c.req.valid("param").id),
-        c.req.valid("query").eventDayId,
       );
 
       return "status" in result

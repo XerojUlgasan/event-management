@@ -758,16 +758,6 @@ test("move rolls back fully, then concurrent approvals create one replacement wi
     ).length,
     3,
   );
-  assert.equal(
-    (
-      await db
-        .selectFrom("inquiry_feasibility_checks")
-        .select("id")
-        .where("event_day_id", "=", replacement.id)
-        .execute()
-    ).length,
-    3,
-  );
   assert.deepEqual(await list(await call(mine, f.customer)), [approved]);
   assert.deepEqual(await list(await call(f.queue, f.manager)), [approved]);
 });

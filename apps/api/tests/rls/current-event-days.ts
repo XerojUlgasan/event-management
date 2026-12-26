@@ -799,10 +799,47 @@ async function testBookingQuotationMigration(
     );
     const root = new URL("../../prisma/migrations/", import.meta.url);
 
-    for (const migration of migrations)
+    const wholeBooking = "20261226120000_whole_booking_confirmation";
+
+    for (const migration of migrations.filter((name) => name < wholeBooking))
       await db.query(
         await readFile(new URL(`${migration}/migration.sql`, root), "utf8"),
       );
+
+    await t.test(
+      "whole booking migration upgrades the previous schema and preserves closed access",
+      async () => {
+        const checks =
+          "select to_regclass('public.inquiry_feasibility_checks')::text as name";
+        assert.equal(
+          (await db.query(checks)).rows[0].name,
+          "inquiry_feasibility_checks",
+        );
+        await db.query(
+          await readFile(
+            new URL(`${wholeBooking}/migration.sql`, root),
+            "utf8",
+          ),
+        );
+        assert.equal((await db.query(checks)).rows[0].name, null);
+
+        for (const role of roles) {
+          const {
+            rows: [permissions],
+          } = await db.query(
+            `select has_table_privilege($1, 'event_days', 'insert,update,delete') as days,
+            has_table_privilege($1, 'inquiry_event_briefs', 'select,insert,update,delete') as briefs,
+            has_function_privilege($1, 'public.event_day_decision_scope(uuid)', 'execute') as scope`,
+            [role],
+          );
+          assert.deepEqual(permissions, {
+            days: false,
+            briefs: false,
+            scope: false,
+          });
+        }
+      },
+    );
 
     await t.test("booking quotation schema and client access", async () => {
       const columns = (
@@ -952,6 +989,15 @@ async function testBookingQuotationMigration(
         await db.query(
           "INSERT INTO event_days_quotations_items(id,quotation_id,item_type,name,fixed_price_minor,sort_order) VALUES($1,$2,'fee','Fee',100,0)",
           [item, section],
+        );
+        await reject(
+          "UPDATE booking_quotations SET status='sent',sent_at=now() WHERE id=$1",
+          [header],
+        );
+        await db.query(
+          `UPDATE event_days SET decision_at=now(), decision_by=$2,
+             decision_snapshot=public.event_day_decision_scope(id) WHERE booking_request_id=$1`,
+          [booking, actor],
         );
         await db.query(
           "UPDATE booking_quotations SET status='sent',sent_at=now() WHERE id=$1",

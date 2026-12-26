@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { bookingQuotationSchema } from "@event-management/contracts/quotations";
 import type { Database } from "../../data/quotations/quotation-revision.js";
 import {
@@ -58,18 +59,14 @@ export async function bookingQuotationDto(db: Database, id: string) {
     .select("closed_at")
     .where("booking_request_id", "=", header.booking_request_id)
     .executeTakeFirst();
-  const confirmed = await db
-    .selectFrom("inquiry_event_briefs")
-    .select("event_day_id")
-    .where("booking_request_id", "=", header.booking_request_id)
-    .executeTakeFirst();
+  const confirmed = await quotationWasConfirmed(db, id);
   const open =
     header.status === "sent" &&
     !["cancelled", "declined"].includes(booking.status) &&
-    !confirmed &&
     !closed?.closed_at;
   let current =
     open &&
+    !confirmed &&
     header.customer_response === null &&
     (await matchesBookingPlan(db, header.booking_request_id, id, false));
   const expiresAt =
@@ -118,13 +115,27 @@ export async function bookingQuotationDto(db: Database, id: string) {
       header.withdrawn_at === null,
     canWithdraw:
       open &&
+      !confirmed &&
       header.customer_response === "accepted" &&
       header.withdrawn_at === null,
   });
 }
 
-// Confirmation changes a day to scheduled. Its pinned brief remains valid
-// while the remaining days are checked against the same accepted version.
+export async function quotationWasConfirmed(db: Database, id: string) {
+  return Boolean(
+    await db
+      .selectFrom("inquiry_event_briefs as brief")
+      .innerJoin(
+        "event_days_quotations as section",
+        "section.id",
+        "brief.quotation_id",
+      )
+      .select("brief.id")
+      .where("section.booking_quotation_id", "=", id)
+      .executeTakeFirst(),
+  );
+}
+
 export async function matchesBookingPlan(
   db: Database,
   bookingId: string,
@@ -138,10 +149,15 @@ export async function matchesBookingPlan(
     .execute();
   const days = await db
     .selectFrom("event_days as d")
-    .leftJoin("inquiry_event_briefs as brief", "brief.event_day_id", "d.id")
-    .select(["d.id", "d.status", "brief.quotation_id"])
+    .select([
+      "d.id",
+      "d.status",
+      sql<boolean>`d.decision_snapshot = public.event_day_decision_scope(d.id)`.as(
+        "confirmed",
+      ),
+    ])
     .where("d.booking_request_id", "=", bookingId)
-    .where("d.status", "not in", ["cancelled", "moved", "postponed"])
+    .where("d.status", "in", ["requested", "scheduled"])
     .execute();
 
   if (days.length !== sections.length) return false;
@@ -149,13 +165,8 @@ export async function matchesBookingPlan(
   for (const day of days) {
     const section = sections.find((row) => row.event_day_id === day.id);
 
-    if (!section) return false;
-
-    if (day.status === "scheduled") {
-      if (!confirming || day.quotation_id !== section.id) return false;
-
-      continue;
-    }
+    if (!section || (day.status === "requested" && !day.confirmed))
+      return false;
 
     const basis = await dailyBasis(db, bookingId, day.id);
     const snapshot =

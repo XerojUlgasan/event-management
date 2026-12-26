@@ -45,10 +45,17 @@ export async function listBookingEventDaysData(
     .leftJoin("venues as v", "v.id", "dv.venue_id")
     .leftJoin("event_days_package as dp", "dp.event_day_id", "d.id")
     .leftJoin("packages as p", "p.id", "dp.package_id")
-    .leftJoin("inquiry_event_briefs as brief", (join) =>
-      join
-        .onRef("brief.event_day_id", "=", "d.id")
-        .onRef("brief.booking_request_id", "=", "b.id"),
+    .leftJoinLateral(
+      (eb) =>
+        eb
+          .selectFrom("inquiry_event_briefs as history")
+          .select("history.rule_snapshot")
+          .whereRef("history.event_day_id", "=", "d.id")
+          .orderBy("history.confirmed_at", "desc")
+          .orderBy("history.id", "desc")
+          .limit(1)
+          .as("brief"),
+      (join) => join.onTrue(),
     )
     .select([
       "d.id",
@@ -60,6 +67,7 @@ export async function listBookingEventDaysData(
       "d.setup",
       "d.notes",
       "d.status",
+      "d.decline_reason",
       "d.replacement_event_day_id",
       "d.updated_at",
       "b.time_zone",
@@ -128,6 +136,7 @@ export async function listBookingEventDaysData(
       setup: row.setup,
       notes: row.notes,
       status: row.status,
+      declineReason: row.decline_reason,
       venueId: row.venue_id,
       venueName: selections ? selections.venueName : row.venue_name,
       packageId: row.package_id,

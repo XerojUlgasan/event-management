@@ -119,6 +119,18 @@ export async function findLatestSentQuotation(
   return row ? findQuoteData(db, row.id) : undefined;
 }
 
+export async function findAgreedQuotation(db: Database, eventDayId: string) {
+  const brief = await db
+    .selectFrom("inquiry_event_briefs")
+    .select("quotation_id")
+    .where("event_day_id", "=", eventDayId)
+    .orderBy("confirmed_at", "desc")
+    .orderBy("id", "desc")
+    .executeTakeFirst();
+
+  return brief ? findQuoteData(db, brief.quotation_id) : undefined;
+}
+
 export async function hasPendingQuotationReviews(
   db: Database,
   quotationId: string,
