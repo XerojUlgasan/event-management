@@ -21,6 +21,7 @@ import {
   type DayChangeRequest,
 } from "../../../lib/data/booking-requests/change-requests";
 import { OrganizerChangeRequestsPage } from "./operations/OrganizerChangeRequestsPage";
+import { SubscriptionExpiryNotice } from "./settings/SubscriptionExpiryNotice";
 import { OrganizerSetup } from "./settings/OrganizerSetup";
 
 const sections = {
@@ -61,6 +62,23 @@ export function OrganizerShell({
   initialPreparation?: PreparationSnapshot;
   conversationId?: string;
 }) {
+  const [expired, setExpired] = useState(
+    organizer.subscriptionExpired === true,
+  );
+  const [lateExpiry, setLateExpiry] = useState(false);
+
+  useEffect(() => {
+    const onExpiry = () => {
+      setExpired(true);
+      setLateExpiry(true);
+    };
+
+    window.addEventListener("clemora:subscription-expired", onExpiry);
+
+    return () =>
+      window.removeEventListener("clemora:subscription-expired", onExpiry);
+  }, []);
+
   const [name, setName] = useState(organizer.name);
   const [requests, setRequests] = useState<DayChangeRequest[]>([]);
   const [requestError, setRequestError] = useState("");
@@ -106,19 +124,37 @@ export function OrganizerShell({
   const base = organizerWorkspaceHref(organizer.id);
   const isOverview = section === "overview";
   const storefront =
-    organizer.isPublic === false || (isOverview && organizer.isPublic !== true)
+    expired ||
+    organizer.isPublic === false ||
+    (isOverview && organizer.isPublic !== true)
       ? null
       : `/o/${encodeURIComponent(organizer.slug)}`;
 
   const inquiryOnly = organizer.role === "customer";
 
+  const closed = [
+    "overview",
+    "catalog",
+    "details",
+    "supporting-documents",
+  ].includes(section);
+  const showNotice = expired && !inquiryOnly && closed;
+
   const nav: DemoNavItem[] = Object.entries(sections)
     .filter(([key]) =>
-      inquiryOnly || (organizer.setupRequired && section !== "setup")
-        ? key === "messages"
-        : organizer.setupRequired
-          ? key === "setup"
-          : key !== "setup",
+      expired && !inquiryOnly
+        ? ![
+            "overview",
+            "catalog",
+            "details",
+            "supporting-documents",
+            "setup",
+          ].includes(key)
+        : inquiryOnly || (organizer.setupRequired && section !== "setup")
+          ? key === "messages"
+          : organizer.setupRequired
+            ? key === "setup"
+            : key !== "setup",
     )
     .map(([key, item]) => ({
       ...item,
@@ -147,77 +183,87 @@ export function OrganizerShell({
           />
         }
       >
-        {!isOverview &&
-          section !== "calendar" &&
-          section !== "change-requests" &&
-          section !== "supporting-documents" &&
-          section !== "preparation" && (
-            <PageHeader
-              title={sections[section].label}
-              description={
-                section === "details"
-                  ? "Manage the business and contact details customers see on your storefront."
-                  : undefined
-              }
-            />
-          )}
-        {section === "preparation" ? (
-          inquiryId && (
-            <EventPreparationPage
-              key={inquiryId}
-              organizerId={organizer.id}
-              bookingId={inquiryId}
-              initialDayId={initialDayId}
-              initialPreparation={initialPreparation}
-              workspaceHref={base}
-            />
-          )
-        ) : section === "setup" ? (
-          <OrganizerSetup organizerId={organizer.id} />
-        ) : section === "details" ? (
-          <OrganizerDetailsPage slug={organizer.slug} onSaved={setName} />
-        ) : section === "billing" ? (
-          <OrganizerBilling
-            organizerSlug={organizer.slug}
-            organizerName={organizer.name}
+        {expired && !inquiryOnly && (
+          <SubscriptionExpiryNotice
+            billingHref={`${base}/billing`}
+            compact={!closed}
           />
-        ) : section === "overview" ? (
-          <OrganizerOverview
-            key={organizer.id}
-            slug={organizer.slug}
-            workspaceHref={base}
-          />
-        ) : section === "supporting-documents" ? (
-          <SupportingDocumentsPage
-            key={organizer.slug}
-            client={documentsClient}
-            organizer
-          />
-        ) : section === "change-requests" ? (
-          <OrganizerChangeRequestsPage
-            organizerId={organizer.id}
-            slug={organizer.slug}
-            workspaceHref={base}
-            requests={requests}
-            setRequests={setRequests}
-            error={requestError}
-            loading={requestLoading}
-          />
-        ) : section === "catalog" ? (
-          <OrganizerCatalogWorkspace
-            organizerSlug={organizer.slug}
-            storefrontPublic={organizer.isPublic === true}
-          />
-        ) : (
-          <OrganizerOperations
-            organizerSlug={organizer.slug}
-            organizerId={organizer.id}
-            section={section}
-            workspaceHref={base}
-            inquiryId={inquiryId}
-            canQuote={!inquiryOnly && !organizer.setupRequired}
-            conversationId={conversationId}
-          />
+        )}
+        {(!showNotice || lateExpiry) && (
+          <div hidden={showNotice}>
+            {!isOverview &&
+              section !== "calendar" &&
+              section !== "change-requests" &&
+              section !== "supporting-documents" &&
+              section !== "preparation" && (
+                <PageHeader
+                  title={sections[section].label}
+                  description={
+                    section === "details"
+                      ? "Manage the business and contact details customers see on your storefront."
+                      : undefined
+                  }
+                />
+              )}
+            {section === "preparation" ? (
+              inquiryId && (
+                <EventPreparationPage
+                  key={inquiryId}
+                  organizerId={organizer.id}
+                  bookingId={inquiryId}
+                  initialDayId={initialDayId}
+                  initialPreparation={initialPreparation}
+                  workspaceHref={base}
+                />
+              )
+            ) : section === "setup" ? (
+              <OrganizerSetup organizerId={organizer.id} />
+            ) : section === "details" ? (
+              <OrganizerDetailsPage slug={organizer.slug} onSaved={setName} />
+            ) : section === "billing" ? (
+              <OrganizerBilling
+                organizerSlug={organizer.slug}
+                organizerName={organizer.name}
+              />
+            ) : section === "overview" ? (
+              <OrganizerOverview
+                key={organizer.id}
+                slug={organizer.slug}
+                workspaceHref={base}
+              />
+            ) : section === "supporting-documents" ? (
+              <SupportingDocumentsPage
+                key={organizer.slug}
+                client={documentsClient}
+                organizer
+              />
+            ) : section === "change-requests" ? (
+              <OrganizerChangeRequestsPage
+                organizerId={organizer.id}
+                slug={organizer.slug}
+                workspaceHref={base}
+                requests={requests}
+                setRequests={setRequests}
+                error={requestError}
+                loading={requestLoading}
+              />
+            ) : section === "catalog" ? (
+              <OrganizerCatalogWorkspace
+                organizerSlug={organizer.slug}
+                storefrontPublic={organizer.isPublic === true}
+              />
+            ) : (
+              <OrganizerOperations
+                organizerSlug={organizer.slug}
+                organizerId={organizer.id}
+                section={section}
+                workspaceHref={base}
+                inquiryId={inquiryId}
+                canQuote={!inquiryOnly && !organizer.setupRequired}
+                conversationId={conversationId}
+              />
+            )}
+          </div>
         )}
       </WorkspaceSessionShell>
     </NotificationProvider>

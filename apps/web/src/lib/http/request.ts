@@ -72,6 +72,11 @@ export async function request<T>(
         | { issues?: { path?: (string | number)[]; message?: string }[] };
     };
 
+    if (result.code === "subscription_expired" && typeof window !== "undefined")
+      window.dispatchEvent(
+        new CustomEvent("clemora:subscription-expired", { detail: { path } }),
+      );
+
     throw new ApiError(
       typeof result.error === "string"
         ? result.error

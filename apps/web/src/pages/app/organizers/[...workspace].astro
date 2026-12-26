@@ -74,7 +74,10 @@ if (inquiryOnly && section === "overview")
 
 if (inquiryOnly && section !== "messages") return workspaceError(403);
 
-const setupRequired = !inquiryOnly && (organizer.setupRequired ?? false);
+const setupRequired =
+  !inquiryOnly &&
+  !organizer.subscriptionExpired &&
+  (organizer.setupRequired ?? false);
 
 if (setupRequired !== (section === "setup") && section !== "messages") {
   const redirect = Astro.redirect(

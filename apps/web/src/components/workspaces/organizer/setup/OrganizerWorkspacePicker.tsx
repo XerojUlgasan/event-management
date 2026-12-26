@@ -132,9 +132,11 @@ export function OrganizerWorkspacePicker({
                     <span className="organizer-picker-row-label">
                       <strong>{business.name}</strong>
                       <span>
-                        {business.isPublic
-                          ? `/o/${business.slug}`
-                          : "Private storefront"}
+                        {business.subscriptionExpired
+                          ? "Storefront unavailable — subscription expired"
+                          : business.isPublic
+                            ? `/o/${business.slug}`
+                            : "Private storefront"}
                       </span>
                     </span>
                     <Badge>
