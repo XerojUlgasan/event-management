@@ -1685,7 +1685,7 @@ a.ui-listing-card-main:hover,
   .ui-listing-card-catalog .ui-listing-card-title {
     display: block;
     margin: 9px 0 10px;
-    font-family: var(--catalog-heading, var(--font-serif));
+    font-family: var(--font-serif);
     font-size: clamp(23px, 2vw, 28px);
   }
   .ui-listing-card-catalog .ui-listing-card-description {

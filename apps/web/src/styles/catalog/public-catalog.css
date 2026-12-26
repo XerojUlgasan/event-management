@@ -452,12 +452,6 @@
     flex-direction: column;
   }
 }
-.catalog-overlay {
-  --catalog-line: var(--border-subtle);
-  --catalog-accent: var(--accent);
-  --catalog-muted: var(--text-muted);
-  --catalog-heading: var(--font-serif);
-}
 .catalog-overlay-main {
   max-width: 1440px;
   margin: 0 auto;
