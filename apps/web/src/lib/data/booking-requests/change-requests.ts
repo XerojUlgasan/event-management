@@ -1,4 +1,3 @@
-import type { ReplacementSelections } from "@event-management/contracts/inquiry-workflow";
 import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
 import type { BookingRequest } from "./requests";
 import { request } from "../../http/request";
@@ -56,16 +55,13 @@ export async function listOrganizerChangeRequests(slug: string) {
 export async function decideDayChange(
   slug: string,
   requestId: string,
-  decision: "approve" | "decline",
-  availabilityConfirmed?: boolean,
-  selections?: ReplacementSelections,
-  declineReason?: string,
+  input:
+    | { decision: "approve"; availabilityConfirmed?: boolean }
+    | { decision: "decline"; declineReason: string },
 ) {
   const result = await request<RequestResult>(
     `${organizerRequests(slug)}/${encodeURIComponent(requestId)}/decision`,
-    decision === "decline"
-      ? { decision, declineReason }
-      : { decision, availabilityConfirmed, selections },
+    input,
   );
 
   return result.request;

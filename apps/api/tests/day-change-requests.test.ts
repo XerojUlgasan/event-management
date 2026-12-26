@@ -268,6 +268,7 @@ async function fixture(
       service_id: service.id,
       added_by: "organizer",
       requested_hours: 3,
+      requested_pax: 12,
       notes: "Service note",
     })
     .execute();
@@ -323,8 +324,8 @@ async function activeSchedule(manager: string) {
 
 async function selections(bookingId: string) {
   const result = await sql`
-    SELECT d.id, v.venue_id, v.notes AS venue_notes, p.package_id, p.added_by AS package_added_by,
-           p.notes AS package_notes, s.service_id, s.requested_hours::int, s.notes AS service_notes
+    SELECT d.id, v.venue_id, v.added_by AS venue_added_by, v.notes AS venue_notes, p.package_id, p.added_by AS package_added_by,
+           p.notes AS package_notes, s.service_id, s.added_by AS service_added_by, s.requested_hours::int, s.requested_pax, s.notes AS service_notes
     FROM event_days d
     JOIN event_days_venue v ON v.event_day_id = d.id
     JOIN event_days_package p ON p.event_day_id = d.id
@@ -518,7 +519,10 @@ test("decline preserves the scheduled day and a new request can be submitted", a
 test("decline accepts the reason boundaries for an authorized organizer", async () => {
   for (const declineReason of ["x", "x".repeat(500)]) {
     const f = await fixture();
-    const pending = await request(await call(f.submit, f.customer, cancel), 201);
+    const pending = await request(
+      await call(f.submit, f.customer, cancel),
+      201,
+    );
     const decision = { decision: "decline", declineReason };
 
     await json(await call(f.decision(pending.id), f.customer, decision), 403);
@@ -540,6 +544,15 @@ test("move rolls back fully, then concurrent approvals create one replacement wi
   assert.deepEqual(await selections(f.booking), beforeSelections);
   assert.deepEqual(await persistedDay(f.day), original);
   await json(await call(f.decision(pending.id), f.manager, approve), 400);
+  await json(
+    await call(f.decision(pending.id), f.manager, {
+      ...confirmMove,
+      selections: { venueId: randomUUID() },
+    }),
+    400,
+  );
+  assert.deepEqual(await list(await call(f.queue, f.manager)), [pending]);
+  assert.deepEqual(await persistedDay(f.day), original);
   await json(
     await call(f.decision(pending.id), f.manager, {
       ...approve,
@@ -638,57 +651,6 @@ test("move rolls back fully, then concurrent approvals create one replacement wi
   );
   assert.deepEqual(await list(await call(mine, f.customer)), [approved]);
   assert.deepEqual(await list(await call(f.queue, f.manager)), [approved]);
-});
-
-test("an agreed venue change preserves the source and carries over package and services", async () => {
-  const f = await fixture();
-  const [original] = await selections(f.booking);
-  const pending = await request(
-    await call(f.submit, f.customer, {
-      kind: "reschedule",
-      proposedDate: "2027-03-14",
-    }),
-    201,
-  );
-  const venue = await db
-    .insertInto("venues")
-    .values({
-      organizer_id: f.id,
-      slug: randomUUID(),
-      name: "New venue",
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await json(
-    await call(f.decision(pending.id), f.manager, {
-      ...confirmMove,
-      selections: { venueId: randomUUID() },
-    }),
-    404,
-  );
-  assert.deepEqual(await selections(f.booking), [original]);
-  const approved = await request(
-    await call(f.decision(pending.id), f.manager, {
-      ...confirmMove,
-      selections: { venueId: venue.id },
-    }),
-    200,
-  );
-  const rows = await selections(f.booking);
-  assert.deepEqual(
-    rows.find((row) => row.id === f.day),
-    original,
-  );
-  assert.deepEqual(
-    rows.find((row) => row.id === approved.replacementDayId),
-    {
-      ...original,
-      id: approved.replacementDayId,
-      venue_id: venue.id,
-      venue_notes: null,
-    },
-  );
 });
 
 test("DST gaps reject approval without consuming the original day or pending request", async () => {

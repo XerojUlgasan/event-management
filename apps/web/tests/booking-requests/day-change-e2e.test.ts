@@ -122,8 +122,6 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
   }
 
   const venue = await createVenue(`Day change venue ${suffix}`);
-  const newVenueName = `Garden hall ${suffix}`;
-  const newVenue = await createVenue(newVenueName);
 
   const created = await read<{ bookingRequest: unknown }>(
     await customer.request.post(api("booking-requests"), {
@@ -307,8 +305,6 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
     eventDays: saved.eventDays,
     quotationId: quotation.id,
     venueId: venue.id,
-    newVenueName,
-    newVenueId: newVenue.id,
   };
 }
 
@@ -429,20 +425,9 @@ test("organizer decisions affect only the requested event day", async ({
 
       if (move) {
         await expect(button).toBeDisabled();
-        await decision.getByText("Venue, package and services").click();
-        await decision.getByRole("button", { name: "Choose venue" }).click();
-        const picker = organizer.getByRole("dialog", {
-          name: "Choose a catalog venue",
-        });
-        await picker.getByRole("searchbox").fill(booking.newVenueName);
-        await picker
-          .getByRole("button", { name: "Search", exact: true })
-          .click();
-        await picker
-          .getByRole("button", { name: "Preview " + booking.newVenueName })
-          .click();
-        await picker.getByRole("button", { name: "Use this venue" }).click();
-        await expect(decision).toContainText(booking.newVenueName);
+        await expect(
+          decision.getByText("Venue, package and services"),
+        ).toHaveCount(0);
         await decision.getByRole("checkbox").check();
       }
 
@@ -469,6 +454,16 @@ test("organizer decisions affect only the requested event day", async ({
       api,
     ).href;
     const headers = { "X-Organizer-Id": booking.organizerId };
+
+    async function readConfirmation(eventDayId: string) {
+      const url = new URL("confirmation", workflowUrl);
+      url.searchParams.set("eventDayId", eventDayId);
+
+      return confirmationStateSchema.parse(
+        await read<unknown>(await organizer.request.get(url.href, { headers })),
+      );
+    }
+
     const workflow = await read<InquiryWorkflow>(
       await organizer.request.get(workflowUrl, { headers }),
     );
@@ -498,6 +493,9 @@ test("organizer decisions affect only the requested event day", async ({
     await expect(reason).toBeVisible();
     await customer.setViewportSize({ width: 390, height: 844 });
     await organizer.setViewportSize({ width: 390, height: 844 });
+    const originalDayId = booking.eventDays[1]!.id;
+    const originalConfirmation = await readConfirmation(originalDayId);
+    expect(originalConfirmation.brief?.quotation.id).toBeDefined();
     const moveId = await send(1, true);
     await decide("Approve", true);
     await expect(days).toHaveCount(2);
@@ -511,9 +509,9 @@ test("organizer decisions affect only the requested event day", async ({
       1,
     );
     await expect(reason).toBeVisible();
-    expect(await reason.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
-      await reason.evaluate((node) => node.clientWidth),
-    );
+    expect(
+      await reason.evaluate((node) => node.scrollWidth),
+    ).toBeLessThanOrEqual(await reason.evaluate((node) => node.clientWidth));
     await expect(itinerary.getByText("Moved", { exact: true })).toHaveCount(0);
     await expect(days.nth(1)).toContainText("Confirmed");
     const afterMove = await read<{ bookingRequest: unknown }>(
@@ -525,11 +523,19 @@ test("organizer decisions affect only the requested event day", async ({
       afterMove.bookingRequest,
     ).eventDays;
     expect(movedDays.find((day) => day.date === "2032-07-11")?.venueId).toBe(
-      booking.newVenueId,
+      booking.venueId,
     );
     expect(movedDays.find((day) => day.date === "2032-07-10")?.venueId).toBe(
       booking.venueId,
     );
+
+    const replacement = movedDays.find((day) => day.date === "2032-07-11")!;
+
+    expect((await readConfirmation(originalDayId)).brief).toEqual({
+      ...originalConfirmation.brief,
+      day: { ...originalConfirmation.brief!.day, status: "moved" },
+    });
+    expect((await readConfirmation(replacement.id)).brief).toBeNull();
     const repeat = await organizer.request.post(
       new URL(
         `organizers/${booking.organizerSlug}/change-requests/${moveId}/decision`,

@@ -21,9 +21,6 @@ import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes"
 
 import { bookingEventDayTime } from "../../../booking-requests/BookingRequestDisplay";
 
-import { ReplacementSelections } from "./ReplacementSelections";
-import type { ReplacementSelections as Selections } from "@event-management/contracts/inquiry-workflow";
-
 function dateLabel(date: string) {
   return new Intl.DateTimeFormat("en", {
     dateStyle: "medium",
@@ -33,7 +30,6 @@ function dateLabel(date: string) {
 
 export function OrganizerChangeRequestsPage({
   slug,
-  organizerId,
   workspaceHref,
   requests,
   setRequests,
@@ -41,7 +37,6 @@ export function OrganizerChangeRequestsPage({
   loading,
 }: {
   slug: string;
-  organizerId: string;
   workspaceHref: string;
   requests: DayChangeRequest[];
   setRequests: Dispatch<SetStateAction<DayChangeRequest[]>>;
@@ -51,7 +46,6 @@ export function OrganizerChangeRequestsPage({
   const [tab, setTab] = useState("pending");
   const [selected, setSelected] = useState<DayChangeRequest | null>(null);
   const [decision, setDecision] = useState<"approve" | "decline" | null>(null);
-  const [selections, setSelections] = useState<Selections>();
   const [confirmed, setConfirmed] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,7 +61,6 @@ export function OrganizerChangeRequestsPage({
 
   function close() {
     if (!busy) {
-      setSelections(undefined);
       setSelected(null);
       setDecision(null);
       setConfirmed(false);
@@ -93,19 +86,19 @@ export function OrganizerChangeRequestsPage({
       const updated = await decideDayChange(
         slug,
         selected.id,
-        decision,
-        decision === "approve" && selected.kind === "reschedule"
-          ? confirmed
-          : undefined,
-        selections,
-        decision === "decline" ? reason.trim() : undefined,
+        decision === "decline"
+          ? { decision, declineReason: reason.trim() }
+          : {
+              decision,
+              availabilityConfirmed:
+                selected.kind === "reschedule" ? confirmed : undefined,
+            },
       );
       setRequests((current) =>
         current.map((request) =>
           request.id === updated.id ? updated : request,
         ),
       );
-      setSelections(undefined);
       setSelected(null);
       setDecision(null);
       setConfirmed(false);
@@ -308,28 +301,16 @@ export function OrganizerChangeRequestsPage({
             .
           </p>
           {decision === "approve" && selected.kind === "reschedule" && (
-            <>
-              <ReplacementSelections
-                organizerId={organizerId}
-                inquiryId={selected.bookingId}
-                dayId={selected.eventDayId}
-                disabled={busy}
-                onChange={(value) => {
-                  setSelections(value);
-                  setConfirmed(false);
-                }}
-              />
-              <label>
-                <Input
-                  variant="plain"
-                  type="checkbox"
-                  checked={confirmed}
-                  onChange={(event) => setConfirmed(event.target.checked)}
-                />{" "}
-                I have verified the proposed date, crew, venue and services are
-                available.
-              </label>
-            </>
+            <label>
+              <Input
+                variant="plain"
+                type="checkbox"
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />{" "}
+              I have verified the proposed date, crew, venue and services are
+              available.
+            </label>
           )}
           {decision === "decline" && (
             <>

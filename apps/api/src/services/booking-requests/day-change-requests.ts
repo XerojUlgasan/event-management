@@ -1,4 +1,3 @@
-import type { ReplacementSelections } from "@event-management/contracts/inquiry-workflow";
 import type {
   BookingEventDay,
   DayChangeRequest,
@@ -25,7 +24,6 @@ type DecideChange =
   | {
       decision: "approve";
       availabilityConfirmed?: boolean;
-      selections?: ReplacementSelections;
     }
   | { decision: "decline"; declineReason: string };
 
@@ -219,16 +217,6 @@ export async function decideDayChangeRequest(
     const request = await query.executeTakeFirstOrThrow();
     const status = input.decision === "approve" ? "approved" : "declined";
 
-    if (
-      input.decision === "approve" &&
-      input.selections &&
-      request.kind !== "reschedule"
-    )
-      return {
-        error: "Selections apply only to an approved move",
-        status: 400 as const,
-      };
-
     if (request.status === status)
       return { request: dayChangeResponse(request) };
 
@@ -280,7 +268,6 @@ export async function decideDayChangeRequest(
         const selections = {
           venueId: original.venueId,
           packageId: original.packageId,
-          ...input.selections,
         };
         const check = { status: "works", note: null } as const;
         action = {
@@ -297,7 +284,7 @@ export async function decideDayChangeRequest(
           checks: {
             date_and_crew: check,
             ...(selections.venueId !== null && { venue_and_setup: check }),
-            ...((selections.services ?? original.services).length > 0 && {
+            ...(original.services.length > 0 && {
               services: check,
             }),
           },
