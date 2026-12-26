@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../../../data/organizer-subscriptions/subscription-expiry.js";
 import { tool } from "ai";
 import { z } from "zod";
 import { finishToolCallData } from "../../../data/ai/finish-tool-call.js";
@@ -65,7 +66,7 @@ export function createListOrganizerVenuesTool(
                 .selectFrom("organizers")
                 .select("id")
                 .where("id", "=", organizer.id)
-                .where("published_at", "is not", null),
+                .where(publiclyVisibleOrganizer("organizers")),
             ),
           )
           .$if(query !== undefined, (qb) =>

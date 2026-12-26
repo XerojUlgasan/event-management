@@ -1,7 +1,7 @@
 import { businessInformationResponseSchema } from "@event-management/contracts/business-information";
 import { createRoute } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { getBusinessInformationService } from "../../services/business-information/get-business-information.js";
+import { getPublicBusinessInformationService } from "../../services/business-information/get-business-information.js";
 import { json } from "./http.js";
 
 export const getBusinessInformationRoute = createRoute({
@@ -19,7 +19,7 @@ export const getBusinessInformationRoute = createRoute({
 export const getBusinessInformationRouteHandler: AppRouteHandler<
   typeof getBusinessInformationRoute
 > = async (c) => {
-  const value = await getBusinessInformationService(c.get("db"));
+  const value = await getPublicBusinessInformationService(c.get("db"));
 
   return c.json(value, 200);
 };

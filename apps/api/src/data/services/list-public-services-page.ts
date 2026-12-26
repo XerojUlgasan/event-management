@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import type { DB } from "../../db/types.js";
@@ -28,7 +29,7 @@ export function listPublicServicesPageData(
           .selectFrom("organizers")
           .select("organizers.id")
           .whereRef("organizers.id", "=", "services.organizer_id")
-          .where("organizers.published_at", "is not", null),
+          .where(publiclyVisibleOrganizer("organizers")),
       ),
     )
     .selectAll()
@@ -36,7 +37,8 @@ export function listPublicServicesPageData(
 
   query = query.where("archived_at", "is", null).where(pricedService());
 
-  if (bookingOrganizerId) query = query.where("organizer_id", "=", bookingOrganizerId);
+  if (bookingOrganizerId)
+    query = query.where("organizer_id", "=", bookingOrganizerId);
 
   if (options.search) query = query.where(catalogTextMatch(options.search));
 

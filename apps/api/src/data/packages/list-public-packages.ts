@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import type { Database } from "../catalog/catalog-types.js";
 
 export function listPublicPackagesData(db: Database, id: string) {
@@ -9,7 +10,7 @@ export function listPublicPackagesData(db: Database, id: string) {
           .selectFrom("organizers")
           .select("organizers.id")
           .whereRef("organizers.id", "=", "packages.organizer_id")
-          .where("organizers.published_at", "is not", null),
+          .where(publiclyVisibleOrganizer("organizers")),
       ),
     )
     .selectAll()

@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import type { Kysely, Transaction } from "kysely";
 import { utcTimestampSql, keysetPredicate } from "../../utils/sql-page.js";
 import type { DB } from "../../db/types.js";
@@ -18,7 +19,7 @@ export const findPublicShowcaseRecordsData = (
           .selectFrom("organizers")
           .select("organizers.id")
           .whereRef("organizers.id", "=", "showcase_records.organizer_id")
-          .where("organizers.published_at", "is not", null),
+          .where(publiclyVisibleOrganizer("organizers")),
       ),
     )
     .selectAll()

@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import { sql } from "kysely";
 import { catalogOwnerContainsMedia } from "./media-reference.js";
 import type { Kysely, Transaction } from "kysely";
@@ -16,7 +17,7 @@ export const findPublicCatalogMediaData = (db: Database, id: string) =>
           .selectFrom("organizers as public_organizer")
           .select("public_organizer.id")
           .whereRef("public_organizer.id", "=", "m.organizer_id")
-          .where("public_organizer.published_at", "is not", null),
+          .where(publiclyVisibleOrganizer("public_organizer")),
       ),
     )
     .where("m.source", "=", "upload")

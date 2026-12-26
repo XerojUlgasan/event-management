@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import {
   businessInformationSchema,
   legacyBusinessInformation,
@@ -28,9 +29,7 @@ export async function listOrganizerDirectoryData(
         .limit(1)
         .as("cover_id"),
     )
-    .$if(onlyPublished, (query) =>
-      query.where("o.published_at", "is not", null),
-    )
+    .$if(onlyPublished, (query) => query.where(publiclyVisibleOrganizer("o")))
     .orderBy("o.name")
     .orderBy("o.id")
     .execute();

@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -10,7 +11,7 @@ export function findPublicPackageBySlugData(db: Kysely<DB>, slug: string) {
           .selectFrom("organizers")
           .select("organizers.id")
           .whereRef("organizers.id", "=", "packages.organizer_id")
-          .where("organizers.published_at", "is not", null),
+          .where(publiclyVisibleOrganizer("organizers")),
       ),
     )
     .selectAll()

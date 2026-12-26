@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../../data/organizer-subscriptions/subscription-expiry.js";
 import {
   organizerDetailsSchema,
   type OrganizerDetailsSave,
@@ -85,9 +86,7 @@ export async function readOrganizerDetails(
       sql<string>`o.xmin::text`.as("revision"),
     ])
     .where("o.slug", "=", slug)
-    .$if(publishedOnly, (query) =>
-      query.where("o.published_at", "is not", null),
-    )
+    .$if(publishedOnly, (query) => query.where(publiclyVisibleOrganizer("o")))
     .executeTakeFirst();
 
   return (

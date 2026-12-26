@@ -3,7 +3,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { finishToolCallData } from "../../../data/ai/finish-tool-call.js";
 import { startToolCallData } from "../../../data/ai/start-tool-call.js";
-import { getBusinessInformationService } from "../../business-information/get-business-information.js";
+import { getPublicBusinessInformationService } from "../../business-information/get-business-information.js";
 import type { AssistantToolContext } from "./assistant-tool-context.js";
 
 function publicProfileFields({
@@ -82,7 +82,7 @@ export function createGetBusinessInformationTool({
         await assertActive();
         abortSignal?.throwIfAborted();
         errorCode = "business_information_unavailable";
-        const profile = await getBusinessInformationService(db);
+        const profile = await getPublicBusinessInformationService(db);
         const information = publicProfileFields(profile.information);
         const fields = Object.keys(information);
         const status = fields.length ? "found" : "not_configured";

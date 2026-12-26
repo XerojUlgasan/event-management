@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import type { Database } from "../catalog/catalog-types.js";
 import {
   publishedPackages,
@@ -20,7 +21,7 @@ export function publicCatalogPackages(db: Database, organizerId?: string) {
         .selectFrom("organizers as public_organizer")
         .select("public_organizer.id")
         .whereRef("public_organizer.id", "=", "packages.organizer_id")
-        .where("public_organizer.published_at", "is not", null),
+        .where(publiclyVisibleOrganizer("public_organizer")),
     ),
   );
 }
@@ -38,7 +39,7 @@ export function publicCatalogServices(db: Database, organizerId?: string) {
           .selectFrom("organizers as public_organizer")
           .select("public_organizer.id")
           .whereRef("public_organizer.id", "=", "services.organizer_id")
-          .where("public_organizer.published_at", "is not", null),
+          .where(publiclyVisibleOrganizer("public_organizer")),
       ),
     );
 }

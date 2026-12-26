@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
@@ -20,7 +21,7 @@ export const findPublicShowcaseMediaData = (db: Database, id: string) =>
           .selectFrom("organizers as public_organizer")
           .select("public_organizer.id")
           .whereRef("public_organizer.id", "=", "m.organizer_id")
-          .where("public_organizer.published_at", "is not", null),
+          .where(publiclyVisibleOrganizer("public_organizer")),
       ),
     )
     .where((eb) =>
