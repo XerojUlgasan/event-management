@@ -61,6 +61,7 @@ export function InquiryDayRail({
   const requested = active.filter((day) => day.status === "requested");
 
   const scheduled = active.filter((day) => day.status === "scheduled").length;
+
   const total = scheduled + requested.length;
 
   const list = (days: BookingEventDay[]) => (

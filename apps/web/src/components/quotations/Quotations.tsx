@@ -146,6 +146,7 @@ function History({
   }
 
   const current = versions.find((q) => q.status === "sent") ?? null;
+
   const latest = current ?? versions[0] ?? null;
   const referenceOffer =
     current ?? (latest?.status === "outdated" ? latest : null);
