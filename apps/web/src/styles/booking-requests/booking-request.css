@@ -436,10 +436,15 @@
   border-radius: var(--radius-control);
 }
 
+.booking-overview-facts .ui-catalog-thumbnail,
 .booking-overview-package .ui-catalog-thumbnail {
   width: 5rem;
   height: 3.75rem;
   border-radius: var(--radius-panel);
+}
+
+.booking-overview-facts .ui-catalog-thumbnail {
+  margin-block-end: 0.5rem;
 }
 
 .booking-overview-services ul {

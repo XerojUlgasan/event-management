@@ -111,6 +111,7 @@ export function BookingOverview({
                 <dd>
                   {day.venueId && (
                     <CatalogPhoto
+                      key={day.venueId}
                       bookingId={item.id}
                       kind="venue"
                       id={day.venueId}
