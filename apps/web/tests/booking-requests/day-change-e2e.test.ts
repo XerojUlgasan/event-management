@@ -476,13 +476,25 @@ test("organizer decisions affect only the requested event day", async ({
     expect(await bypass.text()).toContain("pending request");
     await decide("Decline");
     await expect(pencil(1)).toBeVisible();
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .click();
+    await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
+      1,
+    );
     await customer.setViewportSize({ width: 390, height: 844 });
     await organizer.setViewportSize({ width: 390, height: 844 });
     const moveId = await send(1, true);
     await decide("Approve", true);
     await expect(days).toHaveCount(2);
-    await expect(itinerary.getByText("History", { exact: true })).toHaveCount(
-      0,
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .press("Enter");
+    await expect(itinerary.getByText("Approved", { exact: true })).toHaveCount(
+      1,
+    );
+    await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
+      1,
     );
     await expect(itinerary.getByText("Moved", { exact: true })).toHaveCount(0);
     await expect(days.nth(1)).toContainText("Confirmed");
@@ -515,6 +527,15 @@ test("organizer decisions affect only the requested event day", async ({
     await expect(itinerary.getByText("Cancelled", { exact: true })).toHaveCount(
       0,
     );
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .press("Enter");
+    await expect(itinerary.getByText("Approved", { exact: true })).toHaveCount(
+      2,
+    );
+    await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
+      1,
+    );
     await organizer.getByRole("button", { name: "History" }).click();
     await expect(requests).toHaveCount(3);
     const finalWorkflow = await read<InquiryWorkflow>(
@@ -523,6 +544,19 @@ test("organizer decisions affect only the requested event day", async ({
     expect(
       finalWorkflow.history.slice(0, 2).map((entry) => entry.summary),
     ).toEqual(["Event day cancelled", "Event day moved"]);
+    await send(0);
+    await decide("Approve");
+    await expect(days).toHaveCount(0);
+    await expect(itinerary.getByText("No active event days")).toBeVisible();
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .press("Enter");
+    await expect(itinerary.getByText("Approved", { exact: true })).toHaveCount(
+      3,
+    );
+    await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
+      1,
+    );
   } finally {
     await context.close();
   }
