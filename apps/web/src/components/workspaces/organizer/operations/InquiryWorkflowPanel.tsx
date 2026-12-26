@@ -93,6 +93,7 @@ function WorkflowContent({
   children,
 }: WorkflowProps) {
   const [dayCommand, setDayCommand] = useState<DayCommand>();
+  const planningRef = useRef<HTMLElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<InquiryWorkflow>();
   const [error, setError] = useState("");
@@ -165,6 +166,7 @@ function WorkflowContent({
     dayCommand && "dayId" in dayCommand
       ? state?.days.find(({ id }) => id === dayCommand.dayId)
       : undefined;
+
   const editor =
     dayCommand?.kind === "add" ||
     dayCommand?.kind === "edit" ||
@@ -180,14 +182,17 @@ function WorkflowContent({
           ? "Move day"
           : "Add day";
     setDayCommand(undefined);
+
     if (editor) {
       requestAnimationFrame(() => {
-        const panel = document.querySelector(
-          ".event-drawer-panel:not([hidden]) .planning-layout",
-        );
+        const panel = planningRef.current;
+
+        if (panel?.closest("[hidden]")) return;
+
         const button = Array.from(panel?.querySelectorAll("button") ?? []).find(
           (item) => item.textContent?.trim() === label,
         );
+
         (
           button ??
           panel?.querySelector<HTMLButtonElement>("[aria-pressed=true]")
@@ -240,16 +245,20 @@ function WorkflowContent({
 
       if (dayWrite && dayCommand) {
         closeDayCommand();
+
         if (action.kind === "save_day" && action.eventDayId === null) {
           const added = next.days.find(
             ({ id }) => !state.days.some((day) => day.id === id),
           );
+
           if (added) onSelectDay(added.id);
         }
+
         if (action.kind === "move_day") {
           const replacement = next.days.find(
             ({ id }) => id === action.eventDayId,
           )?.replacementEventDayId;
+
           if (replacement) onSelectDay(replacement);
         }
       }
@@ -368,8 +377,17 @@ function WorkflowContent({
   }
 
   const planningContent = (
-    <section className="inquiry-workflow" aria-label="Event planning">
+    <section
+      ref={planningRef}
+      className="inquiry-workflow"
+      aria-label="Event planning"
+    >
       {feedback()}
+      {state.terminalState && state.terminalState !== "confirmed" && (
+        <p className="planning-muted">
+          Planning is read-only for {state.terminalState} inquiries.
+        </p>
+      )}
       {editor ? (
         <InquiryDayEditor
           organizerId={organizerId}
@@ -401,6 +419,7 @@ function WorkflowContent({
           feedback={feedback("decision")}
           onDayCommand={(command) => {
             if (!canOpenDayCommand(state, command)) return;
+
             setError("");
             setDayCommand(command);
           }}
@@ -435,7 +454,7 @@ function WorkflowContent({
                 {feedback("days")}
                 {dayCommand.kind === "remove" &&
                   errorSection === "days" &&
-                  error && (
+                  error.toLowerCase().includes("quotation history") && (
                     <p>
                       To keep the day in the booking record, close this dialog
                       and choose Decline.

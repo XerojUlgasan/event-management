@@ -197,10 +197,12 @@ test("the bell names each change and opens the page that handles it", async () =
     const marked = [];
     globalThis.fetch = async (input, options) => {
       const url = new URL(input);
+
       if (options.method === "POST") {
         const item = notifications.find(({ id }) =>
           url.pathname.endsWith(`/notifications/${id}/read`),
         );
+
         assert.ok(item);
         marked.push(item.type);
         item.readAt = "2026-12-26T01:00:00.000Z";
@@ -278,6 +280,7 @@ test("the bell names each change and opens the page that handles it", async () =
       assert.equal(opened.length, index + 1, title);
       assert.equal(`${target.pathname}${target.search}`, path, title);
     }
+
     assert.deepEqual(marked, [
       "event_day_declined",
       "booking_confirmed",

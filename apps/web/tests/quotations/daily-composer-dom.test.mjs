@@ -389,3 +389,65 @@ test("show agreed pricing and block send if a requested day is undecided", async
   assert.ok(button("Send quotation").disabled);
   assert.equal(posts("/send").length, 0);
 });
+
+test("scheduled pricing prefill keeps agreed fees and discounts exactly once", async () => {
+  const fee = {
+    ...item,
+    id: "fee",
+    name: "Delivery",
+    type: "fee",
+    serviceId: null,
+    totalHours: null,
+    fixedPriceMinor: 5000,
+  };
+  const discount = {
+    ...fee,
+    id: "discount",
+    name: "Loyalty",
+    type: "discount",
+    fixedPriceMinor: 1000,
+  };
+  const scheduled = preparation("day-1");
+  scheduled.items.push(
+    ...[fee, discount].map((item) => ({
+      item,
+      amountMinor: item.fixedPriceMinor,
+      blockers: [],
+    })),
+  );
+
+  const currentOffer = {
+    id: "booking-quote",
+    terms: null,
+    expiryDays: 7,
+    downPaymentMinor: null,
+    days: [
+      {
+        eventDayId: "day-1",
+        items: scheduled.items.map(({ item, amountMinor }) => ({
+          ...item,
+          amountMinor,
+        })),
+      },
+    ],
+  };
+
+  await render(
+    { preparations: { "day-1": scheduled } },
+    { currentOffer, days: [days[0]] },
+  );
+  assert.equal(
+    container.querySelectorAll('[aria-label="Edit Delivery"]').length,
+    1,
+  );
+  assert.equal(
+    container.querySelectorAll('[aria-label="Edit Loyalty"]').length,
+    1,
+  );
+  await click("Save day pricing");
+  assert.equal(posts("/draft").length, 1);
+  assert.deepEqual(
+    JSON.parse(posts("/draft")[0].body).items.map(({ type }) => type),
+    ["service", "fee", "discount"],
+  );
+});

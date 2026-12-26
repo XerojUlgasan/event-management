@@ -114,6 +114,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
       setup: "Indoor",
       services: [existingService],
     };
+
     const decision = (eventDayId, blockedReason = null) => ({
       eventDayId,
       blockedReason,
@@ -290,11 +291,13 @@ test("inquiry Overview and Planning workflows", async (t) => {
           const existing = state.dayDecisions.find(
             ({ eventDayId }) => eventDayId === action.eventDayId,
           );
+
           existing.confirmedAt = "2026-12-06T02:00:00Z";
           break;
         }
         case "decline_day": {
           const day = state.days.find(({ id }) => id === action.eventDayId);
+
           Object.assign(day, {
             status: "declined",
             declineReason: action.reason,

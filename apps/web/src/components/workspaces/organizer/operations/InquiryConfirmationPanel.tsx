@@ -37,6 +37,7 @@ export default function InquiryConfirmationPanel({
     terminal === "closed";
   const quotation = booked?.quotation ?? data?.currentQuotation;
   const accepted = quotation?.customerResponse === "accepted";
+
   const shortDate = (value: string) =>
     formatEnPh(new Date(value), {
       timeZone: data?.timeZone,

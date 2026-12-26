@@ -608,10 +608,14 @@ test("organizer cancelling the last planned day cancels the booking once", async
     }
     async function cancelDay(date: string, message: string) {
       await planning.getByRole("button", { name: new RegExp(date) }).click();
+      await planning.getByText("Move day", { exact: true }).waitFor();
+      await planning.locator('summary[aria-label="More day actions"]').click();
       await planning
         .getByRole("button", { name: "Cancel day", exact: true })
         .click();
-      const command = planning.locator(".planning-day-action");
+      const command = organizer.getByRole("dialog", {
+        name: `Cancel ${date.replace(", 2032", "")}?`,
+      });
       await expect(command).toContainText(message);
 
       const saving = organizer.waitForResponse(

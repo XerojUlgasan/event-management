@@ -134,6 +134,7 @@ export function InquiryDayActionDialog({
         onSubmit={(event) => {
           event.preventDefault();
           event.stopPropagation();
+
           if (!pending) submit();
         }}
       >

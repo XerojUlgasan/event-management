@@ -70,6 +70,7 @@ export function InquiryDetails({
   }, []);
 
   const inquiryId = bookingRequest.id;
+
   const confirmation = useBookingConfirmation({
     organizerId,
     inquiryId,
@@ -99,6 +100,10 @@ export function InquiryDetails({
   }, [tabId, tabRequest]);
 
   function openTab(value: string) {
+    if (value === "booking" || value === "quotes") {
+      setConfirmationVersion((version) => version + 1);
+    }
+
     setTab(value);
     setVisited((previous) =>
       previous.has(value) ? previous : new Set([...previous, value]),
@@ -112,6 +117,7 @@ export function InquiryDetails({
 
   function openPlanning(dayId?: string) {
     if (dayId) setSelectedDayId(dayId);
+
     openLinkedTab("planning");
   }
 
@@ -146,6 +152,7 @@ export function InquiryDetails({
           title="Event details"
           onClose={() => {
             if (saving || confirmation.pending) return;
+
             if (activeTab === "planning" && dayEditor.current)
               dayEditor.current.requestLeave(onClose);
             else if (activeTab === "quotes") leaveQuotation(onClose);
@@ -176,7 +183,9 @@ export function InquiryDetails({
             active={activeTab}
             onChange={(value) => {
               if (value === activeTab || saving || confirmation.pending) return;
+
               const proceed = () => openTab(value);
+
               if (activeTab === "planning" && dayEditor.current) {
                 dayEditor.current.requestLeave(proceed);
               } else if (activeTab === "quotes") {

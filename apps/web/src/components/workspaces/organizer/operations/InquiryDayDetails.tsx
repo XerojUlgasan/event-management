@@ -42,12 +42,15 @@ export function InquiryDayDetails({
     (scheduled || day.status === "postponed") &&
     state.canManageDays &&
     (!state.terminalState || state.terminalState === "confirmed");
+
   const command = (
     kind: "edit" | "remove" | "move" | "postpone" | "cancel" | "decline",
   ) => onCommand({ kind, dayId: day.id });
+
   const replacement = state.days.find(
     ({ id }) => id === day.replacementEventDayId,
   );
+
   const thumbnail = { organizerId, inquiryId };
 
   return (
@@ -164,7 +167,7 @@ export function InquiryDayDetails({
       <div className="planning-catalog-pair">
         <section>
           <h3>Package</h3>
-          {day.packageId && day.packageName ? (
+          {day.packageName ? (
             <div className="planning-catalog-card">
               <InquiryCatalogThumbnail
                 {...thumbnail}
@@ -186,7 +189,7 @@ export function InquiryDayDetails({
         </section>
         <section>
           <h3>Venue</h3>
-          {day.venueId && day.venueName ? (
+          {day.venueName ? (
             <div className="planning-catalog-card">
               <InquiryCatalogThumbnail
                 {...thumbnail}

@@ -144,7 +144,9 @@ function AdminDaySelection({
 
       attempt.current = null;
       setWorkflow(next);
+
       if (editing) closeEditor();
+
       setDeclining(false);
       onSaved();
     } catch (cause) {
@@ -547,6 +549,7 @@ export function BookingRequestPage({
               value={day.id}
               onChange={(event) => {
                 const next = event.target.value;
+
                 if (dayEditor.current) {
                   event.target.value = day.id;
                   dayEditor.current.requestLeave(() => setEventDayId(next));
@@ -621,6 +624,7 @@ export function BookingRequestPage({
                   timeZone={item.timeZone}
                   onOpenPlanning={(id) => {
                     if (id) setEventDayId(id);
+
                     setPageTab("package");
                   }}
                 />

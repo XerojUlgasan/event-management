@@ -35,6 +35,7 @@ export function InquiryDayRail({
 
     const card = button.getBoundingClientRect();
     const viewport = list.getBoundingClientRect();
+
     if (card.right > viewport.right)
       list.scrollLeft += card.right - viewport.right + 4;
     else if (card.left < viewport.left)
@@ -42,14 +43,19 @@ export function InquiryDayRail({
   }, [selectedId]);
 
   const active = state.days.filter((day) => !isPastPlanningDay(day));
+
   const past = state.days.filter(isPastPlanningDay);
+
   const confirmed = new Set(
     state.dayDecisions
-      .filter((item) => item.confirmedAt)
+      .filter(({ confirmedAt, blockedReason }) => confirmedAt && !blockedReason)
       .map((item) => item.eventDayId),
   );
+
   const requested = active.filter((day) => day.status === "requested");
+
   const scheduled = active.filter((day) => day.status === "scheduled").length;
+
   const canCancel =
     state.canManageDays &&
     (!state.terminalState || state.terminalState === "confirmed") &&
@@ -66,11 +72,22 @@ export function InquiryDayRail({
         const civil = new Date(day.date);
         const requested = day.status === "requested";
 
+        const label = requested
+          ? ready
+            ? "Confirmed"
+            : "Needs decision"
+          : bookingEventDayStatusLabels[day.status];
+        const fullDate = formatEnPh(civil, {
+          timeZone: "UTC",
+          dateStyle: "full",
+        });
+
         return (
           <li key={day.id}>
             <Button
               variant="plain"
               className="planning-day-choice"
+              aria-label={`${fullDate} · ${label}`}
               aria-pressed={selected}
               onClick={() => onSelect(day.id)}
             >
@@ -105,11 +122,7 @@ export function InquiryDayRail({
                         : "neutral"
                   }
                 >
-                  {requested
-                    ? ready
-                      ? "Confirmed"
-                      : "Needs decision"
-                    : bookingEventDayStatusLabels[day.status]}
+                  {label}
                 </Badge>
               </span>
             </Button>

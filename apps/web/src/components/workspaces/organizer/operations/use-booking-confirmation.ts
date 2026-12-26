@@ -41,6 +41,7 @@ export function useBookingConfirmation({
         } else {
           setData(result);
         }
+
         setLoaded(key);
       },
       (cause: unknown) => {

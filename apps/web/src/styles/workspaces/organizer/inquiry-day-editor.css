@@ -94,7 +94,7 @@
   border-radius: 12px;
 }
 
-.planning-editor-services {
+.planning-day-editor .planning-editor-services {
   margin-bottom: 8px;
   border: 1px solid var(--border-default);
   border-radius: 12px;

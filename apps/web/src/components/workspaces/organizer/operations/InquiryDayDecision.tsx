@@ -32,8 +32,8 @@ export function InquiryDayDecision({
 
   if (day.status !== "requested") return null;
 
-  const confirmed = !!decision?.confirmedAt;
   const blocked = decision?.blockedReason;
+  const confirmed = !!decision?.confirmedAt && !blocked;
 
   return (
     <section

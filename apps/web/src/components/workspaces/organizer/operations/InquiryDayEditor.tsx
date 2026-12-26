@@ -36,6 +36,7 @@ import {
   zonedInstant,
 } from "../../../../lib/utils/event-days/event-day-time";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
+
 const durations = [2, 3, 4, 6];
 
 export type DayEditorNavigation = {
@@ -129,6 +130,7 @@ export function InquiryDayEditor({
 
   function requestLeave(proceed: () => void) {
     if (pending) return;
+
     if (dirty) setDiscard({ proceed });
     else proceed();
   }
@@ -296,6 +298,7 @@ export function InquiryDayEditor({
       weekday: "long",
       timeZone: "UTC",
     });
+
   const confirmed =
     day &&
     state.dayDecisions.some(
@@ -476,6 +479,7 @@ export function InquiryDayEditor({
                       disabled={!startsAt}
                       onClick={() => {
                         if (!startsAt) return;
+
                         const next = localInput(
                           new Date(
                             Date.parse(startsAt) + hours * 3_600_000,
@@ -614,6 +618,7 @@ export function InquiryDayEditor({
                         })),
                       ]);
                     }
+
                     remember(added);
                   },
                 }

@@ -385,20 +385,24 @@ function Offer({
           <div className="quotation-day-list">
             {q.days.map((d, index) => {
               const date = new Date(d.eventDate + "T00:00:00Z");
+
               const datePart = (options: Intl.DateTimeFormatOptions) =>
                 date.toLocaleDateString("en-PH", {
                   ...options,
                   timeZone: "UTC",
                 });
+
               const status = days?.find(
                 ({ id }) => id === d.eventDayId,
               )?.status;
+
               const dayLabel =
                 status && status in bookingEventDayStatusLabels
                   ? bookingEventDayStatusLabels[
                       status as keyof typeof bookingEventDayStatusLabels
                     ]
                   : "Quoted";
+
               const time = (value: string) =>
                 formatClockTime(localInput(value, timeZone).slice(11));
 

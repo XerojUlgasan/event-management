@@ -1,3 +1,7 @@
+.modal.message-quote-dialog {
+  width: min(100%, 960px);
+}
+
 .booking-summary-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);

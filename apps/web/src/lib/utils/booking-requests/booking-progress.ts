@@ -1,17 +1,35 @@
 import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
 
+type ProgressWorkflow = {
+  days: readonly Pick<InquiryWorkflow["days"][number], "id" | "status">[];
+  dayDecisions: readonly Pick<
+    InquiryWorkflow["dayDecisions"][number],
+    "eventDayId" | "confirmedAt" | "blockedReason"
+  >[];
+};
+
+type ProgressConfirmation = {
+  confirmed: { quotation: { id: string } } | null;
+  currentQuotation: Pick<
+    NonNullable<ConfirmationState["currentQuotation"]>,
+    "id" | "customerResponse" | "expiresAt" | "withdrawnAt"
+  > | null;
+  blockers: readonly Pick<ConfirmationState["blockers"][number], "kind">[];
+};
+
 export function bookingProgress(
   now: number,
-  workflow?: Pick<InquiryWorkflow, "days" | "dayDecisions">,
-  confirmation?: Pick<ConfirmationState, "confirmed" | "currentQuotation">,
+  workflow?: ProgressWorkflow,
+  confirmation?: ProgressConfirmation,
 ) {
   if (
     workflow?.days.some(
       ({ id, status }) =>
         status === "requested" &&
         !workflow.dayDecisions.some(
-          ({ eventDayId, confirmedAt }) => eventDayId === id && confirmedAt,
+          ({ eventDayId, confirmedAt, blockedReason }) =>
+            eventDayId === id && confirmedAt && !blockedReason,
         ),
     )
   )
@@ -33,11 +51,19 @@ export function bookingProgress(
       ? 2
       : 1;
 
-  return offer.customerResponse === "accepted"
-    ? 4
-    : offer.customerResponse ||
-        offer.withdrawnAt ||
-        (offer.expiresAt && Date.parse(offer.expiresAt) <= now)
-      ? 2
-      : 3;
+  if (
+    offer.withdrawnAt ||
+    confirmation?.blockers.some(({ kind }) => kind === "review")
+  )
+    return 2;
+
+  if (offer.customerResponse === "accepted") return 4;
+
+  if (
+    offer.customerResponse ||
+    (offer.expiresAt && Date.parse(offer.expiresAt) <= now)
+  )
+    return 2;
+
+  return 3;
 }

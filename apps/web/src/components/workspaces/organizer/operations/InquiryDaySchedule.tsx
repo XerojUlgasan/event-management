@@ -9,6 +9,7 @@ export function planningDayTimes(
 ) {
   const display = (value: string | null) => {
     if (!value) return null;
+
     const local = localInput(value, zone);
 
     return {

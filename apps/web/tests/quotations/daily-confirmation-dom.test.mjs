@@ -164,15 +164,19 @@ test("confirmation submits the accepted quotation once for the whole booking", a
       2,
     );
     assert.ok(!host.querySelector("select"));
+
     const submit = [...host.querySelectorAll("button")].find(
       (button) => button.textContent === "Confirm booking",
     );
+
     assert.ok(submit);
     await act(async () => {
       submit.click();
       submit.click();
     });
+
     const posts = requests.filter(({ method }) => method === "POST");
+
     assert.equal(posts.length, 1);
     assert.deepEqual(JSON.parse(posts[0].body), { quotationId: "quote-2" });
     assert.equal(new URL(requests[0].url).search, "");
@@ -199,6 +203,7 @@ test("booking blockers link to the exact planning day or Quotes", async () => {
     ],
   };
   const links = [];
+
   const { host, cleanup } = await render({
     onOpenPlanning: (id) => links.push(id),
     onOpenQuotes: () => links.push("quotes"),

@@ -625,6 +625,9 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       .getByRole("button", { name: "Event details", exact: true })
       .click();
     await page.getByRole("tab", { name: "Quotes", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Prepare quotation", exact: true })
+      .click();
     const editor = page.getByRole("region", {
       name: "Booking quotation editor",
     });
@@ -826,6 +829,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await revisionEditor
       .getByRole("button", { name: "Save day pricing" })
       .click();
+
     const issued = page.waitForResponse(
       (r) =>
         r.request().method() === "POST" &&

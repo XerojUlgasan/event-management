@@ -41,6 +41,7 @@ export function InquiryPlanning({
     state.days.find(({ id }) => id === selectedDayId) ??
     state.days.find((item) => !isPastPlanningDay(item)) ??
     state.days[0];
+
   const visible =
     day && isPastPlanningDay(day)
       ? state.days

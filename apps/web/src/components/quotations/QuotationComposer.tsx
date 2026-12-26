@@ -111,14 +111,18 @@ export function QuotationComposer({
     error?: string;
   }>();
   const [decisionAttempt, setDecisionAttempt] = useState(0);
+
   const hasRequested = days.some(({ status }) => status === "requested");
+
   const decisions = dayDecisions ?? loadedDecisions?.decisions;
   const decisionsReady = !hasRequested || !!decisions;
+
   const undecided = days.filter(
     ({ id, status }) =>
       status === "requested" &&
       !decisions?.some(
-        ({ eventDayId, confirmedAt }) => eventDayId === id && confirmedAt,
+        ({ eventDayId, confirmedAt, blockedReason }) =>
+          eventDayId === id && confirmedAt && !blockedReason,
       ),
   );
 
@@ -204,16 +208,24 @@ export function QuotationComposer({
           (s) => s.eventDayId === day.id,
         );
 
-        const charges =
+        const prepared = preparation.items.map(({ item }) => item);
+
+        const previousItems = previous?.items.map(
+          ({ amountMinor: _, ...item }) => item,
+        );
+
+        const chargeSource =
           preparation.draft?.items ??
-          previous?.items.map(({ amountMinor: _, ...item }) => item) ??
-          [];
+          (preparation.agreedAmountMinor != null
+            ? prepared
+            : (previousItems ?? prepared));
+
+        const isAdjustment = ({ type }: QuotationItemInput) =>
+          type === "fee" || type === "discount";
 
         const items = [
-          ...preparation.items.map(({ item }) => item),
-          ...charges.filter(
-            (item) => item.type === "fee" || item.type === "discount",
-          ),
+          ...prepared.filter((item) => !isAdjustment(item)),
+          ...chargeSource.filter(isAdjustment),
         ].map((item, sortOrder) => ({ ...item, sortOrder }));
 
         return [
@@ -238,9 +250,11 @@ export function QuotationComposer({
           setSelected(
             entries.find(([, v]) => !v.reviewed)?.[0] ?? days[0]?.id ?? "",
           );
+
           const saved = entries.find(
             ([, value]) => value.preparation.draft,
           )?.[1].preparation.draft;
+
           if (saved)
             setSettings((settings) => ({
               ...settings,
@@ -269,7 +283,15 @@ export function QuotationComposer({
 
   const allReviewed =
     days.length > 0 &&
-    days.every((day) => states[day.id]?.reviewed && !states[day.id]?.dirty);
+    days.every(({ id }) => {
+      const state = states[id];
+
+      return (
+        state?.reviewed &&
+        !state.dirty &&
+        state.preparation.blockers.length === 0
+      );
+    });
 
   const grandTotal = days.reduce(
     (sum, day) => sum + total(states[day.id]?.items ?? []),
@@ -723,10 +745,6 @@ export function QuotationComposer({
                 <div className="bq-row">
                   Day {number} subtotal
                   <b>{formatPesosFromMinor(total(state.items))}</b>
-                </div>
-                <div className="bq-row">
-                  <b>Booking total</b>
-                  <strong>{formatPesosFromMinor(grandTotal)}</strong>
                 </div>
               </div>
               <div className="bq-actions">

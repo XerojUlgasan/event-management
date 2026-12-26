@@ -90,6 +90,7 @@ test("day editor preserves that day's selections when changing its date", async 
     const secondId = "71f54b82-038a-4377-a749-c5fae45cb8cd";
     globalThis.fetch = async (url) => {
       const request = new URL(url);
+
       if (request.pathname.endsWith("/catalog")) {
         const kind = request.searchParams.get("kind");
         const item = {
@@ -189,6 +190,7 @@ test("day editor preserves that day's selections when changing its date", async 
         ],
       },
     });
+
     const button = (label) =>
       [...host.querySelectorAll("button")].find((item) =>
         item.textContent.includes(label),

@@ -1264,11 +1264,16 @@ function OrganizerThreadContent({
         />
       )}
       {canQuote && conversation.bookingRequestId && selectedQuotation && (
-        <Dialog title="Quotation" onClose={() => setSelectedQuotation(null)}>
+        <Dialog
+          title="Quotation"
+          className="message-quote-dialog"
+          onClose={() => setSelectedQuotation(null)}
+        >
           <BookingQuotations
             bookingId={conversation.bookingRequestId}
             quotationId={selectedQuotation.quotationId}
-
+            days={inquiry?.bookingRequest.eventDays}
+            timeZone={inquiry?.bookingRequest.timeZone}
             organizerId={organizerId}
             admin
           />
