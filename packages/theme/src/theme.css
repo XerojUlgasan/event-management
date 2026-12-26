@@ -165,7 +165,8 @@
   );
 
   --overlay: var(--neutral-950);
-  --shadow: 0 8px 28px color-mix(in srgb, var(--overlay) 10%, transparent);
+  --transparent: transparent;
+  --shadow: 0 8px 28px color-mix(in srgb, var(--overlay) 10%, var(--transparent));
 
   /* Google Sign-In colors are fixed by Google’s branding. */
   --google-blue: #4285f4;
@@ -191,8 +192,6 @@
 
 /* Legacy aliases: remove after migration. */
 :root {
-  --transparent: transparent;
-
   --brand-charcoal: var(--accent);
   --brand-paper: var(--surface-page);
   --brand-taupe: var(--border-strong);
@@ -282,7 +281,11 @@
   --schedule-border: var(--border-default);
   --schedule-scrollbar: var(--border-strong);
   --schedule-corner: var(--surface-page);
-  --schedule-rail-shadow: color-mix(in srgb, var(--overlay) 33%, transparent);
+  --schedule-rail-shadow: color-mix(
+    in srgb,
+    var(--overlay) 33%,
+    var(--transparent)
+  );
   --schedule-hour: var(--text-muted);
   --schedule-divider: var(--border-subtle);
   --schedule-date: var(--surface-base);
@@ -291,14 +294,22 @@
   --schedule-today-grid: var(--surface-subtle);
   --schedule-next: var(--accent);
   --schedule-focus: var(--focus-ring);
-  --schedule-marker: color-mix(in srgb, var(--text-inverse) 13%, transparent);
-  --schedule-edge-shadow: color-mix(in srgb, var(--overlay) 4%, transparent);
+  --schedule-marker: color-mix(
+    in srgb,
+    var(--text-inverse) 13%,
+    var(--transparent)
+  );
+  --schedule-edge-shadow: color-mix(
+    in srgb,
+    var(--overlay) 4%,
+    var(--transparent)
+  );
   --schedule-blank: var(--text-muted);
-  --schedule-shadow: color-mix(in srgb, var(--overlay) 19%, transparent);
+  --schedule-shadow: color-mix(in srgb, var(--overlay) 19%, var(--transparent));
   --schedule-eyebrow: var(--text-muted);
   --schedule-row: var(--surface-muted);
   --schedule-hover: var(--accent-hover);
-  --schedule-backdrop: color-mix(in srgb, var(--overlay) 36%, transparent);
+  --schedule-backdrop: color-mix(in srgb, var(--overlay) 36%, var(--transparent));
 
   --schedule-sage-fg: var(--category-1-text);
   --schedule-sage-stroke: var(--category-1-border);
