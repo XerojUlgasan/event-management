@@ -480,6 +480,12 @@ function WorkflowContent({
                 }[dayCommand.kind] as
                   "remove_day" | "postpone_day" | "cancel_day";
 
+                const lastActiveDay = !state.days.some(
+                  ({ id, status }) =>
+                    id !== day.id &&
+                    ["requested", "scheduled", "postponed"].includes(status),
+                );
+
                 return (
                   <>
                     <h2>{title}</h2>
@@ -489,8 +495,15 @@ function WorkflowContent({
                         ? "This removes the day and its checks from the plan."
                         : dayCommand.kind === "postpone"
                           ? "This takes the day off the active schedule until a replacement is set."
-                          : "This cancels this day. Other days stay as scheduled. If no other active days remain, the whole booking will be cancelled."}
+                          : lastActiveDay
+                            ? "This is the only active day left."
+                            : "This cancels only this day. The other days stay as scheduled."}
                     </p>
+                    {dayCommand.kind === "cancel" && lastActiveDay && (
+                      <p className="planning-cancel-warning">
+                        The whole booking will be cancelled.
+                      </p>
+                    )}
                     {feedback("days")}
                     <div className="inquiry-workflow-actions">
                       <Button

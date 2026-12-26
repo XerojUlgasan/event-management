@@ -14,6 +14,7 @@ import {
   Avatar,
   Button,
   Dialog,
+  FormField,
   Icon,
   Input,
   Tabs,
@@ -278,6 +279,7 @@ export function OrganizerChangeRequestsPage({
       )}
       {selected && (
         <Dialog
+          className="change-request-dialog"
           title={
             decision
               ? `${decision === "approve" ? "Approve" : "Decline"} request?`
@@ -291,7 +293,11 @@ export function OrganizerChangeRequestsPage({
                   Cancel
                 </Button>
                 <Button
-                  variant={decision === "decline" ? "danger" : "primary"}
+                  variant={
+                    decision === "decline" || selected.kind === "cancel"
+                      ? "danger"
+                      : "primary"
+                  }
                   disabled={
                     busy ||
                     (decision === "decline" &&
@@ -320,37 +326,47 @@ export function OrganizerChangeRequestsPage({
             .
           </p>
           {decision === "approve" && selected.kind === "reschedule" && (
-            <label>
+            <label className="change-request-check">
               <Input
                 variant="plain"
                 type="checkbox"
                 checked={confirmed}
                 onChange={(event) => setConfirmed(event.target.checked)}
-              />{" "}
-              I have verified the proposed date, crew, venue and services are
-              available.
+              />
+              <span>
+                I have verified the proposed date, crew, venue and services are
+                available.
+              </span>
             </label>
           )}
           {decision === "decline" && (
             <>
               <p>The original day will stay booked.</p>
-              <label>
-                Reason for declining
-                <Textarea
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                  maxLength={dayChangeDeclineReasonMaxLength}
-                  required
-                  disabled={busy}
-                />
-              </label>
+              <FormField
+                label="Reason for declining"
+                description={`The customer will see this. ${reason.length}/${dayChangeDeclineReasonMaxLength} characters`}
+              >
+                {(field) => (
+                  <Textarea
+                    {...field}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    maxLength={dayChangeDeclineReasonMaxLength}
+                    required
+                    disabled={busy}
+                  />
+                )}
+              </FormField>
             </>
           )}
           {decision === "approve" && selected.kind === "cancel" && (
-            <p>
-              This will release the booked slot for this day. If no other active
-              days remain, the whole booking will be cancelled.
-            </p>
+            <>
+              <p>This will release the booked slot for this day.</p>
+              <p className="change-request-warning">
+                If this is the last active day, the whole booking will be
+                cancelled.
+              </p>
+            </>
           )}
           {actionError && <p role="alert">{actionError}</p>}
         </Dialog>

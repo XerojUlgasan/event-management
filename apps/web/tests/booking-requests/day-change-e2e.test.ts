@@ -623,15 +623,13 @@ test("organizer cancelling the last planned day cancels the booking once", async
         .click();
       await expect(planning).toBeVisible();
     }
-    async function cancelDay(date: string) {
+    async function cancelDay(date: string, message: string) {
       await planning.getByRole("button", { name: new RegExp(date) }).click();
       await planning
         .getByRole("button", { name: "Cancel day", exact: true })
         .click();
       const command = planning.locator(".planning-day-action");
-      await expect(command).toContainText(
-        "If no other active days remain, the whole booking will be cancelled.",
-      );
+      await expect(command).toContainText(message);
 
       const saving = organizer.waitForResponse(
         (response) =>
@@ -649,13 +647,13 @@ test("organizer cancelling the last planned day cancels the booking once", async
     await customer.goto("/app/events");
     await expect(itinerary.locator(".customer-day")).toHaveCount(2);
     await openPlanning();
-    await cancelDay("July 9, 2032");
+    await cancelDay("July 9, 2032", "The other days stay as scheduled.");
     await customer.reload();
     await expect(itinerary.locator(".customer-day")).toHaveCount(1);
     await expect(itinerary.getByText("Cancelled", { exact: true })).toHaveCount(
       0,
     );
-    await cancelDay("July 10, 2032");
+    await cancelDay("July 10, 2032", "The whole booking will be cancelled.");
     await expect(
       planning.getByText("Planning is read-only for cancelled inquiries."),
     ).toBeVisible();

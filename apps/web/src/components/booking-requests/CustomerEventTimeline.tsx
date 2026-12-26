@@ -385,8 +385,7 @@ export function CustomerEventTimeline({
                           ? "Cancellation"
                           : "Reschedule"}
                         {entry.proposedDate &&
-                          ` · Proposed: ${bookingDate(entry.proposedDate)}`}
-                        {" · "}
+                          ` · Proposed: ${bookingDate(entry.proposedDate)}`}{" "}
                         <Badge
                           tone={
                             entry.status === "approved" ? "success" : "danger"
