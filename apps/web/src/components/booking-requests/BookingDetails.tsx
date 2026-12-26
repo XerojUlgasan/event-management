@@ -213,7 +213,7 @@ export function BookingDetails({
           role="tabpanel"
           tabIndex={0}
           aria-labelledby={section.id}
-          className="event-drawer-panel"
+          className={`event-drawer-panel${pageTab === "quotation" ? " booking-details-quotation-panel" : ""}`}
         >
           {pageTab === "overview" && (
             <>

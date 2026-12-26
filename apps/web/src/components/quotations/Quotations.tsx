@@ -328,7 +328,9 @@ function Offer({
 
     if (q.customerResponse === "changes_requested") return "Changes requested";
 
-    return ready ? "Awaiting customer" : "Unavailable";
+    if (ready) return admin ? "Awaiting customer" : "Awaiting your reply";
+
+    return "Unavailable";
   })();
 
   const tone: BadgeTone =
@@ -336,7 +338,9 @@ function Offer({
       ? "success"
       : state === "Declined"
         ? "danger"
-        : state === "Awaiting customer" || state === "Changes requested"
+        : state === "Awaiting customer" ||
+            state === "Awaiting your reply" ||
+            state === "Changes requested"
           ? "warning"
           : "neutral";
 

@@ -80,7 +80,7 @@
   display: grid;
   align-content: start;
   justify-items: start;
-  gap: 8px;
+  gap: 10px;
 }
 
 .planning-editor-selection h3 {
@@ -98,6 +98,10 @@
   min-height: 78px;
   border-style: dashed;
   border-radius: 12px;
+}
+
+.planning-day-editor .planning-editor-fields > section > h3 {
+  margin-block-end: 10px;
 }
 
 .planning-day-editor .planning-editor-services {

@@ -628,6 +628,7 @@ test("closed booking preserves sent offer and selectable superseded history", as
     readOnly: true,
   });
   assert.match(container.textContent, /Version 2/);
+  assert.match(container.textContent, /Awaiting customer/);
   const select = container.querySelector('[aria-label="Quotation version"]');
   await act(async () => {
     select.value = old.id;
@@ -646,6 +647,7 @@ test("customer exact-version view uses the requested booking offer without admin
     quotationId: "quote-1",
   });
   assert.match(container.textContent, /Flowers/);
+  assert.match(container.textContent, /Awaiting your reply/);
   assert.ok(!button("Revise quotation"));
   assert.ok(!button("Send quotation"));
   assert.equal(

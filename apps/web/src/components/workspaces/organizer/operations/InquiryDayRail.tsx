@@ -24,17 +24,27 @@ export function InquiryDayRail({
   onCommand: (command: DayCommand) => void;
 }) {
   const rail = useRef<HTMLElement>(null);
-  const previous = useRef(selectedId);
 
   useLayoutEffect(() => {
-    if (previous.current === selectedId) return;
+    const element = rail.current;
 
-    previous.current = selectedId;
-    const selected = rail.current?.querySelector<HTMLElement>(
-      '.planning-day-choice[aria-pressed="true"]',
-    );
+    if (!element) return;
 
-    if (selected) revealDay(selected);
+    function revealSelection() {
+      const selected = element?.querySelector<HTMLElement>(
+        '.planning-day-choice[aria-pressed="true"]',
+      );
+
+      if (selected) revealDay(selected);
+    }
+
+    revealSelection();
+
+    // The dialog and inactive tabs can have zero width when this runs.
+    const observer = new window.ResizeObserver(revealSelection);
+    observer.observe(element);
+
+    return () => observer.disconnect();
   }, [selectedId]);
 
   const active = state.days.filter((day) => !isPastPlanningDay(day));
@@ -187,5 +197,8 @@ function revealDay(button: HTMLElement) {
   )
     return;
 
-  list.scrollLeft += card.left - viewport.left - gutter;
+  list.scrollTo({
+    left: list.scrollLeft + card.left - viewport.left - gutter,
+    behavior: "instant",
+  });
 }
