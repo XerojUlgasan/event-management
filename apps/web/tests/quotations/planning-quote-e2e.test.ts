@@ -647,16 +647,19 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     ).toBeDisabled();
     await editor.getByRole("button", { name: "Open Planning" }).first().click();
     const planning = page.getByRole("tabpanel", { name: "Planning" });
+
     for (let index = 0; index < 2; index++) {
       await planning
         .getByRole("button", { name: /Needs decision$/ })
         .first()
         .click();
+
       const decision = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
           new URL(response.url()).pathname.endsWith("/workflow"),
       );
+
       await planning
         .getByRole("button", { name: "Confirm day", exact: true })
         .click();
@@ -665,6 +668,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         planning.getByRole("button", { name: /· Confirmed$/ }),
       ).toHaveCount(index + 1);
     }
+
     await page.getByRole("tab", { name: "Quotes", exact: true }).click();
     const prepareButton = page.getByRole("button", {
       name: "Prepare quotation",
@@ -1186,10 +1190,13 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
   test.setTimeout(120_000);
   page.setDefaultTimeout(15_000);
   const organizer = await login(page, fixtures.organizerAdminEmails.amac);
+
   const membership = organizer.profile.organizerMemberships.find(
     ({ slug }) => slug === "styled-by-amac",
   );
+
   if (!baseURL || !membership) throw new Error("AMAC room is required");
+
   expect(membership.role).toBe("admin");
 
   const context = await browser.newContext({ baseURL });
@@ -1201,6 +1208,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     expect(buyer.profile.role).toBe("customer");
     const suffix = randomUUID().slice(0, 8);
     const { dj } = seedQuoteCatalog(baseURL, membership.id, suffix);
+
     const day = (date: string) => ({
       date,
       startsAt: `${date}T02:00:00Z`,
@@ -1208,6 +1216,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       guestCount: 30,
       services: [{ serviceId: dj.id, requestedHours: 4 }],
     });
+
     const firstDate = manilaDay(3);
     const secondDate = manilaDay(7);
     const booking = bookingRequestSchema.parse(
@@ -1231,16 +1240,20 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     );
     const firstId = booking.eventDays[0]!.id;
     const inquiry = `organizer-operations/inquiries/${booking.id}`;
+
     const api = (path: string) =>
       new URL(`${inquiry}/${path}`, organizer.api).href;
+
     const headers = { "X-Organizer-Id": membership.id };
     const organizerPage = `/app/organizers/${membership.id}/messages?inquiry=${booking.id}`;
     const details = page.getByRole("dialog", { name: "Event details" });
     const editor = page.getByRole("region", {
       name: "Booking quotation editor",
     });
+
     const tabs = (name: string) =>
       details.getByRole("tab", { name, exact: true });
+
     const conversations = await read<{ conversations: { id: string }[] }>(
       await customer.request.get(
         new URL(
@@ -1250,6 +1263,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       ),
     );
     const conversationId = conversations.conversations[0]!.id;
+
     const workflow = () =>
       page.request
         .get(api("workflow"), { headers })
@@ -1257,6 +1271,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
 
     async function saveDay(eventDayId: string, date: string) {
       const current = await workflow();
+
       return read<InquiryWorkflow>(
         await page.request.post(api("workflow"), {
           headers,
@@ -1297,8 +1312,10 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
           response.request().method() === "POST" &&
           new URL(response.url()).pathname.endsWith("/quotations/send"),
       );
+
       await editor.getByRole("button", { name: "Send quotation" }).click();
       const response = await sending;
+
       return bookingQuotationSchema.parse(
         (await read<{ quotation: unknown }>(response)).quotation,
       );
@@ -1322,11 +1339,13 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
 
     async function confirmBooking() {
       await tabs("Booking").click();
+
       const confirming = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
           new URL(response.url()).pathname.endsWith("/confirmation"),
       );
+
       await details.getByRole("button", { name: "Confirm booking" }).click();
       expect((await confirming).ok()).toBe(true);
     }
@@ -1385,16 +1404,20 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     await picker
       .getByRole("button", { name: "Add services", exact: true })
       .click();
+
     const adding = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
         new URL(response.url()).pathname.endsWith("/workflow"),
     );
+
     await planning
       .getByRole("button", { name: "Add day", exact: true })
       .click();
     const mixed = await read<InquiryWorkflow>(await adding);
+
     const secondId = mixed.days.find(({ date }) => date === secondDate)!.id;
+
     expect(mixed.days.map(({ status }) => status)).toEqual([
       "scheduled",
       "requested",
@@ -1450,10 +1473,13 @@ test("declining requested days keeps the reason and closes the booking only afte
 }) => {
   test.setTimeout(90_000);
   const organizer = await login(page, fixtures.organizerAdminEmails.amac);
+
   const membership = organizer.profile.organizerMemberships.find(
     ({ slug }) => slug === "styled-by-amac",
   );
+
   if (!baseURL || !membership) throw new Error("AMAC room is required");
+
   const viewport = { width: 390, height: 844 };
   await page.setViewportSize(viewport);
   const context = await browser.newContext({ baseURL, viewport });
@@ -1466,6 +1492,7 @@ test("declining requested days keeps the reason and closes the booking only afte
     const suffix = randomUUID().slice(0, 8);
     const { dj } = seedQuoteCatalog(baseURL, membership.id, suffix);
     const bookingUrl = new URL("booking-requests", buyer.api);
+
     const booking = bookingRequestSchema.parse(
       (
         await read<{ bookingRequest: unknown }>(
@@ -1488,6 +1515,7 @@ test("declining requested days keeps the reason and closes the booking only afte
         )
       ).bookingRequest,
     );
+
     await page.goto(
       `/app/organizers/${membership.id}/messages?inquiry=${booking.id}`,
     );
@@ -1527,15 +1555,18 @@ test("declining requested days keeps the reason and closes the booking only afte
       const field = dialog.getByLabel("Reason", { exact: true });
       await expect(field).toHaveAttribute("maxlength", "500");
       await field.fill(reason);
+
       if (last)
         await expect(
           dialog.getByText(/whole booking will be declined/),
         ).toBeVisible();
+
       const saving = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
           new URL(response.url()).pathname.endsWith("/workflow"),
       );
+
       await button.click();
       expect((await saving).ok()).toBe(true);
       await expect(dialog).toHaveCount(0);
@@ -1563,6 +1594,7 @@ test("declining requested days keeps the reason and closes the booking only afte
         }),
       }),
     );
+
     const readBooking = async () =>
       bookingRequestSchema.parse(
         (
@@ -1571,6 +1603,7 @@ test("declining requested days keeps the reason and closes the booking only afte
           )
         ).bookingRequest,
       );
+
     expect((await readBooking()).eventDays[0]?.declineReason).toBe(reason);
     await details.getByRole("tab", { name: "Quotes", exact: true }).click();
     await details.getByRole("button", { name: "Prepare quotation" }).click();
