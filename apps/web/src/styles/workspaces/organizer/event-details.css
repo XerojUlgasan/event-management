@@ -47,7 +47,7 @@
 }
 
 .event-drawer-day .ui-control:enabled {
-  border-color: var(--border-emphasis);
+  border-color: var(--border-strong);
 }
 
 .organizer-event-details .event-drawer-tabs > button[aria-selected="true"] {
