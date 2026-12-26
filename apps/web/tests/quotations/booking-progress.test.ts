@@ -38,6 +38,14 @@ test("booking progress follows day decisions, the active quote, and final confir
   assert.equal(bookingProgress(now, decided, state("changes_requested")), 2);
   assert.equal(bookingProgress(now, decided, state("accepted")), 4);
   assert.equal(bookingProgress(now, scheduled, state("accepted", true)), 5);
+  assert.equal(
+    bookingProgress(now, undefined, undefined, "declined"),
+    "Booking declined",
+  );
+  assert.equal(
+    bookingProgress(now, scheduled, state("accepted", true), "cancelled"),
+    "Booking cancelled",
+  );
   const withdrawn = {
     ...state("accepted"),
     currentQuotation: {

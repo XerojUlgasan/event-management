@@ -1,5 +1,6 @@
 import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
+import type { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 
 type ProgressWorkflow = {
   days: readonly Pick<InquiryWorkflow["days"][number], "id" | "status">[];
@@ -22,7 +23,11 @@ export function bookingProgress(
   now: number,
   workflow?: ProgressWorkflow,
   confirmation?: ProgressConfirmation,
+  terminal?: ReturnType<typeof inquiryTerminalState>,
 ) {
+  if (terminal === "declined") return "Booking declined";
+  if (terminal === "cancelled") return "Booking cancelled";
+
   if (
     workflow?.days.some(
       ({ id, status }) =>

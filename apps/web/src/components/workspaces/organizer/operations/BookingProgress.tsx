@@ -7,7 +7,10 @@ const steps = [
   "Confirm booking",
 ];
 
-export function BookingProgress({ step }: { step: number }) {
+export function BookingProgress({ step }: { step: number | string }) {
+  if (typeof step === "string")
+    return <p className="booking-progress">{step}</p>;
+
   return (
     <div className="booking-progress">
       <ol aria-label="Booking progress">

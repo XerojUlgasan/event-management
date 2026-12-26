@@ -171,9 +171,17 @@ export function InquiryDetails({
           </p>
           <BookingProgress
             step={
-              activeTab === "quotes" && composing
+              activeTab === "quotes" &&
+              composing &&
+              terminal !== "declined" &&
+              terminal !== "cancelled"
                 ? 2
-                : bookingProgress(Date.now(), workflow, confirmation.data)
+                : bookingProgress(
+                    Date.now(),
+                    workflow,
+                    confirmation.data,
+                    terminal,
+                  )
             }
           />
           <Tabs

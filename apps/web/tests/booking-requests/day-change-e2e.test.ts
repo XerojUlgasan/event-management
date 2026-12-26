@@ -653,11 +653,17 @@ test("organizer cancelling the last planned day cancels the booking once", async
     ).toBeVisible();
 
     const details = organizer.getByRole("dialog", { name: "Event details" });
+    await expect(details.locator(".booking-progress")).toHaveText(
+      "Booking cancelled",
+    );
+    await expect(
+      details.getByRole("list", { name: "Booking progress" }),
+    ).toHaveCount(0);
     await details.getByRole("tab", { name: "Quotes", exact: true }).click();
     const quotation = details.getByRole("region", {
       name: "Booking quotation",
     });
-    await expect(quotation.getByRole("status")).toHaveText("Accepted");
+    await expect(quotation.getByRole("status")).toHaveText("Outdated");
     await expect(
       quotation.getByText(/confirms the booking separately/),
     ).toHaveCount(0);
