@@ -275,7 +275,9 @@ export function EventChecks({
   function renderDay(day: PlannedDay) {
     const date = displayDate(day.date);
     const requested = day.status === "requested";
-    const canChange = canManageConfirmed && day.status === "scheduled";
+    const canChange =
+      canManageConfirmed &&
+      (day.status === "scheduled" || day.status === "postponed");
 
     const checks = applicableInquiryDayChecks(day).map((group) =>
       planningCheck(state, { dayId: day.id, group }),

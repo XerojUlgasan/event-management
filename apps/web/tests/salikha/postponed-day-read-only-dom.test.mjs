@@ -9,7 +9,7 @@ import { createServer } from "vite";
 
 const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 
-test("postponed event days are read-only and expired organizer quotes stay visible", async (t) => {
+test("postponed event days only offer move or cancel and outdated organizer quotes stay visible", async (t) => {
   const browser = new Window({ url: "http://localhost/app" });
   const cache = await mkdtemp(join(tmpdir(), "salikha-postponed-day-"));
 
@@ -133,7 +133,7 @@ test("postponed event days are read-only and expired organizer quotes stay visib
           selectedDayId: state.days[0].id,
           onSelectDay: () => assert.fail("Postponed day selection changed"),
           pending: false,
-          onDayCommand: () => assert.fail("Postponed day exposed a command"),
+          onDayCommand: () => {},
           onSave: async () => assert.fail("Postponed day exposed a save"),
         }),
       ),
@@ -142,8 +142,10 @@ test("postponed event days are read-only and expired organizer quotes stay visib
     assert.match(container.textContent, /Postponed/);
     assert.doesNotMatch(
       container.textContent,
-      /\b(Edit day details|Remove day|Move day|Postpone day|Cancel day)\b/,
+      /\b(Edit day details|Remove day|Postpone day)\b/,
     );
+    assert.match(container.textContent, /Move day/);
+    assert.match(container.textContent, /Cancel day/);
     assert.ok(
       [
         ...container.querySelectorAll('input[type="time"], input[type="date"]'),
@@ -156,25 +158,24 @@ test("postponed event days are read-only and expired organizer quotes stay visib
     );
 
     await t.test(
-      "organizer quote history displays expiry status and reason",
+      "organizer quote history shows outdated status and when the dates changed",
       async () => {
         const { OrganizerOperations } = await server.ssrLoadModule(
           "/src/components/workspaces/organizer/operations/OrganizerOperations.tsx",
         );
-        const expired = {
-          id: "expired-version",
+        const outdated = {
+          id: "outdated-version",
           inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
           eventDayId: "c3fa0d6a-3d28-453d-adcc-c9863b225489",
           eventDate: "2099-03-01",
           eventType: "Wedding",
           contactName: "Customer Example",
           version: 4,
-          status: "expired",
+          status: "outdated",
           amountMinor: 150000,
           currency: "PHP",
           sentAt: "2026-12-04T04:00:00.000Z",
           expiredAt: "2026-12-23T05:00:00.000Z",
-          expirationReason: "event_day_postponed",
         };
 
         globalThis.fetch = async (url, options) => {
@@ -183,10 +184,10 @@ test("postponed event days are read-only and expired organizer quotes stay visib
           const { pathname } = new URL(url);
 
           if (pathname === "/v1/organizer-operations/quotations")
-            return Response.json({ quotations: [expired], nextCursor: null });
+            return Response.json({ quotations: [outdated], nextCursor: null });
 
-          if (pathname === `/v1/organizer-operations/quotations/${expired.id}`)
-            return Response.json({ ...expired, days: [] });
+          if (pathname === `/v1/organizer-operations/quotations/${outdated.id}`)
+            return Response.json({ ...outdated, days: [] });
 
           assert.fail(`Unexpected request ${pathname}`);
         };
@@ -201,24 +202,18 @@ test("postponed event days are read-only and expired organizer quotes stay visib
             }),
           ),
         );
-        assert.match(container.textContent, /Version 4.*Expired/);
-        assert.match(
-          container.textContent,
-          /This quotation expired because an event day was postponed\./,
-        );
+        assert.match(container.textContent, /Version 4.*Outdated/);
+        assert.match(container.textContent, /Event dates changed/);
 
         const openQuote = container.querySelector(
           'button[aria-label^="View version 4"]',
         );
-        assert.ok(openQuote, "Expired history should remain openable");
+        assert.ok(openQuote, "Outdated history should remain openable");
         await act(async () => openQuote.click());
 
         const drawer = container.querySelector("dialog");
-        assert.match(drawer.textContent, /Quotation version 4.*Expired/);
-        assert.match(
-          drawer.textContent,
-          /This quotation expired because an event day was postponed\./,
-        );
+        assert.match(drawer.textContent, /Quotation version 4.*Outdated/);
+        assert.match(drawer.textContent, /Event dates changed/);
       },
     );
   } finally {

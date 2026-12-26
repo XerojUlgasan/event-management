@@ -567,6 +567,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     amountMinor: 150000,
     currency: "PHP",
     sentAt: replacementSent.toISOString(),
+    expiredAt: null,
   };
   assert.deepEqual(list.quotations, [
     summary,

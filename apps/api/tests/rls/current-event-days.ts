@@ -810,7 +810,7 @@ async function testBookingQuotationMigration(
         WHERE table_schema='public' AND table_name='booking_quotations' ORDER BY column_name`)
       ).rows;
       const expected =
-        "id:uuid booking_request_id:uuid version:int4 status:quotation_status currency:currency_code terms:text? previous_quotation_id:uuid? down_payment_minor:int8? expiry_days:int4? customer_response:text? response_message:text? responded_at:timestamptz? responded_by:uuid? withdrawn_at:timestamptz? created_by:uuid sent_at:timestamptz? superseded_at:timestamptz? created_at:timestamptz updated_at:timestamptz";
+        "id:uuid booking_request_id:uuid version:int4 status:quotation_status currency:currency_code terms:text? previous_quotation_id:uuid? down_payment_minor:int8? expiry_days:int4? customer_response:text? response_message:text? responded_at:timestamptz? responded_by:uuid? withdrawn_at:timestamptz? created_by:uuid sent_at:timestamptz? superseded_at:timestamptz? expired_at:timestamptz? created_at:timestamptz updated_at:timestamptz";
       assert.deepEqual(
         columns
           .map(

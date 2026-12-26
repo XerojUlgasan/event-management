@@ -671,8 +671,8 @@ export async function applyInquiryDayAction(
       };
     }
     case "move_day": {
-      if (previous?.status !== "scheduled")
-        return dayError("Only scheduled days can be moved", 409);
+      if (previous?.status !== "scheduled" && previous?.status !== "postponed")
+        return dayError("Only scheduled or postponed days can be moved", 409);
 
       const result = await savePlan(
         trx,
@@ -738,7 +738,10 @@ export async function applyInquiryDayAction(
     case "cancel_day": {
       const status = action.kind === "postpone_day" ? "postponed" : "cancelled";
 
-      if (previous?.status !== "scheduled")
+      if (
+        previous?.status !== "scheduled" &&
+        !(status === "cancelled" && previous?.status === "postponed")
+      )
         return dayError("This event day cannot be changed", 409);
 
       await endEventDayData(trx, previous!.id, status, null);
