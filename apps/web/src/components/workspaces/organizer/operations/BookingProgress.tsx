@@ -7,9 +7,17 @@ const steps = [
   "Confirm booking",
 ];
 
-export function BookingProgress({ step }: { step: number | string }) {
-  if (typeof step === "string")
-    return <p className="booking-progress">{step}</p>;
+export function BookingProgress({
+  progress,
+  composing = false,
+}: {
+  progress: number | string;
+  composing?: boolean;
+}) {
+  if (typeof progress === "string")
+    return <p className="booking-progress">{progress}</p>;
+
+  const step = composing ? 2 : progress;
 
   return (
     <div className="booking-progress">

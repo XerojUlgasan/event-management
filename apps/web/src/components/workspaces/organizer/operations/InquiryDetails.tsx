@@ -170,19 +170,13 @@ export function InquiryDetails({
               .join(" · ") || "Customer name unavailable"}
           </p>
           <BookingProgress
-            step={
-              activeTab === "quotes" &&
-              composing &&
-              terminal !== "declined" &&
-              terminal !== "cancelled"
-                ? 2
-                : bookingProgress(
-                    Date.now(),
-                    workflow,
-                    confirmation.data,
-                    terminal,
-                  )
-            }
+            progress={bookingProgress(
+              Date.now(),
+              workflow,
+              confirmation.data,
+              terminal,
+            )}
+            composing={activeTab === "quotes" && composing}
           />
           <Tabs
             role="tablist"

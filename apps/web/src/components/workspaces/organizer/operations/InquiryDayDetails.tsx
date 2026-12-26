@@ -7,6 +7,7 @@ import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalo
 import { InquiryDayDecision } from "./InquiryDayDecision";
 import { InquiryDaySchedule } from "./InquiryDaySchedule";
 import type { DayCommand } from "./InquiryPlanning";
+import { canPlanDays } from "./planning-access";
 
 export function InquiryDayDetails({
   day,
@@ -31,21 +32,20 @@ export function InquiryDayDetails({
   pending: boolean;
   confirming: boolean;
   feedback: ReactNode;
-  onCommand: (command: DayCommand) => void;
+  onCommand: (command: DayCommand, trigger: HTMLElement) => void;
   onConfirm: () => void;
   onSelectDay: (id: string) => void;
 }) {
   const requested = day.status === "requested";
   const scheduled = day.status === "scheduled";
-  const editable = requested && state.canManageDays && !state.terminalState;
+  const editable = requested && canPlanDays(state);
   const movable =
-    (scheduled || day.status === "postponed") &&
-    state.canManageDays &&
-    (!state.terminalState || state.terminalState === "confirmed");
+    (scheduled || day.status === "postponed") && canPlanDays(state);
 
   const command = (
     kind: "edit" | "remove" | "move" | "postpone" | "cancel" | "decline",
-  ) => onCommand({ kind, dayId: day.id });
+    trigger: HTMLElement,
+  ) => onCommand({ kind, dayId: day.id }, trigger);
 
   const replacement = state.days.find(
     ({ id }) => id === day.replacementEventDayId,
@@ -54,7 +54,11 @@ export function InquiryDayDetails({
   const thumbnail = { organizerId, inquiryId };
 
   return (
-    <section className="planning-day-details" aria-label="Selected event day">
+    <section
+      className="planning-day-details"
+      aria-label="Selected event day"
+      data-planning-day={day.id}
+    >
       <header
         className={`planning-detail-header${editable ? " planning-detail-header-editable" : ""}`}
       >
@@ -78,9 +82,10 @@ export function InquiryDayDetails({
               variant="secondary"
               icon="edit"
               className="planning-detail-edit"
+              data-planning-action="edit"
               aria-label="Edit"
               disabled={pending}
-              onClick={() => command("edit")}
+              onClick={(event) => command("edit", event.currentTarget)}
             >
               <span>Edit</span>
             </Button>
@@ -91,7 +96,7 @@ export function InquiryDayDetails({
               aria-label="Delete day"
               title="Delete day"
               disabled={pending}
-              onClick={() => command("remove")}
+              onClick={(event) => command("remove", event.currentTarget)}
             />
           </div>
         )}
@@ -100,8 +105,9 @@ export function InquiryDayDetails({
             <Button
               variant="secondary"
               icon="calendar"
+              data-planning-action="move"
               disabled={pending}
-              onClick={() => command("move")}
+              onClick={(event) => command("move", event.currentTarget)}
             >
               Move day
             </Button>
@@ -127,7 +133,9 @@ export function InquiryDayDetails({
                   <Button
                     variant="plain"
                     disabled={pending}
-                    onClick={() => command("postpone")}
+                    onClick={(event) =>
+                      command("postpone", event.currentTarget)
+                    }
                   >
                     Postpone day
                   </Button>
@@ -135,7 +143,7 @@ export function InquiryDayDetails({
                 <Button
                   variant="plain"
                   disabled={pending}
-                  onClick={() => command("cancel")}
+                  onClick={(event) => command("cancel", event.currentTarget)}
                 >
                   Cancel day
                 </Button>
@@ -164,11 +172,11 @@ export function InquiryDayDetails({
         confirming={confirming}
         canDecide={editable}
         feedback={feedback}
-        onEdit={() =>
-          onCommand({ kind: "edit", dayId: day.id, fromDecision: true })
+        onEdit={(trigger) =>
+          onCommand({ kind: "edit", dayId: day.id }, trigger)
         }
         onConfirm={onConfirm}
-        onDecline={() => command("decline")}
+        onDecline={(trigger) => command("decline", trigger)}
       />
       <InquiryDaySchedule day={day} zone={state.bookingTimeZone} />
       <div className="planning-catalog-pair">

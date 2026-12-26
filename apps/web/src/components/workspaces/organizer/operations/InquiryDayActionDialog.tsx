@@ -5,9 +5,12 @@ import {
   dayChangeDeclineReasonSchema,
 } from "@event-management/contracts/booking-requests";
 import { MAX_BOOKING_REASON_LENGTH } from "@event-management/contracts/limits/booking-requests";
-import type { InquiryWorkflowAction } from "@event-management/contracts/inquiry-workflow";
+import {
+  inquiryWorkflowActionSchema,
+  type InquiryWorkflowAction,
+} from "@event-management/contracts/inquiry-workflow";
 import { Button, Dialog, FormField, Textarea } from "@event-management/ui";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 
 export function InquiryDayActionDialog({
@@ -31,6 +34,8 @@ export function InquiryDayActionDialog({
 }) {
   const id = useId();
   const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
+  const reasonField = useRef<HTMLTextAreaElement>(null);
   const date =
     day &&
     formatEnPh(new Date(day.date), {
@@ -74,10 +79,32 @@ export function InquiryDayActionDialog({
     ],
   }[kind];
 
+  function invalidReason(message: string) {
+    setReasonError(message);
+    reasonField.current?.focus();
+  }
+
   function submit() {
+    if (needsReason && !reason.trim()) {
+      invalidReason("Enter a reason.");
+
+      return;
+    }
+
+    if (needsReason && reason.trim().length > max) {
+      invalidReason(`Use ${max} characters or fewer.`);
+
+      return;
+    }
+
     if (cancelBooking) {
-      if (reason.trim())
-        onSave({ kind: "cancel_booking", reason: reason.trim() });
+      const parsed = inquiryWorkflowActionSchema.safeParse({
+        kind: "cancel_booking",
+        reason,
+      });
+
+      if (parsed.success) onSave(parsed.data);
+      else invalidReason(parsed.error.issues[0].message);
 
       return;
     }
@@ -93,6 +120,7 @@ export function InquiryDayActionDialog({
           eventDayId: day.id,
           reason: parsed.data,
         });
+      else invalidReason(parsed.error.issues[0].message);
 
       return;
     }
@@ -122,7 +150,6 @@ export function InquiryDayActionDialog({
             type="submit"
             form={id}
             variant={kind === "postpone" ? "primary" : "danger"}
-            disabled={needsReason && !reason.trim()}
             pending={pending}
           >
             {copy[2]}
@@ -133,6 +160,7 @@ export function InquiryDayActionDialog({
       <form
         id={id}
         className="planning-day-dialog"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -146,16 +174,24 @@ export function InquiryDayActionDialog({
           </p>
         )}
         {needsReason && (
-          <FormField label="Reason" description={`${reason.length}/${max}`}>
+          <FormField
+            label="Reason"
+            description={`${reason.length}/${max}`}
+            error={reasonError && <span role="alert">{reasonError}</span>}
+          >
             {(field) => (
               <Textarea
                 {...field}
+                ref={reasonField}
                 required
                 rows={4}
                 maxLength={max}
                 disabled={pending}
                 value={reason}
-                onChange={(event) => setReason(event.target.value)}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  setReasonError("");
+                }}
               />
             )}
           </FormField>

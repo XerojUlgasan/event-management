@@ -26,7 +26,11 @@ export function bookingProgress(
   terminal?: ReturnType<typeof inquiryTerminalState>,
 ) {
   if (terminal === "declined") return "Booking declined";
+
   if (terminal === "cancelled") return "Booking cancelled";
+
+  if (workflow?.days.some(({ status }) => status === "postponed"))
+    return "Reschedule the postponed day";
 
   if (
     workflow?.days.some(
@@ -44,7 +48,8 @@ export function bookingProgress(
 
   if (
     confirmation?.confirmed &&
-    workflow?.days.every(({ status }) => status !== "requested") &&
+    workflow?.days.some(({ status }) => status === "scheduled") &&
+    workflow.days.every(({ status }) => status !== "requested") &&
     (!offer || offer.id === confirmation.confirmed.quotation.id)
   )
     return 5;

@@ -316,6 +316,13 @@ test("inquiry Overview and Planning workflows", async (t) => {
           state.days = action.eventDayId
             ? state.days.map((day) => (day.id === updated.id ? updated : day))
             : [...state.days, updated];
+          state.dayDecisions = [
+            ...state.dayDecisions.filter(
+              ({ eventDayId }) => eventDayId !== updated.id,
+            ),
+            decision(updated.id, null),
+          ];
+          state.terminalState = null;
           break;
         }
         case "set_date_options":
@@ -485,8 +492,20 @@ test("inquiry Overview and Planning workflows", async (t) => {
         );
       });
 
+    const changeReason = (field, value) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(
+          browser.HTMLTextAreaElement.prototype,
+          "value",
+        ).set.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+
+    const afterFocus = () =>
+      act(async () => new Promise((resolve) => requestAnimationFrame(resolve)));
+
     const assertFollowUpFocus = async (label) => {
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      await afterFocus();
       assert.ok(
         document.activeElement === button(label, overview()),
         `Focus should be on ${label}`,
@@ -727,16 +746,20 @@ test("inquiry Overview and Planning workflows", async (t) => {
         assert.match(modal.textContent, /The customer will be notified/);
         assert.match(modal.textContent, /last open day/);
         assert.match(modal.textContent, /0\/500/);
-        assert.ok(button("Decline day", modal).disabled);
         const reason = find("textarea", modal);
         assert.equal(reason.maxLength, 500);
-        await act(async () => {
-          Object.getOwnPropertyDescriptor(
-            browser.HTMLTextAreaElement.prototype,
-            "value",
-          ).set.call(reason, "Crew unavailable");
-          reason.dispatchEvent(new Event("input", { bubbles: true }));
-        });
+        await submit(find("form", modal));
+        assert.equal(reason.getAttribute("aria-invalid"), "true");
+        assert.match(modal.textContent, /Enter a reason/);
+        assert.ok(document.activeElement === reason);
+        assert.equal(requests.length, 0);
+
+        await changeReason(reason, "a".repeat(501));
+        await submit(find("form", modal));
+        assert.equal(reason.getAttribute("aria-invalid"), "true");
+        assert.match(modal.textContent, /Use 500 characters or fewer/);
+        assert.equal(requests.length, 0);
+        await changeReason(reason, "Crew unavailable");
         await submit(find("form", modal));
         assert.deepEqual(requests.at(-1).action, {
           kind: "decline_day",
@@ -746,6 +769,11 @@ test("inquiry Overview and Planning workflows", async (t) => {
         assert.match(
           planning().textContent,
           /You declined this dayCrew unavailable/,
+        );
+        await afterFocus();
+        assert.ok(
+          document.activeElement ===
+            find('.planning-day-choice[aria-pressed="true"]', planning()),
         );
       },
     );
@@ -757,6 +785,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
       assert.match(modal.textContent, /You can't undo this/);
       assert.equal(requests.length, 0);
       await click("Keep day", modal);
+      await afterFocus();
+      assert.ok(document.activeElement === button("Delete day", planning()));
       assert.equal(requests.length, 0);
       await click("Delete day", planning());
       await submit(find("form", dialog("Delete March 1?")));
@@ -764,7 +794,94 @@ test("inquiry Overview and Planning workflows", async (t) => {
         kind: "remove_day",
         eventDayId: dayId,
       });
+      await afterFocus();
+      assert.ok(
+        document.activeElement ===
+          find('.planning-day-choice[aria-pressed="true"]', planning()),
+      );
     });
+
+    await t.test(
+      "a confirmed booking can add and act on a requested day",
+      async () => {
+        await reset({
+          days: [{ ...plannedDay, status: "scheduled" }],
+          dayDecisions: [],
+          terminalState: "confirmed",
+        });
+        await click("Add day", planning());
+        const form = find(".planning-day-editor");
+        await click("In a week", form);
+        await submit(form);
+        assert.equal(requests.at(-1).action.kind, "save_day");
+        assert.equal(requests.at(-1).action.eventDayId, null);
+
+        await click("Edit", planning());
+        await submit(find(".planning-day-editor"));
+        assert.equal(requests.at(-1).action.eventDayId, addedDayId);
+
+        await click("Confirm day", planning());
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "confirm_day",
+          eventDayId: addedDayId,
+        });
+
+        await click("Decline", planning());
+        await click("Keep day", find("dialog[open]"));
+        assert.ok(button("Delete day", planning()));
+        await click("Delete day", planning());
+        await submit(find("form", find("dialog[open]")));
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "remove_day",
+          eventDayId: addedDayId,
+        });
+
+        await click("Add day", planning());
+        await click("In a week", find(".planning-day-editor"));
+        await submit(find(".planning-day-editor"));
+        await click("Decline", planning());
+        const decline = find("dialog[open]");
+        await changeReason(find("textarea", decline), "Crew unavailable");
+        await submit(find("form", decline));
+        assert.deepEqual(requests.at(-1).action, {
+          kind: "decline_day",
+          eventDayId: addedDayId,
+          reason: "Crew unavailable",
+        });
+      },
+    );
+
+    await t.test(
+      "a day menu regains focus on Escape and after postponing",
+      async () => {
+        await reset({
+          days: [{ ...plannedDay, status: "scheduled" }],
+          dayDecisions: [],
+          terminalState: "confirmed",
+        });
+        const more = find(".customer-day-menu summary", planning());
+        const details = more.closest("details");
+        details.open = true;
+        await click("Postpone day", planning());
+        await act(async () => {
+          dialog("Postpone March 1?").dispatchEvent(
+            new Event("cancel", { bubbles: true, cancelable: true }),
+          );
+        });
+        await afterFocus();
+        assert.ok(document.activeElement === more);
+        assert.equal(requests.length, 0);
+        assert.equal(details.open, false);
+
+        details.open = true;
+        await click("Postpone day", planning());
+        await submit(find("form", dialog("Postpone March 1?")));
+        await afterFocus();
+        assert.ok(document.activeElement === more);
+        assert.equal(details.open, false);
+        assert.equal(requests.at(-1).action.kind, "postpone_day");
+      },
+    );
 
     await t.test(
       "inquiry-only access can read planning without changing a day",

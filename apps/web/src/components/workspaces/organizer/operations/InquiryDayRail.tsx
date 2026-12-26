@@ -5,6 +5,7 @@ import { Badge, Button } from "@event-management/ui";
 import { bookingEventDayStatusLabels } from "../../../booking-requests/BookingRequestDisplay";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { planningDayTimes } from "./InquiryDaySchedule";
+import { canPlanDays } from "./planning-access";
 import type { DayCommand } from "./InquiryPlanning";
 
 export const isPastPlanningDay = ({ status }: BookingEventDay) =>
@@ -21,7 +22,7 @@ export function InquiryDayRail({
   selectedId?: string;
   pending: boolean;
   onSelect: (id: string) => void;
-  onCommand: (command: DayCommand) => void;
+  onCommand: (command: DayCommand, trigger: HTMLElement) => void;
 }) {
   const rail = useRef<HTMLElement>(null);
 
@@ -148,14 +149,15 @@ export function InquiryDayRail({
   return (
     <aside ref={rail} className="planning-day-rail" aria-label="Event days">
       <div className="planning-day-rail-header">
-        <h2>Event days</h2>
-        {state.canManageDays && !state.terminalState && (
+        <h2 tabIndex={-1}>Event days</h2>
+        {canPlanDays(state) && (
           <Button
             size="small"
             variant="secondary"
             icon="plus"
             disabled={pending}
-            onClick={() => onCommand({ kind: "add" })}
+            data-planning-action="add"
+            onClick={(event) => onCommand({ kind: "add" }, event.currentTarget)}
           >
             Add day
           </Button>

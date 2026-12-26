@@ -20,9 +20,9 @@ export function InquiryDayDecision({
   confirming: boolean;
   canDecide: boolean;
   feedback: ReactNode;
-  onEdit: () => void;
+  onEdit: (trigger: HTMLButtonElement) => void;
   onConfirm: () => void;
-  onDecline: () => void;
+  onDecline: (trigger: HTMLButtonElement) => void;
 }) {
   if (day.status === "declined")
     return (
@@ -61,11 +61,20 @@ export function InquiryDayDecision({
             className={`planning-decision-actions${blocked ? " planning-decision-actions-blocked" : ""}`}
           >
             {blocked && (
-              <Button icon="edit" disabled={pending} onClick={onEdit}>
+              <Button
+                icon="edit"
+                data-planning-action="edit-decision"
+                disabled={pending}
+                onClick={(event) => onEdit(event.currentTarget)}
+              >
                 Edit day
               </Button>
             )}
-            <Button variant="secondary" disabled={pending} onClick={onDecline}>
+            <Button
+              variant="secondary"
+              disabled={pending}
+              onClick={(event) => onDecline(event.currentTarget)}
+            >
               Decline
             </Button>
             {!confirmed && (
