@@ -529,6 +529,21 @@ test("inquiry Overview and Planning workflows", async (t) => {
         );
       });
 
+    const assertFollowUpFocus = async (label) => {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      assert.ok(
+        document.activeElement === button(label, overview()),
+        `Focus should be on ${label}`,
+      );
+    };
+
+    const openFollowUp = async (label) => {
+      button(label, overview()).focus();
+      await click(label, overview());
+
+      return dialog(label);
+    };
+
     const waitForAutoSave = () =>
       act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
@@ -536,8 +551,11 @@ test("inquiry Overview and Planning workflows", async (t) => {
       "follow-up offers timezone-aware quick dates and completion",
       async () => {
         await reset();
-        await click("Edit follow-up", overview());
-        const modal = dialog("Edit follow-up");
+        assert.equal(
+          button("Edit follow-up", overview()).textContent.trim(),
+          "",
+        );
+        const modal = await openFollowUp("Edit follow-up");
         const { action, dueOn } = find("form", modal).elements;
         assert.equal(action.value, "Call venue");
         assert.equal(dueOn.value, "2099-02-01");
@@ -575,12 +593,36 @@ test("inquiry Overview and Planning workflows", async (t) => {
         });
         assert.match(overview().textContent, /Send quote/);
         assert.equal(find(`time[datetime="${due}"]`, overview()).dateTime, due);
-        await click("Edit follow-up", overview());
-        await click("Complete follow-up", dialog("Edit follow-up"));
+        await assertFollowUpFocus("Edit follow-up");
+        await click("Complete follow-up", await openFollowUp("Edit follow-up"));
         assert.deepEqual(requests.at(-1).action, {
           kind: "complete_follow_up",
         });
         assert.match(overview().textContent, /No follow-up scheduled/);
+        await assertFollowUpFocus("Set follow-up");
+      },
+    );
+
+    await t.test(
+      "setting or cancelling a follow-up returns focus to its current trigger",
+      async () => {
+        await reset({ followUp: null });
+        assert.match(overview().textContent, /No follow-up scheduled\./);
+
+        await click("Cancel", await openFollowUp("Set follow-up"));
+        assert.ok(!container.querySelector("dialog"));
+        assert.equal(requests.length, 0);
+        await assertFollowUpFocus("Set follow-up");
+
+        const modal = await openFollowUp("Set follow-up");
+        find("form", modal).elements.action.value = "Send quote";
+        await click("Save follow-up", modal);
+        assert.equal(requests.at(-1).action.kind, "set_follow_up");
+        await assertFollowUpFocus("Edit follow-up");
+
+        await click("Cancel", await openFollowUp("Edit follow-up"));
+        assert.equal(requests.length, 1);
+        await assertFollowUpFocus("Edit follow-up");
       },
     );
 
@@ -624,6 +666,23 @@ test("inquiry Overview and Planning workflows", async (t) => {
         });
         assert.ok(!container.querySelector("dialog"));
         assert.match(planning().textContent, /Planning is read-only/);
+        assert.equal(document.activeElement.textContent, "Follow-up");
+      },
+    );
+
+    await t.test(
+      "an inquiry that closes elsewhere closes the follow-up editor",
+      async () => {
+        await reset();
+        await openFollowUp("Edit follow-up");
+        state.terminalState = "declined";
+        await render({ refreshVersion: 1 });
+        await act(
+          async () => new Promise((resolve) => setTimeout(resolve, 50)),
+        );
+        assert.ok(!container.querySelector("dialog"));
+        assert.equal(document.activeElement.textContent, "Follow-up");
+        assert.equal(requests.length, 0);
       },
     );
 
@@ -1101,8 +1160,29 @@ test("inquiry Overview and Planning workflows", async (t) => {
       "cancelled, declined and closed inquiries retain read-only details",
       async () => {
         for (const terminalState of ["cancelled", "declined", "closed"]) {
-          await reset({ terminalState, closedAt: bookingRevision });
+          await reset({
+            terminalState,
+            closedAt: bookingRevision,
+            consultations: [
+              {
+                id: "9b2f4a52-6f0e-4c55-9f0a-2f6f7b1f2a10",
+                kind: "call",
+                date: "2099-02-02",
+                time: "10:00",
+                timeZone: "Asia/Manila",
+                location: "Phone",
+                status: "scheduled",
+                decisions: null,
+              },
+            ],
+          });
           assert.match(planning().textContent, /Planning is read-only/);
+          assert.match(overview().textContent, /Call venue/);
+          assert.ok(
+            !overview().querySelector(
+              '[aria-label^="Edit "], [aria-label="Set follow-up"]',
+            ),
+          );
           assert.match(overview().textContent, /Follow-up/);
           assert.match(
             overview().textContent,
@@ -1110,7 +1190,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
           );
           assert.doesNotMatch(
             overview().textContent,
-            /Edit agreed details|Edit follow-up|Close inquiry|Add consultation/,
+            /Edit agreed details|Set follow-up|Edit follow-up|Close inquiry|Add consultation/,
           );
           assert.equal(clock("start").readOnly, true);
           assert.equal(checkbox("services").closest("fieldset").disabled, true);

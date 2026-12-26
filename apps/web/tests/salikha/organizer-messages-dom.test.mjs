@@ -21,6 +21,8 @@ let requestedDates = [];
 
 let catalogPreview;
 
+let workflowOutcome;
+
 let requestFields = {};
 
 const inquiryId = "synthetic-inquiry";
@@ -316,6 +318,11 @@ before(async () => {
     const hasVenuePreference =
       requestFields.inquiryDetails?.venueMode !== "need_venue";
 
+    if (path === `/inquiries/${inquiryId}/workflow` && workflowOutcome)
+      return workflowOutcome === "loading"
+        ? new Promise(() => {})
+        : Response.json({ error: "Workflow offline" }, { status: 503 });
+
     if (path === `/inquiries/${inquiryId}/workflow`)
       return Response.json({
         revision: 3,
@@ -458,6 +465,7 @@ function reset() {
   agreedDetails = {};
   requestedDates = [];
   catalogPreview = undefined;
+  workflowOutcome = undefined;
   requestFields = {};
   requests = [];
   unread = 2;
@@ -547,8 +555,10 @@ async function changeFilter(filter) {
   const trigger = container.querySelector(
     '[aria-label="Filter conversations"]',
   );
+
   if (trigger.getAttribute("aria-expanded") !== "true")
     await act(async () => trigger.click());
+
   const panel = document.getElementById(trigger.getAttribute("aria-controls"));
   const button = panel.querySelector(`button[value="${filter}"]`);
   assert.ok(button, `Missing filter option ${filter}`);
@@ -694,6 +704,49 @@ function eventDay(date, fields = {}) {
   };
 }
 
+const flat = (node) => node.textContent.replace(/\s+/g, " ").trim();
+
+function summaryLines() {
+  const summary = container.querySelector(
+    ".event-overview-grid .event-overview-summary",
+  );
+
+  return [
+    flat(summary.querySelector("strong")),
+    flat(summary.querySelector("span")),
+  ];
+}
+
+function overviewDays() {
+  return [...container.querySelectorAll("li.inquiry-overview-group")];
+}
+
+function dayFacts(day) {
+  return Object.fromEntries(
+    [...day.querySelectorAll("dl.event-overview-facts dt")].map((term) => [
+      flat(term),
+      term.nextElementSibling,
+    ]),
+  );
+}
+
+const serviceNames = (day) =>
+  [...dayFacts(day).Services.querySelectorAll("li")].map(flat);
+
+const mutedValues = (day) =>
+  [...day.querySelectorAll(".event-overview-missing")]
+    .map(flat)
+    .filter((value) => !value.startsWith("Guests"));
+
+const headings = () =>
+  [...container.querySelectorAll(".event-overview-grid h2")].map(flat);
+
+async function openOverview(eventDays) {
+  requestFields = { eventDays };
+  await mount(inquiryId, "inquiries");
+  await click("button", "Event details");
+}
+
 test("Event details shows day details and request information with accessible tabs", async () => {
   reset();
   requestedDates = ["2099-03-01"];
@@ -732,9 +785,46 @@ test("Event details shows day details and request information with accessible ta
   );
   assert.equal(overview.hidden, false);
   assert.equal(overview.getAttribute("aria-labelledby"), overviewTab.id);
+  assert.deepEqual(summaryLines(), ["Mar 1, 2099", "1 day · 30 guests"]);
+  const [day] = overviewDays();
+  assert.match(flat(day.querySelector("h3 time")), /Sun/);
+  assert.equal(flat(day.querySelector("h3 .sr-only")), ", Mar 1, 2099");
+  assert.equal(
+    day.querySelector("h3 time").getAttribute("datetime"),
+    "2099-03-01",
+  );
+  assert.ok(day.querySelector('[aria-hidden="true"]'));
+  assert.equal(flat(day.querySelector(".event-overview-guests")), "30 guests");
+  assert.equal(flat(dayFacts(day).Venue), "Garden Hall");
+  assert.equal(flat(dayFacts(day).Package), "Garden package");
+  assert.deepEqual(serviceNames(day), ["Interpreter"]);
+  assert.doesNotMatch(day.textContent, /missing/);
+
+  assert.ok(headings().includes("Event days"));
+  assert.ok(headings().includes("Customer note"));
+  const grid = overview.querySelector(".event-overview-grid");
+  const nodes = [...grid.querySelectorAll("*")];
+
+  const positions = [
+    grid.querySelector(".event-overview-summary"),
+    grid.querySelector('aside.event-overview-actions[aria-label="Next steps"]'),
+    day,
+    nodes.find(
+      (node) =>
+        node.tagName === "SUMMARY" && node.textContent === "Private history",
+    ),
+  ].map((node) => nodes.indexOf(node));
+
+  assert.ok(positions.every((position) => position >= 0));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((first, second) => first - second),
+  );
+  const actions = grid.querySelector(".event-overview-actions");
+  assert.match(actions.textContent, /No follow-up scheduled\./);
   assert.match(
-    overview.textContent,
-    /Event days.*Mar 1, 2099.*Guests30.*VenueGarden Hall.*PackageGarden package.*ServicesInterpreter/,
+    actions.querySelector(".inquiry-consultations").textContent,
+    /Add consultation/,
   );
   const original = overview.querySelector(".event-overview-record");
   assert.equal(original.open, false);
@@ -880,12 +970,12 @@ test("Overview keeps per-day details separate from the submitted budget", async 
   assert.equal(days.length, 2);
   assert.match(
     days[0].textContent,
-    /Jun 12, 2027.*Guests50.*Garden package.*Photo booth/,
+    /Jun 12, 2027.*50 guests.*Garden package.*Photo booth/,
   );
   assert.doesNotMatch(days[0].textContent, /Second hall|Strings/);
   assert.match(
     days[1].textContent,
-    /Jun 13, 2027.*Guests20.*Second hall.*Strings/,
+    /Jun 13, 2027.*20 guests.*Second hall.*Strings/,
   );
   assert.doesNotMatch(days[1].textContent, /Garden package|Photo booth/);
   assert.match(
@@ -893,6 +983,93 @@ test("Overview keeps per-day details separate from the submitted budget", async 
     /Stated budget₱120,000/,
   );
   assert.match(overview.textContent, /Keep the centerpieces low/);
+});
+
+test("Overview summarises active days and lists each day's gaps", async () => {
+  reset();
+  await openOverview([
+    eventDay("2027-01-08", {
+      guestCount: 22,
+      venueName: "Garden Hall",
+      packageName: "Garden package",
+      services: [{ name: "Interpreter" }, { name: "Strings" }],
+    }),
+    eventDay("2027-01-09", { guestCount: 27 }),
+    eventDay("2027-01-10", { guestCount: 99, status: "cancelled" }),
+  ]);
+  assert.deepEqual(summaryLines(), [
+    "Jan 8 – 9, 2027",
+    "2 days · 22 to 27 guests",
+  ]);
+  const days = overviewDays();
+  assert.equal(days.length, 3);
+  assert.deepEqual(serviceNames(days[0]), ["Interpreter", "Strings"]);
+  assert.doesNotMatch(days[0].textContent, /missing/);
+  assert.match(days[1].textContent, /3 missing/);
+  assert.deepEqual(mutedValues(days[1]), [
+    "Not selected",
+    "Not selected",
+    "None selected",
+  ]);
+  assert.match(days[2].textContent, /Cancelled/);
+  assert.match(days[2].textContent, /Jan 10, 2027/);
+  assert.doesNotMatch(days[2].textContent, /\d missing/);
+});
+
+test("Overview counts absent values, keeps zero guests and reports no active dates", async () => {
+  reset();
+  await openOverview([eventDay("2027-01-08")]);
+  assert.deepEqual(summaryLines(), ["Jan 8, 2027", "1 day"]);
+  let [day] = overviewDays();
+  assert.match(day.textContent, /4 missing/);
+  assert.equal(
+    flat(day.querySelector(".event-overview-guests")),
+    "Guests not provided",
+  );
+
+  await openOverview([eventDay("2027-01-08", { guestCount: 0 })]);
+  assert.deepEqual(summaryLines(), ["Jan 8, 2027", "1 day · 0 guests"]);
+  [day] = overviewDays();
+  assert.equal(flat(day.querySelector(".event-overview-guests")), "0 guests");
+  assert.match(day.textContent, /3 missing/);
+
+  await openOverview([eventDay("2027-01-08", { status: "cancelled" })]);
+  assert.equal(
+    flat(container.querySelector(".event-overview-summary")),
+    "No active dates",
+  );
+  assert.equal(overviewDays().length, 1);
+});
+
+test("Overview keeps the summary and record while the workflow loads or fails", async () => {
+  for (const outcome of ["loading", "failed"]) {
+    reset();
+    workflowOutcome = outcome;
+    await openOverview([eventDay("2099-03-01", { guestCount: 30 })]);
+    assert.deepEqual(summaryLines(), ["Mar 1, 2099", "1 day · 30 guests"]);
+    assert.equal(overviewDays().length, 1);
+    const grid = container.querySelector(".event-overview-grid");
+    assert.ok(grid.querySelector("details.event-overview-record"));
+    assert.doesNotMatch(grid.textContent, /Set follow-up|Add consultation/);
+  }
+});
+
+test("Request information stays open when the workflow finishes loading", async () => {
+  reset();
+  workflowOutcome = "failed";
+  await openOverview([eventDay("2099-03-01", { guestCount: 30 })]);
+  const record = container.querySelector("details.event-overview-record");
+  record.open = true;
+  workflowOutcome = undefined;
+  await click(".event-overview-grid button", "Reload workflow");
+  assert.match(
+    container.querySelector(".event-overview-grid").textContent,
+    /Private history/,
+  );
+  assert.ok(
+    container.querySelector("details.event-overview-record") === record,
+  );
+  assert.ok(record.open);
 });
 
 test("Overview shows empty day fields and hides edits for closed inquiries", async () => {
@@ -907,15 +1084,23 @@ test("Overview shows empty day fields and hides edits for closed inquiries", asy
   const overview = container.querySelector(".event-overview-grid");
   assert.match(
     overview.textContent,
-    /GuestsNot provided.*VenueNot selected.*PackageNot selected.*ServicesNone selected/,
+    /Guests not provided.*VenueNot selected.*PackageNot selected.*ServicesNone selected/,
   );
+  assert.ok(overview.querySelector(".event-overview-summary"));
+  assert.match(
+    overview.querySelector(".event-overview-record").textContent,
+    /Request information/,
+  );
+  assert.match(overview.textContent, /Private history/);
+  assert.ok(!headings().includes("Customer note"));
+  assert.ok(!overview.querySelector('[aria-label="Edit follow-up"]'));
   assert.doesNotMatch(
     overview.querySelector(".event-overview-record").textContent,
     /Stated budget/,
   );
   assert.doesNotMatch(
     overview.textContent,
-    /Set follow-up|Add consultation|Close inquiry/,
+    /Set follow-up|Edit follow-up|Add consultation|Close inquiry/,
   );
 });
 
@@ -929,6 +1114,7 @@ test("inquiry filters expose counts and open one conversation inside Messages", 
   await act(async () => trigger.click());
   let filters = document.getElementById(trigger.getAttribute("aria-controls"));
   assert.ok(filters, "Filter trigger opens the options menu");
+
   for (const [value, label, count] of [
     ["all_open", "All open", "2"],
     ["new", "New", "1"],
@@ -942,6 +1128,7 @@ test("inquiry filters expose counts and open one conversation inside Messages", 
     assert.match(option.textContent, new RegExp(label, "i"));
     assert.match(option.textContent, new RegExp(count));
   }
+
   assert.equal(
     filters.querySelector('[aria-pressed="true"]').value,
     "all_open",
