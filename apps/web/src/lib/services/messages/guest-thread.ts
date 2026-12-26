@@ -9,7 +9,8 @@ import type { ChatMessage } from "../../data/messages/conversations";
 
 export async function openStorefrontGuestChat(
   organizerSlug: string,
-  organizerId: string,
+  organizerId: string | undefined,
+  resumeOnly = false,
 ) {
   const key = `clemora.guest.storefront:${organizerSlug}`;
   let savedId: string | null = null;
@@ -21,10 +22,10 @@ export async function openStorefrontGuestChat(
   }
 
   const matchesStorefront = ({ conversation }: GuestThread) =>
-    conversation.organizerId === organizerId &&
+    (!organizerId || conversation.organizerId === organizerId) &&
     conversation.organizerSlug === organizerSlug;
 
-  if (savedId) {
+  if (savedId && !resumeOnly) {
     try {
       const saved = await getGuestChat(savedId);
 
@@ -37,7 +38,7 @@ export async function openStorefrontGuestChat(
   }
 
   // Serialize first bootstraps so tabs can reuse the server-issued guest cookie.
-  const bootstrap = () => startGuestChat(organizerSlug);
+  const bootstrap = () => startGuestChat(organizerSlug, resumeOnly);
 
   const thread = navigator.locks
     ? await navigator.locks.request("clemora-guest-bootstrap", bootstrap)

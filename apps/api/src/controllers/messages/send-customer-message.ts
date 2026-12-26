@@ -1,3 +1,4 @@
+import { StorefrontClosedError } from "../../data/messages/storefront-availability.js";
 import {
   messageRequestBody,
   parseMessageInput,
@@ -51,6 +52,8 @@ export const sendCustomerMessageRouteHandler: AppRouteHandler<
 
     return c.json(result, 201);
   } catch (error) {
+    if (error instanceof StorefrontClosedError)
+      return c.json({ error: error.message, code: "storefront_closed" }, 409);
     if (error instanceof Error && error.message === "Conversation not found") {
       return jsonError(c, error.message, 404);
     }

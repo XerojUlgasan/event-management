@@ -100,4 +100,7 @@ export const customerMessageResultSchema = messageResultSchema.extend({
   assistantError: z.string().nullable(),
 });
 
-export const errorSchema = z.object({ error: z.string() });
+export const errorSchema = z.object({
+  error: z.string(),
+  code: z.literal("storefront_closed").optional(),
+});

@@ -65,18 +65,25 @@ export function messagePayload(
 const cursorQuery = (cursor?: string) =>
   cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
 
-export const getMyConversation = (organizerSlug?: string) => {
+export const getMyConversation = (
+  organizerSlug?: string,
+  resumeOnly = false,
+) => {
   const query = new URLSearchParams();
 
   if (organizerSlug) query.set("organizerSlug", organizerSlug);
+  if (resumeOnly) query.set("resumeOnly", "true");
 
   return request<ChatThread>(
     `/messages/conversation${query.size ? `?${query}` : ""}`,
   );
 };
 
-export async function getMyStorefrontConversation(organizerSlug: string) {
-  const thread = await getMyConversation(organizerSlug);
+export async function getMyStorefrontConversation(
+  organizerSlug: string,
+  resumeOnly = false,
+) {
+  const thread = await getMyConversation(organizerSlug, resumeOnly);
 
   if (
     !thread.conversation.organizerId ||

@@ -731,9 +731,9 @@ export function CustomerDashboard({
       if (result.assistantError) notifyError(new Error(result.assistantError));
     } catch (cause) {
       const error =
-        message.pendingFiles?.length &&
         cause instanceof ApiError &&
-        [400, 413].includes(cause.status)
+        (cause.code === "storefront_closed" ||
+          (message.pendingFiles?.length && [400, 413].includes(cause.status)))
           ? cause.message
           : undefined;
       setOutbox((current) =>

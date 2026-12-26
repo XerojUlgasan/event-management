@@ -1,3 +1,4 @@
+import { StorefrontClosedError } from "../../data/messages/storefront-availability.js";
 import { authorizeManagedConversation } from "../../middleware/admin-organizer-access.js";
 import {
   messageRequestBody,
@@ -49,6 +50,8 @@ export const sendAdminMessageRouteHandler: AppRouteHandler<
       input.inquiryReply,
     );
   } catch (error) {
+    if (error instanceof StorefrontClosedError)
+      return c.json({ error: error.message, code: "storefront_closed" }, 409);
     if (
       error instanceof InquiryMessageError ||
       (error instanceof Error && error.message === "Message request conflict")

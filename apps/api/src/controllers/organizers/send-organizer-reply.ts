@@ -1,3 +1,4 @@
+import { StorefrontClosedError } from "../../data/messages/storefront-availability.js";
 import { createRoute } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
 import {
@@ -56,6 +57,8 @@ export const sendOrganizerReplyRouteHandler: AppRouteHandler<
       201,
     );
   } catch (error) {
+    if (error instanceof StorefrontClosedError)
+      return c.json({ error: error.message, code: "storefront_closed" }, 409);
     if (
       error instanceof InquiryMessageError ||
       (error instanceof Error && error.message === "Message request conflict")

@@ -1,3 +1,4 @@
+import { findExpiredPublishedOrganizer } from "../../data/messages/storefront-availability.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -67,7 +68,14 @@ export const createCustomerConversationRouteHandler: AppRouteHandler<
 
   const organizer = await findStorefrontOrganizer(c.get("db"), organizerSlug);
 
-  if (!organizer) return c.json({ error: "Storefront not found" }, 404);
+  if (!organizer) {
+    if (await findExpiredPublishedOrganizer(c.get("db"), organizerSlug))
+      return c.json(
+        { error: "Storefront not found", code: "storefront_closed" },
+        404,
+      );
+    return c.json({ error: "Storefront not found" }, 404);
+  }
 
   return startConversation(c, organizer.id);
 };

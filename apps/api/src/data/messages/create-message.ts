@@ -1,3 +1,4 @@
+import { assertStorefrontConversationOpen } from "./storefront-availability.js";
 import { touchBookingRevisionData } from "../booking-requests/booking-revision.js";
 import { getInquiryTerminalState } from "../inquiries/terminal-state.js";
 import { organizerReadableConversation } from "./conversation-access.js";
@@ -177,6 +178,8 @@ export async function createMessageData(
       (waitForReply || catalogItem)
     )
       throw new InquiryMessageError("This inquiry is no longer open");
+
+    await assertStorefrontConversationOpen(trx, conversation.id);
 
     if (preflight) return null;
 

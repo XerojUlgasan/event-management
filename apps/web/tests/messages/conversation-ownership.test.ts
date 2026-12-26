@@ -139,3 +139,48 @@ test("guest resume validates owner, accepts private history and bootstraps empty
   ]);
   assert.equal(storage.get("clemora.guest.storefront:another"), "other-id");
 });
+
+test("resume-only guest access checks the server even with cached history", async (t) => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      sessionStorage: { getItem: () => "cached-id", setItem: () => {} },
+    },
+  });
+  t.after(() =>
+    previousWindow
+      ? Object.defineProperty(globalThis, "window", previousWindow)
+      : Reflect.deleteProperty(globalThis, "window"),
+  );
+  let calls = 0;
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: RequestInfo | URL, options?: RequestInit) => {
+      calls++;
+      assert.equal(
+        new URL(String(url), "http://test").pathname,
+        "/v1/guest/conversation",
+      );
+      assert.deepEqual(JSON.parse(String(options?.body)), {
+        organizerSlug: "organizer",
+        resumeOnly: true,
+      });
+      return Response.json({
+        conversation: {
+          id: "existing",
+          organizerSlug: "organizer",
+          organizerId: "id",
+        },
+        guest: { customerMessageCount: 1 },
+      });
+    },
+  );
+  assert.equal(
+    (await openStorefrontGuestChat("organizer", undefined, true)).conversation
+      .id,
+    "existing",
+  );
+  assert.equal(calls, 1);
+});

@@ -14,7 +14,12 @@ export const guestThreadSchema = threadSchema.extend({ guest: statusSchema });
 const guestErrorSchema = z.object({
   error: z.string(),
   code: z
-    .enum(["login_required", "guest_expired", "request_conflict"])
+    .enum([
+      "login_required",
+      "guest_expired",
+      "request_conflict",
+      "storefront_closed",
+    ])
     .optional(),
 });
 

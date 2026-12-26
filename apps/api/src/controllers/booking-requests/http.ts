@@ -1,7 +1,10 @@
 import { z } from "@hono/zod-openapi";
 import { openapiJson as json } from "../../utils/openapi.js";
 
-const error = z.object({ error: z.string() });
+const error = z.object({
+  error: z.string(),
+  code: z.literal("storefront_closed").optional(),
+});
 
 export { json };
 

@@ -1,3 +1,4 @@
+import { assertStorefrontConversationOpen } from "../messages/storefront-availability.js";
 import { enqueueImageMessageProcessingData } from "../messages/message-processing.js";
 import {
   insertMessageImagesData,
@@ -81,6 +82,8 @@ export async function saveGuestMessageData(
         "Sign in to continue this conversation",
         "login_required",
       );
+
+    await assertStorefrontConversationOpen(trx, id);
 
     if (preflight) return null;
 

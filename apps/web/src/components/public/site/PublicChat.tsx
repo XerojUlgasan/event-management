@@ -65,10 +65,12 @@ export default function PublicChat({
   organizerSlug,
   organizerId,
   organizerName,
+  resumeOnly = false,
 }: {
   organizerSlug: string;
-  organizerId: string;
+  organizerId?: string;
   organizerName: string;
+  resumeOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [signInHref, setSignInHref] = useState<string | null>(null);
@@ -152,8 +154,10 @@ export default function PublicChat({
       if (profile) {
         setThread(null);
         updateOutbox(() => ({}));
-        const { conversation } =
-          await getMyStorefrontConversation(organizerSlug);
+        const { conversation } = await getMyStorefrontConversation(
+          organizerSlug,
+          resumeOnly,
+        );
 
         window.location.assign(
           storefrontCustomerPath(
@@ -167,7 +171,11 @@ export default function PublicChat({
 
       setAdmin(false);
 
-      const result = await openStorefrontGuestChat(organizerSlug, organizerId);
+      const result = await openStorefrontGuestChat(
+        organizerSlug,
+        organizerId,
+        resumeOnly,
+      );
 
       if (
         threadRef.current &&
@@ -206,8 +214,12 @@ export default function PublicChat({
           },
         };
       });
-    } catch {
-      setError("Unable to open chat. Please try again.");
+    } catch (cause) {
+      setError(
+        resumeOnly && cause instanceof ApiError && cause.status === 404
+          ? "No existing conversation is available for this storefront."
+          : "Unable to open chat. Please try again.",
+      );
     } finally {
       opening.current = false;
       setLoading(false);
@@ -439,9 +451,10 @@ export default function PublicChat({
                   cause instanceof ApiError &&
                   [400, 413].includes(cause.status),
                 error:
-                  item.files.length &&
                   cause instanceof ApiError &&
-                  [400, 413].includes(cause.status)
+                  (cause.code === "storefront_closed" ||
+                    (item.files.length > 0 &&
+                      [400, 413].includes(cause.status)))
                     ? cause.message
                     : undefined,
                 expired: cause instanceof ApiError && cause.status === 410,
@@ -637,7 +650,7 @@ export default function PublicChat({
         aria-expanded={open}
         onClick={() => void openChat()}
       >
-        Chat with us
+        {resumeOnly ? "Open an existing chat" : "Chat with us"}
       </Button>
       {open && (
         <section
@@ -679,7 +692,11 @@ export default function PublicChat({
             )}
             {!loading && !admin && !thread && (
               <>
-                <p>Chat is unavailable.</p>
+                <p>
+                  {resumeOnly
+                    ? "No existing conversation is available for this storefront."
+                    : "Chat is unavailable."}
+                </p>
                 <Button variant="secondary" onClick={() => void openChat()}>
                   Try again
                 </Button>
@@ -918,7 +935,9 @@ export default function PublicChat({
                       void openChat();
                     }}
                   >
-                    Start a new chat
+                    {resumeOnly
+                      ? "Check for an existing chat"
+                      : "Start a new chat"}
                   </Button>
                 )}
               </>

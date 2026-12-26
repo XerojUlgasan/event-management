@@ -1,3 +1,11 @@
+import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import {
+  findExpiredPublishedOrganizer,
+  startedConversation,
+} from "../../data/messages/storefront-availability.js";
+import { guestIsActive } from "../../data/guest-chat/activity.js";
+import { hashSessionToken } from "../../utils/session.js";
+import { getGuestChatService } from "../../services/guest-chat/get-conversation.js";
 import { createRoute, z } from "@hono/zod-openapi";
 import { getCookie } from "hono/cookie";
 import type { AppRouteHandler } from "../../types/hono.js";
@@ -19,6 +27,7 @@ export const bootstrapGuestConversationRoute = createRoute({
     body: body(
       z.strictObject({
         organizerSlug: organizerSlugSchema,
+        resumeOnly: z.boolean().optional(),
       }),
     ),
   },
@@ -35,12 +44,41 @@ export const bootstrapGuestConversationRouteHandler: AppRouteHandler<
   typeof bootstrapGuestConversationRoute
 > = async (c) => {
   const db = c.get("db");
-  const { organizerSlug } = c.req.valid("json");
+  const { organizerSlug, resumeOnly } = c.req.valid("json");
   const organizer = await findStorefrontOrganizer(db, organizerSlug);
 
-  if (!organizer) return c.json({ error: "Storefront not found" }, 404);
-
   const presented = getCookie(c, GUEST_COOKIE);
+  if (!organizer || resumeOnly) {
+    const target =
+      organizer ?? (await findExpiredPublishedOrganizer(db, organizerSlug));
+    if (!target) return c.json({ error: "Storefront not found" }, 404);
+    if (presented && (await resolveGuestTokenData(db, presented))) {
+      const existing = await db
+        .selectFrom("conversations as c")
+        .innerJoin("guest_chat_identities as g", "g.id", "c.guest_identity_id")
+        .select("c.id")
+        .where("c.organizer_id", "=", target.id)
+        .where("g.organizer_id", "=", target.id)
+        .where("g.token_hash", "=", hashSessionToken(presented))
+        .where("c.customer_id", "is", null)
+        .where(guestIsActive())
+        .where(({ not }) => not(organizerAssistantPredicate("c.ai_handoff")))
+        .where(startedConversation())
+        .orderBy("c.updated_at", "desc")
+        .orderBy("c.id", "desc")
+        .executeTakeFirst();
+      if (existing)
+        return c.json(
+          await getGuestChatService(db, existing.id, presented),
+          200,
+        );
+    }
+    return c.json(
+      { error: "Storefront not found", code: "storefront_closed" },
+      404,
+    );
+  }
+
   const token = (await resolveGuestTokenData(db, presented))
     ? presented!
     : createGuestToken();

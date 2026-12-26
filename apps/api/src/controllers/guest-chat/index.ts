@@ -2,6 +2,7 @@ import {
   retryGuestMessageRoute,
   retryGuestMessageRouteHandler,
 } from "../messages/retry-message-processing.js";
+import { StorefrontClosedError } from "../../data/messages/storefront-availability.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import { HTTPException } from "hono/http-exception";
@@ -41,6 +42,8 @@ const routes = new OpenAPIHono<HonoEnv>({
 });
 
 routes.onError((error, c) => {
+  if (error instanceof StorefrontClosedError)
+    return c.json({ error: error.message, code: "storefront_closed" }, 409);
   if (error instanceof GuestChatError)
     return c.json(
       { error: error.message, ...(error.code ? { code: error.code } : {}) },
