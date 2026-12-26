@@ -20,23 +20,6 @@ test("postponed event days only offer move or cancel and outdated organizer quot
     server: { middlewareMode: true },
     appType: "custom",
     esbuild: { jsx: "automatic" },
-    plugins: [
-      {
-        name: "stub-unrelated-booking-note-field",
-        enforce: "pre",
-        resolveId(source, importer) {
-          if (
-            source === "../../../booking-requests/BookingNoteField" &&
-            importer?.endsWith("/InquiryDayEditor.tsx")
-          )
-            return "\0booking-note-field-stub";
-        },
-        load(id) {
-          if (id === "\0booking-note-field-stub")
-            return "export function BookingNoteField() { return null; }";
-        },
-      },
-    ],
     resolve: { external: ["@babel/runtime"] },
     ssr: {
       noExternal: [
@@ -78,8 +61,8 @@ test("postponed event days only offer move or cancel and outdated organizer quot
 
     const { act, createElement } = await import("react");
     const { createRoot } = await import("react-dom/client");
-    const { InquiryInlinePlanning } = await server.ssrLoadModule(
-      "/src/components/workspaces/organizer/operations/InquiryInlinePlanning.tsx",
+    const { InquiryPlanning } = await server.ssrLoadModule(
+      "/src/components/workspaces/organizer/operations/InquiryPlanning.tsx",
     );
     const { inquiryWorkflowSchema } = await server.ssrLoadModule(
       "@event-management/contracts/inquiry-workflow",
@@ -110,10 +93,11 @@ test("postponed event days only offer move or cancel and outdated organizer quot
           services: [],
           status: "postponed",
           replacementEventDayId: null,
+          declineReason: null,
           updatedAt: "2026-12-23T00:00:00Z",
         },
       ],
-      checks: [],
+      dayDecisions: [],
       followUp: null,
       consultations: [],
       history: [],
@@ -126,7 +110,7 @@ test("postponed event days only offer move or cancel and outdated organizer quot
 
     await act(async () =>
       root.render(
-        createElement(InquiryInlinePlanning, {
+        createElement(InquiryPlanning, {
           state,
           organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
           inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
@@ -134,7 +118,7 @@ test("postponed event days only offer move or cancel and outdated organizer quot
           onSelectDay: () => assert.fail("Postponed day selection changed"),
           pending: false,
           onDayCommand: () => {},
-          onSave: async () => assert.fail("Postponed day exposed a save"),
+          onConfirm: async () => assert.fail("Postponed day exposed a save"),
         }),
       ),
     );
@@ -146,16 +130,7 @@ test("postponed event days only offer move or cancel and outdated organizer quot
     );
     assert.match(container.textContent, /Move day/);
     assert.match(container.textContent, /Cancel day/);
-    assert.ok(
-      [
-        ...container.querySelectorAll('input[type="time"], input[type="date"]'),
-      ].every((input) => input.readOnly),
-    );
-    assert.ok(
-      [...container.querySelectorAll('input[type="checkbox"]')].every(
-        (input) => input.disabled,
-      ),
-    );
+    assert.ok(!container.querySelector("input, textarea, select"));
 
     await t.test(
       "organizer quote history shows outdated status and when the dates changed",

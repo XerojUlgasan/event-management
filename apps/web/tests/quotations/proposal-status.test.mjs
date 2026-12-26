@@ -1059,7 +1059,7 @@ test("manual request requires distinct dates and submits each selected day", asy
   assert.match(document.body.textContent, /Booking request submitted/);
 });
 
-test("scheduled event days prevent organizer quotation editing", async () => {
+test("scheduled event days remain in a revisable booking quotation", async () => {
   scenario = { quote: quotation() };
   await render(Quotations, {
     admin: true,
@@ -1070,8 +1070,8 @@ test("scheduled event days prevent organizer quotation editing", async () => {
       { id: "day-2", date: "2099-07-09", status: "requested" },
     ],
   });
-  assert.match(container.textContent, /Whole booking/);
-  assert.ok(!button("Revise quotation"));
+  assert.match(container.textContent, /Booking total/);
+  assert.ok(button("Revise quotation"));
   assert.deepEqual(writes(), []);
 });
 

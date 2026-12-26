@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
 
-let server, window, React, act, createRoot, Panel;
+let server, window, React, act, createRoot, Panel, useBookingConfirmation;
 let payload, confirmationResponse;
 
 const requests = [];
@@ -68,169 +68,155 @@ before(async () => {
   ({ default: Panel } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/operations/InquiryConfirmationPanel.tsx",
   ));
+  ({ useBookingConfirmation } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/use-booking-confirmation.ts",
+  ));
 });
 
-test("confirmation submits and displays the selected sent version", async () => {
-  const quote = {
-    id: "quote-2",
-    eventDayId: "day-2",
-    version: 2,
-    totalAmountMinor: 12300,
+const quote = {
+  id: "quote-2",
+  bookingRequestId: "inquiry-1",
+  version: 2,
+  status: "sent",
+  customerResponse: "accepted",
+  respondedAt: "2026-12-23T00:00:00Z",
+  totalAmountMinor: 240000,
+  downPaymentMinor: 40000,
+  days: [
+    {
+      id: "first-line",
+      eventDayId: "day-1",
+      eventDate: "2099-07-08",
+      totalAmountMinor: 120000,
+    },
+    {
+      id: "second-line",
+      eventDayId: "day-2",
+      eventDate: "2099-07-09",
+      totalAmountMinor: 120000,
+    },
+  ],
+};
+
+async function render(props = {}) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  function Screen() {
+    const confirmation = useBookingConfirmation({
+      organizerId: "organizer",
+      inquiryId: "inquiry-1",
+      enabled: true,
+      refreshVersion: 0,
+      onConfirmed() {},
+    });
+
+    return React.createElement(Panel, {
+      confirmation,
+      customerName: "Ana",
+      preparationHref: "/preparation",
+      onOpenPlanning() {},
+      onOpenQuotes() {},
+      ...props,
+    });
+  }
+  await act(async () => root.render(React.createElement(Screen)));
+
+  return {
+    host,
+    cleanup: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    },
   };
+}
+
+test("confirmation submits the accepted quotation once for the whole booking", async () => {
+  requests.length = 0;
   payload = {
-    eventDayId: "day-2",
-    currentQuote: quote,
-    brief: null,
-    blockers: [],
+    bookingRequestId: "inquiry-1",
+    timeZone: "Asia/Manila",
+    currentQuotation: quote,
+    confirmed: null,
     canConfirm: true,
+    blockers: [],
     readOnly: false,
   };
   confirmationResponse = {
     ...payload,
+    readOnly: true,
     canConfirm: false,
-    brief: {
-      day: {
-        id: "day-2",
-        date: "2027-01-01",
-        startsAt: "2027-01-01T14:00:00Z",
-        endsAt: "2027-01-01T18:00:00Z",
-      },
-      timeZone: "Asia/Manila",
+    confirmed: {
       quotation: quote,
-      tasks: [],
+      confirmedAt: "2026-12-24T00:00:00Z",
+      tasks: [{ action: "Check venue access", dueOn: null }],
     },
   };
-  let confirmed = false;
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  await act(async () => {
-    root.render(
-      React.createElement(Panel, {
-        organizerId: "org",
-        inquiryId: "inquiry",
-        eventDayId: "day-2",
-        onChange(value) {
-          confirmed = value;
-        },
-      }),
-    );
-  });
+  const { host, cleanup } = await render();
 
-  const button = [...container.querySelectorAll("button")].find(
-    (item) => item.textContent === "Confirm day",
-  );
-
-  assert.ok(button);
-  await act(async () => {
-    button.click();
-  });
-  const request = requests.at(-1);
-  assert.deepEqual(JSON.parse(request.body), {
-    eventDayId: "day-2",
-    quotationId: "quote-2",
-  });
-  assert.equal(confirmed, true);
-  assert.match(container.textContent, /Day confirmed/);
-  assert.match(container.textContent, /Quote version 2/);
-  assert.match(
-    container.textContent,
-    /10:00 PM to Jan 2, 2027.*2:00 AM · Asia\/Manila/i,
-  );
-  await act(async () => root.unmount());
-  container.remove();
-});
-
-test("a cancelled day never reads as confirmed or offers confirmation", async () => {
-  const quote = {
-    id: "quote-2",
-    eventDayId: "day-2",
-    version: 2,
-    totalAmountMinor: 12300,
-  };
-  const brief = {
-    day: {
-      id: "day-2",
-      date: "2027-01-01",
-      startsAt: "2027-01-01T14:00:00Z",
-      endsAt: "2027-01-01T18:00:00Z",
-    },
-    timeZone: "Asia/Manila",
-    quotation: quote,
-    tasks: [],
-  };
-
-  for (const confirmed of [true, false]) {
-    payload = {
-      eventDayId: "day-2",
-      currentQuote: quote,
-      brief: confirmed ? brief : null,
-      blockers: [],
-      canConfirm: false,
-      readOnly: true,
-    };
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(
-        React.createElement(Panel, {
-          organizerId: "org",
-          inquiryId: "inquiry",
-          eventDayId: "day-2",
-          cancelled: true,
-          onChange() {},
-        }),
-      );
-    });
-    assert.match(container.textContent, /Day cancelled/);
-    assert.doesNotMatch(
-      container.textContent,
-      /Day confirmed|Confirm event day|Confirm day/,
+  try {
+    assert.match(
+      host.textContent,
+      /Ready to confirm.*Ana accepted version 2.*both days/,
     );
     assert.equal(
-      /Previous confirmation.*Quote version 2/.test(container.textContent),
-      confirmed,
+      host.querySelectorAll(".booking-confirmation-days li").length,
+      2,
     );
-    await act(async () => root.unmount());
-    container.remove();
+    assert.ok(!host.querySelector("select"));
+    const submit = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Confirm booking",
+    );
+    assert.ok(submit);
+    await act(async () => {
+      submit.click();
+      submit.click();
+    });
+    const posts = requests.filter(({ method }) => method === "POST");
+    assert.equal(posts.length, 1);
+    assert.deepEqual(JSON.parse(posts[0].body), { quotationId: "quote-2" });
+    assert.equal(new URL(requests[0].url).search, "");
+    assert.match(
+      host.textContent,
+      /Booking confirmed.*Check venue access.*Open preparation/,
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
+test("booking blockers link to the exact planning day or Quotes", async () => {
+  payload = {
+    bookingRequestId: "inquiry-1",
+    timeZone: "Asia/Manila",
+    currentQuotation: null,
+    confirmed: null,
+    canConfirm: false,
+    readOnly: false,
+    blockers: [
+      { kind: "planning", eventDayId: "day-2", message: "Confirm Jan 10." },
+      { kind: "quote", eventDayId: null, message: "Send a quotation." },
+    ],
+  };
+  const links = [];
+  const { host, cleanup } = await render({
+    onOpenPlanning: (id) => links.push(id),
+    onOpenQuotes: () => links.push("quotes"),
+  });
+
+  try {
+    assert.match(host.textContent, /Not ready to confirm/);
+    await act(async () => {
+      for (const button of host.querySelectorAll("button")) button.click();
+    });
+    assert.deepEqual(links, ["day-2", "quotes"]);
+  } finally {
+    await cleanup();
   }
 });
 
 after(async () => {
   globalThis.fetch = originalFetch;
   await server.close();
-  window.happyDOM.abort();
-});
-
-test("wrong-day confirmation never exposes its quote or confirmation action", async () => {
-  payload = {
-    eventDayId: "day-1",
-    currentQuote: { eventDayId: "day-1", version: 8, totalAmountMinor: 12300 },
-    brief: null,
-    blockers: [],
-    canConfirm: true,
-    readOnly: false,
-  };
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  await act(async () => {
-    root.render(
-      React.createElement(Panel, {
-        organizerId: "org",
-        inquiryId: "inquiry",
-        eventDayId: "day-2",
-        onChange() {},
-      }),
-    );
-  });
-  assert.match(container.textContent, /belongs to another event day/);
-  assert.doesNotMatch(container.textContent, /version 8|Confirm day/);
-  assert.equal(
-    new URL(requests.at(-1).url).searchParams.get("eventDayId"),
-    "day-2",
-  );
-  await act(async () => root.unmount());
-  container.remove();
+  window.close();
 });

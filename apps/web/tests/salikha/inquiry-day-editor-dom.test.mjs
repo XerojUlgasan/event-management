@@ -89,8 +89,19 @@ test("day editor preserves that day's selections when changing its date", async 
     };
     const secondId = "71f54b82-038a-4377-a749-c5fae45cb8cd";
     globalThis.fetch = async (url) => {
-      if (new URL(url).pathname.endsWith("/catalog"))
-        return Response.json({ items: [], nextCursor: null });
+      const request = new URL(url);
+      if (request.pathname.endsWith("/catalog")) {
+        const kind = request.searchParams.get("kind");
+        const item = {
+          kind,
+          id: "a2cdd394-c206-447d-a49d-1ef340e906fc",
+          name: kind === "service" ? "Lighting" : "Garden package",
+          photoUrl: null,
+          summary: "For outdoor receptions",
+        };
+
+        return Response.json({ items: [item], nextCursor: null });
+      }
 
       assert.ok(
         [day.id, secondId].includes(
@@ -118,7 +129,7 @@ test("day editor preserves that day's selections when changing its date", async 
           inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
           day,
           move: false,
-          state: { bookingTimeZone: "Asia/Manila" },
+          state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
           pending: false,
           feedback: null,
           onSave: (action) => {
@@ -137,21 +148,17 @@ test("day editor preserves that day's selections when changing its date", async 
       );
 
     assert.ok(!host.querySelector('[name="setup"]'));
-    assert.ok(!host.querySelector("textarea[placeholder]"));
-    await act(async () =>
-      host.querySelector('[aria-label="Edit note"]').click(),
+    assert.equal(host.querySelector("textarea").value, "Keep");
+    assert.equal(
+      host.querySelector(".planning-service-row textarea").value,
+      "Bring a second speaker",
     );
-    assert.equal(host.querySelector("textarea[placeholder]").value, "Keep");
-    await act(async () =>
-      host.querySelector('[aria-label="Edit note"]').click(),
+    assert.deepEqual(
+      [...host.querySelectorAll(".planning-service-quantity label")].map(
+        (label) => label.textContent,
+      ),
+      ["Hours", "Guests"],
     );
-    const serviceNote = host.querySelector(".day-service-fields textarea");
-    const serviceButton = host.querySelector('[aria-label="Edit note for DJ"]');
-    assert.ok(serviceNote.closest("[hidden]"));
-    await act(async () => serviceButton.click());
-    assert.equal(serviceNote.value, "Bring a second speaker");
-    await act(async () => serviceButton.click());
-    assert.ok(serviceNote.closest("[hidden]"));
     await choose(2);
     await choose(2);
     await act(async () =>
@@ -182,42 +189,39 @@ test("day editor preserves that day's selections when changing its date", async 
         ],
       },
     });
-    await choose(3);
-    await act(async () =>
-      host
-        .querySelector('[aria-label="Quick start time"] button:last-child')
-        .click(),
-    );
-    await act(async () =>
-      host
-        .querySelector('[aria-label="Quick end time"] button:first-child')
-        .click(),
-    );
-    await act(async () =>
-      host
-        .querySelector("form")
-        .dispatchEvent(
-          new browser.Event("submit", { bubbles: true, cancelable: true }),
-        ),
-    );
-    assert.equal(saved.day.startsAt, "2099-03-02T10:00:00.000Z");
-    assert.equal(saved.day.endsAt, "2099-03-03T04:00:00.000Z");
-    assert.equal(host.textContent.includes("Add custom service"), false);
-    assert.equal(host.textContent.includes("Use a custom venue"), false);
-
     const button = (label) =>
       [...host.querySelectorAll("button")].find((item) =>
         item.textContent.includes(label),
       );
 
-    await choose(4);
-    await act(async () => button("6 hr").click());
-    assert.equal(host.querySelector('[name="end"]').value, "00:00");
-    assert.equal(host.querySelector('[data-range="first"]').textContent, "4");
-    assert.equal(host.querySelector('[data-range="last"]').textContent, "5");
+    await act(async () => button("Add services").click());
+    assert.match(host.querySelector("dialog").textContent, /1 selected/);
+    await act(async () => button("Lighting").click());
+    await act(async () => button("Update services").click());
+    assert.equal(host.querySelectorAll(".planning-service-row").length, 2);
 
     await act(async () =>
-      host.querySelector('[aria-label="Remove package"]').click(),
+      host
+        .querySelector('[aria-label="Replace package Private package"]')
+        .click(),
+    );
+    assert.ok(host.querySelector('input[aria-label="Search packages"]'));
+    assert.ok(
+      host
+        .querySelector(".inquiry-planning-picker-result")
+        .textContent.includes("Garden package"),
+    );
+    assert.doesNotMatch(
+      host.querySelector("dialog").textContent,
+      /Preview Garden package/,
+    );
+    await act(async () =>
+      host.querySelector('dialog button[aria-label="Close dialog"]').click(),
+    );
+    await act(async () =>
+      host
+        .querySelector('[aria-label="Remove package Private package"]')
+        .click(),
     );
     await act(async () => button("Use private package").click());
     await act(async () =>
@@ -236,7 +240,7 @@ test("day editor preserves that day's selections when changing its date", async 
           inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
           day: { ...day, id: secondId, packageId: null, packageName: null },
           move: false,
-          state: { bookingTimeZone: "Asia/Manila" },
+          state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
           pending: false,
           feedback: null,
           onSave: (action) => {
@@ -269,7 +273,7 @@ test("day editor preserves that day's selections when changing its date", async 
             endsAt: "2099-03-01T13:00:00.000Z",
           },
           move: true,
-          state: { bookingTimeZone: "Asia/Manila" },
+          state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
           pending: false,
           feedback: null,
           onSave: (action) => {
@@ -283,21 +287,7 @@ test("day editor preserves that day's selections when changing its date", async 
       host.querySelector('[role="grid"] button:not([disabled])').click(),
     );
 
-    for (const checkbox of host.querySelectorAll(".planning-move-check input"))
-      await act(async () => checkbox.click());
-
-    const moveNote = host.querySelector('[name="date_and_crew-note"]');
-    const moveButton = host.querySelector(
-      '[aria-label="Add note for the Date and crew check"]',
-    );
-    assert.ok(moveNote.closest("[hidden]"));
-    await act(async () => moveButton.click());
-    await act(async () => {
-      moveNote.value = "Crew confirmed";
-      moveNote.dispatchEvent(new browser.Event("input", { bubbles: true }));
-    });
-    await act(async () => moveButton.click());
-    assert.ok(moveNote.closest("[hidden]"));
+    assert.ok(!host.querySelector('input[type="checkbox"]'));
     await act(async () =>
       host
         .querySelector("form")
@@ -307,8 +297,7 @@ test("day editor preserves that day's selections when changing its date", async 
     );
     const move = inquiryWorkflowActionSchema.parse(saved);
     assert.equal(move.kind, "move_day");
-    assert.equal(move.checks.date_and_crew.note, "Crew confirmed");
-    assert.equal(move.checks.services.note, null);
+    assert.ok(!("checks" in move));
   } finally {
     if (root) await act(async () => root.unmount());
 

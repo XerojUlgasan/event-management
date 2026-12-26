@@ -5,19 +5,23 @@ import {
   useImperativeHandle,
   type Ref,
 } from "react";
+import type { EventDayDecision } from "@event-management/contracts/inquiry-workflow";
+import { getInquiryWorkflow } from "../../lib/data/booking-requests/inquiry-workflow";
 import type {
   BookingQuotation,
   QuotationItemInput,
   QuotationPreparation,
   SendQuotationInput,
 } from "@event-management/contracts/quotations";
-import { MAX_QUOTATION_ITEMS } from "@event-management/contracts/quotations";
+import {
+  MAX_QUOTATION_ITEMS,
+  MAX_QUOTATION_REASON_LENGTH,
+} from "@event-management/contracts/quotations";
 import {
   Button,
   Dialog,
   Icon,
   Input,
-  Select,
   Textarea,
   Tabs,
 } from "@event-management/ui";
@@ -28,6 +32,10 @@ import {
   sendQuotation,
 } from "../../lib/data/quotations/quotations";
 import { QuoteLine, quoteMoney as formatPesosFromMinor } from "./QuoteLine";
+import {
+  QuotationSendSummary,
+  type QuotationSettings,
+} from "./QuotationSendSummary";
 import { bookingDate } from "../booking-requests/BookingRequestDisplay";
 
 export type QuotationDraftNavigation = {
@@ -36,7 +44,7 @@ export type QuotationDraftNavigation = {
 
 import "../../styles/workspaces/organizer/booking-quotation-editor.css";
 
-type Day = { id: string; date: string };
+type Day = { id: string; date: string; status: string };
 
 type State = {
   preparation: QuotationPreparation;
@@ -54,6 +62,7 @@ type Props = {
   bookingId: string;
   organizerId: string;
   days: Day[];
+  dayDecisions?: EventDayDecision[];
   currentOffer: BookingQuotation | null;
   onSent: (quotation: BookingQuotation) => void;
 };
@@ -93,22 +102,67 @@ export function QuotationComposer({
   bookingId,
   organizerId,
   days,
+  dayDecisions,
   currentOffer,
   onSent,
 }: Props) {
+  const [loadedDecisions, setLoadedDecisions] = useState<{
+    decisions?: EventDayDecision[];
+    error?: string;
+  }>();
+  const [decisionAttempt, setDecisionAttempt] = useState(0);
+  const hasRequested = days.some(({ status }) => status === "requested");
+  const decisions = dayDecisions ?? loadedDecisions?.decisions;
+  const decisionsReady = !hasRequested || !!decisions;
+  const undecided = days.filter(
+    ({ id, status }) =>
+      status === "requested" &&
+      !decisions?.some(
+        ({ eventDayId, confirmedAt }) => eventDayId === id && confirmedAt,
+      ),
+  );
+
+  useEffect(() => {
+    if (dayDecisions || !hasRequested) return;
+
+    let active = true;
+    getInquiryWorkflow(organizerId, bookingId).then(
+      (workflow) => {
+        if (active) setLoadedDecisions({ decisions: workflow.dayDecisions });
+      },
+      (cause: unknown) => {
+        if (active)
+          setLoadedDecisions({
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not check day decisions.",
+          });
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [organizerId, bookingId, dayDecisions, hasRequested, decisionAttempt]);
+
   const [states, setStates] = useState<Record<string, State>>({});
   const [selected, setSelected] = useState(days[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [adjustment, setAdjustment] = useState<Adjustment | null>(null);
-  const [review, setReview] = useState(false);
-  const [requiredPayment, setRequiredPayment] = useState(true);
-  const [paymentType, setPaymentType] = useState<"percentage" | "fixed">(
-    "percentage",
-  );
-  const [paymentValue, setPaymentValue] = useState("20");
-  const [expiry, setExpiry] = useState("7");
-  const [terms, setTerms] = useState(currentOffer?.terms ?? "");
+  const [settings, setSettings] = useState<QuotationSettings>({
+    requiredPayment: currentOffer
+      ? currentOffer.downPaymentMinor !== null
+      : true,
+    paymentType: currentOffer ? "fixed" : "percentage",
+    paymentValue: currentOffer ? money(currentOffer.downPaymentMinor) : "20",
+    expiry: currentOffer ? String(currentOffer.expiryDays ?? "") : "7",
+    terms: currentOffer?.terms ?? "",
+  });
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const { requiredPayment, paymentType, paymentValue, expiry, terms } =
+    settings;
   const [loading, setLoading] = useState(true);
   const flight = useRef(false);
   const attempt = useRef<{ body: string; id: string } | null>(null);
@@ -122,7 +176,8 @@ export function QuotationComposer({
   function requestLeave(proceed: () => void) {
     if (flight.current) return;
 
-    if (Object.values(states).some((day) => day.dirty)) setLeave(() => proceed);
+    if (settingsDirty || Object.values(states).some((day) => day.dirty))
+      setLeave(() => proceed);
     else proceed();
   }
   useImperativeHandle(navigationRef, () => ({ requestLeave }));
@@ -137,7 +192,10 @@ export function QuotationComposer({
           getQuotationComparison(organizerId, bookingId, day.id),
         ]);
 
-        if (preparation.eventDayId !== day.id)
+        if (
+          preparation.bookingRequestId !== bookingId ||
+          preparation.eventDayId !== day.id
+        )
           throw new Error(
             "Quotation preparation does not match the event day.",
           );
@@ -180,12 +238,14 @@ export function QuotationComposer({
           setSelected(
             entries.find(([, v]) => !v.reviewed)?.[0] ?? days[0]?.id ?? "",
           );
-          setTerms(
-            entries.find(([, v]) => v.preparation.draft)?.[1].preparation.draft
-              ?.terms ??
-              currentOffer?.terms ??
-              "",
-          );
+          const saved = entries.find(
+            ([, value]) => value.preparation.draft,
+          )?.[1].preparation.draft;
+          if (saved)
+            setSettings((settings) => ({
+              ...settings,
+              terms: saved.terms ?? "",
+            }));
         }
       })
       .catch((cause) => {
@@ -314,10 +374,7 @@ export function QuotationComposer({
 
       setUndo(undefined);
 
-      if (reviewed) {
-        if (next) setSelected(next.id);
-        else setReview(true);
-      }
+      if (reviewed && next) setSelected(next.id);
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Unable to confirm day.",
@@ -372,7 +429,8 @@ export function QuotationComposer({
     setAdjustment(null);
   }
   async function send() {
-    if (flight.current || !allReviewed) return;
+    if (flight.current || !allReviewed || !decisionsReady || undecided.length)
+      return;
 
     const parsed = minor(paymentValue);
 
@@ -421,7 +479,6 @@ export function QuotationComposer({
         organizerId,
       );
       attempt.current = null;
-      setReview(false);
       onSent(quotation);
     } catch (cause) {
       setError(
@@ -452,10 +509,10 @@ export function QuotationComposer({
   return (
     <section className="bq" aria-label="Booking quotation editor">
       <header className="bq-row">
-        <span className="bq-pill">Private draft</span>
+        <h2>{currentOffer ? "Revise quotation" : "Prepare quotation"}</h2>
         <small aria-live="polite">
           {days.filter((d) => states[d.id]?.reviewed).length} of {days.length}{" "}
-          confirmed
+          priced
         </small>
         <Button
           variant="secondary"
@@ -472,181 +529,265 @@ export function QuotationComposer({
         </p>
       )}
       {loading && <p role="status">Preparing quotation…</p>}
-      {state && (
-        <>
-          <Tabs
-            className="bq-tabs"
-            aria-label="Event days"
-            items={days.map((day, i) => ({
-              value: day.id,
-              disabled: busy,
-              label: (
-                <div>
-                  Day {i + 1}{" "}
-                  {states[day.id]?.reviewed && <Icon name="check" size={15} />}
-                  <small>{bookingDate(day.date)}</small>
-                </div>
-              ),
-            }))}
-            active={selected}
-            onChange={(id) => {
-              setError("");
-              setSelected(id);
-            }}
-          />
-          <div>
-            <small>Fixed from the event day</small>
-            {state.items
-              .filter((i) => i.type !== "fee" && i.type !== "discount")
-              .map((item) => (
-                <QuoteLine
-                  key={item.id}
-                  item={item}
-                  amount={item.fixedPriceMinor}
-                />
-              ))}
-            {state.preparation.blockers.map((text) => (
-              <p key={text}>{text}</p>
-            ))}
-            {!state.preparation.items.length && (
-              <p>No package, venue or service selected.</p>
-            )}
-            {onOpenPlanning && (
-              <Button
-                variant="link"
-                onClick={() => requestLeave(() => onOpenPlanning(selected))}
-              >
-                View planning
-              </Button>
-            )}
+      {!decisionsReady &&
+        (loadedDecisions?.error ? (
+          <div role="alert">
+            <p>{loadedDecisions.error}</p>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setLoadedDecisions(undefined);
+                setDecisionAttempt((value) => value + 1);
+              }}
+            >
+              Retry
+            </Button>
           </div>
-          <div>
-            <div className="bq-row">
-              <b>Fees &amp; discounts</b>
-              <small>
-                {fees.length} {fees.length === 1 ? "item" : "items"}
-              </small>
-            </div>
-            {!fees.length && <p>No fees or discounts for this day.</p>}
-            {state.items.map((item, index) =>
-              item.type !== "fee" && item.type !== "discount" ? null : (
-                <QuoteLine
-                  key={item.id}
-                  item={item}
-                  amount={item.fixedPriceMinor}
+        ) : (
+          <p role="status">Checking day decisions…</p>
+        ))}
+      {decisionsReady && undecided.length > 0 && (
+        <ul
+          className="quotation-day-blockers"
+          aria-label="Day decisions needed"
+        >
+          {undecided.map(({ id, date }) => (
+            <li key={id}>
+              Decide on{" "}
+              {new Date(date).toLocaleDateString("en-PH", {
+                month: "short",
+                day: "numeric",
+                timeZone: "UTC",
+              })}{" "}
+              before sending.
+              {onOpenPlanning && (
+                <Button
+                  variant="link"
+                  onClick={() => requestLeave(() => onOpenPlanning(id))}
                 >
-                  <div className="bq-tools">
-                    <Button
-                      variant="plain"
-                      size="icon"
-                      disabled={busy}
-                      icon="edit"
-                      aria-label={"Edit " + item.name}
-                      onClick={() => {
-                        setError("");
-                        setAdjustment({
-                          index,
-                          name: item.name,
-                          type: item.type as Adjustment["type"],
-                          amount: money(item.fixedPriceMinor),
-                        });
-                      }}
+                  Open Planning
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="booking-summary-layout quotation-composer-layout">
+        <div className="quotation-composer-days">
+          {state && (
+            <>
+              <Tabs
+                className="bq-tabs"
+                aria-label="Event days"
+                items={days.map((day, i) => ({
+                  value: day.id,
+                  disabled: busy,
+                  label: (
+                    <div>
+                      Day {i + 1}{" "}
+                      {states[day.id]?.reviewed && (
+                        <Icon name="check" size={15} />
+                      )}
+                      <small>{bookingDate(day.date)}</small>
+                    </div>
+                  ),
+                }))}
+                active={selected}
+                onChange={(id) => {
+                  setError("");
+                  setSelected(id);
+                }}
+              />
+              {state.preparation.agreedAmountMinor != null && (
+                <div className="quotation-agreed-price">
+                  <strong>
+                    Scheduled · agreed{" "}
+                    {formatPesosFromMinor(state.preparation.agreedAmountMinor)}
+                  </strong>
+                  {state.preparation.agreedAmountMinor !==
+                    total(state.items) && (
+                    <span>
+                      {formatPesosFromMinor(
+                        state.preparation.agreedAmountMinor,
+                      )}{" "}
+                      → {formatPesosFromMinor(total(state.items))}
+                    </span>
+                  )}
+                </div>
+              )}
+              <div>
+                <small>From the event day</small>
+                {state.items
+                  .filter((i) => i.type !== "fee" && i.type !== "discount")
+                  .map((item) => (
+                    <QuoteLine
+                      key={item.id}
+                      item={item}
+                      amount={item.fixedPriceMinor}
                     />
+                  ))}
+                {state.preparation.blockers.map((text) => (
+                  <p key={text}>{text}</p>
+                ))}
+                {!state.preparation.items.length && (
+                  <p>No package, venue or service selected.</p>
+                )}
+                {onOpenPlanning && (
+                  <Button
+                    variant="link"
+                    onClick={() => requestLeave(() => onOpenPlanning(selected))}
+                  >
+                    View planning
+                  </Button>
+                )}
+              </div>
+              <div>
+                <div className="bq-row">
+                  <b>Fees &amp; discounts</b>
+                  <small>
+                    {fees.length} {fees.length === 1 ? "item" : "items"}
+                  </small>
+                </div>
+                {!fees.length && <p>No fees or discounts for this day.</p>}
+                {state.items.map((item, index) =>
+                  item.type !== "fee" && item.type !== "discount" ? null : (
+                    <QuoteLine
+                      key={item.id}
+                      item={item}
+                      amount={item.fixedPriceMinor}
+                    >
+                      <div className="bq-tools">
+                        <Button
+                          variant="plain"
+                          size="icon"
+                          disabled={busy}
+                          icon="edit"
+                          aria-label={"Edit " + item.name}
+                          onClick={() => {
+                            setError("");
+                            setAdjustment({
+                              index,
+                              name: item.name,
+                              type: item.type as Adjustment["type"],
+                              amount: money(item.fixedPriceMinor),
+                            });
+                          }}
+                        />
+                        <Button
+                          variant="plain"
+                          size="icon"
+                          disabled={busy}
+                          icon="trash"
+                          aria-label={"Delete " + item.name}
+                          onClick={() => {
+                            setUndo({ day: selected, item, index });
+                            update({
+                              items: state.items.filter((_, i) => i !== index),
+                            });
+                          }}
+                        />
+                      </div>
+                    </QuoteLine>
+                  ),
+                )}
+                {undo?.day === selected && (
+                  <div role="status" className="bq-row">
+                    {undo.item.name} removed
                     <Button
-                      variant="plain"
-                      size="icon"
+                      variant="secondary"
                       disabled={busy}
-                      icon="trash"
-                      aria-label={"Delete " + item.name}
                       onClick={() => {
-                        setUndo({ day: selected, item, index });
-                        update({
-                          items: state.items.filter((_, i) => i !== index),
-                        });
+                        const items = [...state.items];
+                        items.splice(undo.index, 0, undo.item);
+                        update({ items });
+                        setUndo(undefined);
                       }}
-                    />
+                    >
+                      Undo
+                    </Button>
                   </div>
-                </QuoteLine>
-              ),
-            )}
-            {undo?.day === selected && (
-              <div role="status" className="bq-row">
-                {undo.item.name} removed
+                )}
+              </div>
+              {changed && (
+                <label>
+                  Reason for this day’s revision
+                  <Textarea
+                    disabled={busy}
+                    maxLength={MAX_QUOTATION_REASON_LENGTH}
+                    value={state.reason}
+                    onChange={(e) => update({ reason: e.target.value })}
+                  />
+                </label>
+              )}
+              <div className="bq-bill" aria-live="polite">
+                <div className="bq-row">
+                  Day {number} subtotal
+                  <b>{formatPesosFromMinor(total(state.items))}</b>
+                </div>
+                <div className="bq-row">
+                  <b>Booking total</b>
+                  <strong>{formatPesosFromMinor(grandTotal)}</strong>
+                </div>
+              </div>
+              <div className="bq-actions">
+                <Button
+                  pending={busy}
+                  icon="check"
+                  disabled={
+                    !!state.preparation.blockers.length ||
+                    !state.items.length ||
+                    (state.reviewed && !state.dirty)
+                  }
+                  onClick={() => void confirmDay()}
+                >
+                  Save day pricing
+                </Button>
                 <Button
                   variant="secondary"
-                  disabled={busy}
-                  onClick={() => {
-                    const items = [...state.items];
-                    items.splice(undo.index, 0, undo.item);
-                    update({ items });
-                    setUndo(undefined);
-                  }}
+                  disabled={busy || state.items.length >= MAX_QUOTATION_ITEMS}
+                  icon="plus"
+                  aria-label="Add fee"
+                  title="Add fee"
+                  onClick={() => add("fee")}
                 >
-                  Undo
+                  Fee
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={busy || state.items.length >= MAX_QUOTATION_ITEMS}
+                  icon="minus"
+                  aria-label="Add discount"
+                  title="Add discount"
+                  onClick={() => add("discount")}
+                >
+                  Discount
                 </Button>
               </div>
-            )}
-          </div>
-          {changed && (
-            <label>
-              Reason for this day’s revision
-              <Textarea
-                disabled={busy}
-                value={state.reason}
-                onChange={(e) => update({ reason: e.target.value })}
-              />
-            </label>
+            </>
           )}
-          <div className="bq-bill" aria-live="polite">
-            <div className="bq-row">
-              Day {number} subtotal
-              <b>{formatPesosFromMinor(total(state.items))}</b>
-            </div>
-            <div className="bq-row">
-              <b>Booking total</b>
-              <strong>{formatPesosFromMinor(grandTotal)}</strong>
-            </div>
-          </div>
-          <div className="bq-actions">
-            <Button
-              pending={busy}
-              icon="check"
-              disabled={
-                !!state.preparation.blockers.length || !state.items.length
-              }
-              onClick={() => (allReviewed ? setReview(true) : confirmDay())}
-            >
-              {allReviewed ? "Review quotation" : "Confirm day " + number}
+          {error && !adjustment && <p role="alert">{error}</p>}
+          {onClose && (
+            <Button variant="secondary" onClick={() => requestLeave(onClose)}>
+              Back to sent quotation
             </Button>
-            <Button
-              variant="secondary"
-              disabled={busy || state.items.length >= MAX_QUOTATION_ITEMS}
-              icon="plus"
-              aria-label="Add fee"
-              title="Add fee"
-              onClick={() => add("fee")}
-            >
-              Fee
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={busy || state.items.length >= MAX_QUOTATION_ITEMS}
-              icon="minus"
-              aria-label="Add discount"
-              title="Add discount"
-              onClick={() => add("discount")}
-            >
-              Discount
-            </Button>
-          </div>
-        </>
-      )}
-      {error && !review && !adjustment && <p role="alert">{error}</p>}
-      {onClose && (
-        <Button variant="secondary" onClick={() => requestLeave(onClose)}>
-          Back to sent quotation
-        </Button>
-      )}
+          )}
+        </div>
+        <QuotationSendSummary
+          settings={settings}
+          dayCount={days.length}
+          total={grandTotal}
+          due={due}
+          busy={busy}
+          canSend={
+            !loading && allReviewed && decisionsReady && undecided.length === 0
+          }
+          onChange={(patch) => {
+            setSettings((previous) => ({ ...previous, ...patch }));
+            setSettingsDirty(true);
+          }}
+          onSend={() => void send()}
+        />
+      </div>
       {leave && (
         <Dialog
           title="Discard unsaved edits?"
@@ -668,7 +809,7 @@ export function QuotationComposer({
             </>
           }
         >
-          Confirmed days will stay saved.
+          Saved pricing will stay in the draft.
         </Dialog>
       )}
       {adjustment && (
@@ -705,117 +846,6 @@ export function QuotationComposer({
                 onChange={(e) =>
                   setAdjustment({ ...adjustment, amount: e.target.value })
                 }
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
-          </div>
-        </Dialog>
-      )}
-      {review && (
-        <Dialog
-          title="Review quotation"
-          intro="One quotation covers all event days."
-          onClose={() => {
-            if (!busy) {
-              setReview(false);
-              setError("");
-            }
-          }}
-          actions={
-            <>
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() => setReview(false)}
-              >
-                Back
-              </Button>
-              <Button pending={busy} onClick={() => void send()}>
-                Send quotation
-              </Button>
-            </>
-          }
-        >
-          <div className="booking-quote-form">
-            {days.map((day, i) => (
-              <div className="booking-quote-total" key={day.id}>
-                <span>
-                  Day {i + 1} · {bookingDate(day.date)}
-                </span>
-                <strong>
-                  {formatPesosFromMinor(total(states[day.id].items))}
-                </strong>
-              </div>
-            ))}
-            <div className="booking-quote-total">
-              <strong>Total</strong>
-              <strong>{formatPesosFromMinor(grandTotal)}</strong>
-            </div>
-            <label className="booking-quote-check">
-              <input
-                type="checkbox"
-                checked={requiredPayment}
-                onChange={(e) => setRequiredPayment(e.target.checked)}
-              />
-              Require down payment
-            </label>
-            {requiredPayment && (
-              <div className="booking-quote-payment">
-                <label>
-                  Unit
-                  <Select
-                    value={paymentType}
-                    onChange={(e) => {
-                      setPaymentType(e.target.value as "percentage" | "fixed");
-                      setPaymentValue("");
-                    }}
-                  >
-                    <option value="percentage">Percentage (%)</option>
-                    <option value="fixed">Pesos (₱)</option>
-                  </Select>
-                </label>
-                <label>
-                  {paymentType === "percentage"
-                    ? "Percentage (%)"
-                    : "Amount (₱)"}
-                  <Input
-                    inputMode="decimal"
-                    value={paymentValue}
-                    onChange={(e) => setPaymentValue(e.target.value)}
-                  />
-                </label>
-              </div>
-            )}
-            {requiredPayment && (
-              <div className="bq-bill" aria-live="polite">
-                <div className="bq-row">
-                  Down payment<b>{formatPesosFromMinor(due)}</b>
-                </div>
-                <div className="bq-row">
-                  Remaining balance
-                  <b>{formatPesosFromMinor(grandTotal - due)}</b>
-                </div>
-              </div>
-            )}
-            <label>
-              Quotation expiry
-              <Select
-                value={expiry}
-                onChange={(e) => setExpiry(e.target.value)}
-              >
-                <option value="1">1 day</option>
-                <option value="3">3 days</option>
-                <option value="7">1 week</option>
-                <option value="14">2 weeks</option>
-                <option value="21">3 weeks</option>
-                <option value="">No expiry</option>
-              </Select>
-            </label>
-            <label>
-              Terms
-              <Textarea
-                value={terms}
-                onChange={(e) => setTerms(e.target.value)}
               />
             </label>
             {error && <p role="alert">{error}</p>}

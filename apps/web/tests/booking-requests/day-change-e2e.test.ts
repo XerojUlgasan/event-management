@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
 import { bookingRequestSchema } from "@event-management/contracts/booking-requests";
 import {
-  applicableInquiryDayChecks,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
@@ -181,14 +180,7 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
       },
     });
 
-    for (const group of applicableInquiryDayChecks(day))
-      await update({
-        kind: "record_check",
-        eventDayId: day.id,
-        group,
-        status: "works",
-        note: null,
-      });
+    await update({ kind: "confirm_day", eventDayId: day.id });
   }
 
   const quoteDays = [];
@@ -268,21 +260,18 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
   );
   expect(accepted.customerResponse).toBe("accepted");
 
-  for (const day of booking.eventDays) {
-    const quoteDay = quotation.days.find((item) => item.eventDayId === day.id);
-
-    if (!quoteDay) throw new Error(`Missing quotation for event day ${day.id}`);
-
-    const confirmation = confirmationStateSchema.parse(
-      await read<unknown>(
-        await organizer.request.post(api(`${path}/confirmation`), {
-          headers,
-          data: { eventDayId: day.id, quotationId: quoteDay.id },
-        }),
-      ),
-    );
-    expect(confirmation.brief?.day.id).toBe(day.id);
-  }
+  const confirmation = confirmationStateSchema.parse(
+    await read<unknown>(
+      await organizer.request.post(api(`${path}/confirmation`), {
+        headers,
+        data: { quotationId: quotation.id },
+      }),
+    ),
+  );
+  expect(confirmation.confirmed?.quotation.id).toBe(quotation.id);
+  expect(
+    confirmation.confirmed?.quotation.days.map(({ eventDayId }) => eventDayId),
+  ).toEqual(booking.eventDays.map(({ id }) => id));
 
   const saved = bookingRequestSchema.parse(
     (
@@ -460,9 +449,8 @@ test("organizer decisions affect only the requested event day", async ({
     ).href;
     const headers = { "X-Organizer-Id": booking.organizerId };
 
-    async function readConfirmation(eventDayId: string) {
+    async function readConfirmation() {
       const url = new URL("confirmation", workflowUrl);
-      url.searchParams.set("eventDayId", eventDayId);
 
       return confirmationStateSchema.parse(
         await read<unknown>(await organizer.request.get(url.href, { headers })),
@@ -498,9 +486,8 @@ test("organizer decisions affect only the requested event day", async ({
     await expect(reason).toBeVisible();
     await customer.setViewportSize({ width: 390, height: 844 });
     await organizer.setViewportSize({ width: 390, height: 844 });
-    const originalDayId = booking.eventDays[1]!.id;
-    const originalConfirmation = await readConfirmation(originalDayId);
-    expect(originalConfirmation.brief?.quotation.id).toBeDefined();
+    const originalConfirmation = await readConfirmation();
+    expect(originalConfirmation.confirmed?.quotation.id).toBeDefined();
     const moveId = await send(1, true);
     await decide("Approve", true);
     await expect(days).toHaveCount(2);
@@ -534,13 +521,9 @@ test("organizer decisions affect only the requested event day", async ({
       booking.venueId,
     );
 
-    const replacement = movedDays.find((day) => day.date === "2032-07-11")!;
-
-    expect((await readConfirmation(originalDayId)).brief).toEqual({
-      ...originalConfirmation.brief,
-      day: { ...originalConfirmation.brief!.day, status: "moved" },
-    });
-    expect((await readConfirmation(replacement.id)).brief).toBeNull();
+    expect((await readConfirmation()).confirmed?.quotation.id).toBe(
+      originalConfirmation.confirmed?.quotation.id,
+    );
     const repeat = await organizer.request.post(
       new URL(
         `organizers/${booking.organizerSlug}/change-requests/${moveId}/decision`,
@@ -677,15 +660,11 @@ test("organizer cancelling the last planned day cancels the booking once", async
 
     await details.getByRole("tab", { name: "Booking", exact: true }).click();
     const confirmation = details.getByRole("region", {
-      name: "Day confirmation",
+      name: "Booking confirmation",
     });
     await expect(
-      confirmation.getByRole("heading", { name: "Day cancelled" }),
-    ).toBeVisible();
-    await expect(
-      confirmation.getByRole("heading", { name: "Previous confirmation" }),
-    ).toBeVisible();
-    await expect(confirmation.getByText("Day confirmed")).toHaveCount(0);
+      confirmation.getByRole("button", { name: "Confirm booking" }),
+    ).toHaveCount(0);
     await customer.reload();
     await expect(itinerary.locator(".customer-day")).toHaveCount(0);
     await expect(

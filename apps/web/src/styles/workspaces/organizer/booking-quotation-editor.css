@@ -2,17 +2,6 @@
 .inquiry-quotes {
   min-width: 0;
 }
-.event-drawer-panel:has(> .booking-quote-workspace) {
-  padding-block-end: 0;
-  scroll-padding-block-end: 5.5rem;
-}
-@media (min-width: 571px) and (min-height: 800px) {
-  .modal.organizer-event-details:has(
-    > .event-drawer-panel:not([hidden]) > .booking-quote-workspace
-  ) {
-    block-size: min(72rem, calc(100dvh - 3.25rem));
-  }
-}
 .bq,
 .booking-quote-form {
   display: grid;
@@ -25,7 +14,7 @@
   line-height: 1.45;
 }
 .bq {
-  max-width: 44rem;
+  max-width: 100%;
   width: 100%;
   margin-inline: auto;
   padding: clamp(0.3rem, 1.4vw, 1rem) 0;
@@ -230,7 +219,7 @@
   font-size: 0.87rem;
   font-weight: 500;
 }
-.booking-quote-form .booking-quote-check {
+.bq label.booking-quote-check {
   display: flex;
   gap: 0.6rem;
   align-items: center;

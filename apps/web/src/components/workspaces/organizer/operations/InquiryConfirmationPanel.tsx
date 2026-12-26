@@ -1,226 +1,200 @@
-import { useEffect, useRef, useState } from "react";
-import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
-import { ActionLink, Button } from "@event-management/ui";
-import { bookingEventDayTime } from "../../../booking-requests/BookingRequestDisplay";
 import {
-  confirmInquiry,
-  getInquiryConfirmation,
-} from "../../../../lib/data/booking-requests/inquiry-confirmation";
+  ActionLink,
+  Badge,
+  Button,
+  PriceSummaryCard,
+} from "@event-management/ui";
+import {
+  bookingDate,
+  bookingEventDayTime,
+} from "../../../booking-requests/BookingRequestDisplay";
+import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { formatPesosFromMinor } from "../../../../lib/utils/formatting/money";
+import type { useBookingConfirmation } from "./use-booking-confirmation";
 import "../../../../styles/workspaces/organizer/inquiry-confirmation.css";
+import "../../../../styles/quotations/booking-summary.css";
 
-type Scope = {
-  organizerId: string;
-  inquiryId: string;
-  eventDayId: string;
-  cancelled?: boolean;
-  refreshVersion?: number;
-  preparationHref?: string;
-  onOpenPlanning?: (dayId?: string) => void;
-  onOpenQuotes?: () => void;
-  onChange: (confirmed: boolean) => void;
-};
-
-export default function InquiryConfirmationPanel(props: Scope) {
-  return (
-    <Confirmation key={`${props.inquiryId}:${props.eventDayId}`} {...props} />
-  );
-}
-
-function Confirmation({
-  organizerId,
-  inquiryId,
-  eventDayId,
-  cancelled = false,
+export default function InquiryConfirmationPanel({
+  confirmation,
+  customerName,
+  terminal,
   preparationHref,
-  refreshVersion,
   onOpenPlanning,
   onOpenQuotes,
-  onChange,
-}: Scope) {
-  const [data, setData] = useState<ConfirmationState>();
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [pending, setPending] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const submitting = useRef(false);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    getInquiryConfirmation(organizerId, inquiryId, eventDayId).then(
-      (result) => {
-        if (!active) return;
-
-        if (
-          result.eventDayId !== eventDayId ||
-          (result.currentQuote &&
-            result.currentQuote.eventDayId !== eventDayId) ||
-          (result.brief &&
-            (result.brief.day.id !== eventDayId ||
-              result.brief.quotation.eventDayId !== eventDayId))
-        ) {
-          setData(undefined);
-          setError("Confirmation belongs to another event day.");
-        } else {
-          setData(result);
-        }
-
-        setLoading(false);
-      },
-      (cause: unknown) => {
-        if (!active) return;
-
-        setData(undefined);
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Unable to load confirmation.",
-        );
-        setLoading(false);
-      },
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [organizerId, inquiryId, eventDayId, refreshVersion, attempt]);
-
-  async function confirm() {
-    if (
-      !data?.currentQuote ||
-      !data.canConfirm ||
-      loading ||
-      submitting.current
-    )
-      return;
-
-    submitting.current = true;
-    setPending(true);
-    setError("");
-
-    try {
-      const result = await confirmInquiry(organizerId, inquiryId, {
-        eventDayId,
-        quotationId: data.currentQuote.id,
-      });
-
-      if (
-        result.eventDayId !== eventDayId ||
-        !result.brief ||
-        result.brief.day.id !== eventDayId ||
-        result.brief.quotation.eventDayId !== eventDayId ||
-        result.brief.quotation.id !== data.currentQuote.id
-      )
-        throw new Error(
-          "Confirmation response does not match this day and quote.",
-        );
-
-      setData(result);
-      onChange(true);
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Unable to confirm this day.",
-      );
-      setAttempt((value) => value + 1);
-    } finally {
-      submitting.current = false;
-      setPending(false);
-    }
-  }
+}: {
+  confirmation: ReturnType<typeof useBookingConfirmation>;
+  customerName?: string;
+  terminal?: "cancelled" | "declined" | "closed" | "confirmed" | null;
+  preparationHref?: string;
+  onOpenPlanning: (dayId?: string) => void;
+  onOpenQuotes: () => void;
+}) {
+  const { data, loading, error, pending, retry, confirm } = confirmation;
+  const booked = data?.confirmed && data.readOnly ? data.confirmed : null;
+  const closed =
+    terminal === "cancelled" ||
+    terminal === "declined" ||
+    terminal === "closed";
+  const quotation = booked?.quotation ?? data?.currentQuotation;
+  const accepted = quotation?.customerResponse === "accepted";
+  const shortDate = (value: string) =>
+    formatEnPh(new Date(value), {
+      timeZone: data?.timeZone,
+      month: "short",
+      day: "numeric",
+    });
 
   return (
-    <section className="inquiry-confirmation" aria-label="Day confirmation">
-      <h2>{cancelled ? "Day cancelled" : "Confirm event day"}</h2>
+    <section className="inquiry-confirmation" aria-label="Booking confirmation">
       {loading && <p role="status">Loading confirmation…</p>}
       {error && (
-        <p role="alert">
-          {error}{" "}
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setError("");
-              setAttempt((value) => value + 1);
-            }}
-          >
+        <div role="alert">
+          <p>{error}</p>
+          <Button variant="secondary" disabled={loading} onClick={retry}>
             Retry
           </Button>
-        </p>
+        </div>
       )}
       {!loading && data && (
-        <>
-          {preparationHref && (
-            <ActionLink href={preparationHref}>Open preparation</ActionLink>
-          )}
-          {data.brief ? (
-            <div>
-              <h3>{cancelled ? "Previous confirmation" : "Day confirmed"}</h3>
-              <p>
-                {data.brief.day.date} · Quote version{" "}
-                {data.brief.quotation.version} ·{" "}
-                {formatPesosFromMinor(data.brief.quotation.totalAmountMinor)}
-              </p>
-              <p>
-                {bookingEventDayTime(data.brief.day, data.brief.timeZone)} ·{" "}
-                {data.brief.timeZone}
-              </p>
-              {data.brief.tasks.length > 0 && (
+        <div className="booking-summary-layout">
+          <div className="booking-confirmation-main">
+            <header>
+              <div className="booking-confirmation-heading">
+                <h2>
+                  {closed
+                    ? `Booking ${terminal}`
+                    : booked
+                      ? "Booking confirmed"
+                      : data.canConfirm
+                        ? "Ready to confirm"
+                        : "Not ready to confirm"}
+                </h2>
+                {accepted && <Badge tone="success">Customer accepted</Badge>}
+              </div>
+              {booked ? (
+                <p>
+                  {closed ? "Previously confirmed" : "Confirmed"}{" "}
+                  {shortDate(booked.confirmedAt)} · Version{" "}
+                  {booked.quotation.version}
+                </p>
+              ) : data.canConfirm && quotation ? (
+                <p>
+                  {customerName || "The customer"} accepted version{" "}
+                  {quotation.version}
+                  {quotation.respondedAt &&
+                    ` on ${shortDate(quotation.respondedAt)}`}
+                  . Confirming schedules{" "}
+                  {quotation.days.length === 1
+                    ? "the event day"
+                    : quotation.days.length === 2
+                      ? "both days"
+                      : `all ${quotation.days.length} days`}
+                  .
+                </p>
+              ) : null}
+            </header>
+            {!booked && data.blockers.length > 0 && (
+              <ul className="booking-confirmation-blockers">
+                {data.blockers.map((blocker, index) => {
+                  const planning =
+                    blocker.kind === "planning" || blocker.kind === "day";
+
+                  return (
+                    <li key={`${blocker.kind}:${blocker.eventDayId}:${index}`}>
+                      <span>{blocker.message}</span>
+                      <Button
+                        variant="link"
+                        onClick={() => {
+                          if (planning)
+                            onOpenPlanning(blocker.eventDayId ?? undefined);
+                          else onOpenQuotes();
+                        }}
+                      >
+                        {planning ? "Open Planning" : "Open Quotes"}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {quotation && (
+              <ul className="booking-confirmation-days">
+                {quotation.days.map((day) => (
+                  <li key={day.id}>
+                    <div>
+                      <strong>{bookingDate(day.eventDate)}</strong>
+                      <small>
+                        {bookingEventDayTime(
+                          { ...day, date: day.eventDate },
+                          data.timeZone,
+                        )}
+                      </small>
+                    </div>
+                    <strong>
+                      {formatPesosFromMinor(day.totalAmountMinor)}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {booked && booked.tasks.length > 0 && (
+              <section>
+                <h3>Tasks</h3>
                 <ul>
-                  {data.brief.tasks.map((task, index) => (
+                  {booked.tasks.map((task, index) => (
                     <li key={`${task.action}:${index}`}>
                       {task.action}
-                      {task.dueOn ? ` · ${task.dueOn}` : ""}
+                      {task.dueOn && ` · ${bookingDate(task.dueOn)}`}
                     </li>
                   ))}
                 </ul>
-              )}
-            </div>
-          ) : cancelled ? null : (
-            <>
-              {data.currentQuote && (
-                <p>
-                  Current quote: version {data.currentQuote.version} ·{" "}
-                  {formatPesosFromMinor(data.currentQuote.totalAmountMinor)}
-                </p>
-              )}
-              {data.blockers.length > 0 && (
-                <ul>
-                  {data.blockers.map((blocker, index) => (
-                    <li key={`${blocker.kind}:${index}`}>{blocker.message}</li>
-                  ))}
-                </ul>
-              )}
-              {data.blockers.some(
-                (blocker) =>
-                  blocker.kind === "planning" || blocker.kind === "day",
-              ) &&
-                onOpenPlanning && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => onOpenPlanning(eventDayId)}
-                  >
-                    Open planning
-                  </Button>
-                )}
-              {data.blockers.some(
-                (blocker) =>
-                  blocker.kind === "quote" || blocker.kind === "review",
-              ) &&
-                onOpenQuotes && (
-                  <Button variant="secondary" onClick={onOpenQuotes}>
-                    Open quotations
-                  </Button>
-                )}
-              <Button
-                disabled={!data.canConfirm || !data.currentQuote || pending}
-                pending={pending}
-                onClick={() => void confirm()}
-              >
-                Confirm day
-              </Button>
-            </>
+              </section>
+            )}
+            {booked && preparationHref && (
+              <ActionLink href={preparationHref}>Open preparation</ActionLink>
+            )}
+          </div>
+          {quotation && (
+            <PriceSummaryCard
+              title="Booking total"
+              className="booking-side-summary"
+              items={[
+                {
+                  id: "payment",
+                  label: booked ? "Down payment" : "Down payment due",
+                  value:
+                    quotation.downPaymentMinor === null
+                      ? "None required"
+                      : formatPesosFromMinor(quotation.downPaymentMinor),
+                },
+              ]}
+              action={
+                !booked &&
+                !closed && (
+                  <>
+                    <Button
+                      disabled={!data.canConfirm}
+                      pending={pending}
+                      onClick={() => void confirm()}
+                    >
+                      Confirm booking
+                    </Button>
+                    <p className="planning-muted">
+                      {quotation.downPaymentMinor
+                        ? "Check that you received the down payment first. "
+                        : ""}
+                      The customer can’t withdraw after this.
+                    </p>
+                  </>
+                )
+              }
+            >
+              <strong className="booking-summary-total">
+                {formatPesosFromMinor(quotation.totalAmountMinor)}
+              </strong>
+            </PriceSummaryCard>
           )}
-        </>
+        </div>
       )}
     </section>
   );

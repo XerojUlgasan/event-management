@@ -7,7 +7,6 @@ import { expect, test, type APIResponse, type Page } from "@playwright/test";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { conversationMessageAddedSchema } from "@event-management/contracts/realtime-events";
 import {
-  applicableInquiryDayChecks,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
@@ -476,14 +475,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         day: plan(day.id, oldVenue.id),
       });
 
-      for (const group of applicableInquiryDayChecks(day))
-        await update({
-          kind: "record_check",
-          eventDayId: day.id,
-          group,
-          status: "works",
-          note: null,
-        });
+      await update({ kind: "confirm_day", eventDayId: day.id });
     }
 
     const quoteUrl = (operation: string) =>
@@ -654,10 +646,10 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         new URL(r.url()).pathname.endsWith("/quotations/draft"),
     );
 
-    await editor.getByRole("button", { name: "Confirm day 1" }).click();
+    await editor.getByRole("button", { name: "Save day pricing" }).click();
     expect((await firstDraft).ok()).toBe(true);
     await expect(
-      editor.getByRole("button", { name: "Confirm day 2" }),
+      editor.getByRole("button", { name: "Save day pricing" }),
     ).toBeVisible();
 
     const secondDraft = page.waitForResponse(
@@ -666,13 +658,11 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         new URL(r.url()).pathname.endsWith("/quotations/draft"),
     );
 
-    await editor.getByRole("button", { name: "Confirm day 2" }).click();
+    await editor.getByRole("button", { name: "Save day pricing" }).click();
     expect((await secondDraft).ok()).toBe(true);
-    const review = page.getByRole("dialog", { name: "Review quotation" });
-    await expect(review).toBeVisible();
-    await review.getByLabel("Require down payment").check();
-    await review.getByRole("textbox", { name: "Percentage (%)" }).fill("20");
-    await expect(review.getByLabel("Quotation expiry")).toHaveValue("7");
+    await editor.getByLabel("Require down payment").check();
+    await editor.getByRole("textbox", { name: "Percentage (%)" }).fill("20");
+    await expect(editor.getByLabel("Valid for")).toHaveValue("7");
 
     const delivery = page.waitForResponse(
       (response) =>
@@ -680,7 +670,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         new URL(response.url()).pathname.endsWith("/quotations/send"),
     );
 
-    await review.getByRole("button", { name: "Send quotation" }).click();
+    await editor.getByRole("button", { name: "Send quotation" }).click();
     const sent = await delivery;
     expect(sent.ok(), await sent.text()).toBe(true);
     const first = {
@@ -806,16 +796,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       day: plan(firstId, newVenue.id),
     });
 
-    for (const group of applicableInquiryDayChecks(
-      workflow.days.find(({ id }) => id === firstId)!,
-    ))
-      await update({
-        kind: "record_check",
-        eventDayId: firstId,
-        group,
-        status: "works",
-        note: null,
-      });
+    await update({ kind: "confirm_day", eventDayId: firstId });
 
     await page.goto(
       `/app/organizers/${organizer.id}/messages?inquiry=${booking.id}`,
@@ -838,21 +819,20 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         new URL(r.url()).pathname.endsWith("/quotations/draft"),
     );
 
-    await revisionEditor.getByRole("button", { name: "Confirm day 1" }).click();
+    await revisionEditor
+      .getByRole("button", { name: "Save day pricing" })
+      .click();
     expect((await revisedDraft).ok()).toBe(true);
-    await revisionEditor.getByRole("button", { name: "Confirm day 2" }).click();
-    const revisionReview = page.getByRole("dialog", {
-      name: "Review quotation",
-    });
-    await expect(revisionReview).toBeVisible();
-
+    await revisionEditor
+      .getByRole("button", { name: "Save day pricing" })
+      .click();
     const issued = page.waitForResponse(
       (r) =>
         r.request().method() === "POST" &&
         new URL(r.url()).pathname.endsWith("/quotations/send"),
     );
 
-    await revisionReview
+    await revisionEditor
       .getByRole("button", { name: "Send quotation" })
       .click();
     const replacement = await issued;
@@ -881,10 +861,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     // The customer must accept the whole quotation before either day is confirmed.
     const blocked = confirmationStateSchema.parse(
       await read<unknown>(
-        await page.request.get(
-          adminApi(`${path}/confirmation?eventDayId=${firstId}`),
-          { headers },
-        ),
+        await page.request.get(adminApi(`${path}/confirmation`), { headers }),
       ),
     );
     expect(blocked.canConfirm).toBe(false);
@@ -922,8 +899,6 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       .getByRole("button", { name: "Event details", exact: true })
       .click();
     await page.getByRole("tab", { name: "Booking", exact: true }).click();
-    const selector = page.getByLabel("Event day");
-    await selector.selectOption(firstId);
     const bookingPanel = page.getByRole("tabpanel", { name: "Booking" });
 
     const confirming = page.waitForResponse(
@@ -932,64 +907,25 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         new URL(r.url()).pathname.endsWith("/confirmation"),
     );
 
-    await bookingPanel
-      .getByRole("button", { name: /^Confirm (?:1 )?day$/i })
-      .click();
+    await bookingPanel.getByRole("button", { name: "Confirm booking" }).click();
     expect((await confirming).ok()).toBe(true);
     const confirmed = confirmationStateSchema.parse(
       await read<unknown>(
-        await page.request.get(
-          adminApi(`${path}/confirmation?eventDayId=${firstId}`),
-          { headers },
-        ),
+        await page.request.get(adminApi(`${path}/confirmation`), { headers }),
       ),
     );
-    expect(confirmed.brief?.day.id).toBe(firstId);
-    expect(confirmed.brief?.quotation.id).toBe(
-      revision.quotation.days.find((day) => day.eventDayId === firstId)!.id,
-    );
-    const untouched = confirmationStateSchema.parse(
-      await read<unknown>(
-        await page.request.get(
-          adminApi(`${path}/confirmation?eventDayId=${secondId}`),
-          { headers },
-        ),
-      ),
-    );
-    expect(untouched.brief).toBeNull();
+    expect(confirmed.confirmed?.quotation.id).toBe(revision.quotation.id);
+    expect(
+      confirmed.confirmed?.quotation.days.map(({ eventDayId }) => eventDayId),
+    ).toEqual([firstId, secondId]);
 
     const preparationPath = adminApi(`${path}/preparation`);
     const preparation = eventPreparationSchema.parse(
       await read<unknown>(await page.request.get(preparationPath, { headers })),
     );
-    expect(preparation.days.map(({ id }) => id)).toContain(firstId);
-    expect(preparation.days.map(({ id }) => id)).not.toContain(secondId);
-    expect(confirmed.brief?.day.endDate).toBe("2099-07-09");
-
-    // Confirming the second day preserves the first day's brief.
-    const secondQuoteId = revision.quotation.days.find(
-      (day) => day.eventDayId === secondId,
-    )!.id;
-
-    const nextConfirmation = confirmationStateSchema.parse(
-      await read<unknown>(
-        await page.request.post(adminApi(`${path}/confirmation`), {
-          headers,
-          data: { eventDayId: secondId, quotationId: secondQuoteId },
-        }),
-      ),
+    expect(preparation.days.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([firstId, secondId]),
     );
-    expect(nextConfirmation.brief?.day.id).toBe(secondId);
-    expect(nextConfirmation.brief?.quotation.id).toBe(secondQuoteId);
-    const preserved = confirmationStateSchema.parse(
-      await read<unknown>(
-        await page.request.get(
-          adminApi(`${path}/confirmation?eventDayId=${firstId}`),
-          { headers },
-        ),
-      ),
-    );
-    expect(preserved.brief).toEqual(confirmed.brief);
 
     const activityName = `Overnight setup ${suffix}`;
     const privateName = `Private preparation ${suffix}`;
@@ -1090,11 +1026,6 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
           startsAt: "2099-07-12T14:00:00Z",
           endsAt: "2099-07-12T18:00:00Z",
         },
-        checks: {
-          date_and_crew: { status: "works", note: null },
-          venue_and_setup: { status: "works", note: null },
-          services: { status: "works", note: null },
-        },
       });
 
       const oldDay = workflow.days.find(({ id }) => id === firstId);
@@ -1105,14 +1036,11 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       expect(replacementId).not.toBe(firstId);
       const oldConfirmation = confirmationStateSchema.parse(
         await read<unknown>(
-          await page.request.get(
-            adminApi(`${path}/confirmation?eventDayId=${firstId}`),
-            { headers },
-          ),
+          await page.request.get(adminApi(`${path}/confirmation`), { headers }),
         ),
       );
-      expect(oldConfirmation.brief?.quotation.id).toBe(
-        revision.quotation.days.find((day) => day.eventDayId === firstId)!.id,
+      expect(oldConfirmation.confirmed?.quotation.id).toBe(
+        revision.quotation.id,
       );
       expect(
         (

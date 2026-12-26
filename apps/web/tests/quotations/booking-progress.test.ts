@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
+import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
+import { bookingProgress } from "../../src/lib/utils/booking-requests/booking-progress.ts";
+
+test("booking progress follows day decisions, the active quote, and final confirmation", () => {
+  const now = Date.parse("2026-12-26T00:00:00Z");
+  const workflow = (
+    status: "requested" | "scheduled",
+    confirmedAt: string | null,
+  ) =>
+    ({
+      days: [{ id: "day", status }],
+      dayDecisions: [{ eventDayId: "day", confirmedAt }],
+    }) as InquiryWorkflow;
+  const pending = workflow("requested", null);
+  const decided = workflow("requested", "2026-12-25T00:00:00Z");
+  const scheduled = workflow("scheduled", null);
+  const state = (
+    response: "accepted" | "changes_requested" | null,
+    confirmed = false,
+  ) =>
+    ({
+      currentQuotation: { id: "offer", customerResponse: response },
+      confirmed: confirmed ? { quotation: { id: "offer" } } : null,
+    }) as ConfirmationState;
+
+  assert.equal(bookingProgress(now, pending), 1);
+  assert.equal(bookingProgress(now, pending, state("accepted")), 1);
+  assert.equal(bookingProgress(now, decided), 2);
+  assert.equal(bookingProgress(now, decided, state(null)), 3);
+  assert.equal(bookingProgress(now, decided, state("changes_requested")), 2);
+  assert.equal(bookingProgress(now, decided, state("accepted")), 4);
+  assert.equal(bookingProgress(now, scheduled, state("accepted", true)), 5);
+});

@@ -14,6 +14,7 @@ import {
   Icon,
   Input,
   Pagination,
+  SearchField,
   Tabs,
 } from "@event-management/ui";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
@@ -32,7 +33,7 @@ const kinds = [
 
 type DaySelection =
   | {
-      kind: "venue";
+      kind: "venue" | "package";
       selectedId: string | null;
       select: (item: InquiryCatalogItem) => void;
     }
@@ -46,7 +47,6 @@ type DaySelection =
 export function InquiryCatalogDialog({
   organizerId,
   inquiryId,
-  pickKind,
   onSelect,
   daySelection,
   dayLabel,
@@ -57,19 +57,17 @@ export function InquiryCatalogDialog({
   onClose: () => void;
 } & (
   | {
-      pickKind?: "venue" | "service" | "package";
       onSelect: (item: InquiryCatalogItem) => void;
       daySelection?: never;
       dayLabel?: never;
     }
   | {
-      pickKind?: never;
       onSelect?: never;
       daySelection: DaySelection;
       dayLabel: string;
     }
 )) {
-  const fixedKind = daySelection?.kind ?? pickKind;
+  const fixedKind = daySelection?.kind;
   const [kind, setKind] = useState<InquiryCatalogItem["kind"] | undefined>(
     fixedKind,
   );
@@ -95,7 +93,7 @@ export function InquiryCatalogDialog({
   const [preview, setPreview] = useState<InquiryCatalogItem>();
   const [attempt, setAttempt] = useState(0);
   const attachButton = useRef<HTMLButtonElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
+  const searchArea = useRef<HTMLDivElement>(null);
   const previewId = useId();
   const previewOpener = useRef<string>(undefined);
 
@@ -165,10 +163,14 @@ export function InquiryCatalogDialog({
     setAttempt((value) => value + 1);
   }
 
+  useLayoutEffect(() => {
+    if (fixedKind) searchArea.current?.querySelector("input")?.focus();
+  }, [fixedKind]);
+
   const response = result?.key === key ? result : undefined;
 
   function chooseItem(item: InquiryCatalogItem) {
-    if (daySelection?.kind === "venue") {
+    if (daySelection && daySelection.kind !== "service") {
       daySelection.select(item);
     } else if (serviceSelection) {
       setSelectedServices((previous) => {
@@ -190,16 +192,13 @@ export function InquiryCatalogDialog({
     <Dialog
       title={
         daySelection
-          ? daySelection.kind === "venue"
-            ? "Choose a venue"
-            : "Choose services"
-          : pickKind
-            ? `Choose a catalog ${pickKind}`
-            : "Share from catalog"
+          ? daySelection.kind === "service"
+            ? "Choose services"
+            : `Choose a ${daySelection.kind}`
+          : "Share from catalog"
       }
       intro={dayLabel}
       className={daySelection ? "inquiry-planning-picker" : undefined}
-      initialFocus={daySelection ? searchInput : undefined}
       onClose={onClose}
       actions={
         serviceSelection && (
@@ -216,7 +215,7 @@ export function InquiryCatalogDialog({
                 )
               }
             >
-              Apply services
+              {originalServiceIds.length ? "Update services" : "Add services"}
             </Button>
           </>
         )
@@ -247,42 +246,50 @@ export function InquiryCatalogDialog({
                 Back to results
               </Button>
               <Button ref={attachButton} onClick={() => onSelect?.(preview)}>
-                {pickKind ? `Use this ${pickKind}` : "Attach to reply"}
+                Attach to reply
               </Button>
             </div>
           </section>
         ) : (
           kind && (
             <>
-              <form className="inquiry-catalog-search" onSubmit={submitSearch}>
-                <FormField
-                  label={
-                    daySelection
-                      ? daySelection.kind === "venue"
-                        ? "Search venues"
-                        : "Search services"
-                      : "Find a published listing"
-                  }
+              {daySelection ? (
+                <div className="planning-picker-search" ref={searchArea}>
+                  <span>Search {kind}s</span>
+                  <SearchField
+                    type="search"
+                    ariaLabel={`Search ${kind}s`}
+                    value={draft}
+                    onChange={(event) => {
+                      setDraft(
+                        event.target.value.slice(0, MAX_CATALOG_SEARCH_LENGTH),
+                      );
+                    }}
+                  />
+                </div>
+              ) : (
+                <form
+                  className="inquiry-catalog-search"
+                  onSubmit={submitSearch}
                 >
-                  {(field) => (
-                    <Input
-                      {...field}
-                      type="search"
-                      name="catalog-search"
-                      autoComplete="off"
-                      ref={searchInput}
-                      maxLength={MAX_CATALOG_SEARCH_LENGTH}
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                  )}
-                </FormField>
-                {!daySelection && (
+                  <FormField label="Find a published listing">
+                    {(field) => (
+                      <Input
+                        {...field}
+                        type="search"
+                        name="catalog-search"
+                        autoComplete="off"
+                        maxLength={MAX_CATALOG_SEARCH_LENGTH}
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                      />
+                    )}
+                  </FormField>
                   <Button variant="secondary" type="submit">
                     Search
                   </Button>
-                )}
-              </form>
+                </form>
+              )}
               {!response && <p role="status">Loading catalog…</p>}
               {response?.error && (
                 <div role="alert">
@@ -307,7 +314,7 @@ export function InquiryCatalogDialog({
                     >
                       {response.data.items.map((item) => {
                         const selected =
-                          daySelection?.kind === "venue"
+                          daySelection && daySelection.kind !== "service"
                             ? daySelection.selectedId === item.id
                             : selectedServices.has(item.id);
 
@@ -341,7 +348,7 @@ export function InquiryCatalogDialog({
                                   name={
                                     selected
                                       ? "check"
-                                      : daySelection.kind === "venue"
+                                      : daySelection.kind !== "service"
                                         ? "chevron"
                                         : "plus"
                                   }

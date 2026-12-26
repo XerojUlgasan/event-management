@@ -72,6 +72,7 @@ function requestedDay(date: string): BookingRequest["eventDays"][number] {
     setup: null,
     services: [],
     replacementEventDayId: null,
+    declineReason: null,
   };
 }
 

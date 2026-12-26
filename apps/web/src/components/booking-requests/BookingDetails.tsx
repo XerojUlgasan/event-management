@@ -342,7 +342,8 @@ export function BookingDetails({
           {pageTab === "quotation" && selectedDay && (
             <Quotations
               bookingId={item.id}
-
+              days={item.eventDays}
+              timeZone={item.timeZone}
               admin={false}
             />
           )}

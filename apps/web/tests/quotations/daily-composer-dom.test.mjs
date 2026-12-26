@@ -11,8 +11,8 @@ const calls = [];
 const originalFetch = globalThis.fetch;
 
 const days = [
-  { id: "day-1", date: "2099-07-08" },
-  { id: "day-2", date: "2099-07-09" },
+  { id: "day-1", date: "2099-07-08", status: "scheduled" },
+  { id: "day-2", date: "2099-07-09", status: "requested" },
 ];
 
 const item = {
@@ -45,6 +45,7 @@ function preparation(day) {
       },
     ],
     blockers: [],
+    agreedAmountMinor: day === "day-1" ? 110000 : null,
   };
 }
 
@@ -165,6 +166,9 @@ async function render(config = {}, overrides = {}) {
         organizerId: "org",
         days,
         currentOffer: null,
+        dayDecisions: [
+          { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
+        ],
         onSent() {},
         ...overrides,
       }),
@@ -231,9 +235,12 @@ function posts(suffix) {
 
 test("fixed charges are read only; multiple fees and discounts can be edited, removed and restored", async () => {
   await render();
-  assert.match(container.textContent, /Fixed from the event day/);
+  assert.match(container.textContent, /From the event day/);
   assert.match(container.textContent, /DJ/);
-  assert.equal(container.querySelectorAll("input").length, 0);
+  assert.equal(
+    container.querySelectorAll(".quotation-composer-days input").length,
+    0,
+  );
   await add("fee", "Transport", "500");
   await add("fee", "Setup", "200");
   await add("discount", "Loyalty", "100");
@@ -245,7 +252,7 @@ test("fixed charges are read only; multiple fees and discounts can be edited, re
   assert.ok(!container.querySelector('[aria-label="Delete Transport"]'));
   await click("Undo");
   assert.match(container.textContent, /Transport/);
-  await click("Confirm day 1");
+  await click("Save day pricing");
   const payload = JSON.parse(posts("/draft")[0].body);
   assert.equal(payload.reviewed, true);
   assert.deepEqual(
@@ -261,25 +268,24 @@ test("fixed charges are read only; multiple fees and discounts can be edited, re
     payload.items.find((row) => row.type === "discount").fixedPriceMinor,
     10000,
   );
-  assert.ok(button("Confirm day 2"));
+  assert.ok(button("Save day pricing"));
 });
 
-test("confirming both days opens review and uncertain send retries the same request", async () => {
+test("saving both days enables one send and uncertain send retries the same request", async () => {
   await render();
-  await click("Confirm day 1");
-  await click("Confirm day 2");
-  const dialog = document.querySelector("dialog");
-  assert.match(dialog.textContent, /One quotation covers all event days/);
-  assert.match(dialog.textContent, /Day 1/);
-  assert.match(dialog.textContent, /Day 2/);
+  await click("Save day pricing");
+  await click("Save day pricing");
+  assert.match(container.textContent, /Booking total · 2 days/);
+  assert.match(container.textContent, /Day 1/);
+  assert.match(container.textContent, /Day 2/);
   assert.equal(
-    [...dialog.querySelectorAll("select")].find((el) =>
-      el.closest("label").textContent.includes("Quotation expiry"),
+    [...container.querySelectorAll("select")].find((element) =>
+      element.closest("label").textContent.includes("Valid for"),
     ).value,
     "7",
   );
-  await click("Send quotation", dialog);
-  await click("Send quotation", dialog);
+  await click("Send quotation");
+  await click("Send quotation");
 
   const [first, second] = posts("/send").map((request) =>
     JSON.parse(request.body),
@@ -296,7 +302,7 @@ test("confirming both days opens review and uncertain send retries the same requ
   );
   assert.deepEqual(first.downPayment, { type: "percentage", value: 20 });
   assert.equal(first.expiryDays, 7);
-  assert.match(dialog.textContent, /Try again/);
+  assert.match(container.textContent, /Try again/);
 });
 
 test("draft navigation asks before discarding unsaved adjustments", async () => {
@@ -318,7 +324,7 @@ test("draft navigation asks before discarding unsaved adjustments", async () => 
 test("stale draft error keeps unsaved adjustments available for recovery", async () => {
   await render({ draftStatus: 409 });
   await add("fee", "Transport", "500");
-  await click("Confirm day 1");
+  await click("Save day pricing");
   assert.match(
     container.querySelector('[role="alert"]').textContent,
     /Draft changed/,
@@ -331,8 +337,8 @@ test("stale draft error keeps unsaved adjustments available for recovery", async
     50000,
   );
   scenario.draftStatus = undefined;
-  await click("Confirm day 1");
-  assert.ok(button("Confirm day 2"));
+  await click("Save day pricing");
+  assert.ok(button("Save day pricing"));
 });
 
 test("changed day requires its own revision reason and sends pending review IDs", async () => {
@@ -340,22 +346,46 @@ test("changed day requires its own revision reason and sends pending review IDs"
   const currentOffer = {
     id: "booking-quote",
     terms: null,
+    downPaymentMinor: null,
+    expiryDays: 7,
     days: [{ eventDayId: "day-1", items: [previous] }],
   };
   const comparison = { reviews: [{ id: "review-1", status: "pending" }] };
   await render({ comparison }, { currentOffer, days: [days[0]] });
-  await click("Confirm day 1");
+  await click("Save day pricing");
   assert.match(container.textContent, /Enter a reason/);
   assert.equal(posts("/draft").length, 0);
   await change("Reason for this day’s revision", "Venue changed");
-  await click("Confirm day 1");
+  await click("Save day pricing");
   assert.equal(
     JSON.parse(posts("/draft")[0].body).revisionReason,
     "Venue changed",
   );
-  await click("Send quotation", document.querySelector("dialog"));
+  await click("Send quotation");
   assert.deepEqual(
     JSON.parse(posts("/send")[0].body).days[0].expectedPendingReviewIds,
     ["review-1"],
   );
+});
+
+test("show agreed pricing and block send if a requested day is undecided", async () => {
+  let opened;
+  await render(
+    {},
+    {
+      dayDecisions: [],
+      onOpenPlanning: (id) => {
+        opened = id;
+      },
+    },
+  );
+  assert.match(container.textContent, /Scheduled · agreed ₱1,100/);
+  assert.match(container.textContent, /₱1,100 → ₱1,200/);
+  assert.match(container.textContent, /Decide on Jul 9 before sending/);
+  await click("Open Planning");
+  assert.equal(opened, "day-2");
+  await click("Save day pricing");
+  await click("Save day pricing");
+  assert.ok(button("Send quotation").disabled);
+  assert.equal(posts("/send").length, 0);
 });

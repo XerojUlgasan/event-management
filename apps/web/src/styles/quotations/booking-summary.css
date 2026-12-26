@@ -1,0 +1,199 @@
+.booking-summary-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  align-items: start;
+  gap: 24px;
+  min-width: 0;
+}
+
+.booking-side-summary.ui-price-card {
+  background: var(--surface-subtle);
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.booking-summary-total {
+  font-size: 28px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.booking-side-summary .button {
+  width: 100%;
+  min-height: 42px;
+}
+
+.booking-side-summary .ui-price-card-action {
+  display: grid;
+  gap: 8px;
+}
+
+.booking-side-summary p {
+  margin: 0;
+}
+
+.quotation-offer-main,
+.quotation-customer-actions {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.quotation-offer-main {
+  gap: 16px;
+}
+
+.quotation-offer-header,
+.quotation-offer-header > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.quotation-offer-header {
+  justify-content: space-between;
+}
+
+.quotation-offer-header .ui-control {
+  width: auto;
+  min-height: 42px;
+}
+
+.quotation-day-list {
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+}
+
+.quotation-offer .bq-day {
+  border: 0;
+  margin: 0;
+  padding: 10px;
+}
+
+.quotation-offer .bq-day + .bq-day {
+  border-top: 1px solid var(--border-default);
+  border-radius: 0;
+}
+
+.quotation-offer .bq-calendar {
+  width: 48px;
+  min-height: 48px;
+}
+
+.quotation-day-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.quotation-day-copy > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.quotation-day-lines {
+  padding: 8px 2px 0;
+}
+
+.quotation-changes-copy {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.quotation-changes-copy p,
+.quotation-offer-main .bq-terms p {
+  margin: 4px 0 0;
+}
+
+.quotation-day-blockers,
+.quotation-agreed-price {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.quotation-day-blockers {
+  list-style: none;
+}
+
+.quotation-day-blockers .button {
+  margin-inline-start: 8px;
+}
+
+@media (max-width: 740px) {
+  .booking-summary-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .quotation-offer .booking-side-summary {
+    grid-row: 1;
+  }
+}
+
+@media (max-width: 450px) {
+  .quotation-offer .bq-day summary {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+
+  .quotation-offer .bq-calendar {
+    width: 40px;
+    grid-row: span 2;
+  }
+
+  .quotation-offer .bq-day summary > strong {
+    grid-column: 2;
+  }
+
+  .quotation-offer .bq-day summary > svg {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+
+@container (max-width: 680px) {
+  .quotation-offer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quotation-offer .booking-side-summary {
+    grid-row: 1;
+  }
+}
+
+.bq[aria-label="Booking quotation"] {
+  container-type: inline-size;
+}
+
+.quotation-composer-days {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.quotation-send-fields {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.quotation-send-fields .ui-control:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+}
+
+.quotation-composer-days .bq-actions {
+  position: static;
+  padding: 0;
+}

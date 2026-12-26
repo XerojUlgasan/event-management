@@ -1,14 +1,14 @@
 .modal-backdrop:has(> .organizer-event-details) {
-  padding: 1.625rem;
+  padding: 0;
   backdrop-filter: none;
 }
 
 .modal.organizer-event-details {
-  inline-size: min(100%, 57.5rem);
-  block-size: min(44.75rem, calc(100dvh - 3.25rem));
+  inline-size: min(1080px, 96vw);
+  block-size: min(860px, 92dvh);
   max-block-size: none;
   text-align: start;
-  --event-drawer-gutter: 1.6875rem;
+  --event-drawer-gutter: 32px;
 }
 
 .organizer-event-details > .modal-title {
@@ -38,18 +38,6 @@
   display: none;
 }
 
-.organizer-event-details > .event-drawer-day {
-  flex: none;
-  margin-block: 0.625rem 0.125rem;
-  margin-inline: var(--event-drawer-gutter);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.event-drawer-day .ui-control:enabled {
-  border-color: var(--border-strong);
-}
-
 .organizer-event-details .event-drawer-tabs > button[aria-selected="true"] {
   border-block-end-color: var(--text-primary);
 }
@@ -57,6 +45,14 @@
 .organizer-event-details .event-drawer-tabs > button {
   font-size: 0.875rem;
   font-weight: 650;
+}
+
+.organizer-event-details > .event-drawer-panel:has(> .inquiry-workflow) {
+  padding-block-start: 20px;
+}
+
+.organizer-event-details > .event-drawer-panel:has(.planning-day-editor) {
+  padding-block-end: 0;
 }
 
 .organizer-event-details .event-drawer-panel h2 {
@@ -420,24 +416,9 @@
   border-block-start: 1px solid var(--border-subtle);
 }
 
-@media (max-width: 850px) {
-  .modal-backdrop:has(> .organizer-event-details) {
-    padding: 1rem;
-  }
-
-  .modal.organizer-event-details {
-    block-size: min(44.75rem, calc(100dvh - 2rem));
-  }
-}
-
 @media (max-width: 570px) {
-  .modal-backdrop:has(> .organizer-event-details) {
-    padding: 0.5rem;
-  }
-
   .modal.organizer-event-details {
-    block-size: calc(100dvh - 1rem);
-    --event-drawer-gutter: 0.875rem;
+    --event-drawer-gutter: 16px;
   }
 
   .organizer-event-details > .modal-title {
@@ -519,5 +500,70 @@
     > summary
     > svg {
     transition: none;
+  }
+}
+
+.booking-progress {
+  margin: 0 var(--event-drawer-gutter) 8px;
+}
+
+.booking-progress ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.booking-progress li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.booking-progress li > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+}
+
+.booking-progress li[aria-current="step"] {
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.booking-progress li[aria-current="step"] > span {
+  color: var(--surface-base);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.booking-progress li[data-done="true"] > span {
+  color: var(--surface-base);
+  background: var(--status-success-text);
+  border-color: var(--status-success-text);
+}
+
+.booking-progress-mobile {
+  display: none;
+}
+
+@media (max-width: 570px) {
+  .booking-progress ol {
+    display: none;
+  }
+
+  .booking-progress-mobile {
+    display: block;
+    margin: 0;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 650;
   }
 }
