@@ -534,6 +534,7 @@ test("the whole-booking draft keeps each day's fixed arrangements and adjustment
   await click("Save day pricing");
 
   const drafts = posts("/draft").map(({ body }) => JSON.parse(body));
+
   assert.deepEqual(
     drafts.map(({ eventDayId, items }) => [
       eventDayId,

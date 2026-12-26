@@ -168,6 +168,10 @@
   --planning-decision-surface: var(--status-danger-surface);
 }
 
+.planning-decision-row {
+  flex-wrap: wrap;
+}
+
 .planning-decision p {
   font-size: 13px;
 }
@@ -175,6 +179,7 @@
 .planning-decision-actions {
   flex: none;
   flex-wrap: wrap;
+  max-inline-size: 100%;
 }
 
 .planning-decision .inquiry-workflow-error {
@@ -421,7 +426,7 @@
     flex-direction: column;
   }
 
-  .planning-decision-actions > * {
+  .planning-decision-actions > .button {
     flex: 1;
     min-height: 44px;
   }
@@ -429,6 +434,10 @@
   .planning-decision-actions-blocked {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .planning-decision-actions-blocked > .button {
+    inline-size: 100%;
   }
 
   .planning-decision-actions-blocked > :first-child {
