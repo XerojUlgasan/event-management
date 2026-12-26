@@ -1330,6 +1330,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
         name: "Quotation",
         exact: true,
       });
+
       if (revised) {
         const scheduledDay = quote.locator("summary").first();
 
@@ -1440,6 +1441,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       .locator(".planning-editor-timing")
       .getByLabel("Note (optional)", { exact: true })
       .fill("Meet the coordinator at the garden entrance.");
+
     const editing = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&

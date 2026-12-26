@@ -512,6 +512,7 @@ test("replacing an outdated quote keeps proposed adjustments alongside the agree
     amountMinor: 5000,
     sortOrder: 1,
   };
+
   const referenceOffer = {
     id: "booking-quote",
     status: "outdated",

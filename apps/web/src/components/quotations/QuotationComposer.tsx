@@ -246,6 +246,7 @@ export function QuotationComposer({
         const usePreviousAdjustments =
           preparation.agreedAmountMinor == null ||
           (referenceOffer?.status === "outdated" && !!previous);
+
         const items = (
           preparation.draft?.items ??
           (usePreviousAdjustments && previousItems
