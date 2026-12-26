@@ -2497,7 +2497,7 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const quotes = [];
+  const quotes: { id: string }[] = [];
 
   for (const [index, day] of days.entries()) {
     const { dailyBasis } =

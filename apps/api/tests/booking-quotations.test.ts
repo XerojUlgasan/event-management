@@ -155,7 +155,10 @@ async function read(response: Response, status: number): Promise<any> {
   return response.json();
 }
 
-async function fixture(withConversation = true) {
+async function fixture(
+  withConversation = true,
+  source: "storefront" | "manual" = "storefront",
+) {
   const bookingId = randomUUID(),
     friday = randomUUID(),
     saturday = randomUUID();
@@ -178,7 +181,7 @@ async function fixture(withConversation = true) {
       [testOrganizerId, bookingId, customerId],
     );
 
-  await recordSubmissionAudit(pool, bookingId);
+  await recordSubmissionAudit(pool, bookingId, source);
 
   return { bookingId, friday, saturday };
 }
@@ -730,27 +733,11 @@ test("decline validates access and reason, outdates the offer, and closes the la
   await changeDay(bookingId, action, 404, foreignAdminCookie);
   await changeDay(bookingId, { ...action, reason: "" }, 400);
   await changeDay(bookingId, { ...action, reason: "x".repeat(501) }, 400);
-  const { listBookingRequestDailyCountsService } =
-    await import("../src/services/booking-requests/list-booking-request-daily-counts.js");
-  const countForFirst = async () => {
-    const dailyCounts = await listBookingRequestDailyCountsService(
-      db,
-      adminId,
-      "2099-01",
-    );
-
-    return (
-      dailyCounts.find(({ preferredDate }) => preferredDate === "2099-01-01")
-        ?.count ?? 0
-    );
-  };
-  const activeBefore = await countForFirst();
   const declined = inquiryWorkflowSchema.parse(
     await changeDay(bookingId, action),
   );
   assert.equal(declined.days[0].status, "declined");
   assert.equal(declined.days[0].declineReason, "Venue is unavailable");
-  assert.equal(await countForFirst(), activeBefore - 1);
   const { notifications } = await read(
     await call("/notifications", "GET", undefined, customerCookie),
     200,
@@ -840,6 +827,25 @@ test("decline validates access and reason, outdates the offer, and closes the la
   const dayEmail = await buildNotificationEmail(db, notices[0]);
   assert.match(dayEmail!.text, /Venue is unavailable/);
   assert.match(dayEmail!.text, /January 1, 2099/);
+  const manual = await fixture(true, "manual");
+  const { listBookingRequestDailyCountsService } =
+    await import("../src/services/booking-requests/list-booking-request-daily-counts.js");
+  const countForFirst = async () => {
+    const dailyCounts = await listBookingRequestDailyCountsService(
+      db,
+      adminId,
+      "2099-01",
+    );
+
+    return (
+      dailyCounts.find(({ preferredDate }) => preferredDate === "2099-01-01")
+        ?.count ?? 0
+    );
+  };
+  const activeBefore = await countForFirst();
+  assert.ok(activeBefore > 0);
+  await changeDay(manual.bookingId, { ...action, eventDayId: manual.friday });
+  assert.equal(await countForFirst(), activeBefore - 1);
 });
 
 test("readiness blocks decisions and only material plan changes clear a confirmed day", async () => {
