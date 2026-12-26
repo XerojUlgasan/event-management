@@ -290,6 +290,8 @@ export const bookingQuotationSchema = quotationSchema
           startsAt: timestamp.nullable(),
           endsAt: timestamp.nullable(),
           setup: z.string().nullable(),
+          // An unconfirmed offer can propose a different price for a scheduled day.
+          agreedAmountMinor: amount.optional(),
         }),
       )
       .min(1),

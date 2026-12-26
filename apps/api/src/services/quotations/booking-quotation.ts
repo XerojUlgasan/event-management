@@ -2,6 +2,7 @@ import { sql } from "kysely";
 import { bookingQuotationSchema } from "@event-management/contracts/quotations";
 import type { Database } from "../../data/quotations/quotation-revision.js";
 import {
+  findAgreedQuotation,
   findQuoteData,
   hasPendingQuotationReviews,
 } from "../../data/quotations/find-quotation.js";
@@ -18,12 +19,15 @@ export async function bookingQuotationDto(db: Database, id: string) {
 
   if (!header || !header.sent_at) return undefined;
 
+  const confirmed = await quotationWasConfirmed(db, id);
   const rows = await db
-    .selectFrom("event_days_quotations")
-    .selectAll()
-    .where("booking_quotation_id", "=", id)
-    .orderBy("created_at")
-    .orderBy("id")
+    .selectFrom("event_days_quotations as section")
+    .innerJoin("event_days as day", "day.id", "section.event_day_id")
+    .selectAll("section")
+    .select("day.status as day_status")
+    .where("section.booking_quotation_id", "=", id)
+    .orderBy("section.created_at")
+    .orderBy("section.id")
     .execute();
 
   const days = await Promise.all(
@@ -37,8 +41,18 @@ export async function bookingQuotationDto(db: Database, id: string) {
           ? JSON.parse(row.day_snapshot)
           : row.day_snapshot;
 
+      const agreed =
+        header.status === "sent" && !confirmed && row.day_status === "scheduled"
+          ? await findAgreedQuotation(db, row.event_day_id)
+          : undefined;
+      const agreedAmountMinor = agreed?.total_amount_minor;
+
       return {
         ...quotationDto(quote),
+        ...(agreedAmountMinor != null &&
+          agreedAmountMinor !== quote.total_amount_minor && {
+            agreedAmountMinor,
+          }),
         eventDate: snapshot.eventDate,
         guestCount: snapshot.guestCount,
         startsAt: snapshot.startsAt,
@@ -59,7 +73,6 @@ export async function bookingQuotationDto(db: Database, id: string) {
     .select("closed_at")
     .where("booking_request_id", "=", header.booking_request_id)
     .executeTakeFirst();
-  const confirmed = await quotationWasConfirmed(db, id);
   const open =
     header.status === "sent" &&
     !["cancelled", "declined"].includes(booking.status) &&

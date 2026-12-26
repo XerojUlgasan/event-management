@@ -659,6 +659,28 @@ test("customer exact-version view uses the requested booking offer without admin
   assert.equal(writes().length, 0);
 });
 
+for (const admin of [false, true]) {
+  test(`a scheduled day shows the proposed and agreed amounts for ${admin ? "staff" : "customers"}`, async () => {
+    const quote = quotation();
+    quote.days[0].agreedAmountMinor = 100000;
+    scenario = { quote };
+    await render(Quotations, {
+      admin,
+      bookingId: "booking-1",
+      days: [{ id: "day-1", date: "2099-07-08", status: "scheduled" }],
+    });
+
+    assert.match(
+      container.querySelector(".quotation-day-amount").textContent,
+      /₱1,050Agreed ₱1,000/,
+    );
+    assert.match(
+      container.querySelector(".quotation-day-row").textContent,
+      /Scheduled/,
+    );
+  });
+}
+
 async function change(label, value) {
   const scope = document.querySelector("dialog[open]") ?? container;
 

@@ -397,9 +397,9 @@ function Offer({
           </header>
           <div className="quotation-day-list">
             {q.days.map((d, index) => {
-              const status = days?.find(
-                ({ id }) => id === d.eventDayId,
-              )?.status;
+              const status =
+                days?.find(({ id }) => id === d.eventDayId)?.status ??
+                (d.agreedAmountMinor != null ? "scheduled" : undefined);
 
               const dayLabel =
                 status && status in bookingEventDayStatusLabels
@@ -535,11 +535,7 @@ function Offer({
                 >
                   Request changes
                 </Button>
-                <Button
-                  variant="link"
-                  className="bq-danger"
-                  onClick={() => setAction("declined")}
-                >
+                <Button variant="link" onClick={() => setAction("declined")}>
                   Decline
                 </Button>
               </div>

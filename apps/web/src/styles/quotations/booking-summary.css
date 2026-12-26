@@ -152,8 +152,17 @@
 }
 
 .quotation-day-amount {
+  text-align: end;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.quotation-day-amount small {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .quotation-day-lines {
@@ -215,6 +224,7 @@
 
   .quotation-day-amount {
     grid-column: 2;
+    text-align: start;
   }
 
   .quotation-day-row > svg {

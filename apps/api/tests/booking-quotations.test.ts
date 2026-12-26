@@ -692,6 +692,24 @@ for (const decision of ["accepted", "declined", "withdraw"] as const) {
         replacement.days.map(({ totalAmountMinor }) => totalAmountMinor),
         [595_000, 700_000],
       );
+      assert.deepEqual(
+        replacement.days.map(({ agreedAmountMinor }) => agreedAmountMinor),
+        [605_000, undefined],
+      );
+      const customerQuote = await read(
+        await call(
+          `/quotations/${replacement.id}`,
+          "GET",
+          undefined,
+          customerCookie,
+        ),
+        200,
+      );
+      assert.equal(
+        bookingQuotationSchema.parse(customerQuote.quotation).days[0]
+          .agreedAmountMinor,
+        605_000,
+      );
 
       const heldVersion = async () =>
         confirmationStateSchema.parse(
@@ -718,6 +736,10 @@ for (const decision of ["accepted", "declined", "withdraw"] as const) {
         if (decision === "accepted") {
           const result = await confirm(bookingId, replacement.id);
           assert.equal(result.confirmed?.quotation.version, 2);
+          assert.equal(
+            result.confirmed?.quotation.days[0].agreedAmountMinor,
+            undefined,
+          );
           assert.equal(
             (await preparation(bookingId, friday)).agreedAmountMinor,
             595_000,
