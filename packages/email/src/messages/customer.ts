@@ -71,11 +71,11 @@ export function bookingCancelledByOrganizer(
 ) {
   return customer(i, {
     subject: `Your ${event(i.eventType)} booking was cancelled`,
-    previewText: `${i.organizerName} cancelled this booking, including its scheduled days.`,
+    previewText: `Your booking with ${i.organizerName} was cancelled, including its scheduled days.`,
     status: { label: "Booking cancelled", tone: "danger" },
     heading: "Your booking was cancelled",
     paragraphs: [
-      `${i.organizerName} cancelled your booking. Any scheduled event days were cancelled too.`,
+      `Your booking with ${i.organizerName} was cancelled. Any scheduled event days were cancelled too.`,
     ],
     details: [row("Event", i.eventType), row("Event date", i.date)],
     quote: { label: "Reason", text: i.reason },

@@ -207,6 +207,15 @@ test("all 22 messages render facts and subjects", () => {
   }
 });
 
+test("booking cancellation does not say who cancelled", () => {
+  const { html, text } = mail.bookingCancelledByOrganizer(common);
+
+  assert.ok(text.includes("Your booking with Lumina Events was cancelled."));
+
+  for (const output of [html, text])
+    assert.doesNotMatch(output, /Lumina Events cancelled/);
+});
+
 test("nullable facts are omitted without broken output", () => {
   const input = {
     ...common,
