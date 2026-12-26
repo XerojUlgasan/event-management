@@ -8,6 +8,7 @@ import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "j
 const checkout = resolve(
   fileURLToPath(new URL("../../../../", import.meta.url)),
 );
+
 const { rooms } = JSON.parse(
   execFileSync(process.execPath, ["scripts/room.mjs", "inventory"], {
     cwd: checkout,
@@ -23,6 +24,7 @@ const { rooms } = JSON.parse(
     edge?: string;
   }[];
 };
+
 const room = rooms.find(
   (r) =>
     r.state === "ready" &&
@@ -32,19 +34,26 @@ const room = rooms.find(
       new URL(process.env.PLAYWRIGHT_TEST_BASE_URL).origin &&
     /^room-[a-z0-9-]+$/.test(r.project),
 );
+
 if (!room)
   throw new Error(
     "Expiry tests require a ready isolated room for this checkout and PLAYWRIGHT_TEST_BASE_URL",
   );
+
 const project = room.project;
 const screenshotDir = process.env.EXPIRY_QA_SCREENSHOTS;
+
 async function capture(page: Page, name: string) {
   if (screenshotDir)
     await page.screenshot({ path: resolve(screenshotDir, name) });
 }
+
 const organizerId = randomUUID();
+
 const slug = `expiry-qa-${organizerId}`;
+
 const ownerEmail = fixtures.organizerAdminEmails.dapithapon;
+
 function sql(query: string) {
   return execFileSync(
     "docker",
@@ -64,23 +73,28 @@ function sql(query: string) {
     { input: query, encoding: "utf8" },
   ).trim();
 }
+
 function expiry(expired: boolean) {
   sql(
     `insert into organizer_subscriptions (organizer_id,plan_code,expires_at) values ('${organizerId}','starter',now() ${expired ? "-" : "+"} interval '1 day') on conflict (organizer_id) do update set expires_at=excluded.expires_at`,
   );
 }
+
 async function hydrate(page: Page) {
   await expect(page.locator("astro-island[ssr]")).toHaveCount(0);
 }
+
 async function login(page: Page) {
   await page.goto("/login");
   await page.getByLabel("Email address").fill(ownerEmail);
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
+
   const response = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
       new URL(r.url()).pathname === "/v1/auth/login",
   );
+
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   expect((await response).ok()).toBeTruthy();
   await page.waitForURL((url) => url.pathname.startsWith("/app/"));
@@ -92,6 +106,7 @@ async function login(page: Page) {
     ),
   ).toBeTruthy();
 }
+
 test.beforeAll(() => {
   sql(
     `insert into organizers (id,slug,name,published_at) values ('${organizerId}','${slug}','Expiry QA Events',now()); insert into organizer_memberships (organizer_id,user_id,role,activated_at) select '${organizerId}',id,'owner',now() from users where email='${ownerEmail}'; insert into packages (organizer_id,slug,name,max_guests,price,published_at) values ('${organizerId}','expiry-package','Expiry QA Package',100,10000,now());`,
@@ -136,6 +151,7 @@ test("owner closed and open sections", async ({ page }) => {
   await capture(page, "active-overview-mobile.png");
   await page.setViewportSize({ width: 1280, height: 720 });
   expiry(true);
+
   for (const section of [
     "overview",
     "catalog",
@@ -148,6 +164,7 @@ test("owner closed and open sections", async ({ page }) => {
       page.getByRole("link", { name: /billing/i }).first(),
     ).toBeVisible();
   }
+
   await capture(page, "notice-desktop.png");
   await page.setViewportSize({ width: 390, height: 844 });
   await capture(page, "notice-mobile.png");
@@ -155,6 +172,7 @@ test("owner closed and open sections", async ({ page }) => {
   await expect(page).toHaveURL(
     new RegExp(`/app/organizers/${organizerId}/billing`),
   );
+
   for (const [section, label] of [
     ["messages", "Messages"],
     ["quotations", "Quotations"],
@@ -170,6 +188,7 @@ test("owner closed and open sections", async ({ page }) => {
       page.getByRole("heading", { name: label, exact: true }).first(),
     ).toBeVisible();
   }
+
   await capture(page, "open-section-mobile.png");
   await page.setViewportSize({ width: 1280, height: 720 });
   await capture(page, "open-section-desktop.png");
@@ -182,11 +201,13 @@ test("details draft when expiry occurs during editing", async ({ page }) => {
   await expect(intro).toBeVisible();
   await intro.fill("Unsaved expiry draft");
   await page.getByLabel("Preferred contact email").fill("owner@example.test");
+
   if (!(await page.getByLabel("Service area", { exact: true }).isVisible()))
     await page
       .locator("summary")
       .filter({ hasText: "Service coverage" })
       .click();
+
   await page.getByLabel("Service area", { exact: true }).fill("Metro Manila");
   expiry(true);
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -207,11 +228,13 @@ test("open inquiry retains values when term lapses before submission", async ({
   await page.goto("/login");
   await page.getByLabel("Email address").fill(fixtures.customerEmails[0]!);
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
+
   const loginResponse = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
       new URL(r.url()).pathname === "/v1/auth/login",
   );
+
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   expect((await loginResponse).ok()).toBeTruthy();
   await page.waitForURL((url) => url.pathname.startsWith("/app/"));
@@ -242,11 +265,13 @@ test("open inquiry retains values when term lapses before submission", async ({
   });
   await expect(review).toBeVisible();
   expiry(true);
+
   const response = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
       /\/v1\/organizers\/[^/]+\/inquiries$/.test(new URL(r.url()).pathname),
   );
+
   await review.getByRole("button", { name: "Submit Booking Request" }).click();
   expect((await response).status()).toBe(404);
   await expect(
@@ -263,15 +288,18 @@ test("guest resumes a started chat after expiry", async ({ page }) => {
   page.setDefaultTimeout(10000);
   await page.goto(`/o/${slug}`);
   await hydrate(page);
+
   const open = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
       new URL(r.url()).pathname === "/v1/guest/conversation",
   );
+
   await page.getByRole("button", { name: "Chat with us", exact: true }).click();
   expect((await open).ok()).toBeTruthy();
   const box = page.getByRole("textbox", { name: "Your message" });
   await box.fill("Guest message before expiry");
+
   const sent = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
@@ -279,6 +307,7 @@ test("guest resumes a started chat after expiry", async ({ page }) => {
         new URL(r.url()).pathname,
       ),
   );
+
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   expect((await sent).ok()).toBeTruthy();
   expiry(true);
@@ -290,6 +319,7 @@ test("guest resumes a started chat after expiry", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await capture(page, "resumed-guest-mobile.png");
   await box.fill("Guest message after expiry");
+
   const later = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
@@ -297,6 +327,7 @@ test("guest resumes a started chat after expiry", async ({ page }) => {
         new URL(r.url()).pathname,
       ),
   );
+
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   expect((await later).ok()).toBeTruthy();
   await expect(page.getByText("Guest message after expiry")).toBeVisible();
@@ -310,6 +341,7 @@ test("expired legacy organizer uses general footer without closing another store
       `select count(*) from organizer_subscriptions where organizer_id='${legacy}'`,
     ),
   ).toBe("0");
+
   try {
     sql(
       `insert into organizer_subscriptions (organizer_id,plan_code,expires_at) values ('${legacy}','starter',now()-interval '1 day')`,
@@ -340,7 +372,9 @@ test("Node and Edge agree on expired directory and owner guards", async ({
 }) => {
   await login(page);
   const cookies = await page.context().cookies();
+
   const session = cookies.find((c) => c.name === "em_session");
+
   expect(session).toBeTruthy();
   const headers = {
     cookie: `em_session=${session!.value}`,
@@ -350,11 +384,13 @@ test("Node and Edge agree on expired directory and owner guards", async ({
   const node = room.api;
   const edge = `${room.edge}/v1`;
   expiry(true);
+
   for (const [path, method] of [
     ["/admin/organizer-catalog/packages", "POST"],
     ["/organizer-operations/conversation-inbox", "GET"],
   ] as const) {
     const results = [];
+
     for (const base of [node, edge]) {
       const res = await page.request.fetch(`${base}${path}`, {
         method,
@@ -363,10 +399,13 @@ test("Node and Edge agree on expired directory and owner guards", async ({
       });
       results.push({ status: res.status(), body: await res.json() });
     }
+
     expect(results[0]).toEqual(results[1]);
     expect(results[0]!.status).toBe(method === "POST" ? 403 : 200);
   }
+
   const results = [];
+
   for (const base of [node, edge]) {
     const res = await page.request.get(`${base}/organizer-directory`);
     const data = await res.json();
@@ -375,6 +414,7 @@ test("Node and Edge agree on expired directory and owner guards", async ({
       present: data.organizers.some((o: { slug: string }) => o.slug === slug),
     });
   }
+
   expect(results).toEqual([
     { status: 200, present: false },
     { status: 200, present: false },

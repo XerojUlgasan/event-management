@@ -15,6 +15,7 @@ import { submitReviewedBookingRequestService } from "../src/services/booking-req
 
 test("reviewed assistant consent cannot submit after either organizer expires", async () => {
   const f = await createExpiryFixture();
+
   try {
     for (const [name, organizerId] of [
       ["AMAC", f.alphaId],
@@ -50,6 +51,7 @@ test("reviewed assistant consent cannot submit after either organizer expires", 
           .where("id", "=", conversation.id)
           .executeTakeFirstOrThrow();
         const draft = await readBookingDraftData(f.db, conversation.id);
+
         return {
           conversationId: conversation.id,
           customerId: customer.userId,
@@ -70,6 +72,7 @@ test("reviewed assistant consent cannot submit after either organizer expires", 
           toolName,
           input: {},
         });
+
         return { db: f.db, scope, callId: id, turnId };
       }
       const service = await f.db
@@ -106,8 +109,10 @@ test("reviewed assistant consent cannot submit after either organizer expires", 
         await call(draftTurn, "reviewBookingDraft", turnId),
       );
       assert.equal(review.status, "review_ready", JSON.stringify(review));
+
       if (review.status !== "review_ready")
         throw new Error("Review unavailable");
+
       const consentTurn = await begin("Yes, submit");
       const draft = await readBookingDraftData(f.db, conversation.id);
       assert.ok(draft);
