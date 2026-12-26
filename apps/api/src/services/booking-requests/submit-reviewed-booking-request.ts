@@ -1,3 +1,5 @@
+import { initialOrganizerId } from "../../constants/organizers.js";
+import { isOrganizerExpiredData } from "../../data/organizer-subscriptions/is-organizer-expired.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { finishToolCallData } from "../../data/ai/finish-tool-call.js";
 import {
@@ -121,6 +123,12 @@ export function submitReviewedBookingRequestService({
         draft.organizer.submissionKey,
       );
 
+    if (
+      !draft.organizer &&
+      (await isOrganizerExpiredData(trx, initialOrganizerId))
+    )
+      return finishWithoutSubmission("storefront_closed");
+
     const resolved = await resolveBookingDraft(
       trx,
       draft.fields,
@@ -190,8 +198,12 @@ export function submitReviewedBookingRequestService({
         },
       );
 
-      if ("message" in booking)
+      if ("message" in booking) {
+        if ("code" in booking && booking.code === "storefront_closed")
+          return finishWithoutSubmission("storefront_closed");
+
         return finishWithoutSubmission("review_changed");
+      }
 
       bookingId = booking.id;
     }

@@ -1,3 +1,4 @@
+import { isOrganizerExpiredData } from "../../data/organizer-subscriptions/is-organizer-expired.js";
 import { initialOrganizerId } from "../../constants/organizers.js";
 import {
   assertImageMessageJobLeaseData,
@@ -421,7 +422,11 @@ export async function runAssistantTurnService({
       draft.submissionKey,
     );
 
-    if (draft.organizer && !resolved.organizer)
+    if (
+      (draft.organizer && !resolved.organizer) ||
+      (!draft.organizer &&
+        (await isOrganizerExpiredData(trx, initialOrganizerId)))
+    )
       return {
         ...snapshot,
         reviewChanged: true,

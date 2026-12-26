@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../../data/organizer-subscriptions/subscription-expiry.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { InquiryInput } from "../../controllers/organizers/schemas.js";
@@ -139,7 +140,7 @@ export async function createOrganizerInquiryInTransaction(
     .selectFrom("organizers")
     .select("id")
     .where("id", "=", organizerId)
-    .where("published_at", "is not", null)
+    .where(publiclyVisibleOrganizer("organizers"))
     .forShare()
     .executeTakeFirst();
 

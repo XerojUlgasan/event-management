@@ -1,3 +1,4 @@
+import { isOrganizerExpiredData } from "../../data/organizer-subscriptions/is-organizer-expired.js";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { hasAtLeastOneSelection } from "@event-management/contracts/booking-draft";
 import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
@@ -190,6 +191,12 @@ export async function createBookingRequestInTransaction(
   if (existing && existing.id !== draftId)
     return error("This submission belongs to another booking", 409);
 
+  if (!storefront && (await isOrganizerExpiredData(trx, organizerId)))
+    return {
+      ...error("This organizer is unavailable for new inquiries.", 404),
+      code: "storefront_closed" as const,
+    };
+
   if (draftId) {
     const draft = await trx
       .selectFrom("booking_requests")
@@ -259,11 +266,7 @@ export async function createBookingRequestInTransaction(
     : [];
   const services = serviceIds.length
     ? await publishedServices(trx, organizerId)
-        .select([
-          "id",
-          "maximum_pax",
-          "maximum_minutes",
-        ])
+        .select(["id", "maximum_pax", "maximum_minutes"])
         .where("id", "in", serviceIds)
         .orderBy("id")
         .forUpdate()

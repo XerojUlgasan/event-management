@@ -16,6 +16,15 @@ export const createBookingRequestRoute = createRoute({
       description: "Request submitted",
     },
     ...errors,
+    404: {
+      ...errors[404],
+      content: json(
+        z.object({
+          error: z.string(),
+          code: z.literal("storefront_closed").optional(),
+        }),
+      ),
+    },
     409: {
       ...errors[409],
       content: json(
@@ -39,6 +48,9 @@ export const createBookingRequestRouteHandler: AppRouteHandler<
   );
 
   if ("message" in result) {
+    if ("code" in result && result.code === "storefront_closed")
+      return c.json({ error: result.message, code: result.code }, 404);
+
     if ("code" in result)
       return c.json(
         {

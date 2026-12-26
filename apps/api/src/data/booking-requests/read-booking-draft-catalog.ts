@@ -1,3 +1,4 @@
+import { publiclyVisibleOrganizer } from "../organizer-subscriptions/subscription-expiry.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -132,7 +133,7 @@ function readPublishedDraftOrganizer(
     .selectFrom("organizers")
     .select(["id", "name"])
     .where("id", "=", organizerId)
-    .where("published_at", "is not", null);
+    .where(publiclyVisibleOrganizer("organizers"));
 
   return (lock ? query.forShare() : query).executeTakeFirst();
 }
