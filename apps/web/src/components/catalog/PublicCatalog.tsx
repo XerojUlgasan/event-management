@@ -27,7 +27,7 @@ import {
 } from "../../lib/data/catalog/services";
 import { PackagePreview } from "./PackagePreview";
 import { CatalogDetailPreview } from "./CatalogDetailPreview";
-import { ServiceCanvas } from "./CatalogContent";
+import { ServiceDetail } from "./CatalogContent";
 import { CatalogFiltersForm } from "./CatalogFiltersForm";
 import { PackageCard, ServiceCard } from "./CatalogListingCards";
 import type { CatalogSelection } from "./catalog-navigation-context";
@@ -85,7 +85,7 @@ function ServicePreview({
           {error}
         </p>
       )}
-      {service && <ServiceCanvas item={service} />}
+      {service && <ServiceDetail item={service} />}
     </CatalogDetailPreview>
   );
 }

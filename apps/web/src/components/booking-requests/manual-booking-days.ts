@@ -25,6 +25,22 @@ export function newManualDay(item: PublicPackage | null = null): ManualDay {
   };
 }
 
+const validHours = (hours: string) => {
+  if (!hours) return true;
+
+  const value = Number(hours);
+
+  return Number.isFinite(value) && value > 0 && value <= MAX_BOOKING_ADDON_HOURS;
+};
+
+const validPax = (pax: string) => {
+  if (!pax) return true;
+
+  const value = Number(pax);
+
+  return Number.isInteger(value) && value >= 1 && value <= 2147483647;
+};
+
 export function manualDayError(days: ManualDay[]): string {
   if (!days.length || days.length > maxInquiryDates)
     return "Add at least one event day.";
@@ -40,6 +56,13 @@ export function manualDayError(days: ManualDay[]): string {
     );
 
     if (date) return `Day ${index + 1}: ${date}`;
+
+    if (
+      !day.package &&
+      !day.venue &&
+      !day.services.length
+    )
+      return `Day ${index + 1}: choose a package, venue, or service.`;
 
     if (
       day.notes.trim().length > MAX_SPECIAL_REQUESTS_LENGTH ||
@@ -70,16 +93,11 @@ export function manualDayError(days: ManualDay[]): string {
     )
       return `Day ${index + 1}: choose each service once.`;
 
-    if (
-      day.services.some(
-        ({ hours }) =>
-          hours &&
-          (!/^\d+$/.test(hours) ||
-            Number(hours) < 1 ||
-            Number(hours) > MAX_BOOKING_ADDON_HOURS),
-      )
-    )
-      return `Day ${index + 1}: enter whole requested hours greater than zero.`;
+    if (day.services.some(({ hours }) => !validHours(hours)))
+      return `Day ${index + 1}: enter requested hours greater than zero.`;
+
+    if (day.services.some(({ pax }) => !validPax(pax ?? "")))
+      return `Day ${index + 1}: enter a valid pax count for each service.`;
   }
 
   return "";
@@ -94,9 +112,10 @@ export function manualDayPayload(
     packageId: day.package?.id ?? null,
     venueId: day.venue?.id ?? null,
     ...(day.notes.trim() ? { notes: day.notes.trim() } : {}),
-    services: day.services.map(({ service, hours, notes }) => ({
+    services: day.services.map(({ service, hours, pax, notes }) => ({
       serviceId: service.id,
       ...(hours ? { requestedHours: Number(hours) } : {}),
+      ...(pax ? { requestedPax: Number(pax) } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     })),
   };

@@ -273,7 +273,7 @@ test("draft organizer catalog is excluded from AI public retrieval", async () =>
   const {
     rows: [published, draft],
   } = await pool.query(
-    "insert into services (organizer_id, name, slug, description, hourly_rate_pesos) values ($1, 'Visible', 'visible', 'visible', 100), ($2, 'Hidden', 'hidden', 'hidden', 100) returning id, organizer_id",
+    "insert into services (organizer_id, name, slug, description, base_price_minor) values ($1, 'Visible', 'visible', 'visible', 10000), ($2, 'Hidden', 'hidden', 'hidden', 10000) returning id, organizer_id",
     [alpha, beta],
   );
 

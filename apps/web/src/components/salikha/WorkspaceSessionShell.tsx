@@ -1,5 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { endSession } from "../../lib/data/auth/session";
+import { LOGIN_PATH } from "../../lib/navigation/login-continuation";
 import { DemoWorkspaceShell } from "./DemoWorkspaceShell";
 
 export function WorkspaceSessionShell({
@@ -11,7 +12,7 @@ export function WorkspaceSessionShell({
   async function signOut() {
     try {
       await endSession();
-      window.location.assign("/login");
+      window.location.assign(LOGIN_PATH);
     } catch {
       setError("Could not sign out. Please try again.");
     }

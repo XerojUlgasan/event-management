@@ -73,7 +73,7 @@ const slug = z.string().min(1).max(160);
 const organizerParams = z.object({ slug });
 
 const venueListSchema = z.object({
-  venues: z.array(adminVenueSchema.omit({ sections: true, updatedAt: true })),
+  venues: z.array(adminVenueSchema.omit({ updatedAt: true })),
 });
 
 routes.use("/admin/venues", requireSession, requireOrganizerAdmin);
@@ -129,7 +129,7 @@ routes.openapi(
 
     if (!venue) return c.json({ error: "Venue not found." }, 404);
 
-    return c.json(await adminVenueDto(db, venue), 200);
+    return c.json(adminVenueDto(venue), 200);
   },
 );
 

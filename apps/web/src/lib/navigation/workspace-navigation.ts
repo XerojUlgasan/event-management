@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { organizerWorkspacesPath, platformPath } from "./salikha-routes";
+import { LOGIN_PATH } from "./login-continuation";
 
 const change = "clemora:navigation";
 
@@ -42,7 +43,7 @@ export function navigateWorkspace(destination: string, replace = false) {
   const url = new URL(destination, window.location.href);
   const sameDocument =
     url.pathname === window.location.pathname &&
-    (url.pathname === "/login" || url.pathname === organizerWorkspacesPath);
+    (url.pathname === LOGIN_PATH || url.pathname === organizerWorkspacesPath);
 
   if (
     url.origin !== window.location.origin ||

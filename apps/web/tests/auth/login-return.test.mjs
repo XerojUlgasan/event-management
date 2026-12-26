@@ -7,12 +7,8 @@ import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
 
-test("targeted login composes the shared form with destination instructions", async () => {
-  const messages = "/app/messages?conversation=private-id";
-  const search = `?next=${encodeURIComponent(messages)}`;
-  const browser = new Window({
-    url: `http://localhost/login${search}#original`,
-  });
+async function createLoginHarness() {
+  const browser = new Window({ url: "http://localhost/login#original" });
 
   for (const name of [
     "window",
@@ -72,6 +68,7 @@ test("targeted login composes the shared form with destination instructions", as
           export { Brand } from "../../../packages/ui/src/molecules/Brand.tsx";
           export { FormField } from "../../../packages/ui/src/molecules/FormField.tsx";
           export { InputGroup } from "../../../packages/ui/src/molecules/InputGroup.tsx";
+          export function Tabs() { return null; }
           export { NotificationProvider, useNotifications } from "../../../packages/ui/src/molecules/NotificationProvider.tsx";
         `.replaceAll(
               "../../../packages/ui/",
@@ -98,6 +95,13 @@ test("targeted login composes the shared form with destination instructions", as
     ssr: { noExternal: ["@event-management/ui"] },
   });
 
+  return { browser, server, cacheDir };
+}
+
+test("clean login ignores URL context and resumes only a trusted continuation", async () => {
+  const messages = "/app/messages?conversation=private-id";
+  const { browser, server, cacheDir } = await createLoginHarness();
+
   const { act, createElement } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { default: App } = await server.ssrLoadModule(
@@ -117,16 +121,15 @@ test("targeted login composes the shared form with destination instructions", as
       root.render(
         createElement(App, {
           initialPath: "/login",
-          initialSearch: search,
+          initialSearch: "",
           initialBrandName: "SALIKHA",
+          initialLoginContinuation: `${messages}#original`,
         }),
       ),
     );
-    assert.match(
-      container.textContent,
-      /sign in to (?:continue to |open )?messages/i,
-    );
-    assert.doesNotMatch(container.textContent, /Open My Events|private-id/);
+    assert.match(container.textContent, /Open My Events/i);
+    assert.doesNotMatch(container.textContent, /private-id|requested page/i);
+    assert.equal(browser.location.search, "");
     assert.ok(container.querySelector('input[name="email"]'));
     await act(async () =>
       container
@@ -138,23 +141,21 @@ test("targeted login composes the shared form with destination instructions", as
     assert.equal(browser.document.activeElement?.id, "login-main");
     assert.equal(browser.location.hash, "#original");
 
-    for (const [path, expected] of [
-      ["/app/home", /continue to home/i],
-      ["/app/organizers/private-id/settings", /organizer workspace/i],
-      ["https://example.com/private-id", /requested page/i],
-      ["/app/unknown/private-id", /requested page/i],
-      ["/app/platform/cases", /platform workspace/i],
+    for (const path of [
+      "/app/home",
+      "/app/organizers/private-id/settings",
+      "https://example.com/private-id",
+      "/app/unknown/private-id",
+      "/app/platform/cases",
     ]) {
       const nextSearch = `?next=${encodeURIComponent(path)}`;
       await act(async () => {
         browser.history.replaceState(null, "", `/login${nextSearch}#original`);
         browser.dispatchEvent(new browser.Event("popstate"));
       });
-      assert.match(container.textContent, expected);
-      assert.doesNotMatch(
-        container.textContent,
-        /Open My Events|private-id|example\.com/,
-      );
+      assert.match(container.textContent, /Open My Events/i);
+      assert.doesNotMatch(container.textContent, /private-id|example\.com/);
+      assert.equal(browser.location.search, "");
     }
 
     const register = [...container.querySelectorAll("button")].find(
@@ -179,14 +180,11 @@ test("targeted login composes the shared form with destination instructions", as
 
     assert.ok(signIn);
     await act(async () => signIn.click());
-    assert.match(
-      container.textContent,
-      /sign in to continue to the platform workspace/i,
-    );
+    assert.match(container.textContent, /Open My Events/i);
 
     await act(async () => {
       globalThis.loginProfile = { role: "customer" };
-      browser.history.replaceState(null, "", `/login${search}#original`);
+      browser.history.replaceState(null, "", "/login#original");
       browser.dispatchEvent(new browser.Event("popstate"));
     });
     assert.equal(replacement, `${messages}#original`);
@@ -198,15 +196,70 @@ test("targeted login composes the shared form with destination instructions", as
       browser.history.replaceState(null, "", protectedPage);
       browser.dispatchEvent(new browser.Event("popstate"));
     });
-    assert.equal(
-      replacement,
-      `/login?next=${encodeURIComponent(protectedPage)}`,
-    );
+    assert.equal(replacement, "/login");
   } finally {
     await act(async () => root.unmount());
     await server.close();
     browser.close();
     await rm(cacheDir, { recursive: true, force: true });
     delete globalThis.loginProfile;
+  }
+});
+
+test("organizer entry sign-in link keeps the login href and stores the destination", async () => {
+  const { browser, server, cacheDir } = await createLoginHarness();
+
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { LoginContinuationLink } = await server.ssrLoadModule(
+    "/src/components/auth/LoginContinuationLink.tsx",
+  );
+  const container = browser.document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    await act(async () =>
+      root.render(
+        createElement(LoginContinuationLink, {
+          intent: { action: "open" },
+          label: "Open my workspace",
+        }),
+      ),
+    );
+    const anchor = container.querySelector("a");
+    const wrapper = container.querySelector(
+      '[data-login-destination="/app/organizers"]',
+    );
+
+    assert.ok(wrapper);
+    assert.equal(anchor.getAttribute("href"), "/login");
+    assert.match(anchor.textContent ?? "", /Open my workspace/);
+
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const staticMarkup = renderToStaticMarkup(
+      createElement(LoginContinuationLink, {
+        intent: { action: "open" },
+        label: "Open my workspace",
+      }),
+    );
+
+    assert.match(staticMarkup, /data-login-destination="\/app\/organizers"/);
+    assert.match(staticMarkup, /href="\/login"/);
+
+    await act(async () => {
+      anchor.dispatchEvent(
+        new browser.MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+    });
+
+    assert.match(
+      browser.document.cookie,
+      /clemora-login-continuation=%2Fapp%2Forganizers/,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    await server.close();
+    browser.close();
+    await rm(cacheDir, { recursive: true, force: true });
   }
 });

@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import type { Database } from "../catalog-canvas/catalog-canvas-types.js";
-import { catalogOwnerContainsMedia } from "../catalog-media/canvas-reference.js";
+import type { Database } from "../catalog/catalog-types.js";
+import { catalogOwnerContainsMedia } from "../catalog-media/media-reference.js";
 
 export const activeVenues = (db: Database, organizerId: string) =>
   db

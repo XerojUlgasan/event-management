@@ -2,7 +2,7 @@
   --bi-footer-gap: clamp(1.25rem, 2.5vw, 2rem);
   display: block;
   padding: 3rem clamp(1.375rem, 4vw, 4.5rem);
-  background: var(--brand-paper);
+  background: var(--surface-page);
   border-top: 1px solid var(--border-default);
   color: var(--text-secondary);
   font-size: 0.9375rem;
@@ -184,7 +184,7 @@
 
 .business-information-section-heading p {
   margin: 0.35rem 0 0;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 0.9375rem;
 }
 

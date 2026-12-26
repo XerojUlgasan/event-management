@@ -85,17 +85,18 @@ function deploy() {
       "Use the hosted HTTPS R2 endpoint in apps/supabase/.env.functions before deploying.",
     );
 
-  for (const name of ["AI_GATEWAY_API_KEY", "VISION_MODEL", "TEXT_MODEL"]) {
+  for (const name of [
+    "AI_GATEWAY_API_KEY",
+    "VISION_MODEL",
+    "TEXT_MODEL",
+    "RESEND_API_KEY",
+    "RESEND_FROM_EMAIL",
+    "WEB_ORIGIN",
+  ]) {
     if (!secrets[name]?.trim())
       throw new Error(
-        `Set ${name} in apps/supabase/.env.functions before activating the image worker.`,
+        `Set ${name} in apps/supabase/.env.functions before activating the background workers.`,
       );
-  }
-
-  if ("WEB_ORIGIN" in secrets && !secrets.WEB_ORIGIN.trim()) {
-    throw new Error(
-      "Set WEB_ORIGIN to the production frontend origin in apps/supabase/prod/.env.functions.",
-    );
   }
 
   const cli = [

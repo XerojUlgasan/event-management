@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import type { Selectable } from "kysely";
 import { Image } from "imagescript";
@@ -60,35 +59,6 @@ function serve(bytes: Uint8Array) {
     );
   };
 }
-
-test("reads only checked-in allowlisted sample images", async () => {
-  globalThis.fetch = async () => {
-    throw new Error("unexpected network access");
-  };
-  const sample = await readCatalogEmbeddingImage(
-    asset({ source: "sample", storage_key: null, url: "/images/wedding.jpg" }),
-  );
-  assert.equal(sample.mimeType, "image/jpeg");
-  assert.deepEqual(
-    sample.bytes,
-    await readFile(
-      new URL("../../../web/public/images/wedding.jpg", import.meta.url),
-    ),
-  );
-
-  for (const url of [
-    "/images/login.jpg",
-    "/images/../images/wedding.jpg",
-    "https://example.com/p.jpg",
-  ]) {
-    await assert.rejects(
-      readCatalogEmbeddingImage(
-        asset({ source: "sample", storage_key: null, url }),
-      ),
-      /Unknown catalog sample photo/,
-    );
-  }
-});
 
 test("reads uploaded bytes through the bounded storage stream", async () => {
   const png = await new Image(1, 1).fill(0xff0000ff).encodePNG();

@@ -55,8 +55,8 @@ export const OwnMessage: Story = {
         style={{
           maxWidth: 280,
           padding: 16,
-          background: "var(--wine)",
-          color: "var(--surface-base)",
+          background: "var(--accent)",
+          color: "var(--text-on-accent)",
           fontSize: 14,
           lineHeight: 1.65,
         }}

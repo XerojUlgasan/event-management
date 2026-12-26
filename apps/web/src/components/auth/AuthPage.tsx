@@ -1,28 +1,19 @@
 import { useState } from "react";
-import { ActionLink, Brand, Button, Icon } from "@event-management/ui";
+import { Brand, Button, Icon } from "@event-management/ui";
 import type { WorkspaceMode } from "../../lib/navigation/workspace-mode";
-import type { OrganizerLoginIntent } from "../app/routes";
-import { AuthForm, type AuthMode } from "./AuthForm";
+import { AuthForm } from "./AuthForm";
 import { AuthWorkspaceSelector } from "./AuthWorkspaceSelector";
 
 export function AuthPage({
   onBack,
   brandName,
-  initialMode = "signin",
-  storefrontInquiry,
-  organizerIntent,
   workspaceMode,
   onWorkspaceChange,
-  destinationLabel,
 }: {
   onBack: () => void;
   brandName: string;
-  initialMode?: AuthMode;
-  storefrontInquiry?: { href: string | null };
-  organizerIntent?: OrganizerLoginIntent;
   workspaceMode?: WorkspaceMode;
   onWorkspaceChange: (workspace: WorkspaceMode) => void;
-  destinationLabel?: string;
 }) {
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,8 +33,7 @@ export function AuthPage({
         <div className="login-photo"></div>
         <div className="login-photo-overlay"></div>
         <Button variant="ghost" className="login-back" onClick={onBack}>
-          <Icon name="arrow" size={16} />{" "}
-          {organizerIntent ? "Back to For organizers" : "Back to customer site"}
+          <Icon name="arrow" size={16} /> Back to customer site
         </Button>
         <div className="login-visual-content">
           <Brand name={brandName} light />
@@ -67,22 +57,14 @@ export function AuthPage({
             <Button
               variant="plain"
               onClick={onBack}
-              aria-label={
-                organizerIntent
-                  ? "Back to For organizers"
-                  : `Back to ${brandName}`
-              }
+              aria-label={`Back to ${brandName}`}
             >
               <Brand name={brandName} />
             </Button>
           </div>
           <AuthForm
-            initialMode={initialMode}
             showPageIntro
-            destinationLabel={destinationLabel}
-            organizerLogin={
-              workspaceMode === "organizer" || Boolean(organizerIntent)
-            }
+            organizerLogin={workspaceMode === "organizer"}
             onSubmittingChange={setSubmitting}
           >
             {workspaceMode && (
@@ -91,33 +73,6 @@ export function AuthPage({
                 disabled={submitting}
                 onChange={onWorkspaceChange}
               />
-            )}
-            {storefrontInquiry && (
-              <p className="login-intro">
-                {storefrontInquiry.href ? (
-                  <>
-                    Sign in with a customer account to continue with this
-                    organizer.{" "}
-                    <ActionLink href={storefrontInquiry.href}>
-                      Return to storefront
-                    </ActionLink>
-                  </>
-                ) : (
-                  <>
-                    This organizer or listing is unavailable.{" "}
-                    <ActionLink href="/organizers">
-                      Find an organizer
-                    </ActionLink>
-                  </>
-                )}
-              </p>
-            )}
-            {organizerIntent && (
-              <p className="login-intro">
-                {organizerIntent.action === "open"
-                  ? "Sign in to open your organizer workspace."
-                  : "Sign in or create an account to set up your organizer workspace."}
-              </p>
             )}
           </AuthForm>
         </div>

@@ -21,6 +21,7 @@ function deploy(
   url,
   {
     visionModel = "fixture-vision",
+    resendKey = "fixture-resend",
     r2Endpoint = "",
     failMigration = false,
   } = {},
@@ -50,6 +51,8 @@ function deploy(
       "AI_GATEWAY_API_KEY=fixture-key",
       "TEXT_MODEL=fixture-text",
       `VISION_MODEL=${visionModel}`,
+      `RESEND_API_KEY=${resendKey}`,
+      "RESEND_FROM_EMAIL=notifications@example.test",
       `S3_API_URL=${r2Endpoint}`,
     ].join("\n"),
   );
@@ -117,6 +120,13 @@ test("rejects a missing vision model before deploying or enabling schedules", (c
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Set VISION_MODEL/);
+  assert.deepEqual(commands, []);
+});
+
+test("rejects a missing Resend key before enabling the email schedule", (context) => {
+  const { result, commands } = deploy(context, migrationUrl, { resendKey: "" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Set RESEND_API_KEY/);
   assert.deepEqual(commands, []);
 });
 

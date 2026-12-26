@@ -115,19 +115,19 @@
 }
 
 .salikha-inquiry-progress li[aria-current] {
-  color: var(--status-success-dark);
+  color: var(--accent);
 }
 
 .salikha-inquiry-progress li[aria-current] > span {
-  background: var(--status-success-dark);
-  border-color: var(--status-success-dark);
-  color: var(--surface-base);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-on-accent);
 }
 
 .salikha-inquiry-progress li[data-complete] > span {
   background: var(--status-success-surface);
   border-color: var(--status-success-surface);
-  color: var(--status-success-dark);
+  color: var(--status-success-text);
 }
 
 .salikha-inquiry-actions {
@@ -159,7 +159,7 @@
 .salikha-inquiry-selections {
   padding: 10px 12px;
   border-radius: var(--radius-panel);
-  background: var(--salikha-paper, var(--surface-subtle));
+  background: var(--surface-subtle);
 }
 
 .salikha-inquiry-selections h3 {
@@ -217,7 +217,7 @@
   width: 32px;
   min-height: 32px;
   border-radius: var(--radius-control);
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .salikha-inquiry-remove:hover {
@@ -298,12 +298,12 @@
 
 .salikha-inquiry .salikha-inquiry-offering:hover,
 .salikha-inquiry .salikha-inquiry-category:hover {
-  border-color: var(--border-emphasis);
+  border-color: var(--border-strong);
 }
 
 .salikha-inquiry .salikha-inquiry-offering[aria-pressed="true"] {
-  border-color: var(--status-success-dark);
-  background: var(--status-success-surface);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .salikha-inquiry-offering-art,
@@ -315,7 +315,7 @@
   aspect-ratio: 1.42;
   overflow: hidden;
   border-radius: var(--radius-control);
-  color: var(--status-success-dark);
+  color: var(--accent);
   background: var(--surface-muted);
 }
 
@@ -356,7 +356,7 @@
   display: flex;
   gap: 5px;
   align-items: center;
-  color: var(--status-success-dark);
+  color: var(--accent);
   font-size: 0.8125rem;
 }
 
@@ -398,7 +398,7 @@
 
 .salikha-inquiry-category-copy strong .icon {
   flex-shrink: 0;
-  color: var(--status-success-dark);
+  color: var(--accent);
 }
 
 .salikha-inquiry-category-copy strong > :last-child {
@@ -430,7 +430,7 @@
 
 .salikha-inquiry-section-heading .button {
   min-height: 44px;
-  color: var(--status-success-dark);
+  color: var(--accent);
 }
 
 .salikha-inquiry-display-item {
@@ -454,7 +454,7 @@
 
 .salikha-inquiry-quote svg {
   flex: none;
-  color: var(--status-success-dark);
+  color: var(--accent);
 }
 
 .salikha-inquiry-more > summary {
@@ -463,7 +463,7 @@
   align-content: center;
   width: fit-content;
   cursor: pointer;
-  color: var(--status-success-dark);
+  color: var(--accent);
   font-weight: 650;
 }
 

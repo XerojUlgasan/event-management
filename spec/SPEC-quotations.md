@@ -1,0 +1,99 @@
+# Spec: Quotations, Dual-Limit Pricing & History Preservation (`quotations`) — V1
+
+> **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
+
+## Objective
+
+Update quotation calculation, draft revision hashing, and send checks so they read included services from `packages.contents` (preventing double-charging after drag-and-drop removal), calculate dual `pax` + `minutes` `base_excess` pricing from per-service selections (Option B), and leave all previously sent and confirmed quotation snapshots immutable.
+
+## Tech Stack
+
+- Node.js, TypeScript (`6.0.3`), Hono (`^4.13.13`), Kysely (`^0.29.7`), PostgreSQL
+- Zod (`^4.6.7`) in `@event-management/contracts`
+- Shared pricing helper from `catalog-data` (`packages/contracts/src/catalog-service-terms.ts`)
+
+## Commands
+
+- Typecheck: `pnpm --filter @event-management/api check && pnpm --filter @event-management/web check`
+- Grouped quotation tests (Checkpoint B): `pnpm --filter @event-management/api test:quotations && pnpm --filter @event-management/api test:booking-quotations`
+- Proposal status web check: `pnpm --filter @event-management/web test:proposal-status`
+- Lint: `pnpm lint`
+
+## Project Structure
+
+- `apps/api/src/services/quotations/daily-quotation.ts` — `dailyBasis` (currently parses `pkg.canvas` via `canvasServiceIds` at lines 107–109, builds scope/pricing hashes at lines 166–209)
+- `apps/api/src/services/quotations/quotation-pricing.ts` — pricing helpers
+- `apps/api/src/services/quotations/prepare-quotation.ts` — draft preparation
+- `apps/api/src/services/quotations/save-inquiry-quotation-draft.ts` — draft persistence
+- `apps/api/src/services/quotations/send-quotation.ts` — pre-send checks & immutable snapshot freeze
+- `apps/api/src/services/quotations/booking-quotation.ts` — booking-level quotation orchestration
+- `apps/api/src/data/quotations/find-quotation.ts` — `quotationItemAmount` & `mapQuotationItem`
+- `packages/contracts/src/quotations.ts` — quotation item schemas & snapshot types
+- `apps/api/src/services/organizers/inquiry-confirmation.ts` — confirmation flow (read-only boundary check for down payment / history)
+
+## Pricing & Snapshot Rules
+
+1. **Inclusion lookup (no double-charging):** Replace `canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))` in `daily-quotation.ts` with the lowercase `service_id` set from `pkg.contents.inclusions` where `type === "service"`. Any separately selected service whose ID appears in `packages.contents` is skipped as an extra line item just as before.
+2. **Service line pricing (delegated to shared `catalog-data` helper):**
+   - For `pricing_mode === "fixed"`: charge `base_price_minor`; still enforce `maximum_pax` and `maximum_minutes` when set.
+   - For `pricing_mode === "base_excess"`: use `pax = sel.requested_pax ?? day.guest_count` and `minutes = sel.requested_hours !== null ? Math.round(Number(sel.requested_hours) * 60) : null`. Compute:
+     `total = base_price_minor + max(0, pax - included_pax) * extra_pax_rate_minor + ceil(max(0, minutes - included_minutes) / 60) * extra_hour_rate_minor`
+     (applying each excess term only when its `included_*` is non-null).
+   - For `pricing_mode === "rate"`: reject draft/send until `rate` rules are confirmed.
+   - Store the computed line amount and full breakdown (`pricingMode`, `basePriceMinor`, `pax`, `minutes`, `includedPax`, `includedMinutes`, `extraPax`, `extraHours`, `extraPaxRateMinor`, `extraHourRateMinor`) inside the existing quotation item / `day_snapshot` structure.
+3. **Stale-draft hash updates:**
+   - Include `s.requested_pax` in `scopeRevision`.
+   - Include `pkg.contents`, `pkg.duration_minutes`, `pkg.default_down_payment_minor`, `pkg.venue_id`, `pkg.venue_is_optional`, and the new `services` dual-limit pricing columns (`pricing_mode`, `base_price_minor`, `included_pax`, `included_minutes`, `extra_pax_rate_minor`, `extra_hour_rate_minor`, `maximum_pax`, `maximum_minutes`) in `pricingRevision`.
+4. **Package default down payment:** Optionally prefill draft `down_payment_minor` from `pkg.default_down_payment_minor` when creating a fresh draft if the organizer has not overridden it. Do not change send/confirmation payment gates.
+5. **Immutable history:** Never rewrite or recalculate `sent` or `superseded` quotations, `event_days_quotations.day_snapshot`, or `event_days_quotations_items` rows created before this change. `mapQuotationItem` MUST continue reading legacy hourly/fixed rows cleanly.
+
+## Code Style
+
+Keep money arithmetic strictly in `BigInt` centavos inside server pricing functions, matching `find-quotation.ts` lines 48–52:
+
+```ts
+const total =
+  BigInt(basePriceMinor) +
+  BigInt(extraPax) * BigInt(extraPaxRateMinor ?? 0) +
+  BigInt(extraHours) * BigInt(extraHourRateMinor ?? 0);
+
+return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
+```
+
+## Testing Strategy
+
+**Checkpoint B — Flows, Quotes & Search (grouped, minimal):**
+Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification).
+- Run `test:quotations` and `test:booking-quotations` extended with one grouped scenario covering:
+  1. Package containing a linked service in `packages.contents`: selecting that same service on the event day does **not** double-charge it.
+  2. Dual `base_excess` service with `requested_pax` override and partial extra minutes (e.g., 10 extra pax + 15 extra minutes → 10 extra pax + 1 extra started hour).
+  3. Shorter-than-included service charges `base_price_minor` with zero excess.
+  4. Hard cap violation (`maximum_pax` or `maximum_minutes`) blocks send/draft pricing with a clear error.
+  5. Editing a service's dual-limit pricing or `packages.contents` invalidates `pricingRevision` (stale draft detected).
+  6. Pre-existing sent/confirmed quotation snapshot reads back with its original total unchanged.
+
+## Boundaries
+
+- **Always:** Keep line totals server-calculated (never trust client totals). Keep `sent` / `superseded` snapshots immutable. Check `hasActiveQuotationManager` and organizer scoping before draft/send writes.
+- **Ask first:** Automatically adding venue overtime fees to quote line items, altering `down_payment_minor` rules for multi-day quotes, or enabling `pricing_mode = 'rate'`.
+- **Never:** Delete or backfill-overwrite historical quotation snapshots, or bypass stale-draft revision checks.
+
+## Success Criteria
+
+- Zero active reads of `pkg.canvas` remain in `daily-quotation.ts`.
+- Included services in `packages.contents` are never double-charged.
+- Dual-limit `base_excess` totals and hard-limit rejections match `catalog-data` exactly.
+- `scopeRevision` and `pricingRevision` detect changes to `requested_pax`, `packages.contents`, and service dual-limit fields.
+- Existing sent and confirmed quotes display identical historical totals after deployment.
+- Checkpoint B quotation tests pass with DB read-back evidence.
+
+## Out of Scope (Deferred)
+
+- **Payment collection & proof-of-receipt confirmation gate** — Confirmation still requires existing accepted-quote + organizer checks.
+- **Automatic multi-day deposit aggregation rules** — Organizer edits `down_payment_minor` explicitly on the quote.
+- **`rate` pricing mode billing** — Rejected until user confirms semantics.
+
+## Open Questions
+
+1. **Venue overtime in V1 quotes:** Should `venues.included_minutes` and `venues.overtime_rate_minor` automatically calculate an overtime fee on quotes when day duration exceeds `included_minutes`, or remain organizer-editable reference terms only for V1?
+2. **Stored breakdown columns vs JSON snapshot:** Confirm whether dual-limit pax/excess breakdown should live inside existing `event_days_quotations.day_snapshot` JSONB (minimal schema delta) or add new columns to `event_days_quotations_items`.

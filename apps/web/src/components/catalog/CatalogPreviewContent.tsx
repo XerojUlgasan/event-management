@@ -8,7 +8,7 @@ import {
   getPackage,
   type PublicPackage,
 } from "../../lib/data/catalog/packages";
-import { PackageCanvas, ServiceCanvas } from "./CatalogContent";
+import { PackageDetail, ServiceDetail } from "./CatalogContent";
 import type { CatalogSelection } from "./catalog-navigation-context";
 
 export function CatalogPreviewContent({
@@ -71,8 +71,8 @@ export function CatalogPreviewContent({
           </Button>
         </div>
       )}
-      {detail?.entity === "service" && <ServiceCanvas item={detail.item} />}
-      {detail?.entity === "package" && <PackageCanvas item={detail.item} />}
+      {detail?.entity === "service" && <ServiceDetail item={detail.item} />}
+      {detail?.entity === "package" && <PackageDetail item={detail.item} />}
     </>
   );
 }

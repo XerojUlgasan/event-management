@@ -1,11 +1,10 @@
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
+import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import type {
   InquiryCatalogItem,
   InquiryCatalogPreview,
 } from "@event-management/contracts/inquiry-desk";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
 
 type CatalogKind = InquiryCatalogItem["kind"];
@@ -97,12 +96,18 @@ export async function getInquiryCatalogPreview(
 ): Promise<InquiryCatalogPreview> {
   const pkg = packageId
     ? await selectCatalog(db, organizerId, "package")
-        .select(sql<unknown>`listing.canvas`.as("canvas"))
+        .select(sql<unknown>`listing.contents`.as("contents"))
         .where("listing.id", "=", packageId)
         .executeTakeFirst()
     : null;
-  const sections = storedSectionsSchema.safeParse(pkg?.canvas);
-  const included = canvasServiceIds(sections.success ? sections.data : []);
+  const contents = packageContentsSchema.safeParse(pkg?.contents);
+
+  const included = new Set(
+    (contents.success ? contents.data.inclusions : []).flatMap((item) =>
+      item.type === "service" ? [item.service_id.toLowerCase()] : [],
+    ),
+  );
+
   const ids = [...new Set([...included, ...serviceIds])];
   const rows = ids.length
     ? await selectCatalog(db, organizerId, "service")

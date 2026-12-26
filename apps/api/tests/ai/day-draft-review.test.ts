@@ -64,7 +64,16 @@ test("day correction retains identity and distinct selections for review", () =>
         ...service,
         name: "DJ",
         revision: "r",
-        catalogPricing: undefined,
+        catalogPricing: {
+          pricingMode: "fixed" as const,
+          basePriceMinor: "100000",
+          rateUnit: null,
+          minimumPax: null,
+          includedPax: null,
+          includedMinutes: null,
+          extraPaxRateMinor: null,
+          extraHourRateMinor: null,
+        },
       })),
     })),
   };

@@ -37,7 +37,7 @@
 
 .inquiry-fields dt,
 .inquiry-secondary {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 0.8125rem;
 }
 
@@ -118,7 +118,7 @@
   padding: 0.75rem;
   border: 1px solid var(--status-danger-border);
   border-radius: var(--radius-control);
-  background: var(--status-danger-subtle);
+  background: var(--status-danger-surface);
   color: var(--status-danger-text);
 }
 

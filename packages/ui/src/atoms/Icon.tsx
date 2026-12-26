@@ -84,6 +84,11 @@ const iconPaths = {
   ),
   chevron: <path d="m9 18 6-6-6-6" />,
   check: <path d="m5 12 4 4L19 6" />,
+  chevronLeft: <path d="m15 18-6-6 6-6" />,
+  arrowUpRight: <path d="M7 17 17 7M8 7h9v9" />,
+  heart: (
+    <path d="M12 20s-8-4.8-8-10.5A4.5 4.5 0 0 1 12 6.6a4.5 4.5 0 0 1 8 2.9C20 15.2 12 20 12 20Z" />
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   arrow: (

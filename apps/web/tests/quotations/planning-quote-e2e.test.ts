@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { conversationMessageAddedSchema } from "@event-management/contracts/realtime-events";
 import {
   applicableInquiryDayChecks,
@@ -180,29 +181,10 @@ function seedQuoteCatalog(
   const dj = { id: randomUUID(), name: `DJ ${suffix}` };
   const unpriced = { id: randomUUID(), name: `Unpriced ${suffix}` };
   const pkg = { id: randomUUID(), name: `Reception ${suffix}` };
-  const canvas = [
-    {
-      id: randomUUID(),
-      title: "Included services",
-      widgets: [
-        {
-          id: randomUUID(),
-          type: "service",
-          serviceId: host.id,
-          x: 0,
-          y: 0,
-          w: 6,
-          h: 4,
-          markdown: "",
-          mediaId: null,
-          alt: "",
-          caption: "",
-          autoplay: false,
-          serviceTerms: { includedHours: 2, hourlyRatePesos: 750 },
-        },
-      ],
-    },
-  ];
+  const contents = {
+    inclusions: [{ type: "service", service_id: host.id, minutes: 120 }],
+    exclusions: [],
+  };
 
   // Global catalog writes are unavailable in the seeded multi-organizer room.
   // Seed catalog parents locally and exercise the inquiry/quote API below.
@@ -228,19 +210,20 @@ function seedQuoteCatalog(
       `--set=unpriced_name=${unpriced.name}`,
       `--set=package_id=${pkg.id}`,
       `--set=package_name=${pkg.name}`,
-      `--set=canvas=${JSON.stringify(canvas)}`,
+      `--set=contents=${JSON.stringify(contents)}`,
     ],
     {
       input: `
 BEGIN;
 INSERT INTO services
-  (id, organizer_id, name, slug, description, fixed_price_pesos, hourly_rate_pesos, included_hours)
+  (id, organizer_id, name, slug, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor)
 VALUES
-  (:'host_id', :'organizer', :'host_name', 'quote-host-' || :'suffix', 'Included host', 5000, 750, 2),
-  (:'dj_id', :'organizer', :'dj_name', 'quote-dj-' || :'suffix', 'Standalone DJ', 5000, 500, 4),
-  (:'unpriced_id', :'organizer', :'unpriced_name', 'quote-unpriced-' || :'suffix', 'Missing price', NULL, NULL, NULL);
-INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, canvas)
-VALUES (:'package_id', :'organizer', :'package_name', 'quote-reception-' || :'suffix', 100, 15000, :'canvas'::jsonb);
+  (:'host_id', :'organizer', :'host_name', 'quote-host-' || :'suffix', 'Included host', 'base_excess', 500000, 120, 75000),
+  (:'dj_id', :'organizer', :'dj_name', 'quote-dj-' || :'suffix', 'Standalone DJ', 'base_excess', 500000, 240, 50000),
+  -- Requested hours exceed the included hour and no excess rate is set.
+  (:'unpriced_id', :'organizer', :'unpriced_name', 'quote-unpriced-' || :'suffix', 'Missing price', 'base_excess', 500000, 60, NULL);
+INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, contents)
+VALUES (:'package_id', :'organizer', :'package_name', 'quote-reception-' || :'suffix', 100, 15000, :'contents'::jsonb);
 COMMIT;
 `,
     },
@@ -310,26 +293,6 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
             fixedPricePesos: price,
             thumbnailMediaId: media.id,
             published: true,
-            sections: [
-              {
-                id: randomUUID(),
-                title: "",
-                widgets: [
-                  {
-                    id: randomUUID(),
-                    type: "photo",
-                    x: 0,
-                    y: 0,
-                    w: 12,
-                    h: 6,
-                    markdown: "",
-                    media,
-                    alt: "Wedding fixture photo",
-                    caption: "",
-                  },
-                ],
-              },
-            ],
           },
         }),
       );
@@ -1221,6 +1184,15 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
   }
 });
 
+const manilaDay = (offset: number) => {
+  const day = new Date(
+    `${calendarDateInTimeZone(new Date(), "Asia/Manila")}T00:00:00Z`,
+  );
+  day.setUTCDate(day.getUTCDate() + offset);
+
+  return day.toISOString().slice(0, 10);
+};
+
 for (const storefront of [false, true]) {
   test(`${storefront ? "Storefront" : "Manual"} intake keeps dates and counts together after a lost response`, async ({
     page,
@@ -1233,75 +1205,110 @@ for (const storefront of [false, true]) {
     const { api, profile } = await login(page, fixtures.customerEmails[0]!);
     expect(profile.role).toBe("customer");
     const contact = "Daily " + randomUUID().slice(0, 8);
-    const dialog = page.getByRole("dialog");
+    const wizard = page.locator("dialog.booking-wizard");
 
     const button = (name: string) =>
-      dialog.getByRole("button", { name, exact: true });
+      wizard.getByRole("button", { name, exact: true });
 
-    const dates = dialog.getByLabel(/^Event date/);
-    const counts = dialog.getByLabel(/^Guest count/);
     const endpoint = storefront
       ? /\/v1\/organizers\/[^/]+\/inquiries$/
       : /\/v1\/booking-requests$/;
     const ids: string[] = [];
-    const keys: string[] = [];
+    const bodies: { submissionKey: string }[] = [];
+
+    const chooseStartDate = async (shortcut: "Tomorrow" | "In a week") => {
+      await wizard
+        .getByRole("dialog", { name: "Choose start date" })
+        .getByRole("button", { name: shortcut, exact: true })
+        .click();
+    };
+
+    const finishDay = async (guests: number) => {
+      await wizard.getByLabel("Start time", { exact: true }).fill("18:00");
+      await wizard.getByLabel("End time", { exact: true }).fill("23:00");
+      await wizard.getByLabel("Guests (optional)").fill(String(guests));
+      await button("Done").click();
+    };
+
+    const services = wizard.getByRole("group", { name: /^Services/ });
+
+    const addService = async (index: number) => {
+      const name = services.locator("strong").nth(index);
+      await name.click();
+      await expect(services.getByRole("checkbox").nth(index)).toBeChecked();
+
+      return (await name.textContent())!;
+    };
 
     try {
       if (storefront) {
-        const session = page.waitForResponse(
-          (response) => new URL(response.url()).pathname === "/v1/me",
-        );
-
         await page.goto("/o/styled-by-amac");
-        expect((await session).ok()).toBe(true);
-        await page
+        const plan = page
           .getByRole("button", { name: "Plan a custom event" })
-          .first()
-          .click();
-        await dialog.getByLabel("Event type").fill("Birthday");
-        await dialog.getByLabel("Contact name").fill(contact);
-        await dialog.getByLabel("Phone number").fill("09171234567");
+          .first();
+        await expect(
+          plan.locator("xpath=ancestor::astro-island"),
+        ).not.toHaveAttribute("ssr", "");
+        await plan.click();
       } else {
-        const { packages } = await read<{ packages: { slug: string }[] }>(
-          await page.request.get(new URL("packages", api).href),
-        );
-        expect(packages.length).toBeGreaterThan(0);
-        await page.goto(
-          "/app/home?book=" + encodeURIComponent(packages[0]!.slug),
-        );
-        await dialog.getByLabel("Event type").selectOption("Birthday");
+        // This dialog only books the initial organizer's packages.
+        await page.goto("/app/home?book=hiraya-garden-wedding-reception");
       }
 
-      await dates.first().fill("2099-11-13");
-      await counts.first().fill("45");
-      await button(storefront ? "Add event day" : "Add another day").press(
-        "Enter",
-      );
-      await dates.nth(1).fill("2099-11-13");
-      await counts.nth(1).fill("28");
-      const review = button(storefront ? "Review booking request" : "Continue");
-      await review.click();
+      await wizard.getByRole("radio", { name: "Birthday" }).check();
+      await wizard.getByLabel("Contact name").fill(contact);
+      await wizard.getByLabel("Phone number").fill("09171234567");
+      await button("Continue").click();
+      await wizard.getByLabel("Number of event days").fill("2");
+      await button("Continue").click();
+
+      // The later date is entered first so saving has to reorder whole days.
+      await wizard.getByRole("button", { name: /^Start date:/ }).click();
+      await chooseStartDate("In a week");
+      await finishDay(45);
+      await wizard.getByRole("button", { name: /^Start date:/ }).click();
+      await chooseStartDate("In a week");
       await expect(
-        dialog.getByText(/Choose a different date for each day/).first(),
+        wizard.getByText("Choose a different date for each day."),
       ).toBeVisible();
-      await dates.nth(1).fill("2099-11-12");
-      await review.click();
+      await chooseStartDate("Tomorrow");
+      await finishDay(28);
+      await button("Continue").click();
 
-      if (!storefront) {
-        await dialog.getByLabel("Contact person").fill(contact);
-        await dialog.getByLabel("Mobile number").fill("9171234567");
-        await button("Continue").click();
-      }
+      if (!storefront)
+        await expect(
+          wizard.getByRole("radio", {
+            name: /Hiraya Garden Wedding Reception/,
+          }),
+        ).toBeChecked();
+
+      await wizard.getByLabel("Apply to all event days").uncheck();
+      const laterService = await addService(0);
+      await button("Next day").click();
+      const earlierService = await addService(1);
+      await button("Review request").click();
+
+      const days = wizard.getByRole("article");
+
+      const expectReview = async () => {
+        await expect(days).toHaveCount(2);
+        await expect(days.nth(0)).toContainText("45 guests");
+        await expect(days.nth(0)).toContainText(laterService);
+        await expect(days.nth(1)).toContainText("28 guests");
+        await expect(days.nth(1)).toContainText(earlierService);
+      };
+
+      await expectReview();
 
       const submit = button(
-        storefront ? "Submit Booking Request" : "Submit request",
+        storefront ? "Submit Booking Request" : "Submit booking request",
       );
       await expect(submit).toBeEnabled();
       // Let the server commit, then cut only the first response on its way back.
       await page.route(endpoint, async (route) => {
         if (route.request().method() !== "POST") return route.continue();
 
-        keys.push(route.request().postDataJSON().submissionKey);
+        bodies.push(route.request().postDataJSON());
         const result = await route.fetch();
 
         if (!result.ok()) return route.fulfill({ response: result });
@@ -1314,18 +1321,20 @@ for (const storefront of [false, true]) {
         return route.fulfill({ response: result });
       });
       await submit.click();
-      await expect(dialog.getByRole("alert").first()).toBeVisible();
+      await expect(wizard.getByRole("alert").first()).toBeVisible();
       expect(ids).toHaveLength(1);
+      await expectReview();
       await submit.press("Enter");
       await expect(
         page.getByRole("heading", {
-          name: storefront
-            ? "Inquiry sent"
-            : "Your booking request has been submitted",
+          name: storefront ? "Inquiry sent" : "Booking request submitted",
+          exact: true,
         }),
       ).toBeVisible();
       expect(ids).toEqual([expect.any(String), ids[0]]);
-      expect(keys).toEqual([expect.any(String), keys[0]]);
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0]!.submissionKey).toEqual(expect.any(String));
+      expect(bodies[1]).toEqual(bodies[0]);
       await page.reload();
       const response = await read<{ bookingRequest: unknown }>(
         await page.request.get(new URL("booking-requests/" + ids[0], api).href),
@@ -1333,16 +1342,19 @@ for (const storefront of [false, true]) {
       const saved = bookingRequestSchema.parse(response.bookingRequest);
       expect(saved.customerId).toBe(profile.id);
       expect(
-        saved.eventDays.map(({ date, guestCount }) => [date, guestCount]),
+        saved.eventDays.map(({ date, guestCount, services }) => [
+          date,
+          guestCount,
+          services.map(({ name }) => name),
+        ]),
       ).toEqual([
-        ["2099-11-12", 28],
-        ["2099-11-13", 45],
+        [manilaDay(1), 28, [earlierService]],
+        [manilaDay(7), 45, [laterService]],
       ]);
 
-      if (!storefront) {
-        expect(saved.eventDays[0]!.packageId).toBeNull();
-        expect(saved.eventDays[1]!.packageId).toBeTruthy();
-      }
+      // The dashboard link preselects its package; the storefront does not.
+      for (const day of saved.eventDays)
+        expect(Boolean(day.packageId)).toBe(!storefront);
     } finally {
       await page.unrouteAll({ behavior: "wait" });
       await page.request.post(new URL("auth/logout", api).href);

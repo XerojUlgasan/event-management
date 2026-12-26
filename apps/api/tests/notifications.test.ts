@@ -145,6 +145,15 @@ async function notifications(viewer: Account, cursor?: string, runtime = app) {
   return notificationPageSchema.parse(await response.json());
 }
 
+async function organizerNotifications(viewer: Account) {
+  const response = await expectStatus(
+    await call(`/notifications?organizerId=${testOrganizerId}`, viewer),
+    200,
+  );
+
+  return notificationPageSchema.parse(await response.json()).notifications;
+}
+
 const bookingInput = {
   eventType: "Wedding",
   requestedDays: [{ date: "2099-06-01" }],
@@ -154,7 +163,25 @@ const bookingInput = {
   specialRequests: "Private event details",
 };
 
+// Every requested day needs a package, venue, or service.
+async function openVenue() {
+  const { id } = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: testOrganizerId,
+      name: "Notification venue",
+      slug: randomUUID(),
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
+}
+
 async function createBooking(customer: Account, packageId?: string) {
+  const venueId = packageId ? undefined : await openVenue();
+
   const result = await expectStatus(
     await call("/booking-requests", customer, "POST", {
       ...bookingInput,
@@ -162,6 +189,7 @@ async function createBooking(customer: Account, packageId?: string) {
       requestedDays: bookingInput.requestedDays.map((day) => ({
         ...day,
         packageId,
+        venueId,
       })),
     }),
     201,
@@ -279,7 +307,30 @@ test("booking creation fans out private notifications and status changes notify 
     200,
   );
   assert.deepEqual(await notifications(customer), customerPage);
-  assert.deepEqual(await notifications(second), secondPage);
+  await expectStatus(
+    await call(`/booking-requests/${booking.id}/cancel`, customer, "PATCH", {
+      reason: "Again",
+    }),
+    409,
+  );
+  const [cancelled, ...earlier] = (await notifications(second)).notifications;
+  assert.equal(cancelled?.type, "booking_cancelled_by_customer");
+  assert.deepEqual(cancelled.payload, {
+    bookingRequestId: booking.id,
+    organizerId: testOrganizerId,
+  });
+  assert.deepEqual(earlier, secondPage.notifications);
+  assert.deepEqual(
+    (await organizerNotifications(second)).map(({ type }) => type),
+    ["booking_cancelled_by_customer"],
+  );
+
+  // Losing organizer access hides organizer notifications.
+  await db
+    .deleteFrom("organizer_memberships")
+    .where("user_id", "=", second.id)
+    .execute();
+  assert.deepEqual(await organizerNotifications(second), []);
 });
 
 test("older booking notifications without an accessible booking still load", async () => {
@@ -696,7 +747,10 @@ test("successful customer and guest handoffs notify admins once and stale execut
     const after = await notifications(admin);
     assert.equal(after.unreadCount, before.unreadCount + 1);
     assert.equal(after.notifications[0].type, "human_review_requested");
-    assert.deepEqual(after.notifications[0].payload, { conversationId });
+    assert.deepEqual(after.notifications[0].payload, {
+      conversationId,
+      organizerId: testOrganizerId,
+    });
     const row = await db
       .selectFrom("notifications")
       .select("source_event_id")

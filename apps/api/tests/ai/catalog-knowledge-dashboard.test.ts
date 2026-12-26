@@ -135,9 +135,9 @@ test("photo coverage checks metadata and stored digest without fetching bytes", 
     id: "photo-id",
     organizer_id: "00000000-0000-4000-8000-000000000001",
     kind: "image" as MediaAssets["kind"],
-    source: "sample" as MediaAssets["source"],
-    url: "/images/wedding.jpg",
-    storage_key: null,
+    source: "upload" as MediaAssets["source"],
+    url: null,
+    storage_key: "photo-key",
     mime_type: null,
     byte_size: null,
     created_by: null,
@@ -164,7 +164,7 @@ test("photo coverage checks metadata and stored digest without fetching bytes", 
     new Map([[asset.id, asset]]),
   );
   assert.equal(result.listing.status, "indexed");
-  assert.equal(result.chunks[0]?.mediaUrl, "/images/wedding.jpg");
+  assert.equal(result.chunks[0]?.mediaUrl, "/v1/catalog-media/photo-id");
   assert.equal(
     assessKnowledgeListing(owner, [photo], [photoRow], new Map()).listing
       .status,
@@ -246,8 +246,13 @@ before(async () => {
   await db
     .insertInto("services")
     .values([
-      { name: "Alpha", slug: "alpha", description: "", hourly_rate_pesos: 1 },
-      { name: "Beta", slug: "beta", description: "", hourly_rate_pesos: 1 },
+      {
+        name: "Alpha",
+        slug: "alpha",
+        description: "",
+        base_price_minor: "100",
+      },
+      { name: "Beta", slug: "beta", description: "", base_price_minor: "100" },
     ])
     .execute();
   app = new OpenAPIHono<HonoEnv>();
@@ -373,7 +378,7 @@ test("package detail labels included services in prepared and saved chunks", asy
       name: "Music *Live*",
       slug: "music-live",
       description: "",
-      hourly_rate_pesos: 1,
+      base_price_minor: "100",
     })
     .execute();
 
@@ -384,26 +389,13 @@ test("package detail labels included services in prepared and saved chunks", asy
       slug: "music-package",
       price: 100,
       max_guests: 20,
-      canvas: JSON.stringify([
-        {
-          id: randomUUID(),
-          title: "Included services",
-          widgets: [serviceId, unavailableId].map((linkedId, index) => ({
-            id: randomUUID(),
-            type: "service",
-            x: index,
-            y: 0,
-            w: 1,
-            h: 1,
-            markdown: "",
-            mediaId: null,
-            alt: "",
-            caption: "",
-            autoplay: false,
-            serviceId: linkedId,
-          })),
-        },
-      ]),
+      contents: JSON.stringify({
+        inclusions: [serviceId, unavailableId].map((linkedId) => ({
+          type: "service",
+          service_id: linkedId,
+        })),
+        exclusions: [],
+      }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();

@@ -78,21 +78,10 @@ function money(value: number | null) {
   return value == null ? "" : (value / 100).toFixed(2);
 }
 
-function itemAmount(item: QuotationItemInput) {
-  const extra =
-    item.type === "service" &&
-    item.hourlyRateMinor != null &&
-    item.totalHours != null
-      ? Math.max(0, item.totalHours - (item.includedHours ?? 0)) *
-        item.hourlyRateMinor
-      : 0;
-
-  return (item.fixedPriceMinor ?? 0) + extra;
-}
-
 function total(items: QuotationItemInput[]) {
   return items.reduce(
-    (sum, item) => sum + itemAmount(item) * (item.type === "discount" ? -1 : 1),
+    (sum, item) =>
+      sum + (item.fixedPriceMinor ?? 0) * (item.type === "discount" ? -1 : 1),
     0,
   );
 }
@@ -242,8 +231,6 @@ export function QuotationComposer({
         i.description,
         i.fixedPriceMinor,
         i.totalHours,
-        i.includedHours,
-        i.hourlyRateMinor,
       ]),
     );
 
@@ -362,8 +349,6 @@ export function QuotationComposer({
       name: adjustment.name.trim(),
       description: null,
       fixedPriceMinor: value,
-      hourlyRateMinor: null,
-      includedHours: null,
       totalHours: null,
       sortOrder: state.items.length,
     } as QuotationItemInput;
@@ -517,9 +502,7 @@ export function QuotationComposer({
                 <QuoteLine
                   key={item.id}
                   item={item}
-                  amount={
-                    item.fixedPriceMinor === null ? null : itemAmount(item)
-                  }
+                  amount={item.fixedPriceMinor}
                 />
               ))}
             {state.preparation.blockers.map((text) => (

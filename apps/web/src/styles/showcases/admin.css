@@ -11,11 +11,11 @@
   border: none;
   border-radius: var(--radius-dialog, 16px);
   padding: 0;
-  box-shadow: 0 24px 80px color-mix(in srgb, var(--ink) 20%, var(--transparent));
+  box-shadow: 0 24px 80px color-mix(in srgb, var(--overlay) 20%, var(--transparent));
   background: var(--surface-base);
 }
 .showcase-editor-dialog::backdrop {
-  background: color-mix(in srgb, var(--ink) 48%, var(--transparent));
+  background: color-mix(in srgb, var(--overlay) 48%, var(--transparent));
 }
 
 .showcase-editor-inner {
@@ -40,7 +40,7 @@
   font-family: var(--font-serif);
   font-size: 22px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--text-primary);
 }
 
 .showcase-editor-fields {
@@ -81,7 +81,7 @@
 .pe-field label {
   font-size: 14px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--text-primary);
 }
 .pe-field-hint {
   font-size: 12px;
@@ -118,9 +118,9 @@
   text-align: center;
 }
 .showcase-editor-upload-zone:hover {
-  border-color: var(--wine);
-  background: var(--accent-faint);
-  color: var(--wine);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* Hidden file inputs */
@@ -194,7 +194,7 @@
   min-height: unset;
   padding: 0;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--ink) 72%, var(--transparent));
+  background: color-mix(in srgb, var(--overlay) 72%, var(--transparent));
   color: var(--surface-base);
   font-size: 13px;
   display: flex;
@@ -226,9 +226,9 @@
     background 0.15s;
 }
 .showcase-editor-gallery-add:hover {
-  border-color: var(--wine);
-  background: var(--accent-faint);
-  color: var(--wine);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ── Delete confirmation ───────────────────────────────────────────────── */
@@ -239,8 +239,8 @@
   border-color: var(--status-danger-strong) !important;
 }
 .button-danger:hover {
-  background: var(--status-danger-dark) !important;
-  border-color: var(--status-danger-dark) !important;
+  background: var(--status-danger-text) !important;
+  border-color: var(--status-danger-text) !important;
 }
 
 /* ── Empty state ───────────────────────────────────────────────────────── */

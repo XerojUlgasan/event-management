@@ -1,6 +1,7 @@
 import { messageBodyLimit } from "../constants/http.js";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
+import { MAX_IMAGE_SIZE_BYTES } from "@event-management/contracts/limits/images";
 import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos";
 import { edgeJobWorkers } from "../constants/edge-job-workers.js";
 import {
@@ -116,7 +117,7 @@ const bodyLimits: Partial<
   "catalog-media": [
     {
       path: "/admin/catalog-media",
-      maxSize: MAX_VIDEO_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
+      maxSize: MAX_IMAGE_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
     },
   ],
   showcase: [

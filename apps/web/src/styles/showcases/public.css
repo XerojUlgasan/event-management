@@ -23,7 +23,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: var(--wine);
+  color: var(--accent);
   font-size: 15px;
   font-weight: 700;
   text-decoration: none;
@@ -35,7 +35,7 @@
   color: var(--accent-hover);
 }
 .showcase-detail-back:focus-visible {
-  outline: 3px solid var(--wine);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 4px;
 }
 .showcase-detail-back-arrow {
@@ -83,7 +83,7 @@
   display: block;
 }
 .showcase-gallery-video {
-  background: var(--overlay-black);
+  background: var(--overlay);
 }
 .showcase-gallery-video video {
   width: 100%;
@@ -124,7 +124,7 @@
   font-family: var(--font-serif);
   font-size: clamp(22px, 2.4vw, 30px);
   font-weight: 600;
-  color: var(--ink);
+  color: var(--text-primary);
 }
 
 /* ── /showcases listing ──────────────────────────────────────────────────── */
@@ -162,7 +162,7 @@
 .showcase-expanded-cover:focus-visible,
 .showcase-gallery-preview:focus-visible,
 .showcase-expanded-body h2 a:focus-visible {
-  outline: 3px solid var(--wine);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .showcase-expanded-body h2 {
@@ -171,7 +171,7 @@
   font-size: clamp(24px, 2.6vw, 34px);
   font-weight: 600;
   line-height: 1.15;
-  color: var(--ink);
+  color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 .showcase-expanded-body h2 a {
@@ -216,15 +216,15 @@
   inset: 0;
   display: grid;
   place-items: center;
-  color: var(--brand-paper);
-  background: color-mix(in srgb, var(--overlay-ink) 70%, var(--transparent));
+  color: var(--surface-page);
+  background: color-mix(in srgb, var(--overlay) 70%, var(--transparent));
 }
 .showcase-gallery-overflow {
   font-size: clamp(18px, 2.5vw, 28px);
   font-weight: 700;
 }
 .showcase-gallery-preview:hover .showcase-gallery-overflow {
-  background: color-mix(in srgb, var(--overlay-ink) 85%, var(--transparent));
+  background: color-mix(in srgb, var(--overlay) 85%, var(--transparent));
 }
 .showcase-list-navigation {
   display: flex;
@@ -241,7 +241,7 @@
 .showcase-kicker {
   display: block;
   margin-bottom: 10px;
-  color: var(--wine);
+  color: var(--accent);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.11em;
@@ -253,7 +253,7 @@
   font-size: clamp(34px, 4vw, 54px);
   font-weight: 600;
   line-height: 1.1;
-  color: var(--ink);
+  color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 .showcase-detail-summary p {

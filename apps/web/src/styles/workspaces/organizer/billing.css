@@ -55,7 +55,7 @@
 .organizer-billing-plan-summary {
   align-items: end;
   padding-block-start: 1rem;
-  border-block-start: 1px solid var(--line);
+  border-block-start: 1px solid var(--border-subtle);
 }
 
 .organizer-billing-muted {

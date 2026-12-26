@@ -1,4 +1,3 @@
-import type { ServicePricing } from "@event-management/contracts/catalog";
 import {
   centavosToPesos,
   pesosToCentavos,
@@ -48,28 +47,4 @@ export function bookingHoursLabel(hours: number | null) {
   if (hours == null) return "Hours open";
 
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
-}
-
-export function servicePricingLabels(service: ServicePricing) {
-  const pesos = (amount: number) =>
-    new Intl.NumberFormat("en-PH", {
-      style: "currency",
-      currency: "PHP",
-      maximumFractionDigits: 0,
-    }).format(amount);
-
-  if (service.fixedPricePesos != null && service.includedHours != null) {
-    return {
-      price: `${pesos(service.fixedPricePesos)} for ${service.includedHours} ${service.includedHours === 1 ? "hour" : "hours"}`,
-      excess: `${service.hourlyRatePesos == null ? "Rate on request" : pesos(service.hourlyRatePesos)} / additional hour`,
-    };
-  }
-
-  return {
-    price:
-      service.hourlyRatePesos == null
-        ? "Rate on request"
-        : `${pesos(service.hourlyRatePesos)} / hour`,
-    excess: null,
-  };
 }

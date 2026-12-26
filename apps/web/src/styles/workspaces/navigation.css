@@ -8,8 +8,8 @@
   display: flex;
   flex-direction: column;
   color: var(--text-secondary);
-  background: var(--brand-paper);
-  border-right: 1px solid var(--line);
+  background: var(--surface-page);
+  border-right: 1px solid var(--border-subtle);
 }
 .sidebar-top {
   height: 42px;
@@ -79,7 +79,7 @@
 .sidebar-user {
   margin-top: auto;
   padding: 14px 7px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -118,7 +118,7 @@
     inset: 0;
     z-index: 40;
     border: 0;
-    background: color-mix(in srgb, var(--overlay-ink) 35%, var(--transparent));
+    background: color-mix(in srgb, var(--overlay) 35%, var(--transparent));
   }
   .app-header .app-menu {
     display: grid;

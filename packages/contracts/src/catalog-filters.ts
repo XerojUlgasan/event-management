@@ -2,16 +2,29 @@ import type { PaginationQuery } from "./pagination.js";
 
 export type CatalogKind = "packages" | "services";
 
-export type ServicePricingType = "fixed" | "hourly";
+export type ServicePricingType = "fixed" | "base_excess" | "rate";
 
 export const EVENT_TYPES = [
   "Birthday",
   "Wedding",
   "Debut",
   "Corporate",
+  "Christening",
+  "Graduation",
+  "Other",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
+
+export const EVENT_TYPE_LABELS: Record<EventType, string> = {
+  Birthday: "Birthday",
+  Wedding: "Wedding",
+  Debut: "18th birthday",
+  Corporate: "Corporate event",
+  Christening: "Christening",
+  Graduation: "Graduation",
+  Other: "Other",
+};
 
 export type CatalogFilters = {
   minPricePesos?: number;

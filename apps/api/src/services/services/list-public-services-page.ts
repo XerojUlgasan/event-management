@@ -7,8 +7,7 @@ import {
   catalogCursor,
   type CatalogListOptions,
 } from "../../utils/catalog-pagination.js";
-import { resolvePublicCatalogPageSections } from "../catalog-canvas/read-catalog-sections.js";
-import { publicDto } from "./service-response.js";
+import { serviceDto } from "./service-response.js";
 
 export async function listPublicServicesPageService(
   db: Kysely<DB>,
@@ -31,12 +30,8 @@ export async function listPublicServicesPageService(
   );
   const page = createPage(rows, options.limit, cursorFor);
 
-  const sections = await resolvePublicCatalogPageSections(db, page.items);
-
   return {
-    services: await Promise.all(
-      page.items.map((row, index) => publicDto(db, row, sections[index])),
-    ),
+    services: page.items.map(serviceDto),
     nextCursor: page.nextCursor,
   };
 }

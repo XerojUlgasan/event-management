@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import { catalogOwnerContainsMedia } from "./canvas-reference.js";
+import { catalogOwnerContainsMedia } from "./media-reference.js";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 

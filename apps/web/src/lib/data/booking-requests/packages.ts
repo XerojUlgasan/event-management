@@ -1,7 +1,6 @@
 import type {
   CatalogPackage,
   PackageContent,
-  PackageAddonService,
 } from "@event-management/contracts/catalog";
 import type { BookingRequest } from "./requests";
 import { request } from "../../http/request";
@@ -81,8 +80,8 @@ export type PackageHistoryEntry = {
   actorId: string | null;
   actorName?: string | null;
   action: string;
-  before: (CatalogPackage & { addonServices?: PackageAddonService[] }) | null;
-  after: CatalogPackage & { addonServices?: PackageAddonService[] };
+  before: CatalogPackage | null;
+  after: CatalogPackage;
   createdAt: string;
 };
 

@@ -4,7 +4,6 @@ import type {
 } from "@event-management/contracts/catalog-knowledge";
 import type { Selectable } from "kysely";
 import type { MediaAssets } from "../../db/types.js";
-import { sampleCatalogPhotoPaths } from "../../utils/sample-catalog-photos.js";
 import { prepareCatalogKnowledge } from "./workflows/prepare-catalog-knowledge.js";
 import {
   catalogKnowledgeDigest,
@@ -67,14 +66,6 @@ export function assessKnowledgeChunk(
     asset?.source === "upload"
   )
     mediaUrl = `/v1/catalog-media/${asset.id}`;
-  else if (
-    kind === "photo" &&
-    (!row || row.media_id === chunk.mediaId) &&
-    asset?.source === "sample" &&
-    asset.url &&
-    sampleCatalogPhotoPaths.includes(asset.url)
-  )
-    mediaUrl = asset.url;
 
   return {
     key: chunk.chunkKey,

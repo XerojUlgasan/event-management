@@ -177,6 +177,15 @@ export async function sendQuotationService(
           .orderBy("id")
           .execute();
         const items = rows.map(draftItem);
+
+        for (const item of basis.items) {
+          if (item.type !== "service" || !item.serviceId) continue;
+
+          const line = basis.serviceLines.get(item.serviceId);
+
+          if (line && !line.ok) return serviceError(line.message, 409);
+        }
+
         const invalid = validateSendItems(items);
 
         if (invalid) return serviceError(invalid, 400);
@@ -197,8 +206,6 @@ export async function sendQuotationService(
             return (
               !b ||
               i.fixedPriceMinor !== b.fixedPriceMinor ||
-              i.includedHours !== b.includedHours ||
-              i.hourlyRateMinor !== b.hourlyRateMinor ||
               i.totalHours !== b.totalHours
             );
           })
@@ -216,8 +223,6 @@ export async function sendQuotationService(
           i.name,
           i.description,
           i.fixedPriceMinor,
-          i.includedHours,
-          i.hourlyRateMinor,
           i.totalHours,
           i.sortOrder,
         ];

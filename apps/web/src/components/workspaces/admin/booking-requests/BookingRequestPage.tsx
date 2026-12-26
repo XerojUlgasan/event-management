@@ -15,6 +15,10 @@ import {
   useNotifications,
 } from "@event-management/ui";
 import {
+  LOGIN_PATH,
+  rememberLoginContinuation,
+} from "../../../../lib/navigation/login-continuation";
+import {
   getAdminBookingRequest,
   type BookingRequest,
 } from "../../../../lib/data/booking-requests/requests";
@@ -293,7 +297,23 @@ export function BookingRequestPage({
           {needsSignIn && (
             <a
               className="booking-request-back"
-              href={`/login?next=${encodeURIComponent(window.location.pathname)}`}
+              href={LOGIN_PATH}
+              onClick={(event) => {
+                if (
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+
+                event.preventDefault();
+                rememberLoginContinuation(
+                  `${window.location.pathname}${window.location.search}${window.location.hash}`,
+                );
+                window.location.assign(LOGIN_PATH);
+              }}
             >
               Sign in again
             </a>

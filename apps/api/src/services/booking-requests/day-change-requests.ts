@@ -1,4 +1,3 @@
-import type { ReplacementSelections } from "@event-management/contracts/inquiry-workflow";
 import type {
   BookingEventDay,
   DayChangeRequest,
@@ -7,13 +6,13 @@ import type { Kysely, Transaction } from "kysely";
 import { sql } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
-import { createNotificationData } from "../../data/notifications/create-notification.js";
 import {
   dayChangeResponse,
   selectDayChangeRequests,
   sourceDayRevision,
 } from "../../data/booking-requests/day-change-requests.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
+import { createNotificationData } from "../../data/notifications/create-notification.js";
 import type { DB } from "../../db/types.js";
 import { applyInquiryDayAction } from "./inquiry-day-actions.js";
 import { recordApprovedChange } from "./inquiry-workflow.js";
@@ -21,11 +20,12 @@ import { localClockInstant, localParts } from "./requested-day-times.js";
 
 type SubmitChange = Pick<DayChangeRequest, "kind" | "proposedDate">;
 
-type DecideChange = {
-  decision: "approve" | "decline";
-  availabilityConfirmed?: boolean;
-  selections?: ReplacementSelections;
-};
+type DecideChange =
+  | {
+      decision: "approve";
+      availabilityConfirmed?: boolean;
+    }
+  | { decision: "decline"; declineReason: string };
 
 const conflict = (error: string) => ({ error, status: 409 as const });
 
@@ -75,7 +75,7 @@ export async function submitDayChangeRequest(
   return db.transaction().execute(async (trx) => {
     const booking = await trx
       .selectFrom("booking_requests")
-      .select("id")
+      .select(["id", "organizer_id"])
       .where("id", "=", bookingId)
       .where("customer_id", "=", customerId)
       .where("submitted_at", "is not", null)
@@ -124,6 +124,22 @@ export async function submitDayChangeRequest(
     const request = await selectDayChangeRequests(trx)
       .where("r.id", "=", id)
       .executeTakeFirstOrThrow();
+
+    await createNotificationData(
+      trx,
+      { role: "admin", organizerId: booking.organizer_id },
+      id,
+      {
+        type: "day_change_requested",
+        payload: {
+          bookingRequestId: bookingId,
+          organizerId: booking.organizer_id,
+          kind: request.kind,
+          date: request.date,
+          proposedDate: request.proposedDate,
+        },
+      },
+    );
 
     return { request: dayChangeResponse(request), status: 201 as const };
   });
@@ -201,15 +217,6 @@ export async function decideDayChangeRequest(
     const request = await query.executeTakeFirstOrThrow();
     const status = input.decision === "approve" ? "approved" : "declined";
 
-    if (
-      input.selections &&
-      (request.kind !== "reschedule" || status !== "approved")
-    )
-      return {
-        error: "Selections apply only to an approved move",
-        status: 400 as const,
-      };
-
     if (request.status === status)
       return { request: dayChangeResponse(request) };
 
@@ -218,7 +225,7 @@ export async function decideDayChangeRequest(
 
     let replacementDayId: string | null = null;
 
-    if (status === "approved") {
+    if (input.decision === "approve") {
       const day = await lockDay(trx, booking.id, request.eventDayId);
 
       if (
@@ -261,7 +268,6 @@ export async function decideDayChangeRequest(
         const selections = {
           venueId: original.venueId,
           packageId: original.packageId,
-          ...input.selections,
         };
         const check = { status: "works", note: null } as const;
         action = {
@@ -278,7 +284,7 @@ export async function decideDayChangeRequest(
           checks: {
             date_and_crew: check,
             ...(selections.venueId !== null && { venue_and_setup: check }),
-            ...((selections.services ?? original.services).length > 0 && {
+            ...(original.services.length > 0 && {
               services: check,
             }),
           },
@@ -324,6 +330,8 @@ export async function decideDayChangeRequest(
       .updateTable("event_day_change_requests")
       .set({
         status,
+        decline_reason:
+          input.decision === "decline" ? input.declineReason : null,
         replacement_day_id: replacementDayId,
         decided_at: sql<Date>`clock_timestamp()`,
         decided_by: actorId,
@@ -331,18 +339,19 @@ export async function decideDayChangeRequest(
       .where("id", "=", requestId)
       .execute();
 
-    if (booking.customer_id)
+    // An approval already notified the customer about the moved or cancelled day.
+    if (input.decision === "decline" && booking.customer_id)
       await createNotificationData(
         trx,
-        { userId: booking.customer_id, organizerId: booking.organizer_id },
-        request.id,
+        { userId: booking.customer_id, organizerId },
+        requestId,
         {
-          type: "day_change_decided",
+          type: "day_change_declined",
           payload: {
             bookingRequestId: booking.id,
+            reason: input.declineReason,
             kind: request.kind,
-            decision: status === "approved" ? "approved" : "declined",
-            eventDayId: request.eventDayId,
+            date: request.date,
             proposedDate: request.proposedDate,
           },
         },

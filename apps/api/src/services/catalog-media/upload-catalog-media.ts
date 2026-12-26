@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { MAX_IMAGE_SIZE_BYTES } from "@event-management/contracts/limits/images";
-import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
 import {
   detectCatalogMediaType,
@@ -16,7 +15,7 @@ type CatalogMediaUpload =
   | { status: 400 | 413 | 502; message: string }
   | {
       id: string;
-      kind: "image" | "video";
+      kind: "image";
       source: "upload";
       url: string;
       mimeType: string;
@@ -28,26 +27,19 @@ export async function uploadCatalogMediaService(
   file: File,
   organizerId?: string,
 ): Promise<CatalogMediaUpload> {
-  if (!file.size || file.size > MAX_VIDEO_SIZE_BYTES)
+  if (!file.size || file.size > MAX_IMAGE_SIZE_BYTES)
     return {
       status: 413 as const,
-      message: "Choose a nonempty image up to 10 MiB or video up to 25 MiB.",
+      message: "Choose a nonempty image up to 10 MiB.",
     };
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const detected = detectCatalogMediaType(bytes);
 
-  if (!detected || detected.mimeType !== file.type)
+  if (detected?.kind !== "image" || detected.mimeType !== file.type)
     return {
       status: 400 as const,
-      message:
-        "Choose a JPEG, PNG, WebP, MP4, or WebM file matching its content type.",
-    };
-
-  if (detected.kind === "image" && file.size > MAX_IMAGE_SIZE_BYTES)
-    return {
-      status: 413 as const,
-      message: "Images must be 10 MiB or smaller.",
+      message: "Choose a JPEG, PNG, or WebP image matching its content type.",
     };
 
   const id = randomUUID(),

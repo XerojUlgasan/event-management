@@ -36,7 +36,11 @@ export async function getBookingPackageService(
 
       const pkg = await resolveBookingPackageData(trx, booking, eventDayId);
       const selected = {
-        package: pkg ? await packageDto(trx, pkg) : null,
+        package: pkg
+          ? await packageDto(trx, pkg, {
+              resolveReferences: true,
+            })
+          : null,
         bookingUpdatedAt: booking.revision,
       };
 
@@ -46,7 +50,11 @@ export async function getBookingPackageService(
 
       return {
         selected,
-        customPackage: custom ? await packageDto(trx, custom) : null,
+        customPackage: custom
+          ? await packageDto(trx, custom, {
+              resolveReferences: true,
+            })
+          : null,
       };
     });
 }

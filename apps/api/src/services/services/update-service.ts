@@ -4,15 +4,15 @@ import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { lockServiceData } from "../../data/services/lock-service.js";
 import { updateServiceData } from "../../data/services/update-service.js";
 import { error, nextUpdate } from "../packages/package-rules.js";
-import { serviceAdminDto } from "./service-response.js";
+import { servicePricingTerms } from "../../data/services/service-columns.js";
+import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
+import { serviceDto } from "./service-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
-import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import {
   InvalidCatalogMedia,
-  validateCatalogThumbnail,
-  replaceCatalogSectionsService,
-} from "../catalog-canvas/replace-catalog-sections.js";
+  validateCatalogImages,
+} from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
@@ -39,21 +39,25 @@ export async function updateServiceService(
       if (current.updated_at.toISOString() !== data.expectedUpdatedAt)
         return error("Service changed. Refresh and try again", 409);
 
-      const sections =
-        data.sections ??
-        (await readCatalogSectionsService(
-          trx,
-          { kind: "service", id },
-          organizerId,
-          organizerId ? { includeDrafts: true } : undefined,
-        ));
+      // Clients that omit these fields keep the stored values.
+      const content = {
+        ...data,
+        minimumPax:
+          data.minimumPax === undefined ? current.minimum_pax : data.minimumPax,
+        rateUnit:
+          data.rateUnit === undefined
+            ? (current.rate_unit as "pax" | "hour" | null)
+            : data.rateUnit,
+      };
+      const pricing = servicePricingTermsSchema.safeParse(
+        servicePricingTerms(content),
+      );
 
-      if (
-        !sections.some((s) =>
-          s.widgets.some((w) => w.type === "photo" && w.media),
-        )
-      )
-        return error("A service photo is required", 400);
+      if (!pricing.success)
+        return error(
+          pricing.error.issues.map((issue) => issue.message).join("; "),
+          400,
+        );
 
       const title = catalogTitle(data.name);
 
@@ -63,33 +67,20 @@ export async function updateServiceService(
         return error("A service with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
-      await validateCatalogThumbnail(trx, actorId, data, current, organizerId);
+      await validateCatalogImages(trx, actorId, data, current, organizerId);
       const row = await updateServiceData(
         trx,
         id,
-        data,
+        content,
         title.slug,
         now,
         organizerId,
       );
 
-      if (data.sections !== undefined)
-        previousMedia = await replaceCatalogSectionsService(
-          trx,
-          {
-            kind: "service",
-            id,
-            organizerId: current.organizer_id,
-            previousThumbnailId: current.thumbnail_media_id,
-          },
-          { sections },
-          actorId,
-          undefined,
-          organizerId ? { enforceOrganizerScope: true } : undefined,
-        );
-
       if (current.thumbnail_media_id)
         previousMedia.push(current.thumbnail_media_id);
+
+      previousMedia.push(...current.gallery_media_ids);
 
       const chunks = await syncCatalogKnowledge(trx, { kind: "service", id });
 
@@ -98,13 +89,7 @@ export async function updateServiceService(
           serviceId: id,
         });
 
-      return serviceAdminDto(
-        trx,
-        row,
-        false,
-        undefined,
-        organizerId ? { organizerId, includeDrafts: true } : undefined,
-      );
+      return serviceDto(row);
     });
 
     if (!("status" in outcome)) {

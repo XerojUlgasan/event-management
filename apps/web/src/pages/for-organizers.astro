@@ -1,6 +1,6 @@
 ---
-import { ActionLink, Icon } from "@event-management/ui";
-import { organizerLoginHref } from "../components/app/routes";
+import { Icon } from "@event-management/ui";
+import { LoginContinuationLink } from "../components/auth/LoginContinuationLink";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
 
 const steps = [
@@ -36,9 +36,10 @@ const steps = [
         <a href="/pricing" class="button button-primary salikha-primary">
           View plans <Icon name="arrow" size={18} />
         </a>
-        <ActionLink href={organizerLoginHref({ action: "open" })}>
-          Open my workspace
-        </ActionLink>
+        <LoginContinuationLink
+          intent={{ action: "open" }}
+          label="Open my workspace"
+        />
       </div>
     </div>
     <figure class="salikha-hero-media">

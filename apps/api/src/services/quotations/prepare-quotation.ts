@@ -21,10 +21,6 @@ export function draftItem(
     name: row.name,
     description: row.description,
     fixedPriceMinor: Number(row.fixed_price_minor),
-    includedHours:
-      row.included_hours === null ? null : Number(row.included_hours),
-    hourlyRateMinor:
-      row.hourly_rate_minor === null ? null : Number(row.hourly_rate_minor),
     totalHours: row.total_hours === null ? null : Number(row.total_hours),
     sortOrder: row.sort_order,
   });
@@ -60,6 +56,10 @@ export async function prepareQuotationService(
           (Number.isSafeInteger(item.totalHours) && item.totalHours > 0);
         const safeItem = validHours ? item : { ...item, totalHours: null };
         const amount = validHours ? quotationItemAmount(safeItem) : null;
+        const line =
+          item.type === "service" && item.serviceId
+            ? basis.serviceLines.get(item.serviceId)
+            : undefined;
 
         const inactive =
           (item.type === "package" && basis.pkg?.archived_at) ||
@@ -69,9 +69,11 @@ export async function prepareQuotationService(
 
         const blockers = inactive
           ? [`${item.name} is unavailable`]
-          : amount === null
-            ? [`Set valid pricing and whole hours for ${item.name}`]
-            : [];
+          : line && !line.ok
+            ? [line.message]
+            : amount === null
+              ? [`Set valid pricing and whole hours for ${item.name}`]
+              : [];
 
         return {
           item: safeItem,

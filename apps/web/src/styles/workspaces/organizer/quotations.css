@@ -35,7 +35,7 @@
 }
 
 .organizer-quote-row + .organizer-quote-row {
-  border-block-start: 1px solid var(--line);
+  border-block-start: 1px solid var(--border-subtle);
 }
 
 .organizer-quote-context,
@@ -90,7 +90,7 @@
   }
 
   .organizer-quote-row {
-    border-block-start: 1px solid var(--line);
+    border-block-start: 1px solid var(--border-subtle);
   }
 
   .organizer-quote-total-label {

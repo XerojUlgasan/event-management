@@ -1,8 +1,6 @@
 import { useState } from "react";
 import {
   Button,
-  CatalogCanvas,
-  CatalogSections,
   FormField,
   Input,
   Panel,
@@ -11,8 +9,6 @@ import {
   Textarea,
   useNotifications,
 } from "@event-management/ui";
-import { sampleCatalogPhotoPaths } from "@event-management/contracts/catalog-canvas";
-import type { CatalogSection } from "@event-management/contracts/catalog";
 import {
   getDemoListings,
   storefrontCollections,
@@ -26,23 +22,11 @@ import {
 } from "../../../../lib/services/salikha/catalog";
 import { CatalogCard } from "../../../catalog/CatalogCard";
 import { CatalogCreateDialog } from "../../../catalog/CatalogCreateDialog";
-import {
-  CatalogEditor,
-  newCatalogSection,
-} from "../../../catalog/CatalogEditor";
+import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
 
 const categories = Object.keys(storefrontCollections) as DemoCollection[];
 
 const nameMaxLength = 120;
-
-const samplePhotos = sampleCatalogPhotoPaths.map((url) => ({
-  url,
-  label: url
-    .replace(/^\/images\/(catalog-)?/, "")
-    .replace(/\.jpg$/, "")
-    .replaceAll("-", " ")
-    .replace(/^./, (letter) => letter.toUpperCase()),
-}));
 
 type ListingDraft = {
   collection: DemoCollection;
@@ -50,13 +34,12 @@ type ListingDraft = {
   description: string;
   image: string;
   summary: string;
-  sections: CatalogSection[];
 };
 
 type Edit = {
   slug?: string;
   initial: ListingDraft;
-  stage: "details" | "canvas";
+  stage: "details" | "editor";
 };
 
 function validateListing(draft: ListingDraft) {
@@ -159,11 +142,8 @@ export function DemoOrganizerCatalog({
         description: listing?.description ?? "",
         image: listing?.image ?? organizer.image,
         summary: listing?.summary ?? "",
-        sections: listing?.sections?.length
-          ? listing.sections
-          : [newCatalogSection()],
       },
-      stage: listing ? "canvas" : "details",
+      stage: listing ? "editor" : "details",
     });
   }
 
@@ -262,80 +242,74 @@ export function DemoOrganizerCatalog({
           nameMaxLength={nameMaxLength}
           initial={edit.initial}
           onClose={() => setEdit(null)}
-          onContinue={(initial) => setEdit({ initial, stage: "canvas" })}
+          onContinue={(initial) => setEdit({ initial, stage: "editor" })}
           validate={validateListing}
           renderDetails={(draft, onChange) =>
             listingFields(draft, onChange, true)
           }
         />
       )}
-      {edit?.stage === "canvas" && (
-        <CatalogEditor
-          entity="listing"
-          nameMaxLength={nameMaxLength}
+      {edit?.stage === "editor" && (
+        <CatalogStudioEditor<ListingDraft>
           initial={edit.initial}
+          entity="listing"
+          isNew={!edit.slug}
           saveLabel="Save listing"
           validate={validateListing}
-          samplePhotos={samplePhotos}
           onClose={() => setEdit(null)}
           onSaved={() => setEdit(null)}
-          onSave={async ({
-            collection,
-            name,
-            description,
-            image,
-            summary,
-            sections,
-          }) => {
+          onSave={async (draft) => {
             saveDemoListing(
               organizer.id,
-              collection,
+              draft.collection,
               {
-                title: name,
-                description: description.trim(),
-                image,
-                summary: summary.trim() || undefined,
-                sections,
+                title: draft.name,
+                description: draft.description.trim(),
+                image: draft.image,
+                summary: draft.summary.trim() || undefined,
               },
               edit.slug,
             );
-            setCategory(collection);
+            setCategory(draft.collection);
             setSearch("");
           }}
-          renderDetails={(draft, onChange) => (
-            <>
-              {listingFields(draft, onChange, !edit.slug)}
+          renderFields={(draft, setDraft) => (
+            <section className="pes-section">
+              <h3>Listing details</h3>
+              <FormField className="full" label="Listing name">
+                {(field) => (
+                  <Input
+                    {...field}
+                    data-editor-name
+                    maxLength={nameMaxLength}
+                    value={draft.name}
+                    onChange={(event) =>
+                      setDraft({ ...draft, name: event.target.value })
+                    }
+                  />
+                )}
+              </FormField>
+              {listingFields(draft, setDraft, !edit.slug)}
               {edit.slug && (
                 <Button variant="danger" onClick={removeListing}>
                   Remove listing
                 </Button>
               )}
-            </>
+            </section>
           )}
-          renderPreview={(draft, mode) =>
-            mode === "card" ? (
-              <CatalogCard
-                image={draft.image}
-                eyebrow={storefrontCollections[draft.collection]}
-                title={draft.name}
-                description={draft.description}
-                metadata={
-                  draft.summary
-                    ? [{ label: "Sample price", value: draft.summary }]
-                    : []
-                }
-              />
-            ) : (
-              <CatalogCanvas>
-                <div className="catalog-detail-intro">
-                  <h2>{draft.name}</h2>
-                  <p>{draft.description}</p>
-                  {draft.summary && <p>{draft.summary}</p>}
-                </div>
-                <CatalogSections sections={draft.sections} />
-              </CatalogCanvas>
-            )
-          }
+          renderPreview={(draft) => (
+            <CatalogCard
+              image={draft.image}
+              eyebrow={storefrontCollections[draft.collection]}
+              title={draft.name}
+              description={draft.description}
+              metadata={
+                draft.summary
+                  ? [{ label: "Sample price", value: draft.summary }]
+                  : []
+              }
+            />
+          )}
         />
       )}
     </Panel>

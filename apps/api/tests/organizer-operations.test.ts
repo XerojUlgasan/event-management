@@ -606,8 +606,6 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     name: pkgLine.name,
     description: null,
     fixedPriceMinor: price,
-    includedHours: null,
-    hourlyRateMinor: null,
     totalHours: null,
     sortOrder: 0,
     amountMinor: price,
@@ -702,6 +700,17 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   assert.equal(eventDays[0].canPrepare, true);
   assert.deepEqual((await call(schedulePath, 200, firstAdmin)).eventDays, []);
 
+  // Each requested day needs at least one selection.
+  const firstVenue = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: first.id,
+      slug: "open-hall",
+      name: "Open Hall",
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const secondReceipt = await call(
     `/organizers/${first.id}/inquiries`,
     201,
@@ -709,7 +718,9 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     {
       ...input,
       submissionKey: randomUUID(),
-      requestedDays: [{ date: requestedDate, guestCount: 50 }],
+      requestedDays: [
+        { date: requestedDate, guestCount: 50, venueId: firstVenue.id },
+      ],
     },
     undefined,
     edge,
@@ -766,6 +777,16 @@ test("one inbox pages through linked events, standalone chats and events without
       role: "customer",
     })
     .execute();
+  const venue = await db
+    .insertInto("venues")
+    .values({
+      organizer_id: organizer.id,
+      slug: "garden",
+      name: "Garden",
+      published_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const receipt = await call(
     `/organizers/${organizer.id}/inquiries`,
     201,
@@ -776,7 +797,7 @@ test("one inbox pages through linked events, standalone chats and events without
       contactName: "Ana Reyes",
       phoneNumber: "09171234567",
       notes: "Can we schedule a garden reception?",
-      requestedDays: [{ date: "2099-04-18" }],
+      requestedDays: [{ date: "2099-04-18", venueId: venue.id }],
       timeZone: "Asia/Manila",
     },
   );
@@ -929,7 +950,10 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
         name: "Acoustic music",
         slug: "acoustic-music",
         description: "A live acoustic set",
-        hourly_rate_pesos: 1200,
+        pricing_mode: "base_excess",
+        base_price_minor: 120000,
+        included_minutes: 60,
+        extra_hour_rate_minor: 120000,
         published_at: new Date(),
       })),
     )

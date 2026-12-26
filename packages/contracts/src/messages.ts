@@ -61,17 +61,25 @@ export const catalogRecommendationSchema = z.discriminatedUnion("type", [
     inclusions: z.array(
       z.object({
         name: z.string(),
-        includedHours: z.number().nullable(),
-        hourlyRatePesos: z.number().nullable(),
+        serviceId: z.uuid().optional(),
+        pax: z.number().int().positive().nullable().optional(),
+        minutes: z.number().int().positive().nullable().optional(),
       }),
     ),
   }),
   z.object({
     ...recommendationFields,
     type: z.literal("service"),
-    fixedPricePesos: z.number().nullable(),
-    hourlyRatePesos: z.number().nullable(),
-    includedHours: z.number().nullable(),
+    pricingMode: z.enum(["fixed", "base_excess", "rate"]),
+    rateUnit: z.enum(["pax", "hour"]).nullable().optional(),
+    minimumPax: z.number().int().positive().nullable().optional(),
+    basePriceMinor: z.number().int().nonnegative(),
+    includedPax: z.number().int().positive().nullable().optional(),
+    includedMinutes: z.number().int().positive().nullable().optional(),
+    extraPaxRateMinor: z.number().int().nonnegative().nullable().optional(),
+    extraHourRateMinor: z.number().int().nonnegative().nullable().optional(),
+    maximumPax: z.number().int().positive().nullable().optional(),
+    maximumMinutes: z.number().int().positive().nullable().optional(),
   }),
 ]);
 

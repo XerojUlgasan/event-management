@@ -421,7 +421,7 @@ test("visibility switches save immediately for each item and preserve completion
   assert.equal(taskSwitch.getAttribute("role"), "switch");
   assert.equal(taskSwitch.getAttribute("aria-checked"), "false");
   await click("Show Confirm venue to customer");
-  assert.equal(document.activeElement, taskSwitch);
+  assert.ok(document.activeElement === taskSwitch);
   assert.deepEqual(lastAction(api), {
     kind: "set_visibility",
     target: "task",
@@ -727,8 +727,8 @@ test("requirement checkbox records receipt and reopens after reload", async () =
   const checkbox = button("Mark received Guest list");
   checkbox.focus();
   await click("Mark received Guest list");
-  assert.equal(document.querySelector("dialog"), null);
-  assert.equal(document.activeElement, checkbox);
+  assert.ok(!document.querySelector("dialog"));
+  assert.ok(document.activeElement === checkbox);
   assert.equal(checkbox.checked, true);
   assert.equal(
     api.requests.filter(({ method }) => method === "POST").length,
@@ -789,7 +789,7 @@ test("completed activities show a read-only finish time and can reopen", async (
   const checkbox = button("Complete Staff arrival");
   checkbox.focus();
   await click("Complete Staff arrival");
-  assert.equal(document.activeElement, checkbox);
+  assert.ok(document.activeElement === checkbox);
   assert.equal(checkbox.checked, true);
   assert.deepEqual(lastAction(api), {
     kind: "set_completion",
@@ -933,7 +933,7 @@ test("keyboard tabs activate panels and a dismissed dialog restores focus", asyn
     ),
   );
   const requirements = button("Customer Requirements");
-  assert.equal(document.activeElement, requirements);
+  assert.ok(document.activeElement === requirements);
   assert.equal(requirements.getAttribute("aria-selected"), "true");
   assert.equal(
     new URL(window.location.href).searchParams.get("tab"),
@@ -943,13 +943,13 @@ test("keyboard tabs activate panels and a dismissed dialog restores focus", asyn
   const add = button("Add requirement");
   add.focus();
   await click("Add requirement");
-  assert.equal(document.activeElement, field("Requirement"));
+  assert.ok(document.activeElement === field("Requirement"));
   const dialog = document.querySelector("dialog");
   await act(async () =>
     dialog.dispatchEvent(new Event("cancel", { cancelable: true })),
   );
-  assert.equal(document.querySelector("dialog"), null);
-  assert.equal(document.activeElement, add);
+  assert.ok(!document.querySelector("dialog"));
+  assert.ok(document.activeElement === add);
 });
 
 test("timeline sorts unsorted event days and activities and opens the requested day", async () => {
@@ -1105,5 +1105,5 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
   await act(async () => document.dispatchEvent(new Event("visibilitychange")));
   assert.match(document.body.textContent, /Link unavailable/);
   assert.doesNotMatch(document.body.textContent, /Wedding|Staff arrival/);
-  assert.equal(document.querySelector("input[type=checkbox]"), null);
+  assert.ok(!document.querySelector("input[type=checkbox]"));
 });

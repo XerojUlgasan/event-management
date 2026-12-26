@@ -33,6 +33,7 @@ import venueRoutes from "./controllers/venues/index.js";
 import organizerOperationsRoutes from "./controllers/organizer-operations/index.js";
 import organizerOnboardingRoutes from "./controllers/organizer-onboarding/index.js";
 import webhookRoutes from "./controllers/webhooks/index.js";
+import { MAX_IMAGE_SIZE_BYTES } from "@event-management/contracts/limits/images";
 import { MAX_VIDEO_SIZE_BYTES } from "@event-management/contracts/limits/videos";
 import type { HonoEnv } from "./types/hono.js";
 import { checkWriteOrigin, webCors } from "./middleware/cors.js";
@@ -105,7 +106,7 @@ app.route("/v1", agentSettingsRoutes);
 app.use(
   "/v1/admin/catalog-media",
   bodyLimit({
-    maxSize: MAX_VIDEO_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
+    maxSize: MAX_IMAGE_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
   }),
 );
 app.route("/v1", catalogMediaRoutes);

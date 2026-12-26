@@ -36,6 +36,7 @@ export const bookingDayServiceSchema = z.object({
   serviceId: id,
   name: z.string(),
   requestedHours: z.number().positive().nullable(),
+  requestedPax: z.int().positive().nullish(),
   notes: z.string().nullable(),
   included: z.boolean(),
 });
@@ -62,6 +63,14 @@ export const bookingEventDaySchema = z.object({
 
 export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
 
+export const dayChangeDeclineReasonMaxLength = 500;
+
+export const dayChangeDeclineReasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(dayChangeDeclineReasonMaxLength);
+
 export type DayChangeRequest = {
   id: string;
   bookingId: string;
@@ -75,6 +84,7 @@ export type DayChangeRequest = {
   kind: "cancel" | "reschedule";
   proposedDate: string | null;
   status: "pending" | "approved" | "declined";
+  declineReason: string | null;
   replacementDayId: string | null;
   createdAt: string;
   decidedAt: string | null;

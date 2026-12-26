@@ -1,14 +1,14 @@
 /* Public composition and page-owned brand treatments. Shared controls and tokens
    remain in the UI and theme packages. */
 .public-site {
-  background: var(--brand-paper);
+  background: var(--surface-page);
 }
 .public-site .public-header {
   min-height: 80px;
   height: auto;
   padding: 8px clamp(22px, 5vw, 76px);
   gap: 24px;
-  background: var(--brand-paper);
+  background: var(--surface-page);
   border-bottom: 1px solid var(--border-subtle);
 }
 .public-header .brand {
@@ -51,14 +51,14 @@
   padding: 16px clamp(22px, 5vw, 76px) 24px;
   display: grid;
   gap: 4px;
-  background: var(--brand-paper);
+  background: var(--surface-page);
   border-bottom: 1px solid var(--border-default);
 }
 .public-mobile-nav nav a {
   padding: 12px 0;
 }
 .public-site :is(a, summary):focus-visible {
-  outline: 2px solid var(--brand-taupe-text);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 5px;
 }
 .amac-hero {
@@ -84,7 +84,7 @@
   text-wrap: balance;
 }
 .amac-hero h1 em {
-  color: var(--brand-taupe-text);
+  color: var(--text-muted);
   font-weight: 500;
 }
 .amac-hero-copy > p {
@@ -108,11 +108,11 @@
 }
 .amac-text-link {
   padding-block: 10px;
-  border-bottom: 1px solid var(--brand-taupe);
+  border-bottom: 1px solid var(--border-strong);
   font-size: 14px;
 }
 .amac-text-link:hover {
-  border-color: var(--brand-charcoal);
+  border-color: var(--accent);
 }
 .amac-hero-photo {
   min-width: 0;
@@ -149,7 +149,7 @@
   margin: 0;
 }
 .public-site .packages {
-  background: var(--surface-warm);
+  background: var(--surface-muted);
 }
 .public-site .intro {
   border-top: 1px solid var(--border-default);
@@ -159,7 +159,7 @@
   margin: 0 auto 80px;
   padding: 64px clamp(28px, 5vw, 72px);
   border-radius: 0;
-  background: var(--brand-charcoal);
+  background: var(--accent);
 }
 .public-site .cta .section-title {
   margin: 0;
@@ -167,7 +167,7 @@
 .public-site .public-footer {
   padding-top: 48px;
   padding-bottom: 48px;
-  background: var(--brand-paper);
+  background: var(--surface-page);
   border-top: 1px solid var(--border-default);
   color: var(--text-secondary);
 }
@@ -190,7 +190,7 @@
   display: none;
 }
 .login-page .login-main {
-  background: var(--brand-paper);
+  background: var(--surface-page);
 }
 .login-page .login-title {
   margin: 0;
@@ -227,7 +227,7 @@
   backdrop-filter: none;
 }
 .login-page .login-photo-overlay {
-  background: color-mix(in srgb, var(--overlay-ink) 68%, var(--transparent));
+  background: color-mix(in srgb, var(--overlay) 68%, var(--transparent));
 }
 @media (max-width: 1100px) {
   .public-mobile-nav {
@@ -366,7 +366,7 @@
 }
 
 .public-chat-panel .chat-input textarea:focus-visible {
-  outline: 2px solid var(--wine);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

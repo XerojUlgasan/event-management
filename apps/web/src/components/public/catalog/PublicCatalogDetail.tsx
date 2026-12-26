@@ -1,13 +1,30 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { PublicService } from "../../../lib/data/catalog/services";
-import { ServiceCanvas } from "../../catalog/CatalogContent";
+import { ServiceDetail } from "../../catalog/CatalogContent";
+import { PublicCatalogInquiry } from "./PublicCatalogInquiry";
 
 export function PublicServiceDetail({
   item,
+  inquiry,
+  autoOpen,
   children,
 }: {
   item: PublicService;
+  inquiry?: ComponentProps<typeof PublicCatalogInquiry> | null;
+  autoOpen?: boolean;
   children?: ReactNode;
 }) {
-  return <ServiceCanvas item={item} bookingAction={children} />;
+  return (
+    <ServiceDetail
+      item={item}
+      organizerName={inquiry?.organizer?.name}
+      bookingAction={
+        inquiry ? (
+          <PublicCatalogInquiry {...inquiry} autoOpen={autoOpen} />
+        ) : (
+          children
+        )
+      }
+    />
+  );
 }

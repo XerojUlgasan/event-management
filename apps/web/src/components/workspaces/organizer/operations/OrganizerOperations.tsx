@@ -96,6 +96,7 @@ import {
   ConversationRows,
   InquiryScopeFacts,
   InquiryStatus,
+  InquirySummary,
 } from "./OrganizerInquiryViews";
 
 import { InquiryQuotations } from "./InquiryQuotations";
@@ -280,6 +281,7 @@ function MessageOptions({
     }
 
     document.addEventListener("pointerdown", dismiss);
+
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 
@@ -446,6 +448,12 @@ function InquiryDetails({
         setPlanningRevision((version) => version + 1);
         refreshConfirmation();
       }}
+      record={
+        <InquiryRecord
+          inquiry={bookingRequest}
+          catalogPreview={inquiry.catalogPreview}
+        />
+      }
     >
       {({ overview, planning, planningAvailable, saving }) => (
         <Dialog
@@ -513,10 +521,7 @@ function InquiryDetails({
             >
               {value === "overview" && (
                 <div className="event-overview-grid">
-                  <InquiryRecord
-                    inquiry={bookingRequest}
-                    catalogPreview={inquiry.catalogPreview}
-                  />
+                  <InquirySummary inquiry={bookingRequest} />
                   {overview}
                 </div>
               )}
@@ -550,6 +555,10 @@ function InquiryDetails({
                   organizerId={organizerId}
                   inquiryId={inquiryId}
                   eventDayId={selectedDayId}
+                  cancelled={bookingRequest.eventDays.some(
+                    ({ id, status }) =>
+                      id === selectedDayId && status === "cancelled",
+                  )}
                   onOpenPlanning={openPlanning}
                   preparationHref={
                     canOpenPreparation &&

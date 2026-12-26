@@ -21,7 +21,7 @@ import {
   type AdminService,
   type ServiceContent,
 } from "../../../../lib/data/catalog/services";
-import { ServiceCanvas } from "../../../catalog/CatalogContent";
+import { ServiceDetail } from "../../../catalog/CatalogContent";
 import { CatalogDetailPreview } from "../../../catalog/CatalogDetailPreview";
 import { ServiceCard, ServiceEditor } from "../../../catalog/ServiceEditor";
 
@@ -283,7 +283,7 @@ export function ServicesPage() {
       />
       {preview && (
         <CatalogDetailPreview entity="service" onClose={() => setPreview(null)}>
-          <ServiceCanvas item={preview} />
+          <ServiceDetail item={preview} />
         </CatalogDetailPreview>
       )}
       {editing !== undefined && (

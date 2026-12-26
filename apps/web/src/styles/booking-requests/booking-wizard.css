@@ -19,7 +19,7 @@
   flex-direction: column;
 }
 .booking-wizard::backdrop {
-  background: color-mix(in srgb, var(--overlay-ink) 45%, var(--transparent));
+  background: color-mix(in srgb, var(--overlay) 45%, var(--transparent));
 }
 .booking-wizard button svg {
   flex-shrink: 0;
@@ -34,7 +34,7 @@
 }
 .booking-wizard h2 {
   font: 550 32px/1.18 var(--font-serif);
-  color: var(--accent-deep);
+  color: var(--accent);
   letter-spacing: -0.025em;
   margin-bottom: 22px;
   text-wrap: balance;
@@ -132,7 +132,7 @@
 }
 .wizard-progress [data-done] span {
   background: var(--status-success-surface);
-  color: var(--status-success-dark);
+  color: var(--status-success-text);
   border-color: var(--status-success-surface);
 }
 .wizard-scroll {
@@ -211,7 +211,7 @@
 }
 .wizard-day-switch button[aria-pressed="true"] {
   border-color: var(--accent);
-  background: var(--surface-warm);
+  background: var(--surface-muted);
 }
 .wizard-review article {
   border: 1px solid var(--border-default);

@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import {
   applicableInquiryDayChecks,
   inquiryPlanningScope,
@@ -15,7 +17,7 @@ import {
   recordInquiryCheck,
 } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
-import { createNotificationData } from "../../data/notifications/create-notification.js";
+import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
 import {
   requestedDayReadinessError,
   requestedDayTimesError,
@@ -100,21 +102,24 @@ async function savePlan(
 
   const selectedServices = (
     day.services ??
-    oldServices.map(({ serviceId, requestedHours, notes }) => ({
+    oldServices.map(({ serviceId, requestedHours, requestedPax, notes }) => ({
       serviceId,
       ...(requestedHours != null && { requestedHours }),
+      ...(requestedPax != null && { requestedPax }),
       ...(notes != null && { notes }),
     }))
   ).map((service) => ({
     serviceId: service.serviceId,
     requestedHours: service.requestedHours ?? null,
+    requestedPax: service.requestedPax ?? null,
     notes: service.notes ?? null,
   }));
 
   const previousServices = oldServices.map(
-    ({ serviceId, requestedHours, notes }) => ({
+    ({ serviceId, requestedHours, requestedPax, notes }) => ({
       serviceId,
       requestedHours,
+      requestedPax: requestedPax ?? null,
       notes,
     }),
   );
@@ -207,9 +212,16 @@ async function savePlan(
           .select([
             "id",
             "name",
-            "fixed_price_pesos",
-            "hourly_rate_pesos",
-            "included_hours",
+            "pricing_mode",
+            "base_price_minor",
+            "rate_unit",
+            "minimum_pax",
+            "included_pax",
+            "included_minutes",
+            "extra_pax_rate_minor",
+            "extra_hour_rate_minor",
+            "maximum_pax",
+            "maximum_minutes",
             "archived_at",
             "published_at",
           ])
@@ -254,6 +266,22 @@ async function savePlan(
         (service.archived_at || !service.published_at))
     )
       return dayError("Choose available services from this organizer", 404);
+  }
+
+  for (const selected of selectedServices) {
+    const service = services.find(({ id }) => id === selected.serviceId);
+
+    const limit = requestedServiceLimitError(
+      service
+        ? {
+            maximumPax: service.maximum_pax,
+            maximumMinutes: service.maximum_minutes,
+          }
+        : null,
+      selected,
+    );
+
+    if (limit) return dayError(`${service?.name ?? "Service"}: ${limit}`, 400);
   }
 
   const groups = applicableInquiryDayChecks({
@@ -406,6 +434,7 @@ async function savePlan(
       old &&
       (old.requested_hours === null ? null : Number(old.requested_hours)) ===
         selected.requestedHours &&
+      old.requested_pax === selected.requestedPax &&
       old.notes === selected.notes
     )
       continue;
@@ -416,12 +445,14 @@ async function savePlan(
         event_day_id: row.id,
         service_id: selected.serviceId,
         requested_hours: selected.requestedHours,
+        requested_pax: selected.requestedPax,
         notes: selected.notes,
         added_by: old?.added_by ?? "organizer",
       })
       .onConflict((oc) =>
         oc.columns(["event_day_id", "service_id"]).doUpdateSet({
           requested_hours: selected.requestedHours,
+          requested_pax: selected.requestedPax,
           notes: selected.notes,
           updated_at: sql<Date>`clock_timestamp()`,
         }),
@@ -453,10 +484,22 @@ async function savePlan(
         ? {
             id: s.id,
             name: s.name,
-            fixedPricePesos: s.fixed_price_pesos,
-            hourlyRatePesos: s.hourly_rate_pesos,
-            includedHours: s.included_hours,
+            pricingMode: s.pricing_mode,
+            basePriceMinor: Number(s.base_price_minor),
+            rateUnit: s.rate_unit,
+            minimumPax: s.minimum_pax,
+            includedPax: s.included_pax,
+            includedMinutes: s.included_minutes,
+            extraPaxRateMinor:
+              s.extra_pax_rate_minor === null
+                ? null
+                : Number(s.extra_pax_rate_minor),
+            extraHourRateMinor:
+              s.extra_hour_rate_minor === null
+                ? null
+                : Number(s.extra_hour_rate_minor),
             requestedHours: item.requestedHours,
+            requestedPax: item.requestedPax,
             notes: item.notes,
           }
         : {};
@@ -533,6 +576,22 @@ async function savePlan(
   return { id: row.id, groups };
 }
 
+function eventDayNotification(
+  bookingRequestId: string,
+  eventDayId: string,
+  change: "moved" | "postponed" | "cancelled",
+  date: string,
+  previousDate: string | null = null,
+): PrivateUpdate["notification"] {
+  return {
+    sourceEventId: randomUUID(),
+    content: {
+      type: "event_day_updated",
+      payload: { bookingRequestId, eventDayId, change, date, previousDate },
+    },
+  };
+}
+
 export async function applyInquiryDayAction(
   trx: Transaction<DB>,
   booking: Booking,
@@ -540,7 +599,7 @@ export async function applyInquiryDayAction(
   actorId: string,
   action: DayAction,
   at: string,
-) {
+): Promise<PrivateUpdate | { error: string; status: 400 | 404 | 409 } | null> {
   const eventDayId = "eventDayId" in action ? action.eventDayId : null;
 
   const previous = eventDayId
@@ -666,6 +725,13 @@ export async function applyInquiryDayAction(
           kind: "event_day_moved",
           body: `Event day moved from ${previous.date} to ${action.day.date}. See the updated schedule in your booking details.`,
         },
+        notification: eventDayNotification(
+          booking.id,
+          result.id,
+          "moved",
+          action.day.date,
+          previous.date,
+        ),
       };
     }
     case "postpone_day":
@@ -677,6 +743,28 @@ export async function applyInquiryDayAction(
 
       await endEventDayData(trx, previous!.id, status, null);
 
+      if (status === "cancelled") {
+        const active = await trx
+          .selectFrom("event_days")
+          .select("id")
+          .where("booking_request_id", "=", booking.id)
+          .where("status", "in", ["requested", "scheduled", "postponed"])
+          .executeTakeFirst();
+
+        if (!active)
+          return applyInquiryDayAction(
+            trx,
+            booking,
+            state,
+            actorId,
+            {
+              kind: "cancel_booking",
+              reason: "All event days were cancelled",
+            },
+            at,
+          );
+      }
+
       return {
         summary: `Event day ${status}`,
         scope: [scopeDetail("Date", previous!.date)],
@@ -684,6 +772,12 @@ export async function applyInquiryDayAction(
           kind: `event_day_${status}`,
           body: `Event day on ${previous!.date} was ${status}. See your booking details for the current schedule.`,
         },
+        notification: eventDayNotification(
+          booking.id,
+          previous!.id,
+          status,
+          previous!.date,
+        ),
       };
     }
     case "cancel_booking": {
@@ -712,22 +806,18 @@ export async function applyInquiryDayAction(
         action.reason,
       );
 
-      if (booking.customer_id)
-        await createNotificationData(
-          trx,
-          { userId: booking.customer_id, organizerId: booking.organizer_id },
-          event.id,
-          {
-            type: "booking_status_updated",
-            payload: { bookingRequestId: booking.id, status: "cancelled" },
-          },
-        );
-
       return {
         summary: "Booking cancelled",
         milestone: {
           kind: "booking_cancelled",
           body: `Booking cancelled\n${action.reason}`,
+        },
+        notification: {
+          sourceEventId: event.id,
+          content: {
+            type: "booking_status_updated",
+            payload: { bookingRequestId: booking.id, status: "cancelled" },
+          },
         },
       };
     }

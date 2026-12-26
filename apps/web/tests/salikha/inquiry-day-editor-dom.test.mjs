@@ -136,8 +136,8 @@ test("day editor preserves that day's selections when changing its date", async 
           .click(),
       );
 
-    assert.equal(host.querySelector('[name="setup"]'), null);
-    assert.equal(host.querySelector("textarea[placeholder]"), null);
+    assert.ok(!host.querySelector('[name="setup"]'));
+    assert.ok(!host.querySelector("textarea[placeholder]"));
     await act(async () =>
       host.querySelector('[aria-label="Edit note"]').click(),
     );

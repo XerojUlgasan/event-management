@@ -6,6 +6,7 @@ import type {
   InquiryWorkflow,
   InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
+import type { NotificationContent } from "@event-management/contracts/notifications";
 import type { ConsultationChange } from "../../data/booking-requests/inquiry-workflow-records.js";
 import {
   scopeDetail,
@@ -18,6 +19,7 @@ export type PrivateUpdate = {
   scope?: WorkflowScopeDetail[];
   milestone?: { kind: string; body: string };
   consultationChange?: ConsultationChange;
+  notification?: { sourceEventId: string; content: NotificationContent };
 };
 
 export const conflict = (error: string) => ({ error, status: 409 as const });
@@ -41,7 +43,34 @@ function consultationScope(consultation: InquiryConsultation) {
   ];
 }
 
+function consultationNotification(
+  bookingRequestId: string,
+  change: "scheduled" | "rescheduled" | "cancelled",
+  { kind, date, time, timeZone, location }: InquiryConsultation,
+  previous?: InquiryConsultation,
+): PrivateUpdate["notification"] {
+  return {
+    sourceEventId: randomUUID(),
+    content: {
+      type: "consultation_updated",
+      payload: {
+        bookingRequestId,
+        change,
+        kind,
+        date,
+        time,
+        timeZone,
+        location,
+        previous: previous
+          ? { date: previous.date, time: previous.time }
+          : null,
+      },
+    },
+  };
+}
+
 export function applyConsultation(
+  bookingId: string,
   state: InquiryWorkflow,
   action: Extract<
     InquiryWorkflowAction,
@@ -117,6 +146,12 @@ export function applyConsultation(
         appointment,
         scheduledAt,
       },
+      notification: consultationNotification(
+        bookingId,
+        previous ? "rescheduled" : "scheduled",
+        appointment,
+        previous,
+      ),
       milestone: {
         kind: previous ? "consultation_rescheduled" : "consultation_scheduled",
         body: `${summary}\n${detailText(scope)}`,
@@ -136,6 +171,7 @@ export function applyConsultation(
         kind: "finish",
         appointment: { ...previous!, status: "cancelled" },
       },
+      notification: consultationNotification(bookingId, "cancelled", previous!),
       milestone: {
         kind: "consultation_cancelled",
         body: `${summary}\n${detailText(scope)}`,

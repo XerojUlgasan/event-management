@@ -25,7 +25,9 @@ export async function customPackageResult(
 
   if (!updatedBooking) throw new Error("Saved booking request is unavailable");
 
-  const pkg = await packageDto(trx, saved);
+  const pkg = await packageDto(trx, saved, {
+    resolveReferences: true,
+  });
   await createAuditEventData(trx, {
     organizer_id: updatedBooking.organizer_id,
     actor_id: actorId,

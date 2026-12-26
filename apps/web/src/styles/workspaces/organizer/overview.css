@@ -1,13 +1,11 @@
 .organizer-overview {
-  --mist: color-mix(in srgb, var(--overview-line) 35%, var(--surface-base));
-  --depth: color-mix(in srgb, var(--overview-ink) 6%, var(--transparent));
   --gap: clamp(14px, 1.35vw, 22px);
   container: dashboard / inline-size;
   display: grid;
   gap: var(--gap);
   min-width: 0;
   font-variant-numeric: tabular-nums;
-  color: var(--overview-ink);
+  color: var(--text-primary);
 }
 .organizer-overview
   :is(
@@ -48,16 +46,16 @@
   gap: 8px;
 }
 .organizer-overview h2 svg {
-  color: var(--overview-chart-1);
+  color: var(--chart-1);
 }
 .organizer-overview small {
-  color: var(--overview-muted);
+  color: var(--text-muted);
   font-size: 13px;
   font-weight: 500;
 }
 .organizer-overview .overview-heading small {
   border-left: 1px solid
-    color-mix(in srgb, var(--overview-muted) 30%, var(--transparent));
+    color-mix(in srgb, var(--text-muted) 30%, var(--transparent));
   padding-left: 16px;
   margin-left: 6px;
   gap: 7px;
@@ -80,8 +78,8 @@
 .overview-category select,
 .overview-controls .segmented-tabs {
   background: var(--surface-base);
-  border: 1px solid var(--overview-line);
-  box-shadow: 0 2px 4px var(--depth);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--overlay) 6%, var(--transparent));
   height: 42px;
   border-radius: 13px;
   color: inherit;
@@ -106,14 +104,14 @@
   font-weight: 550;
   padding: 0 15px;
   white-space: nowrap;
-  color: var(--overview-muted);
+  color: var(--text-muted);
 }
 .overview-controls .segmented-tabs button:hover {
-  background: var(--mist);
+  background: var(--surface-subtle);
 }
 .overview-controls .segmented-tabs button.active {
-  background: var(--overview-chart-1);
-  color: var(--surface-base);
+  background: var(--accent);
+  color: var(--text-on-accent);
 }
 .overview-charts,
 .overview-details {
@@ -125,9 +123,9 @@
   padding: clamp(18px, 1.8cqi, 23px);
   min-width: 0;
   background: var(--surface-base);
-  border: 1px solid var(--overview-line);
+  border: 1px solid var(--border-subtle);
   border-radius: 22px;
-  box-shadow: 0 3px 9px var(--depth);
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--overlay) 6%, var(--transparent));
 }
 .overview-loading {
   display: grid;
@@ -137,8 +135,6 @@
   min-height: 308px;
 }
 .organizer-overview .overview-trend {
-  --axis: color-mix(in srgb, var(--surface-base) 80%, var(--overview-chart-1));
-  --trace: color-mix(in srgb, var(--surface-base) 48%, var(--overview-chart-2));
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -147,11 +143,11 @@
   background:
     radial-gradient(
       ellipse at 85% -22%,
-      var(--overview-chart-1),
+      color-mix(in srgb, var(--chart-1) 40%, var(--accent)),
       var(--transparent) 70%
     ),
-    linear-gradient(115deg, var(--overview-ink), var(--overview-heat-ink));
-  color: var(--surface-base);
+    linear-gradient(115deg, var(--overlay), var(--accent));
+  color: var(--text-inverse);
   border: 0;
 }
 .overview-trend::before {
@@ -169,10 +165,10 @@
   opacity: 0.16;
 }
 .overview-trend h2 svg {
-  color: var(--trace);
+  color: color-mix(in srgb, var(--text-inverse) 48%, var(--chart-2));
 }
 .overview-trend .overview-row small {
-  color: var(--axis);
+  color: color-mix(in srgb, var(--text-inverse) 80%, var(--chart-1));
   font-weight: 500;
 }
 .overview-trend strong {
@@ -187,7 +183,7 @@
   position: relative;
   min-height: 125px;
   margin: 32px 16px 32px 33px;
-  color: var(--trace);
+  color: color-mix(in srgb, var(--text-inverse) 48%, var(--chart-2));
   touch-action: pan-y;
   cursor: crosshair;
   font-size: 12px;
@@ -202,12 +198,16 @@
   position: absolute;
   width: 100%;
   border-bottom: 1px dashed
-    color-mix(in srgb, var(--axis) 21%, var(--transparent));
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--text-inverse) 80%, var(--chart-1)) 21%,
+      var(--transparent)
+    );
 }
 .overview-guide span,
 .overview-tick {
   position: absolute;
-  color: var(--axis);
+  color: color-mix(in srgb, var(--text-inverse) 80%, var(--chart-1));
   white-space: nowrap;
 }
 .overview-guide span {
@@ -238,13 +238,13 @@
   position: absolute;
   transform: translate(-50%, calc(-100% - 12px));
   background: var(--surface-base);
-  color: var(--overview-ink);
+  color: var(--text-primary);
   padding: 6px 11px;
   border-radius: 9px;
   white-space: nowrap;
   pointer-events: none;
   font-weight: 500;
-  box-shadow: 0 3px 12px var(--depth);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--overlay) 6%, var(--transparent));
 }
 .overview-tip b {
   margin-left: 7px;
@@ -270,7 +270,7 @@
   cursor: pointer;
 }
 .overview-ring circle:focus-visible {
-  outline: 2px solid var(--overview-ink);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 4px;
 }
 .overview-ring div {
@@ -280,21 +280,21 @@
   place-content: center;
   text-align: center;
   pointer-events: none;
-  color: var(--overview-muted);
+  color: var(--text-muted);
   font-size: 14px;
 }
 .overview-ring strong {
   font-size: 34px;
   font-weight: 650;
   line-height: 1.15;
-  color: var(--overview-ink);
+  color: var(--text-primary);
   letter-spacing: -1.3px;
 }
 .overview-name {
   justify-content: center;
   min-height: 22px;
   font-size: 14px;
-  color: var(--overview-muted);
+  color: var(--text-muted);
 }
 .overview-name span:first-child {
   flex: none;
@@ -304,7 +304,7 @@
 }
 .overview-name b {
   font-weight: 600;
-  color: var(--overview-ink);
+  color: var(--text-primary);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -334,12 +334,12 @@
   font-size: 12px;
   line-height: 1.2;
   min-height: 50px;
-  color: var(--overview-muted);
-  background: var(--mist);
+  color: var(--text-muted);
+  background: var(--surface-subtle);
   overflow-wrap: anywhere;
 }
 .overview-grid button.is-active {
-  box-shadow: inset 0 0 0 2px var(--overview-chart-1);
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 .overview-grid button:focus-visible {
   outline-offset: 1px;
@@ -376,7 +376,7 @@
 .overview-month > span {
   text-align: center;
   font-size: 11px;
-  color: var(--overview-muted);
+  color: var(--text-muted);
   padding-bottom: 5px;
 }
 .overview-year {
@@ -404,13 +404,13 @@
 }
 .overview-latest .ui-data-table :is(th, td) {
   padding: 8px 9px;
-  border-color: var(--overview-line);
+  border-color: var(--border-subtle);
   background: var(--transparent);
 }
 .overview-latest .ui-data-table thead th {
-  background: var(--mist);
+  background: var(--surface-subtle);
   font-size: 12px;
-  color: var(--overview-muted);
+  color: var(--text-muted);
   font-weight: 550;
 }
 .overview-latest .ui-data-table tr > :first-child {
@@ -423,7 +423,7 @@
 }
 .overview-latest .ui-data-table tr > :last-child {
   text-align: right;
-  color: var(--overview-muted);
+  color: var(--text-muted);
 }
 .overview-latest .ui-data-table thead th:last-child {
   border-radius: 0 9px 9px 0;
@@ -449,11 +449,11 @@
   white-space: nowrap;
 }
 .overview-latest .badge-warning {
-  color: var(--status-warning-dark);
+  color: var(--status-warning-text);
 }
 .overview-latest a:hover {
   text-decoration: underline;
-  color: var(--overview-chart-1);
+  color: var(--accent);
 }
 .overview-latest .badge {
   padding: 4px 9px;
@@ -476,8 +476,8 @@
 }
 .overview-record .avatar,
 .overview-record > span > svg {
-  background: var(--overview-heat-low);
-  color: var(--overview-heat-high);
+  background: var(--surface-subtle);
+  color: var(--accent);
   font-size: 12px;
   font-weight: 600;
 }
@@ -489,16 +489,16 @@
   transform: none;
 }
 .overview-latest tr:nth-child(2) .avatar {
-  background: var(--green-soft);
-  color: var(--green);
+  background: var(--status-success-surface);
+  color: var(--status-success-text);
 }
 .overview-latest tr:nth-child(3) .avatar {
-  background: var(--amber-soft);
-  color: var(--status-warning-dark);
+  background: var(--status-warning-surface);
+  color: var(--status-warning-text);
 }
 .overview-latest tr:nth-child(4) .avatar {
-  background: var(--blue-soft);
-  color: var(--blue);
+  background: var(--status-info-surface);
+  color: var(--status-info-text);
 }
 .overview-record small {
   display: none;
@@ -547,7 +547,7 @@
   }
   .overview-latest time span:first-child:not(:only-child) {
     font-weight: 550;
-    color: var(--overview-ink);
+    color: var(--text-primary);
   }
 
   .overview-record > span {

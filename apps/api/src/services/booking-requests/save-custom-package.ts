@@ -15,13 +15,20 @@ import { createCustomPackageData } from "../../data/booking-requests/create-cust
 import { listOwnerMediaIdsData } from "../../data/catalog-media/catalog-media-ownership.js";
 import {
   InvalidCatalogMedia,
-  replaceCatalogSectionsService,
-} from "../catalog-canvas/replace-catalog-sections.js";
+  validateCatalogImages,
+} from "../catalog-media/validate-catalog-images.js";
 import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
-import { packageDto } from "../packages/package-response.js";
-import { nextUpdate } from "../packages/package-rules.js";
+import {
+  packageDto,
+  parseAddons,
+  parseContents,
+} from "../packages/package-response.js";
+import {
+  nextUpdate,
+  validateIncludedServices,
+} from "../packages/package-rules.js";
 import { customPackageResult } from "./custom-package-result.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { pendingCatalogMediaKey } from "../../utils/catalog-media-paths.js";
@@ -55,14 +62,8 @@ async function stageSourceMedia(
 
   const requestedIds = [
     ...new Set([
-      ...content.sections.flatMap((section) =>
-        section.widgets.flatMap((widget) =>
-          widget.media?.source === "upload" && widget.media.id
-            ? [widget.media.id]
-            : [],
-        ),
-      ),
       ...(content.thumbnailMediaId ? [content.thumbnailMediaId] : []),
+      ...(content.galleryMediaIds ?? []),
     ]),
   ].filter((id) => sourceIds.includes(id));
 
@@ -108,20 +109,9 @@ async function stageSourceMedia(
     thumbnailMediaId: content.thumbnailMediaId
       ? (replacements.get(content.thumbnailMediaId) ?? content.thumbnailMediaId)
       : content.thumbnailMediaId,
-    sections: content.sections.map((section) => ({
-      ...section,
-      widgets: section.widgets.map((widget) => {
-        const media = widget.media;
-        const id = media?.id && replacements.get(media.id);
-
-        return media && id
-          ? {
-              ...widget,
-              media: { ...media, id, url: `/v1/catalog-media/${id}` },
-            }
-          : widget;
-      }),
-    })),
+    galleryMediaIds: content.galleryMediaIds?.map(
+      (id) => replacements.get(id) ?? id,
+    ),
   };
 }
 
@@ -197,10 +187,13 @@ export async function saveCustomPackageService(
           source.id,
           {
             ...input,
+            contents: input.contents ?? parseContents(source.contents),
+            addons: input.addons ?? parseAddons(source.addons),
             thumbnailMediaId:
               input.thumbnailMediaId === undefined
                 ? source.thumbnail_media_id
                 : input.thumbnailMediaId,
+            galleryMediaIds: input.galleryMediaIds ?? source.gallery_media_ids,
           },
           actorId,
           stagedIds,
@@ -292,6 +285,24 @@ export async function saveCustomPackageService(
           409,
         );
 
+      const inclusionError = await validateIncludedServices(
+        trx,
+        content.contents,
+        currentBooking.organizer_id,
+        current && parseContents(current.contents),
+      );
+
+      if (inclusionError) return inclusionError;
+
+      await validateCatalogImages(
+        trx,
+        actorId,
+        // The cover keeps its existing database ownership check.
+        { ...content, thumbnailMediaId: undefined },
+        create || !current ? undefined : current,
+        currentBooking.organizer_id,
+      );
+
       const saved = create
         ? await createCustomPackageData(
             trx,
@@ -307,16 +318,11 @@ export async function saveCustomPackageService(
 
       if (!saved) throw new Error("Custom package state is unavailable");
 
-      previousMediaIds = await replaceCatalogSectionsService(
-        trx,
-        { kind: "package", id: saved.id },
-        content,
-        actorId,
-        create ? current?.id : undefined,
-      );
-
       if (!create && current?.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
+
+      if (!create && current)
+        previousMediaIds.push(...current.gallery_media_ids);
 
       const result = await customPackageResult(trx, {
         bookingId: id,
@@ -333,7 +339,9 @@ export async function saveCustomPackageService(
           "description",
           "price",
           "maxGuests",
-          "sections",
+          "contents",
+          "addons",
+          "gallery",
           "imageUrl",
           "eventType",
         ] as const;

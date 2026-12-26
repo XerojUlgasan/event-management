@@ -53,7 +53,7 @@ export const searchPublicCatalogInputSchema = z
       .max(MAX_CATALOG_FILTER_PRICE_PESOS)
       .optional(),
     pax: z.number().int().positive().max(MAX_CATALOG_FILTER_GUESTS).optional(),
-    pricingType: z.enum(["fixed", "hourly"]).optional(),
+    pricingType: z.enum(["fixed", "base_excess", "rate"]).optional(),
     cursor: z.string().min(1).max(MAX_CURSOR_LENGTH).optional(),
   })
   .superRefine((input, ctx) => {
@@ -72,9 +72,6 @@ export const searchPublicCatalogInputSchema = z
         code: "custom",
         message: "Pricing type applies only to services",
       });
-
-    if (input.catalogType === "service" && input.pax !== undefined)
-      ctx.addIssue({ code: "custom", message: "Pax applies only to packages" });
 
     if (
       input.catalogType === "service" &&

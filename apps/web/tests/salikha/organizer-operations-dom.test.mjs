@@ -192,7 +192,7 @@ test("stale inquiry never shows actions for another record, and selection follow
 test("stale conversations hide composer and drafts follow their selected conversation", async () => {
   await mount("messages", `${base}/messages?conversation=missing`);
   assert.match(container.textContent, /This conversation is unavailable/);
-  assert.equal(container.querySelector("textarea"), null);
+  assert.ok(!container.querySelector("textarea"));
   await clickLink("Alice");
   await changeDraft("Draft for Alice");
   await clickLink("Bob");

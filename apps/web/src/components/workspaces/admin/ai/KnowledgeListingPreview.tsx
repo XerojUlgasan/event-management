@@ -11,7 +11,7 @@ import {
 } from "../../../../lib/data/catalog/services";
 import { PackagePreview } from "../../../catalog/PackagePreview";
 import { CatalogDetailPreview } from "../../../catalog/CatalogDetailPreview";
-import { ServiceCanvas } from "../../../catalog/CatalogContent";
+import { ServiceDetail } from "../../../catalog/CatalogContent";
 
 type Content =
   | { kind: "package"; item: AdminPackage }
@@ -89,7 +89,7 @@ export function KnowledgeListingPreview({
           </Button>
         </div>
       )}
-      {content?.kind === "service" && <ServiceCanvas item={content.item} />}
+      {content?.kind === "service" && <ServiceDetail item={content.item} />}
     </CatalogDetailPreview>
   );
 }

@@ -1353,13 +1353,23 @@ test("customer directory searches and pages customers while keeping population s
 });
 
 test("general conversation submits once and failed linking rolls back all intake writes", async () => {
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      name: "Conversation package",
+      slug: "conversation-package",
+      max_guests: 100,
+      price: 150_000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
     timeZone: "Asia/Manila",
     contactName: "Customer",
     phoneNumber: "09123456789",
-    requestedDays: [{ date: "2099-04-01" }],
+    requestedDays: [{ date: "2099-04-01", packageId: pkg.id }],
   };
   const thread = await db
     .insertInto("conversations")
@@ -1409,7 +1419,7 @@ test("general conversation submits once and failed linking rolls back all intake
 
   assert.equal(receipts[0].bookingRequest.id, receipts[1].bookingRequest.id);
   const created = receipts[0].bookingRequest;
-  assert.equal(created.eventDays[0].packageId, null);
+  assert.equal(created.eventDays[0].packageId, pkg.id);
   const linked = await db
     .selectFrom("conversations")
     .selectAll()
@@ -1464,7 +1474,7 @@ test("general conversation submits once and failed linking rolls back all intake
       name: "Rehearsal host",
       slug: "rollback-rehearsal-host",
       description: "Fixture",
-      hourly_rate_pesos: 400,
+      base_price_minor: "40000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1529,15 +1539,13 @@ test("manual daily service selections validate and persist atomically", async ()
         slug: "manual-daily-fixed",
         name: "Fixed",
         description: "Fixture",
-        fixed_price_pesos: 1000,
-        hourly_rate_pesos: 200,
-        included_hours: 3,
+        base_price_minor: "100000",
       },
       {
         slug: "manual-daily-hourly",
         name: "Hourly",
         description: "Fixture",
-        hourly_rate_pesos: 300,
+        base_price_minor: "30000",
       },
     ])
     .returningAll()
@@ -1551,28 +1559,10 @@ test("manual daily service selections validate and persist atomically", async ()
       name: "Daily package",
       max_guests: 50,
       price: 1000,
-      canvas: JSON.stringify([
-        {
-          id: randomUUID(),
-          title: "Included",
-          widgets: [
-            {
-              id: randomUUID(),
-              type: "service",
-              x: 0,
-              y: 0,
-              w: 6,
-              h: 4,
-              markdown: "",
-              mediaId: null,
-              alt: "",
-              caption: "",
-              autoplay: false,
-              serviceId: fixed.id,
-            },
-          ],
-        },
-      ]),
+      contents: JSON.stringify({
+        inclusions: [{ type: "service", service_id: fixed.id }],
+        exclusions: [],
+      }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1706,7 +1696,7 @@ test("manual daily service selections validate and persist atomically", async ()
   assert.ok(rows.rows.every(({ added_by }) => added_by === "customer"));
   await db
     .updateTable("services")
-    .set({ name: "Repriced service", hourly_rate_pesos: 999 })
+    .set({ name: "Repriced service", base_price_minor: "99900" })
     .where("id", "=", hourly.id)
     .execute();
   const current = (
@@ -1739,7 +1729,17 @@ test("conversational intake preserves partial corrections and rechecks public ca
       slug: "draft-included",
       name: "Draft fixture service",
       description: "Fixture",
-      hourly_rate_pesos: 100,
+      base_price_minor: "10000",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const service2 = await db
+    .insertInto("services")
+    .values({
+      slug: "draft-included-second",
+      name: "Draft fixture service two",
+      description: "Fixture",
+      base_price_minor: "10000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1750,28 +1750,10 @@ test("conversational intake preserves partial corrections and rechecks public ca
       name: "Draft fixture package",
       max_guests: 10,
       price: 2345,
-      canvas: JSON.stringify([
-        {
-          id: randomUUID(),
-          title: "Included services",
-          widgets: [
-            {
-              id: randomUUID(),
-              type: "service",
-              x: 0,
-              y: 0,
-              w: 6,
-              h: 4,
-              markdown: "",
-              mediaId: null,
-              alt: "",
-              caption: "",
-              autoplay: false,
-              serviceId: service.id,
-            },
-          ],
-        },
-      ]),
+      contents: JSON.stringify({
+        inclusions: [{ type: "service", service_id: service.id }],
+        exclusions: [],
+      }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -1793,7 +1775,12 @@ test("conversational intake preserves partial corrections and rechecks public ca
             { serviceId: service.id, requestedHours: 3, notes: "Set up early" },
           ],
         },
-        { eventDayId: secondDayId, date: "2099-09-04", guestCount: 8 },
+        {
+          eventDayId: secondDayId,
+          date: "2099-09-04",
+          guestCount: 8,
+          services: [{ serviceId: service2.id }],
+        },
       ].map(({ eventDayId: _id, ...day }) => day),
       budget: "PHP 5000 including extras",
       specialRequests: "Evening, accessible entrance",
@@ -1839,6 +1826,20 @@ test("conversational intake preserves partial corrections and rechecks public ca
   );
   assert.equal(result.days[0]!.selectedServices[0]!.requestedHours, 4);
   assert.equal(result.createInput?.requestedDays.length, 2);
+  // A price change makes the reviewed catalog fingerprint stale.
+  await db
+    .updateTable("services")
+    .set({ base_price_minor: "20000" })
+    .where("id", "=", service.id)
+    .execute();
+
+  const repriced = await db
+    .transaction()
+    .execute((trx) =>
+      resolveBookingDraft(trx, fields, true, undefined, submissionKey),
+    );
+
+  assert.notEqual(repriced.catalogFingerprint, result.catalogFingerprint);
   await db
     .updateTable("packages")
     .set({ archived_at: new Date() })
@@ -1869,7 +1870,7 @@ test("conversational intake preserves partial corrections and rechecks public ca
       resolveBookingDraft(trx, optional, false, undefined, submissionKey),
     );
 
-  assert.deepEqual(noPackage.missingFields, []);
+  assert.deepEqual(noPackage.missingFields, ["selections"]);
   assert.equal(noPackage.days[0]!.selectedPackage, null);
   assert.deepEqual(noPackage.days[0]!.selectedServices, []);
   assert.equal(optional.budget, undefined);
@@ -1982,7 +1983,7 @@ test("a guest can resume a partial multi-day draft and correct dates without los
       slug: `guest-music-${randomUUID()}`,
       name: "Acoustic duo",
       description: "Music",
-      hourly_rate_pesos: 100,
+      base_price_minor: "10000",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -2146,6 +2147,16 @@ test("an unsubmitted request stays out of booking detail, management and calenda
 });
 
 test("manual submission retains separate daily attendance and retries once", async () => {
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      name: "Daily attendance package",
+      slug: "daily-attendance-package",
+      max_guests: 100,
+      price: 150_000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -2153,8 +2164,8 @@ test("manual submission retains separate daily attendance and retries once", asy
     phoneNumber: "+639171234567",
     timeZone: "Asia/Manila",
     requestedDays: [
-      { date: "2099-09-02", guestCount: 80 },
-      { date: "2099-09-01", guestCount: 30 },
+      { date: "2099-09-02", guestCount: 80, packageId: pkg.id },
+      { date: "2099-09-01", guestCount: 30, packageId: pkg.id },
     ],
   };
   const first = await read(

@@ -1,5 +1,6 @@
 import { FormField, Select, Tabs } from "@event-management/ui";
 import {
+  EVENT_TYPE_LABELS,
   EVENT_TYPES,
   type EventType,
 } from "@event-management/contracts/catalog-filters";
@@ -59,7 +60,10 @@ export function EventTypeField({
           variant="segmented"
           aria-label="Event type"
           active={displayValue}
-          items={EVENT_TYPES.map((type) => ({ value: type, label: type }))}
+          items={EVENT_TYPES.map((type) => ({
+            value: type,
+            label: EVENT_TYPE_LABELS[type],
+          }))}
           onChange={(type) => handleChange(type === displayValue ? "" : type)}
         />
       </div>
@@ -79,7 +83,7 @@ export function EventTypeField({
           </option>
           {EVENT_TYPES.map((type) => (
             <option key={type} value={type}>
-              {type}
+              {EVENT_TYPE_LABELS[type]}
             </option>
           ))}
         </Select>

@@ -38,7 +38,6 @@ import {
 import {
   BookingWizardChoices,
   bookingChoiceError,
-  prepareBookingChoice,
 } from "./BookingWizardChoices";
 import "../../styles/booking-requests/booking-wizard.css";
 
@@ -50,7 +49,7 @@ const titles = [
   "Tell us about your event",
   "How many event days?",
   "Set your schedule",
-  "Choose your package, venue and services",
+  "Choose your package, venue, or services",
   "Review your booking request",
 ];
 
@@ -305,7 +304,7 @@ export function BookingWizard({
       setChoiceDay(0);
 
       const allSelected = days.every(
-        (day) => !bookingChoiceError(day.selections, items),
+        (day) => !bookingChoiceError(day.selections, items, day.guestCount),
       );
 
       go(editingReview && allSelected ? 4 : 3);
@@ -313,7 +312,11 @@ export function BookingWizard({
       return;
     }
 
-    const invalid = bookingChoiceError(currentChoice, items);
+    const invalid = bookingChoiceError(
+      currentChoice,
+      items,
+      days[shared ? 0 : choiceDay]?.guestCount,
+    );
 
     if (invalid) return fail(invalid);
 
@@ -325,7 +328,7 @@ export function BookingWizard({
 
     if (!shared) {
       const missing = days.findIndex((day) =>
-        bookingChoiceError(day.selections, items),
+        bookingChoiceError(day.selections, items, day.guestCount),
       );
 
       if (missing >= 0) {
@@ -338,10 +341,7 @@ export function BookingWizard({
     saveDays(
       days.map((day) => ({
         ...day,
-        selections: prepareBookingChoice(
-          shared ? firstChoice : day.selections,
-          items,
-        ),
+        selections: shared ? firstChoice : day.selections,
       })),
     );
     go(4);
@@ -386,7 +386,9 @@ export function BookingWizard({
 
   const reviewChoiceDay =
     step === 4 && !readOnly
-      ? days.findIndex((day) => bookingChoiceError(day.selections, items))
+      ? days.findIndex((day) =>
+          bookingChoiceError(day.selections, items, day.guestCount),
+        )
       : -1;
 
   const reviewIssue =
@@ -413,7 +415,8 @@ export function BookingWizard({
     ((!editingReview && choiceDay < days.length - 1) ||
       days.some(
         (day, index) =>
-          index !== choiceDay && bookingChoiceError(day.selections, items),
+          index !== choiceDay &&
+          bookingChoiceError(day.selections, items, day.guestCount),
       ));
 
   return createPortal(
@@ -632,6 +635,7 @@ export function BookingWizard({
                 key={shared ? "shared" : days[choiceDay].id}
                 items={items}
                 choice={currentChoice}
+                guestCount={days[shared ? 0 : choiceDay]?.guestCount}
                 onChange={updateChoice}
                 issue={issue}
               />
@@ -706,7 +710,7 @@ export function BookingWizard({
                   {day.guestCount && <p>{day.guestCount} guests</p>}
                   {day.notes && <p>{day.notes}</p>}
                   <div className="wizard-review-heading">
-                    <h4>Package, venue and services</h4>
+                    <h4>Package, venue or services</h4>
                     {!readOnly && !pending && (
                       <Button
                         variant="plain"
@@ -730,6 +734,12 @@ export function BookingWizard({
                   {day.selections.services.map((service) => (
                     <p key={service.id}>
                       <Icon name="check" /> {service.name}
+                      {service.requestedHours
+                        ? ` · ${service.requestedHours} h`
+                        : ""}
+                      {service.requestedPax
+                        ? ` · ${service.requestedPax} pax`
+                        : ""}
                     </p>
                   ))}
                 </article>

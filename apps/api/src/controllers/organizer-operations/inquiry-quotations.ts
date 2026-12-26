@@ -221,7 +221,7 @@ export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
       c.get("db"),
       c.req.valid("param").id,
       c.get("session").user.id,
-      { ...c.req.valid("json"), sections: [] },
+      c.req.valid("json"),
       true,
       { fromScratch: true },
     );

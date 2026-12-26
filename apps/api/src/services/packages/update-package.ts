@@ -5,14 +5,18 @@ import { lockPackageData } from "../../data/packages/lock-package.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
 import {
   InvalidCatalogMedia,
-  validateCatalogThumbnail,
-  replaceCatalogSectionsService,
-} from "../catalog-canvas/replace-catalog-sections.js";
+  validateCatalogImages,
+} from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
-import { packageDto } from "./package-response.js";
+import { packageDto, parseContents } from "./package-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
-import { error, nextUpdate } from "./package-rules.js";
+import {
+  error,
+  nextUpdate,
+  validatePackageStructuredData,
+} from "./package-rules.js";
+import { initialOrganizerId } from "../../constants/organizers.js";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
@@ -46,13 +50,19 @@ export async function updatePackageService(
         return error("A package with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
-      await validateCatalogThumbnail(
+      const referenceError = await validatePackageStructuredData(
         trx,
-        actorId,
         content,
-        current,
-        organizerId,
+        organizerId ?? current.organizer_id ?? initialOrganizerId,
+        {
+          venueId: current.venue_id,
+          contents: parseContents(current.contents),
+        },
       );
+
+      if (referenceError) return referenceError;
+
+      await validateCatalogImages(trx, actorId, content, current, organizerId);
       const row = await updatePackageData(
         trx,
         id,
@@ -61,22 +71,11 @@ export async function updatePackageService(
         now,
         organizerId,
       );
-      previousMediaIds = await replaceCatalogSectionsService(
-        trx,
-        {
-          kind: "package",
-          id,
-          organizerId: current.organizer_id,
-          previousThumbnailId: current.thumbnail_media_id,
-        },
-        content,
-        actorId,
-        undefined,
-        organizerId ? { enforceOrganizerScope: true } : undefined,
-      );
 
       if (current.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
+
+      previousMediaIds.push(...current.gallery_media_ids);
 
       const chunks = await syncCatalogKnowledge(trx, { kind: "package", id });
 
@@ -85,13 +84,7 @@ export async function updatePackageService(
           packageId: id,
         });
 
-      return packageDto(
-        trx,
-        row,
-        false,
-        undefined,
-        organizerId ? { organizerId, includeDrafts: true } : undefined,
-      );
+      return packageDto(trx, row);
     });
 
     if (!("status" in outcome)) {

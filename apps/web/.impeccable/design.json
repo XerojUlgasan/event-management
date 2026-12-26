@@ -1,32 +1,32 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-11-14T05:58:58Z",
-  "title": "Styled by AMAC layout and shared controls",
+  "title": "SALIKHA palette and shared controls",
   "extensions": {
     "colorMeta": {
-      "charcoal": {
+      "accent": {
         "role": "primary",
-        "displayName": "Charcoal"
+        "displayName": "Pine"
       },
-      "paper": {
+      "surface-page": {
         "role": "neutral",
-        "displayName": "Paper"
+        "displayName": "Stone Page"
       },
-      "taupe": {
-        "role": "tertiary",
-        "displayName": "Decorative Taupe"
-      },
-      "taupe-text": {
-        "role": "secondary",
-        "displayName": "Readable Taupe"
-      },
-      "surface": {
+      "surface-base": {
         "role": "neutral",
-        "displayName": "White Surface"
+        "displayName": "Base Surface"
       },
-      "border": {
+      "text-primary": {
         "role": "neutral",
-        "displayName": "Soft Border"
+        "displayName": "Primary Text"
+      },
+      "text-on-accent": {
+        "role": "neutral",
+        "displayName": "Text on Accent"
+      },
+      "border-default": {
+        "role": "neutral",
+        "displayName": "Default Border"
       }
     },
     "typographyMeta": {
@@ -78,7 +78,7 @@
     "shadows": [
       {
         "name": "shared-subtle",
-        "value": "0 8px 28px color-mix(in srgb, #272624 10%, transparent)",
+        "value": "0 8px 28px color-mix(in srgb, #191816 10%, transparent)",
         "purpose": "Existing shared theme elevation for surfaces that need hierarchy."
       }
     ],
@@ -106,9 +106,9 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Charcoal action button for the primary task on a screen.",
+      "description": "Pine action button for the primary task on a screen.",
       "html": "<button class=\"ds-button-primary\">Continue</button>",
-      "css": ".ds-button-primary { min-height: 43px; padding: 0 18px; border: 1px solid transparent; border-radius: 9px; color: #ffffff; background: #3a3937; font: 600 14px 'DM Sans', sans-serif; transition: 0.2s ease; } .ds-button-primary:hover { background: #272624; transform: translateY(-1px); } .ds-button-primary:focus-visible { outline: 2px solid #71645a; outline-offset: 2px; }"
+      "css": ".ds-button-primary { min-height: 43px; padding: 0 18px; border: 1px solid transparent; border-radius: 9px; color: #ffffff; background: #233e31; font: 600 14px 'DM Sans', sans-serif; transition: 0.2s ease; } .ds-button-primary:hover { background: #28513e; transform: translateY(-1px); } .ds-button-primary:focus-visible { outline: 2px solid #448768; outline-offset: 2px; }"
     },
     {
       "name": "Text Field",
@@ -116,33 +116,33 @@
       "refersTo": "field",
       "description": "Shared field for readable form entry and keyboard focus.",
       "html": "<label class=\"ds-field\">Email<input class=\"ds-input\" type=\"email\" placeholder=\"name@example.com\"></label>",
-      "css": ".ds-field { display: grid; gap: 6px; color: #3a3937; font: 400 14px 'DM Sans', sans-serif; } .ds-input { min-height: 43px; padding: 11px 12px; border: 1px solid #d7d1cd; border-radius: 8px; color: #3a3937; background: #ffffff; font: inherit; } .ds-input:focus-visible { outline: 2px solid #3a3937; outline-offset: 1px; }"
+      "css": ".ds-field { display: grid; gap: 6px; color: #3b3936; font: 400 14px 'DM Sans', sans-serif; } .ds-input { min-height: 43px; padding: 11px 12px; border: 1px solid #d6d0c9; border-radius: 8px; color: #3b3936; background: #ffffff; font: inherit; } .ds-input:focus-visible { outline: 2px solid #448768; outline-offset: 1px; }"
     },
     {
       "name": "Public Navigation Link",
       "kind": "nav",
       "description": "Quiet public-site link with a clear hover and focus state.",
       "html": "<nav class=\"ds-nav\"><a href=\"#packages\">Packages</a><a href=\"#services\">Services</a></nav>",
-      "css": ".ds-nav { display: flex; gap: 24px; color: #3a3937; font: 500 14px 'DM Sans', sans-serif; } .ds-nav a:hover { text-decoration: underline; text-underline-offset: 6px; } .ds-nav a:focus-visible { outline: 2px solid #71645a; outline-offset: 5px; }"
+      "css": ".ds-nav { display: flex; gap: 24px; color: #3b3936; font: 500 14px 'DM Sans', sans-serif; } .ds-nav a { color: inherit; } .ds-nav a:hover { text-decoration: underline; text-underline-offset: 6px; } .ds-nav a:focus-visible { outline: 2px solid #448768; outline-offset: 5px; }"
     },
     {
       "name": "Status Badge",
       "kind": "chip",
       "description": "Compact status label that keeps operational meaning distinct.",
       "html": "<span class=\"ds-badge ds-badge-success\">Available</span>",
-      "css": ".ds-badge { display: inline-flex; padding: 5px 9px; border-radius: 999px; font: 700 11px 'DM Sans', sans-serif; } .ds-badge-success { color: #26735b; background: #e7f3ed; }"
+      "css": ".ds-badge { display: inline-flex; padding: 5px 9px; border-radius: 999px; font: 700 11px 'DM Sans', sans-serif; } .ds-badge-success { color: #186933; background: #ebfaee; }"
     }
   ],
   "narrative": {
-    "overview": "These examples cover the Styled by AMAC layout and shared controls. SALIKHA public pages and organizer and platform workspaces have their own layouts and styles. Use DESIGN.md to find the affected surface and token source.",
+    "overview": "These examples show SALIKHA’s shared palette and controls. The catalog follows the platform palette. Use DESIGN.md to find the affected layout and token source.",
     "keyCharacteristics": [
-      "Styled by AMAC public pages use serif display headings.",
+      "Public catalog pages use serif display headings.",
       "Shared controls use sans-serif text and distinct operational status colors."
     ],
     "rules": [
       {
-        "name": "The Readable Taupe Rule",
-        "body": "Use the darker readable taupe for text and focus indicators; reserve the lighter taupe for decoration.",
+        "name": "Platform Palette",
+        "body": "Aim for 60% stone surfaces, 30% charcoal text, and 10% pine accents. Use semantic tokens in component CSS and verify WCAG AA for each text and background pairing.",
         "section": "colors"
       },
       {

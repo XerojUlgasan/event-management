@@ -10,6 +10,7 @@ import {
   BookingStatusBadge,
   bookingDate,
   bookingDateTime,
+  bookingEventDayStatusLabels,
   bookingStatusLabels,
 } from "../../../booking-requests/BookingRequestDisplay";
 import type { BookingRequest } from "@event-management/contracts/booking-requests";
@@ -21,6 +22,7 @@ import {
 import {
   enPhTimeFormatter,
   formatEnPh,
+  formatEnPhDate,
   formatEnPhDateTime,
 } from "../../../../lib/utils/formatting/dates";
 import { formatBudget } from "../../../../lib/utils/formatting/money";
@@ -29,6 +31,22 @@ import "../../../../styles/workspaces/organizer/inquiries.css";
 const submissionZone = "Asia/Manila";
 
 const guestCountFormat = new Intl.NumberFormat("en-PH");
+
+const eventDateRangeFormat = new Intl.DateTimeFormat("en-PH", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+
+const civilDate = (date: string) => new Date(`${date}T00:00:00Z`);
+
+const guestLabel = (count: number) =>
+  `${guestCountFormat.format(count)} ${count === 1 ? "guest" : "guests"}`;
+
+function activeEventDays(inquiry: BookingRequest) {
+  return inquiry.eventDays.filter(
+    ({ status }) => status === "requested" || status === "scheduled",
+  );
+}
 
 export function InquiryStatus({
   inquiry,
@@ -220,9 +238,7 @@ export function InquiryScopeFacts({
   inquiry: BookingRequest;
   compact?: boolean;
 }) {
-  const activeDays = inquiry.eventDays.filter(
-    ({ status }) => status === "requested" || status === "scheduled",
-  );
+  const activeDays = activeEventDays(inquiry);
 
   return (
     <dl className={compact ? "inquiry-facts-compact" : "inquiry-fields"}>
@@ -240,6 +256,109 @@ export function InquiryScopeFacts({
   );
 }
 
+export function InquirySummary({ inquiry }: { inquiry: BookingRequest }) {
+  const activeDays = activeEventDays(inquiry);
+
+  if (!activeDays.length)
+    return (
+      <p className="event-overview-summary">
+        <strong>No active dates</strong>
+      </p>
+    );
+
+  const dates = activeDays.map(({ date }) => date).sort();
+
+  const counts = activeDays.flatMap(({ guestCount }) => guestCount ?? []);
+
+  const fewest = Math.min(...counts);
+  const most = Math.max(...counts);
+
+  return (
+    <p className="event-overview-summary">
+      <strong>
+        {eventDateRangeFormat.formatRange(
+          civilDate(dates[0]!),
+          civilDate(dates.at(-1)!),
+        )}
+      </strong>
+      <span>
+        {`${activeDays.length} ${activeDays.length === 1 ? "day" : "days"}`}
+        {counts.length > 0 &&
+          ` · ${
+            fewest === most
+              ? guestLabel(most)
+              : `${guestCountFormat.format(fewest)} to ${guestLabel(most)}`
+          }`}
+      </span>
+    </p>
+  );
+}
+
+function MissingValue({ children }: { children: ReactNode }) {
+  return <span className="event-overview-missing">{children}</span>;
+}
+
+function InquiryDay({ day }: { day: BookingRequest["eventDays"][number] }) {
+  const date = civilDate(day.date);
+  const active = day.status === "requested" || day.status === "scheduled";
+  const missing = [
+    day.guestCount == null,
+    !day.venueName,
+    !day.packageName,
+    !day.services.length,
+  ].filter(Boolean).length;
+
+  return (
+    <li className="inquiry-overview-group">
+      <span className="event-overview-day-tile" aria-hidden="true">
+        <small>{formatEnPh(date, { month: "short", timeZone: "UTC" })}</small>
+        {formatEnPh(date, { day: "numeric", timeZone: "UTC" })}
+      </span>
+      <div className="event-overview-day">
+        <div className="event-overview-day-heading">
+          <h3>
+            <time dateTime={day.date}>
+              {formatEnPh(date, { weekday: "long", timeZone: "UTC" })}
+              <span className="sr-only">, {bookingDate(day.date)}</span>
+            </time>
+          </h3>
+          {!active ? (
+            <Badge>{bookingEventDayStatusLabels[day.status]}</Badge>
+          ) : (
+            missing > 0 && <Badge tone="warning">{missing} missing</Badge>
+          )}
+          <span className="event-overview-guests">
+            {day.guestCount == null ? (
+              <MissingValue>Guests not provided</MissingValue>
+            ) : (
+              guestLabel(day.guestCount)
+            )}
+          </span>
+        </div>
+        <dl className="event-overview-facts">
+          <InquiryField label="Venue">
+            {day.venueName || <MissingValue>Not selected</MissingValue>}
+          </InquiryField>
+          <InquiryField label="Package">
+            {day.packageName || <MissingValue>Not selected</MissingValue>}
+          </InquiryField>
+          <InquiryField label="Services">
+            {day.services.length ? (
+              <ul role="list">
+                {day.services.map(({ name }, index) => (
+                  <li key={index}>{name}</li>
+                ))}
+              </ul>
+            ) : (
+              <MissingValue>None selected</MissingValue>
+            )}
+          </InquiryField>
+        </dl>
+      </div>
+    </li>
+  );
+}
+
 export function InquiryRecord({
   inquiry,
 }: {
@@ -247,42 +366,37 @@ export function InquiryRecord({
   catalogPreview?: InquiryCatalogPreview;
 }) {
   const { inquiryDetails } = inquiry;
+  const notes = inquiryDetails.notes?.trim();
 
   return (
-    <section className="event-overview-section">
+    <section className="event-overview-section event-overview-record-section">
       <h2>Event days</h2>
       {inquiry.eventDays.length ? (
-        inquiry.eventDays.map((day) => (
-          <section className="inquiry-overview-group" key={day.id}>
-            <h3>{bookingDate(day.date)}</h3>
-            <dl className="event-overview-facts">
-              <InquiryField label="Guests">
-                {day.guestCount == null
-                  ? "Not provided"
-                  : guestCountFormat.format(day.guestCount)}
-              </InquiryField>
-              <InquiryField label="Venue">
-                {day.venueName || "Not selected"}
-              </InquiryField>
-              <InquiryField label="Package">
-                {day.packageName || "Not selected"}
-              </InquiryField>
-              <InquiryField label="Services">
-                {day.services.length
-                  ? day.services.map(({ name }) => name).join(", ")
-                  : "None selected"}
-              </InquiryField>
-            </dl>
-          </section>
-        ))
+        <ul role="list" className="event-overview-days">
+          {inquiry.eventDays.map((day) => (
+            <InquiryDay key={day.id} day={day} />
+          ))}
+        </ul>
       ) : (
         <p>No event days yet.</p>
       )}
-      {inquiryDetails.notes?.trim() && (
-        <p className="inquiry-notes">{inquiryDetails.notes.trim()}</p>
+      {notes && (
+        <>
+          <h2>Customer note</h2>
+          <p className="inquiry-notes">{notes}</p>
+        </>
       )}
       <details className="event-overview-record">
-        <summary>Request information</summary>
+        <summary>
+          <Icon name="chevron" size={16} />
+          Request information
+          {inquiry.submittedAt && (
+            <span>
+              Submitted{" "}
+              {formatEnPhDate(new Date(inquiry.submittedAt), submissionZone)}
+            </span>
+          )}
+        </summary>
         <dl className="event-overview-facts">
           {inquiry.organizerName && (
             <InquiryField label="Organizer">

@@ -1,16 +1,15 @@
-import { sql, type Kysely, type Transaction } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
+import { findAnyServiceContentsReferenceData } from "./structured-catalog-references.js";
 
 export async function hasCatalogListingReferenceData(
   db: Kysely<DB> | Transaction<DB>,
   listing: { kind: "package" | "service"; id: string },
 ) {
-  const field = listing.kind === "package" ? "packageId" : "serviceId";
-  const ref = sql<boolean>`canvas @> jsonb_build_array(jsonb_build_object('widgets', jsonb_build_array(jsonb_build_object(${sql.lit(field)}, ${listing.id}::text))))`;
-
-  const [packageRef, serviceRef, dayRef, quoteRef] = await Promise.all([
-    db.selectFrom("packages").select("id").where(ref).executeTakeFirst(),
-    db.selectFrom("services").select("id").where(ref).executeTakeFirst(),
+  const [contentsRef, dayRef, quoteRef] = await Promise.all([
+    listing.kind === "service"
+      ? findAnyServiceContentsReferenceData(db, listing.id)
+      : undefined,
     listing.kind === "service"
       ? db
           .selectFrom("event_days_services")
@@ -36,5 +35,5 @@ export async function hasCatalogListingReferenceData(
       .executeTakeFirst(),
   ]);
 
-  return Boolean(packageRef || serviceRef || dayRef || quoteRef);
+  return Boolean(contentsRef || dayRef || quoteRef);
 }

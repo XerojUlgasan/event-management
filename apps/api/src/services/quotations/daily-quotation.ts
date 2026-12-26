@@ -4,9 +4,12 @@ import type {
   QuotationItemInput,
   SaveQuotationDraftInput,
 } from "@event-management/contracts/quotations";
+import {
+  calculateServiceTotalMinor,
+  packageContentsSchema,
+  type ServiceRateUnit,
+} from "@event-management/contracts/catalog-service-terms";
 import { sql, type Transaction } from "kysely";
-import { storedSectionsSchema } from "@event-management/contracts/catalog-canvas";
-import { canvasServiceIds } from "../../utils/catalog-canvas.js";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import {
   findLatestSentQuotation,
@@ -28,6 +31,163 @@ export function draftRevision(id: string, updatedAt: string) {
 
 const money = (value: number | null) =>
   value === null ? null : pesosToCentavos(value);
+
+const minor = (value: string | null) => (value === null ? null : BigInt(value));
+
+type ServiceBreakdown = {
+  pricingMode: string;
+  basePriceMinor: number;
+  pax: number | null;
+  minutes: number | null;
+  includedPax: number | null;
+  includedMinutes: number | null;
+  extraPax: number;
+  extraHours: number;
+  extraPaxRateMinor: number | null;
+  extraHourRateMinor: number | null;
+  amountMinor: number;
+  /** Present for `rate` lines, where `basePriceMinor` is the rate. */
+  rateUnit?: ServiceRateUnit;
+  billedPax?: number | null;
+};
+
+type ServiceLinePricing =
+  | { ok: true; amountMinor: number; breakdown: ServiceBreakdown }
+  | { ok: false; message: string };
+
+function serviceLinePricing(
+  service: {
+    name: string;
+    pricing_mode: string;
+    base_price_minor: string;
+    included_pax: number | null;
+    included_minutes: number | null;
+    extra_pax_rate_minor: string | null;
+    extra_hour_rate_minor: string | null;
+    maximum_pax: number | null;
+    maximum_minutes: number | null;
+    minimum_pax: number | null;
+    rate_unit: string | null;
+  },
+  pax: number | null,
+  minutes: number | null,
+): ServiceLinePricing {
+  const basePriceMinor = BigInt(service.base_price_minor);
+  const extraPaxRateMinor = minor(service.extra_pax_rate_minor);
+  const extraHourRateMinor = minor(service.extra_hour_rate_minor);
+
+  if (service.pricing_mode === "fixed") {
+    if (
+      service.maximum_pax !== null &&
+      pax !== null &&
+      pax > service.maximum_pax
+    )
+      return {
+        ok: false,
+        message: `${service.name} exceeds the maximum of ${service.maximum_pax} pax`,
+      };
+
+    if (
+      service.maximum_minutes !== null &&
+      minutes !== null &&
+      minutes > service.maximum_minutes
+    )
+      return {
+        ok: false,
+        message: `${service.name} exceeds the maximum of ${service.maximum_minutes} minutes`,
+      };
+
+    if (basePriceMinor > BigInt(Number.MAX_SAFE_INTEGER))
+      return {
+        ok: false,
+        message: `${service.name} is priced outside the supported range`,
+      };
+
+    return {
+      ok: true,
+      amountMinor: Number(basePriceMinor),
+      breakdown: {
+        pricingMode: "fixed",
+        basePriceMinor: Number(basePriceMinor),
+        pax,
+        minutes,
+        includedPax: null,
+        includedMinutes: null,
+        extraPax: 0,
+        extraHours: 0,
+        extraPaxRateMinor: null,
+        extraHourRateMinor: null,
+        amountMinor: Number(basePriceMinor),
+      },
+    };
+  }
+
+  const rateUnit = service.rate_unit as ServiceRateUnit | null;
+  const result = calculateServiceTotalMinor({
+    pricingMode: service.pricing_mode as "base_excess" | "rate",
+    rateUnit,
+    minimumPax: service.minimum_pax,
+    basePriceMinor,
+    pax,
+    minutes,
+    includedPax: service.included_pax,
+    includedMinutes: service.included_minutes,
+    extraPaxRateMinor,
+    extraHourRateMinor,
+    maximumPax: service.maximum_pax,
+    maximumMinutes: service.maximum_minutes,
+  });
+
+  if (!result.ok) {
+    const messages = {
+      missing_rate: `${service.name} is missing an excess rate`,
+      missing_rate_unit: `${service.name} is missing a rate unit`,
+      missing_pax: `${service.name} is priced per pax. Set the guest count first`,
+      missing_minutes: `${service.name} is priced per hour. Set the requested hours first`,
+      max_pax_exceeded: `${service.name} exceeds the maximum of ${service.maximum_pax} pax`,
+      max_minutes_exceeded: `${service.name} exceeds the maximum of ${service.maximum_minutes} minutes`,
+    };
+
+    return { ok: false, message: messages[result.reason] };
+  }
+
+  if (result.totalMinor > BigInt(Number.MAX_SAFE_INTEGER))
+    return {
+      ok: false,
+      message: `${service.name} is priced outside the supported range`,
+    };
+
+  const amountMinor = Number(result.totalMinor);
+
+  return {
+    ok: true,
+    amountMinor,
+    breakdown: {
+      pricingMode: service.pricing_mode,
+      ...(service.pricing_mode === "rate" && rateUnit
+        ? { rateUnit, billedPax: result.billedPax }
+        : {}),
+      basePriceMinor: Number(basePriceMinor),
+      pax,
+      minutes,
+      includedPax:
+        service.pricing_mode === "rate" ? null : service.included_pax,
+      includedMinutes:
+        service.pricing_mode === "rate" ? null : service.included_minutes,
+      extraPax: result.extraPax,
+      extraHours: result.extraHours,
+      extraPaxRateMinor:
+        service.pricing_mode === "rate" || extraPaxRateMinor === null
+          ? null
+          : Number(extraPaxRateMinor),
+      extraHourRateMinor:
+        service.pricing_mode === "rate" || extraHourRateMinor === null
+          ? null
+          : Number(extraHourRateMinor),
+      amountMinor,
+    },
+  };
+}
 
 export async function hasActiveQuotationManager(
   trx: Transaction<DB>,
@@ -96,6 +256,7 @@ export async function dailyBasis(
     .selectAll("s")
     .select([
       "sel.requested_hours",
+      "sel.requested_pax",
       "sel.notes as selection_notes",
       "sel.added_by",
     ])
@@ -112,16 +273,20 @@ export async function dailyBasis(
   const pkg = await pkgQuery.executeTakeFirst();
   const venue = await venueQuery.executeTakeFirst();
   const services = await serviceQuery.execute();
-  const included = pkg
-    ? canvasServiceIds(storedSectionsSchema.parse(pkg.canvas))
-    : new Set<string>();
+  const contents = pkg ? packageContentsSchema.safeParse(pkg.contents) : null;
+
+  const included = new Set(
+    (contents?.success ? contents.data.inclusions : []).flatMap((item) =>
+      item.type === "service" ? [item.service_id.toLowerCase()] : [],
+    ),
+  );
+
+  const serviceLines = new Map<string, ServiceLinePricing>();
   const items: QuotationItemInput[] = [];
   const empty = {
     packageId: null,
     venueId: null,
     serviceId: null,
-    includedHours: null,
-    hourlyRateMinor: null,
     totalHours: null,
   };
 
@@ -152,6 +317,13 @@ export async function dailyBasis(
   for (const service of services) {
     if (included.has(service.id)) continue;
 
+    const pax = service.requested_pax ?? day.guest_count;
+    const minutes =
+      service.requested_hours === null
+        ? null
+        : Math.round(Number(service.requested_hours) * 60);
+    const line = serviceLinePricing(service, pax, minutes);
+    serviceLines.set(service.id, line);
     const hours =
       service.requested_hours === null ? null : Number(service.requested_hours);
     items.push({
@@ -161,13 +333,9 @@ export async function dailyBasis(
       serviceId: service.id,
       name: service.name,
       description: service.description || null,
-      fixedPriceMinor:
-        service.fixed_price_pesos === null && service.hourly_rate_pesos !== null
-          ? 0
-          : money(service.fixed_price_pesos),
-      includedHours: service.included_hours,
-      hourlyRateMinor: money(service.hourly_rate_pesos),
-      totalHours: hours,
+      fixedPriceMinor: line.ok ? line.amountMinor : null,
+      totalHours:
+        hours !== null && Number.isInteger(hours) && hours > 0 ? hours : null,
       sortOrder: items.length,
     });
   }
@@ -190,6 +358,7 @@ export async function dailyBasis(
     services: services.map((s) => [
       s.id,
       s.requested_hours,
+      s.requested_pax,
       s.added_by,
       s.selection_notes,
     ]),
@@ -200,7 +369,11 @@ export async function dailyBasis(
       pkg.id,
       pkg.updated_at,
       pkg.price,
-      pkg.canvas,
+      pkg.contents,
+      pkg.duration_minutes,
+      pkg.default_down_payment_minor,
+      pkg.venue_id,
+      pkg.venue_is_optional,
       pkg.archived_at,
     ],
     venue: venue && [
@@ -212,9 +385,16 @@ export async function dailyBasis(
     services: services.map((s) => [
       s.id,
       s.updated_at,
-      s.fixed_price_pesos,
-      s.included_hours,
-      s.hourly_rate_pesos,
+      s.pricing_mode,
+      s.base_price_minor,
+      s.included_pax,
+      s.included_minutes,
+      s.extra_pax_rate_minor,
+      s.extra_hour_rate_minor,
+      s.maximum_pax,
+      s.maximum_minutes,
+      s.rate_unit,
+      s.minimum_pax,
       s.archived_at,
     ]),
   };
@@ -240,6 +420,7 @@ export async function dailyBasis(
     venue,
     services,
     items,
+    serviceLines,
     offer,
     draft,
     scopeRevision: hash(scope),
@@ -300,6 +481,12 @@ export function validateBasis(
     );
 
   for (const item of input.items) {
+    if (item.type === "service") {
+      const line = basis.serviceLines.get(item.serviceId);
+
+      if (line && !line.ok) return serviceError(line.message, 400);
+    }
+
     if (
       item.type === "service" &&
       item.totalHours !== null &&
@@ -320,8 +507,6 @@ export function validateBasis(
     if (
       original &&
       (item.fixedPriceMinor !== original.fixedPriceMinor ||
-        item.includedHours !== original.includedHours ||
-        item.hourlyRateMinor !== original.hourlyRateMinor ||
         item.totalHours !== original.totalHours)
     )
       return serviceError(
@@ -329,19 +514,10 @@ export function validateBasis(
         400,
       );
 
-    if (
-      original?.fixedPriceMinor === null &&
-      item.fixedPriceMinor === 0 &&
-      item.hourlyRateMinor === null
-    )
+    if (original?.fixedPriceMinor === null && item.fixedPriceMinor === 0)
       return serviceError(`Set a price for ${item.name} before saving`, 400);
 
-    if (
-      item.type !== "service" &&
-      (item.includedHours !== null ||
-        item.hourlyRateMinor !== null ||
-        item.totalHours !== null)
-    )
+    if (item.type !== "service" && item.totalHours !== null)
       return serviceError(`Invalid pricing for ${item.name}`, 400);
   }
 
@@ -397,6 +573,7 @@ export async function writeDraft(
         .where("quotation_id", "=", id)
         .execute()
     : [];
+
   const snapshot = {
     eventDate: basis.day.event_date_text,
     guestCount: basis.day.guest_count,
@@ -405,6 +582,15 @@ export async function writeDraft(
     endsAt: basis.day.ends_at?.toISOString() ?? null,
     scopeRevision: basis.scopeRevision,
     pricingRevision: basis.pricingRevision,
+    servicePricing: Object.fromEntries(
+      input.items.flatMap((item) => {
+        if (item.type !== "service") return [];
+
+        const line = basis.serviceLines.get(item.serviceId);
+
+        return line?.ok ? [[`service:${item.serviceId}`, line.breakdown]] : [];
+      }),
+    ),
   };
 
   if (basis.draft) {
@@ -478,12 +664,6 @@ export async function writeDraft(
             name: original?.name ?? item.name,
             description: original ? original.description : item.description,
             fixed_price_minor: String(item.fixedPriceMinor!),
-            included_hours:
-              item.includedHours === null ? null : String(item.includedHours),
-            hourly_rate_minor:
-              item.hourlyRateMinor === null
-                ? null
-                : String(item.hourlyRateMinor),
             total_hours:
               item.totalHours === null ? null : String(item.totalHours),
             sort_order: item.sortOrder,

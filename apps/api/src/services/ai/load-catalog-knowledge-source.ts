@@ -1,19 +1,32 @@
-import { findCatalogKnowledgeSourceData } from "../../data/ai/find-catalog-knowledge-source.js";
+import { loadKnowledgeSourcesData } from "../../data/ai/load-knowledge-sources.js";
 import type {
   Database,
   CatalogKnowledgeOwner,
 } from "../../data/ai/catalog-knowledge-types.js";
-import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 
 export async function loadCatalogKnowledgeSource(
   db: Database,
   owner: CatalogKnowledgeOwner,
 ) {
-  const source = await findCatalogKnowledgeSourceData(db, owner);
+  const { packages, services, serviceNames, venueNames } =
+    await loadKnowledgeSourcesData(db, owner);
 
-  if (!source) return null;
+  if (owner.kind === "package") {
+    const record = packages[0];
 
-  const sections = await readCatalogSectionsService(db, owner);
+    if (!record) return null;
 
-  return { ...source, sections };
+    return {
+      kind: "package" as const,
+      record,
+      serviceNames,
+      venueNames,
+    };
+  }
+
+  const record = services[0];
+
+  if (!record) return null;
+
+  return { kind: "service" as const, record };
 }

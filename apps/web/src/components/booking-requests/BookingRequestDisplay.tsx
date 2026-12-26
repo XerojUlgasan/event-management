@@ -219,12 +219,15 @@ export function BookingEventDays({
                 <dt>Services</dt>
                 <dd>
                   <ul>
-                    {day.services.map(({ serviceId, name, requestedHours }) => (
-                      <li key={serviceId ?? name}>
-                        {name}
-                        {requestedHours != null && ` · ${requestedHours} h`}
-                      </li>
-                    ))}
+                    {day.services.map(
+                      ({ serviceId, name, requestedHours, requestedPax }) => (
+                        <li key={serviceId ?? name}>
+                          {name}
+                          {requestedHours != null && ` · ${requestedHours} h`}
+                          {requestedPax != null && ` · ${requestedPax} pax`}
+                        </li>
+                      ),
+                    )}
                   </ul>
                 </dd>
               </div>

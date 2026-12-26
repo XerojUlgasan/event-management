@@ -28,10 +28,8 @@ const fieldLabels: Record<string, string> = {
   startsAt: "Start time",
   endsAt: "End time",
   fixedPricePesos: "Fixed price",
-  hourlyRatePesos: "Hourly rate",
   pricePesos: "Price",
   maxGuests: "Maximum guests",
-  sections: "Package content",
   imageUrl: "Image",
 };
 

@@ -4,11 +4,14 @@ import { expect, test } from "@playwright/test";
 import { adminVenueSchema } from "@event-management/contracts/organizer-catalog";
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
-test("organizer creates and updates a venue with its own card thumbnail", async ({
+const photoPaths = ["wedding.jpg", "dinner.jpg"].map((file) =>
+  fileURLToPath(new URL(`../../public/images/${file}`, import.meta.url)),
+);
+
+test("organizer creates, publishes and updates a venue with photos", async ({
   page,
 }) => {
-  // The shared editor asks to confirm discarding unsaved changes.
-  page.on("dialog", (dialog) => void dialog.accept());
+  test.setTimeout(150_000);
   await page.goto("/login");
   await page
     .getByLabel("Email address")
@@ -31,7 +34,12 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
     const session = await page.request.get(new URL("me", api).href);
     expect(session.ok()).toBe(true);
     const profile = (await session.json()) as {
-      organizerMemberships: { id: string; slug: string; role: string }[];
+      organizerMemberships: {
+        id: string;
+        slug: string;
+        role: string;
+        isPublic: boolean;
+      }[];
     };
 
     const organizer = profile.organizerMemberships.find(
@@ -39,11 +47,16 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
     );
 
     expect(organizer?.role).toBe("admin");
+    expect(organizer?.isPublic).toBe(true);
     const catalogUrl = `/app/organizers/${organizer!.id}/catalog`;
     const name = `Catalog test venue ${randomUUID().slice(0, 8)}`;
 
     await page.goto(catalogUrl);
     const categories = page.getByRole("group", { name: "Catalog categories" });
+
+    const category = (label: string) =>
+      categories.getByRole("button", { name: label, exact: true });
+
     const addVenue = page.getByRole("button", {
       name: "Add venue",
       exact: true,
@@ -51,58 +64,43 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
 
     await expect(addVenue).toBeEnabled();
 
-    for (const category of ["Packages", "Services", "Showcases"]) {
-      const tab = categories.getByRole("button", {
-        name: category,
-        exact: true,
-      });
-
-      await tab.click();
-      await expect(tab).toHaveAttribute("aria-pressed", "true");
+    for (const label of ["Packages", "Services", "Showcases"]) {
+      await category(label).click();
+      await expect(category(label)).toHaveAttribute("aria-pressed", "true");
       await expect(addVenue).toHaveCount(0);
     }
 
-    await categories
-      .getByRole("button", { name: "Venues", exact: true })
-      .click();
+    await category("Venues").click();
     await addVenue.click();
-    const setup = page.getByRole("dialog", { name: "Create venue" });
-    const continueToEditor = setup.getByRole("button", {
-      name: "Continue to editor",
-    });
-    await setup.getByLabel("Venue name").fill(name);
-    await setup.getByLabel("Description").fill("An indoor reception space.");
-    await setup.getByLabel("Location").fill("Davao City");
-    await setup.getByLabel("Capacity").fill("120");
-    await setup.getByLabel("Fixed price (PHP)").fill("12500");
-    await continueToEditor.click();
-    await expect(setup.getByRole("alert")).toHaveText(
-      "Add a card thumbnail to continue.",
-    );
-    await setup
-      .getByLabel("Choose card thumbnail")
-      .setInputFiles(
-        fileURLToPath(
-          new URL("../../public/images/wedding.jpg", import.meta.url),
-        ),
-      );
-    const card = setup.getByRole("article");
-    await expect(card.getByRole("heading", { name })).toBeVisible();
-    await expect(card).toContainText("₱12,500");
-    await expect(
-      card.getByRole("button", { name: "Change image" }),
-    ).toBeVisible();
-    await expect(card.locator("img")).toHaveJSProperty("complete", true);
 
-    await setup.getByRole("button", { name: "Published", exact: true }).click();
-    await continueToEditor.click();
     const editor = page.getByRole("dialog", { name: "Venue editor" });
-    const save = editor.getByRole("button", { name: "Save venue" });
+    const save = editor.getByRole("button", { name: "Save changes" });
+
+    const field = (label: string) => editor.getByLabel(label, { exact: true });
+
+    await field("Venue name").fill(name);
+    await field("Guest capacity").fill("120");
+    await field("Address").fill("Davao City");
+    await field("Description").fill("An indoor reception space.");
+    await editor
+      .getByRole("button", { name: "Published", exact: true })
+      .click();
+    await field("Venue rate").fill("12500");
+    await field("Included time").fill("4");
+    await field("Overtime per hour").fill("500");
+    await field("Setup before event").fill("60");
+    await field("Cleanup after event").fill("30");
+    await editor.getByRole("button", { name: "Add rule" }).click();
+    await field("Title").fill("Curfew");
+    await field("Rule").fill("Music stops at 10 PM.");
+
     await save.click();
-    await expect(editor.locator("fieldset").getByRole("alert")).toHaveText(
-      "Add a photo before publishing this venue.",
+    await expect(editor.getByRole("alert")).toHaveText(
+      "Add at least one photo.",
     );
-    await editor.getByRole("button", { name: "Use thumbnail" }).click();
+    await editor.getByLabel("Choose photos").setInputFiles(photoPaths);
+    const photos = editor.getByRole("button", { name: /^Photo \d: / });
+    await expect(photos).toHaveCount(2);
 
     const createResponse = page.waitForResponse(
       (response) =>
@@ -112,68 +110,166 @@ test("organizer creates and updates a venue with its own card thumbnail", async 
 
     await save.click();
     const created = await createResponse;
-    expect(created.status()).toBe(201);
+    expect(created.status(), await created.text()).toBe(201);
     const venue = adminVenueSchema.parse(await created.json());
     expect(venue).toMatchObject({
       name,
+      location: "Davao City",
       fixedPricePesos: 12500,
       maxGuests: 120,
+      includedMinutes: 240,
+      overtimeRateMinor: 50000,
+      setupMinutes: 60,
+      cleanupMinutes: 30,
+      houseRules: [{ title: "Curfew", rule: "Music stops at 10 PM." }],
     });
-    expect(venue.imageUrl).toBeTruthy();
-    expect(venue.sections[0]?.widgets[0]?.media?.url).toBe(venue.imageUrl);
+    expect(venue.publishedAt).toBeTruthy();
+    expect(venue.gallery).toHaveLength(2);
+    await expect(editor).toBeHidden();
 
+    await page.reload();
+    await category("Venues").click();
+    const card = page
+      .locator("article")
+      .filter({ has: page.getByRole("heading", { name }) });
+    await expect(card).toContainText("₱12,500");
+    await expect(card).toContainText("Up to 120 guests");
+    const listingPath = `/o/${organizer!.slug}/venues/${venue.slug}`;
+    await expect(
+      card.getByRole("link", { name: /View listing/ }),
+    ).toHaveAttribute("href", listingPath);
+
+    const expectPublicVenue = async (
+      rate: string,
+      guests: string,
+      oneExtraHour: string,
+    ) => {
+      await page.goto(listingPath);
+      await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+      const gallery = page.getByRole("group", { name: `${name} photos` });
+      await expect(
+        gallery.getByRole("button", { name: /^Show photo / }),
+      ).toHaveCount(2);
+
+      for (const image of await gallery.locator("img").all()) {
+        await image.scrollIntoViewIfNeeded();
+        await expect
+          .poll(() =>
+            image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
+          )
+          .toBeGreaterThan(0);
+      }
+
+      await expect(page.locator(".catalog-detail-price")).toContainText(rate);
+      await expect(page.locator(".catalog-detail-price")).toContainText(
+        "for 4 hours",
+      );
+      const detail = page.locator(".catalog-detail");
+
+      for (const text of [
+        `Up to ${guests} guests`,
+        "Davao City",
+        "An indoor reception space.",
+        "60 minutes",
+        "30 minutes",
+        "₱500 per hour",
+        "Curfew",
+        "Music stops at 10 PM.",
+      ])
+        await expect(detail).toContainText(text);
+
+      const estimate = page.getByRole("region", {
+        name: "Estimate your total",
+      });
+      await estimate
+        .getByRole("button", { name: "Increase Extra hours" })
+        .click();
+      await expect(estimate.locator(".ui-price-card-total dd")).toHaveText(
+        oneExtraHour,
+      );
+    };
+
+    await expectPublicVenue("₱12,500", "120", "₱13,000");
+
+    await page.goto(catalogUrl);
+    await category("Venues").click();
     const edit = page.getByRole("button", { name: `Edit ${name}` });
     await edit.click();
-    await editor.getByRole("button", { name: "Venue details" }).click();
-    const details = page.getByRole("dialog", { name: "Venue details" });
-    await expect(details.getByLabel("Fixed price (PHP)")).toHaveValue("12500");
-    await expect(
-      details.getByRole("button", { name: "Change image" }),
-    ).toBeVisible();
-    await details.getByLabel("Capacity").fill("140");
-    await details.getByLabel("Fixed price (PHP)").fill("15000");
-    await details.getByRole("button", { name: "Done" }).click();
+    await expect(field("Venue rate")).toHaveValue("12500");
+    await expect(photos).toHaveCount(2);
+
+    // A published venue cannot lose every photo; Discard restores them.
+    for (let left = 2; left > 0; left--) {
+      await photos.first().click();
+      await editor.getByRole("button", { name: "Remove", exact: true }).click();
+      await expect(photos).toHaveCount(left - 1);
+    }
+
+    await save.click();
+    await expect(editor.getByRole("alert")).toHaveText(
+      "Add a photo before publishing this venue.",
+    );
+    await editor.getByRole("button", { name: "Discard" }).click();
+    await expect(photos).toHaveCount(2);
 
     const venuePath = `admin/venues/${venue.id}`;
 
-    const updated = page.waitForResponse(
-      (response) =>
-        response.request().method() === "PUT" &&
-        new URL(response.url()).pathname === `/v1/${venuePath}`,
-    );
+    const update = async () => {
+      const updated = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PUT" &&
+          new URL(response.url()).pathname === `/v1/${venuePath}`,
+      );
 
-    await save.click();
-    expect((await updated).status()).toBe(200);
-    await expect(editor).toBeHidden();
-    await page.reload();
+      await save.click();
+      expect((await updated).status()).toBe(200);
+      await expect(editor).toBeHidden();
+      await page.reload();
+      await category("Venues").click();
+    };
+
+    // A draft keeps its edits and leaves the storefront.
+    await field("Guest capacity").fill("140");
+    await field("Venue rate").fill("15000");
+    await editor.getByRole("button", { name: "Draft", exact: true }).click();
+    await update();
+    await expect(card).toContainText("Draft");
+    await expect(card.getByRole("link", { name: /View listing/ })).toHaveCount(
+      0,
+    );
+    expect((await page.goto(listingPath))?.status()).toBe(404);
+
+    await page.goto(catalogUrl);
+    await category("Venues").click();
     await edit.click();
-    await editor.getByRole("button", { name: "Venue details" }).click();
-    await expect(details.getByLabel("Capacity")).toHaveValue("140");
-    await expect(details.getByLabel("Fixed price (PHP)")).toHaveValue("15000");
+    await expect(field("Guest capacity")).toHaveValue("140");
+    await expect(field("Venue rate")).toHaveValue("15000");
+    await editor
+      .getByRole("button", { name: "Published", exact: true })
+      .click();
+    await update();
 
     const readback = await page.request.get(new URL(venuePath, api).href, {
       headers: { "X-Organizer-Slug": organizer!.slug },
     });
     expect(readback.ok()).toBe(true);
-    expect(adminVenueSchema.parse(await readback.json())).toMatchObject({
+    const saved = adminVenueSchema.parse(await readback.json());
+    expect(saved).toMatchObject({
       fixedPricePesos: 15000,
       maxGuests: 140,
       imageUrl: venue.imageUrl,
-      sections: venue.sections,
     });
-    await details.getByRole("button", { name: "Done" }).click();
-    await editor.getByRole("button", { name: "Cancel" }).click();
-    await expect(editor).toBeHidden();
+    expect(saved.gallery).toEqual(venue.gallery);
 
     // The same venue also opens for editing from All, not only from Venues.
-    await categories.getByRole("button", { name: "All" }).click();
+    await category("All").click();
     await edit.click();
-    await editor.getByRole("button", { name: "Venue details" }).click();
-    await expect(details.getByLabel("Capacity")).toHaveValue("140");
-    await expect(details.getByLabel("Fixed price (PHP)")).toHaveValue("15000");
-    await details.getByRole("button", { name: "Done" }).click();
-    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(field("Guest capacity")).toHaveValue("140");
+    await expect(field("Venue rate")).toHaveValue("15000");
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toBeHidden();
+
+    await expectPublicVenue("₱15,000", "140", "₱15,500");
   } finally {
     await page.request.post(new URL("auth/logout", api).href);
   }

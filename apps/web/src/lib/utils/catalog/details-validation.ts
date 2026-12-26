@@ -1,7 +1,5 @@
-import type {
-  PackageContent,
-  ServiceContent,
-} from "@event-management/contracts/catalog";
+import type { PackageContent } from "@event-management/contracts/catalog";
+import type { ServiceContent } from "@event-management/contracts/catalog";
 
 export function validatePackageDetails(
   content: PackageContent,
@@ -22,6 +20,33 @@ export function validatePackageDetails(
     content.price.amountMinor % 100 !== 0
   )
     return "Enter a positive whole peso package price.";
+
+  if (content.durationMinutes != null && content.durationMinutes < 1)
+    return "Duration must be a positive whole number of minutes.";
+
+  if (
+    content.defaultDownPaymentMinor != null &&
+    (!Number.isInteger(content.defaultDownPaymentMinor) ||
+      content.defaultDownPaymentMinor < 0)
+  )
+    return "Down payment must be a non-negative whole number of centavos.";
+
+  for (const inclusion of content.contents?.inclusions ?? []) {
+    if (inclusion.type === "item" && !inclusion.name.trim())
+      return "Every included item needs a name.";
+
+    if (inclusion.type === "note" && !inclusion.text.trim())
+      return "Every note needs text.";
+
+    if (inclusion.type === "service" && !inclusion.service_id)
+      return "Choose a service for every service inclusion.";
+  }
+
+  if (content.contents?.exclusions.some((exclusion) => !exclusion.trim()))
+    return "Fill in or remove every empty exclusion.";
+
+  if (content.addons?.some((addon) => !addon.label.trim()))
+    return "Every add-on needs a name.";
 }
 
 export function validateServiceDetails(
@@ -30,21 +55,4 @@ export function validateServiceDetails(
   if (!content.name.trim()) return "Enter a service name.";
 
   if (!content.description.trim()) return "Enter a catalog description.";
-
-  if ((content.fixedPricePesos == null) !== (content.includedHours == null))
-    return "Enter both the fixed price and included hours, or leave both blank for hourly-only pricing.";
-
-  for (const [label, value] of [
-    ["Fixed price", content.fixedPricePesos],
-    ["Included hours", content.includedHours],
-    ["Hourly rate", content.hourlyRatePesos],
-  ] as const) {
-    if (
-      value != null &&
-      (!Number.isInteger(value) || value <= 0 || value > 2147483647)
-    )
-      return `${label} must be a whole number greater than zero.`;
-  }
-
-  if (content.hourlyRatePesos == null) return "Enter an hourly rate.";
 }

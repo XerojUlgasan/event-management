@@ -238,7 +238,7 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   assert.equal(document.querySelector("dialog")?.open, true);
   assert.match(document.querySelector("dialog").textContent, /Loading…/);
   await click("Close panel");
-  assert.equal(document.activeElement, opener);
+  assert.ok(document.activeElement === opener);
   await click("View version 2");
   await act(async () => resolveDelayed());
   const drawer = document.querySelector("dialog");
@@ -257,7 +257,7 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
   await act(async () =>
     drawer.dispatchEvent(new Event("cancel", { cancelable: true })),
   );
-  assert.equal(document.querySelector("dialog"), null);
+  assert.ok(!document.querySelector("dialog"));
   await click("Next");
   assert.match(document.body.textContent, /Version 1.*Jul 8, 2099/);
   await click("View version 1");
@@ -655,7 +655,7 @@ test("confirmed day shows its pinned quote and handoff", async () => {
     document.querySelector("a").getAttribute("href"),
     preparationHref,
   );
-  assert.equal(confirmButton(), undefined);
+  assert.ok(!confirmButton());
 });
 
 test("selected-day blockers route to planning and quotations", async () => {
@@ -762,7 +762,7 @@ test("confirming one day pins its quote and keeps the other day independently co
 
   await renderBooking("review");
   assert.match(document.body.textContent, /Day confirmed.*Quote version 3/);
-  assert.equal(confirmButton(), undefined);
+  assert.ok(!confirmButton());
   assert.equal(requests.length, 1);
 });
 
@@ -824,7 +824,7 @@ test("failed loading and confirmation recover from refreshed server state", asyn
   assert.match(document.body.textContent, /Current quote: version 4/);
   assert.equal(requests.length, 1);
   await click("Retry");
-  assert.equal(document.querySelector('[role="alert"]'), null);
+  assert.ok(!document.querySelector('[role="alert"]'));
   assert.match(document.body.textContent, /Current quote: version 4/);
   await click("Confirm day");
   assert.match(document.body.textContent, /Day confirmed.*Quote version 4/);

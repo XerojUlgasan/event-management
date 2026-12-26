@@ -181,14 +181,14 @@ test("catalog browse and suggested replies coexist in both customer chats", asyn
 
     const filters = dialog.querySelector('[aria-label="Show filters"]');
     const close = dialog.querySelector('[aria-label="Close catalog"]');
-    assert.equal(window.document.activeElement, close);
+    assert.ok(window.document.activeElement === close);
     await act(async () => filters.click());
     assert.equal(filters.getAttribute("aria-expanded"), "true");
 
     thread.scrollTop = 8;
     await act(async () => close.click());
-    assert.equal(window.document.querySelector("dialog[open]"), null);
-    assert.equal(window.document.activeElement, opener);
+    assert.ok(!window.document.querySelector("dialog[open]"));
+    assert.ok(window.document.activeElement === opener);
     assert.equal(thread.scrollTop, 23);
     assert.equal(textarea.value, draft);
     assert.ok(container.querySelector('[aria-label="Remove draft.png"]'));
@@ -306,9 +306,9 @@ test("catalog browse and suggested replies coexist in both customer chats", asyn
           buttons.map((button) => button.textContent),
           labels,
         );
-        assert.equal(
-          buttons[0].parentElement.previousElementSibling,
-          browseButtons()[0].parentElement,
+        assert.ok(
+          buttons[0].parentElement.previousElementSibling ===
+            browseButtons()[0].parentElement,
         );
         await checkBrowseDialog("packages", textarea);
         assert.equal(sent.length, 0);

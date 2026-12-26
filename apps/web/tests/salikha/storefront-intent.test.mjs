@@ -246,19 +246,11 @@ async function enter(selector, value) {
   });
 }
 
-test("continuation URLs carry only a validated storefront and listing path", () => {
+test("copied storefront sign-in links use the clean login URL", () => {
   const href = service.storefrontIntentHref(context);
+  assert.equal(href, "/login");
   assert.equal(
-    href,
-    "/login?storefront=first-organizer&collection=packages&listing=garden",
-  );
-  const intent = service.parseStorefrontIntent(href.slice(href.indexOf("?")));
-  assert.deepEqual(intent, {
-    organizerSlug: organizer.slug,
-    listing: context.listing,
-  });
-  assert.equal(
-    service.storefrontResumeHref(intent),
+    service.storefrontResumeHref(context),
     "/o/first-organizer/packages/garden?inquiry=resume",
   );
 
@@ -302,7 +294,7 @@ async function field(label, value) {
 }
 
 async function startWizard(days = 1) {
-  await click("Book a package");
+  await click("Inquire about this package");
   await selectLabel("Wedding");
   await enter('[name="contactName"]', "Ana Reyes");
   await enter('[name="phoneNumber"]', "09171234567");
@@ -335,7 +327,7 @@ async function reviewOneDay() {
   await click("Continue");
   assert.match(
     document.body.textContent,
-    /Choose your package, venue and services/,
+    /Choose your package, venue, or services/,
   );
   await chooseRequired();
   await click("Review request");
@@ -419,14 +411,13 @@ test("two days restore with shared selections and independent overrides", async 
   assert.equal(service.readStorefrontInquiryDraft(context), null);
 });
 
-test("canceling an incomplete review edit restores the saved selections", async () => {
+test("canceling a review edit restores the saved selections", async () => {
   profile = customer;
   await mount();
   await reviewOneDay();
   await click("Edit selections for day 1");
   await selectLabel("Styling");
-  await click("Review request");
-  assert.match(document.body.textContent, /Choose at least one service/);
+  // The venue stays selected, so the day still satisfies the one-of-three rule.
   await click("Cancel edit");
   assert.match(
     document.querySelector(".wizard-review")?.textContent ?? "",
@@ -439,26 +430,26 @@ test("canceling an incomplete review edit restores the saved selections", async 
   );
 });
 
-test("schedule and required selections block progress and recover", async () => {
+test("selections allow any one catalog group and validate service details", async () => {
   await mount();
   await startWizard();
   await click("Done");
   assert.match(document.body.textContent, /Choose a valid date/);
   await scheduleDay();
   await click("Continue");
+  // The listing preselects a package, so the day is already valid.
   await click("Review request");
-  assert.match(document.body.textContent, /Choose a venue/);
-  await selectLabel("Hilltop Pavilion");
-  await click("Review request");
-  assert.match(document.body.textContent, /Choose at least one service/);
+  assert.match(document.body.textContent, /Review your booking request/);
+  await click("Edit selections for day 1");
   await selectLabel("Styling");
-  await field("Total hours for Styling", "0");
+  await field("Hours for Styling", "0");
   await click("Review request");
-  assert.match(
-    document.body.textContent,
-    /Enter valid whole hours for Styling/,
-  );
-  await field("Total hours for Styling", "6");
+  assert.match(document.body.textContent, /Enter valid hours for Styling/);
+  await field("Hours for Styling", "1.5");
+  await field("Guests for Styling", "0");
+  await click("Review request");
+  assert.match(document.body.textContent, /Enter valid pax for Styling/);
+  await field("Guests for Styling", "");
   await click("Review request");
   assert.match(document.body.textContent, /Review your booking request/);
   assert.equal(posts.length, 0);
@@ -482,7 +473,7 @@ test("duplicate start dates are rejected in the calendar", async () => {
   await click("Continue");
   assert.match(
     document.body.textContent,
-    /Choose your package, venue and services/,
+    /Choose your package, venue, or services/,
   );
 });
 

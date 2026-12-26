@@ -16,7 +16,7 @@ const meta = {
     children: (
       <div className="content-stack">
         <div className="page-title">Overview</div>
-        <p style={{ color: "var(--muted)" }}>Page content renders here.</p>
+        <p style={{ color: "var(--text-muted)" }}>Page content renders here.</p>
       </div>
     ),
   },

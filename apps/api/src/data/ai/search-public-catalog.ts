@@ -1,3 +1,4 @@
+import { pesosToCentavos } from "@event-management/contracts/money";
 import type { Transaction } from "kysely";
 import {
   publicCatalogPackages,
@@ -10,8 +11,11 @@ type Filters = {
   minPricePesos?: number;
   maxPricePesos?: number;
   pax?: number;
-  pricingType?: "fixed" | "hourly";
+  pricingType?: "fixed" | "base_excess" | "rate";
 };
+
+const pesos = (value: string | null) =>
+  value === null ? null : Number(value) / 100;
 
 export async function searchPublicCatalogData(
   db: Transaction<DB>,
@@ -57,25 +61,42 @@ export async function searchPublicCatalogData(
     "name",
     "slug",
     "description",
-    "fixed_price_pesos",
-    "hourly_rate_pesos",
-    "included_hours",
+    "pricing_mode",
+    "base_price_minor",
+    "included_pax",
+    "included_minutes",
+    "extra_pax_rate_minor",
+    "extra_hour_rate_minor",
+    "maximum_pax",
+    "maximum_minutes",
+    "minimum_pax",
+    "rate_unit",
   ]);
 
-  if (input.pricingType === "fixed")
-    q = q.where("fixed_price_pesos", "is not", null);
-
-  if (input.pricingType === "hourly")
-    q = q.where("fixed_price_pesos", "is", null);
-
-  const priceColumn =
-    input.pricingType === "fixed" ? "fixed_price_pesos" : "hourly_rate_pesos";
+  if (input.pricingType !== undefined)
+    q = q.where("pricing_mode", "=", input.pricingType);
 
   if (input.minPricePesos !== undefined)
-    q = q.where(priceColumn, ">=", input.minPricePesos);
+    q = q.where(
+      "base_price_minor",
+      ">=",
+      String(pesosToCentavos(input.minPricePesos)),
+    );
 
   if (input.maxPricePesos !== undefined)
-    q = q.where(priceColumn, "<=", input.maxPricePesos);
+    q = q.where(
+      "base_price_minor",
+      "<=",
+      String(pesosToCentavos(input.maxPricePesos)),
+    );
+
+  if (input.pax !== undefined)
+    q = q.where((eb) =>
+      eb.or([
+        eb("maximum_pax", "is", null),
+        eb("maximum_pax", ">=", input.pax!),
+      ]),
+    );
 
   return (await q.execute()).map((row) => ({
     id: row.id,
@@ -83,22 +104,32 @@ export async function searchPublicCatalogData(
     name: row.name,
     slug: row.slug,
     description: row.description,
-    price:
-      row.fixed_price_pesos !== null
+    price: {
+      type: row.pricing_mode,
+      basePricePesos: pesos(row.base_price_minor),
+      currency: "PHP" as const,
+      ...(row.pricing_mode === "rate"
         ? {
-            type: "fixed" as const,
-            amountPesos: row.fixed_price_pesos,
-            includedHours: row.included_hours,
-            additionalHourlyRatePesos: row.hourly_rate_pesos,
-            unit: "fixed" as const,
-            currency: "PHP" as const,
+            unit:
+              row.rate_unit === "hour"
+                ? ("per hour" as const)
+                : ("per pax" as const),
+            minimumPax: row.minimum_pax,
+            maximumPax: row.maximum_pax,
+            maximumMinutes: row.maximum_minutes,
           }
-        : {
-            type: "hourly" as const,
-            amountPesos: row.hourly_rate_pesos,
-            unit: "per hour" as const,
-            currency: "PHP" as const,
-          },
-    capacity: null,
+        : {}),
+      ...(row.pricing_mode === "base_excess"
+        ? {
+            includedPax: row.included_pax,
+            includedMinutes: row.included_minutes,
+            extraPaxRatePesos: pesos(row.extra_pax_rate_minor),
+            extraHourRatePesos: pesos(row.extra_hour_rate_minor),
+            maximumPax: row.maximum_pax,
+            maximumMinutes: row.maximum_minutes,
+          }
+        : {}),
+    },
+    capacity: row.maximum_pax,
   }));
 }

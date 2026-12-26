@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { BookingDraftFields } from "@event-management/contracts/booking-draft";
+import { hasAtLeastOneSelection } from "@event-management/contracts/booking-draft";
+import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
 import type { Transaction } from "kysely";
@@ -40,6 +42,23 @@ export async function resolveBookingDraft(
     for (const service of day.services ?? [])
       if (!catalog.services.has(service.serviceId))
         unavailableListingIds.add(service.serviceId);
+
+    if (!hasAtLeastOneSelection(day)) {
+      missingFields.add("selections");
+      warnings.push(
+        "Each event day needs a package, venue, or service.",
+      );
+    }
+
+    for (const service of day.services ?? []) {
+      const terms = catalog.services.get(service.serviceId)?.serviceTerms;
+      const limit = requestedServiceLimitError(terms ?? null, service);
+
+      if (limit) {
+        missingFields.add("selections");
+        warnings.push(limit);
+      }
+    }
 
     days.push({
       ...day,

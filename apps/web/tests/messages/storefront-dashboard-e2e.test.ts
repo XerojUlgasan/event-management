@@ -90,11 +90,15 @@ async function signIn(page: Page, email: string) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const login = await signedIn;
   expect(login.ok()).toBe(true);
+
   return new URL("/v1/", login.url());
 }
 
 async function registerCustomer(page: Page) {
-  await page.goto("/login?mode=register");
+  await page.goto("/login");
+  await page
+    .getByRole("button", { name: "Create an account", exact: true })
+    .click();
   await expect(page).toHaveTitle("SALIKHA");
   await page.getByLabel("Full name").fill("Chat Test Customer");
   await page
@@ -171,17 +175,13 @@ test("dashboard New chat keeps the storefront after switching catalog categories
 }) => {
   await page.goto(`/o/${organizerSlug}`);
   const signInLink = page.getByRole("link", { name: "Sign in", exact: true });
-  await expect(signInLink).toHaveAttribute(
-    "href",
-    `/login?storefront=${organizerSlug}`,
-  );
-  await page.goto((await signInLink.getAttribute("href"))!);
-  await expect(page).toHaveTitle("SALIKHA");
+  await expect(signInLink).toHaveAttribute("href", "/login");
+  // Before hydration the link is a plain navigation to the sign-in page.
   await expect(
-    page
-      .locator(".login-visual-content")
-      .getByText(organizerName, { exact: true }),
-  ).toBeVisible();
+    signInLink.locator("xpath=ancestor::astro-island"),
+  ).not.toHaveAttribute("ssr", "");
+  await signInLink.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await signIn(page, fixtures.customerEmails.at(-1)!);
 
   try {
@@ -748,10 +748,7 @@ test("signing in from a guest chat keeps its storefront for New chat", async ({
   const signInLink = page.getByRole("link", {
     name: "Sign in to continue your chat",
   });
-  await expect(signInLink).toHaveAttribute(
-    "href",
-    `/login?guest=${conversation.id}&storefront=${organizerSlug}`,
-  );
+  await expect(signInLink).toHaveAttribute("href", "/login");
   await signInLink.click();
   await signIn(page, fixtures.customerEmails.at(-2)!);
 
@@ -904,6 +901,7 @@ test("sign-in tabs use SALIKHA with or without a storefront", async ({
     `/login?next=${next}`,
   ]) {
     await page.goto(path);
+    await expect(page).toHaveURL(/\/login$/);
     await expect(page).toHaveTitle("SALIKHA");
   }
 });

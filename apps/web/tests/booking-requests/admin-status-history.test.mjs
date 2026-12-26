@@ -164,9 +164,8 @@ test("admin status history appends, retries, and resets on a new revision", asyn
   assert.equal(requests[2].url.href, requests[1].url.href);
   await respond(2, { history: [entry("under_review")], nextCursor: "last" });
   assert.deepEqual(statuses(), ["Needs details", "Under review"]);
-  assert.equal(
-    window.document.activeElement,
-    container.querySelector("li:last-child"),
+  assert.ok(
+    window.document.activeElement === container.querySelector("li:last-child"),
   );
   await click("Load older changes");
   assert.equal(requests[3].url.searchParams.get("cursor"), "last");
@@ -177,5 +176,5 @@ test("admin status history appends, retries, and resets on a new revision", asyn
   await respond(4, { history: [entry("accepted")], nextCursor: null });
   await respond(3, { history: [entry("declined")], nextCursor: null });
   assert.deepEqual(statuses(), ["Accepted for processing"]);
-  assert.equal(container.querySelector("button"), null);
+  assert.ok(!container.querySelector("button"));
 });

@@ -195,7 +195,10 @@ export function requestHumanHandoffData({
         trigger.id,
         {
           type: "human_review_requested",
-          payload: { conversationId: conversation.id },
+          payload: {
+            conversationId: conversation.id,
+            organizerId: conversation.organizer_id,
+          },
         },
       );
     }

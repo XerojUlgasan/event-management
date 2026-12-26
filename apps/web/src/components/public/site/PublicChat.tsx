@@ -16,6 +16,9 @@ import {
 } from "react";
 import { AuthDialog } from "../../auth/AuthDialog";
 import { canUseCustomerWorkspace } from "../../app/routes";
+import { claimGuestChat } from "../../../lib/data/messages/guest";
+import type { Profile } from "../../../lib/data/auth/session";
+import { LOGIN_PATH } from "../../../lib/navigation/login-continuation";
 import { getMe } from "../../../lib/data/auth/session";
 import {
   getMyStorefrontConversation,
@@ -592,12 +595,39 @@ export default function PublicChat({
     setSignInHref(event.currentTarget.getAttribute("href"));
   };
 
-  const guestSignInHref = thread
-    ? storefrontCustomerPath(
-        `/login?guest=${encodeURIComponent(thread.conversation.id)}`,
-        thread.conversation.organizerSlug ?? undefined,
-      )
-    : undefined;
+  const guestSignInHref = thread ? LOGIN_PATH : undefined;
+
+  const continueGuestConversation = (profile: Profile) => {
+    const conversation = threadRef.current?.conversation;
+
+    setSignInHref(null);
+
+    if (!conversation) return;
+
+    if (!canUseCustomerWorkspace(profile)) {
+      setError(
+        "This conversation can only be continued with a customer account.",
+      );
+
+      return;
+    }
+
+    setError("");
+    void claimGuestChat(conversation.id)
+      .then(({ conversationId, organizerSlug }) => {
+        window.location.assign(
+          storefrontCustomerPath(
+            customerConversationPath(conversationId),
+            organizerSlug,
+          ),
+        );
+      })
+      .catch(() => {
+        setError(
+          "You are signed in, but we could not attach this conversation. Retry, or continue to your workspace.",
+        );
+      });
+  };
 
   return (
     <>
@@ -977,7 +1007,7 @@ export default function PublicChat({
           title="Continue your conversation"
           intro="Sign in with a customer account to keep chatting."
           onClose={() => setSignInHref(null)}
-          onAuthenticated={() => window.location.assign(signInHref)}
+          onAuthenticated={continueGuestConversation}
         />
       )}
     </>

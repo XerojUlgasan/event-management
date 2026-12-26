@@ -1,4 +1,10 @@
-import { useState, type ReactNode, type SubmitEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SubmitEvent,
+} from "react";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import {
   INQUIRY_WORKFLOW_LIMITS as limits,
@@ -69,8 +75,10 @@ export function InquiryOverviewWorkflow({
   feedback,
   save,
   moreHistory,
+  record,
 }: {
-  state: InquiryWorkflow;
+  /** Missing while the workflow loads or after it fails to load. */
+  state?: InquiryWorkflow;
   eventType: string;
   pending: boolean;
   feedback: (section: WorkflowSection) => ReactNode;
@@ -79,14 +87,35 @@ export function InquiryOverviewWorkflow({
     action: InquiryWorkflowAction,
   ) => Promise<boolean | undefined>;
   moreHistory: () => Promise<void>;
+  record?: ReactNode;
 }) {
   const [editor, setEditor] = useState<Editor>();
-  const readOnly = Boolean(state.terminalState);
-  const { followUp } = state;
+  const editable = Boolean(state && !state.terminalState);
+  const followUp = state?.followUp ?? null;
   const editingTitle = {
     "follow-up": followUp ? "Edit follow-up" : "Set follow-up",
     close: "Close inquiry",
   };
+
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  const editing = useRef(false);
+
+  // The dialog returns focus to its trigger. Closing the inquiry, here or
+  // elsewhere, removes that trigger, so focus moves to the heading.
+  useEffect(() => {
+    if (editor && editable) {
+      editing.current = true;
+
+      return;
+    }
+
+    if (editor) setEditor(undefined);
+
+    if (editing.current && !editable) heading.current?.focus();
+
+    editing.current = false;
+  }, [editor, editable]);
 
   async function saveEditor(section: Editor, action: InquiryWorkflowAction) {
     if (await save(section, action)) setEditor(undefined);
@@ -118,54 +147,76 @@ export function InquiryOverviewWorkflow({
     }
   }
 
+  // Keep the record in the same position so it stays mounted after loading.
+  if (!state)
+    return (
+      <>
+        {null}
+        {record}
+      </>
+    );
+
   return (
     <>
-      <section className="event-overview-section">
-        <h2>Follow-up</h2>
-        {followUp ? (
-          <>
-            {followUp.dueOn && (
-              <p className="event-overview-date">
-                <Icon name="calendar" size={16} />
-                <time dateTime={followUp.dueOn}>
-                  {bookingDate(followUp.dueOn)}
-                </time>
-              </p>
-            )}
-            <p className="inquiry-notes">{followUp.action}</p>
-          </>
-        ) : (
-          <p className="inquiry-secondary">No follow-up scheduled.</p>
-        )}
-        {!readOnly && (
-          <Button
-            variant="secondary"
-            icon={followUp ? "edit" : "calendar"}
-            className="event-overview-action"
-            aria-haspopup="dialog"
-            disabled={pending}
-            onClick={() => setEditor("follow-up")}
-          >
-            {editingTitle["follow-up"]}
-          </Button>
-        )}
-      </section>
+      <aside className="event-overview-actions" aria-label="Next steps">
+        <section className="event-overview-section">
+          <h2 ref={heading} tabIndex={-1}>
+            Follow-up
+          </h2>
+          {!followUp && (
+            <p className="inquiry-secondary">No follow-up scheduled.</p>
+          )}
+          {/* One element for both states, so the dialog can return focus. */}
+          {editable && (
+            <Button
+              variant={followUp ? "plain" : "secondary"}
+              size={followUp ? "icon" : "default"}
+              icon={followUp ? "edit" : "calendar"}
+              className={followUp ? undefined : "event-overview-action"}
+              aria-label={followUp ? editingTitle["follow-up"] : undefined}
+              aria-haspopup="dialog"
+              disabled={pending}
+              onClick={() => setEditor("follow-up")}
+            >
+              {followUp ? null : editingTitle["follow-up"]}
+            </Button>
+          )}
+          {followUp && (
+            <div className="event-overview-follow-up">
+              {followUp.dueOn && (
+                <p className="event-overview-date">
+                  <Icon name="calendar" size={16} />
+                  <time dateTime={followUp.dueOn}>
+                    {bookingDate(followUp.dueOn)}
+                  </time>
+                </p>
+              )}
+              <p className="inquiry-notes">{followUp.action}</p>
+            </div>
+          )}
+        </section>
 
-      <InquiryConsultations
-        state={state}
-        pending={pending}
-        save={(action) =>
-          save(
-            `consultation:${"consultationId" in action ? action.consultationId : "new"}`,
-            action,
-          )
-        }
-        feedback={(id) => feedback(`consultation:${id ?? "new"}`)}
-      />
+        <InquiryConsultations
+          state={state}
+          pending={pending}
+          save={(action) =>
+            save(
+              `consultation:${"consultationId" in action ? action.consultationId : "new"}`,
+              action,
+            )
+          }
+          feedback={(id) => feedback(`consultation:${id ?? "new"}`)}
+        />
+      </aside>
+
+      {record}
 
       <div className="event-overview-footer">
         <details>
-          <summary>Private history</summary>
+          <summary>
+            <Icon name="chevron" size={16} />
+            Private history
+          </summary>
           {state.history.length === 0 ? (
             <p className="inquiry-secondary">No history yet.</p>
           ) : (
@@ -204,7 +255,7 @@ export function InquiryOverviewWorkflow({
           )}
           {feedback("history")}
         </details>
-        {!readOnly && (
+        {editable && (
           <Button
             variant="link"
             className="event-overview-action event-overview-close"
@@ -217,7 +268,7 @@ export function InquiryOverviewWorkflow({
         )}
       </div>
 
-      {editor && !readOnly && (
+      {editor && editable && (
         <Dialog
           title={editingTitle[editor]}
           className="event-overview-editor"

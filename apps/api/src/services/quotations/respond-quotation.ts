@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import type { QuotationResponseInput } from "@event-management/contracts/quotations";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
+import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { serviceError } from "../../utils/service-result.js";
 import { bookingQuotationDto } from "./booking-quotation.js";
 
@@ -14,7 +16,7 @@ export async function respondQuotationService(
     const existing = await trx
       .selectFrom("booking_quotations as q")
       .innerJoin("booking_requests as b", "b.id", "q.booking_request_id")
-      .select(["q.booking_request_id", "b.customer_id"])
+      .select(["q.booking_request_id", "b.customer_id", "b.organizer_id"])
       .where("q.id", "=", id)
       .where("b.submitted_at", "is not", null)
       .where("q.status", "!=", "draft")
@@ -72,6 +74,22 @@ export async function respondQuotationService(
         .where("id", "=", id)
         .execute();
     }
+
+    // One quotation can be accepted and later withdrawn, so each answer is new.
+    await createNotificationData(
+      trx,
+      { role: "admin", organizerId: existing.organizer_id },
+      randomUUID(),
+      {
+        type: "quotation_responded",
+        payload: {
+          bookingRequestId: existing.booking_request_id,
+          organizerId: existing.organizer_id,
+          quotationId: id,
+          response: input.action === "withdraw" ? "withdrawn" : input.action,
+        },
+      },
+    );
 
     const result = await bookingQuotationDto(trx, id);
 

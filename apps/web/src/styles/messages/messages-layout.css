@@ -47,7 +47,7 @@
 .messages-workspace-modern.customer-messages
   > aside
   .conversation-row.active:focus-visible {
-  outline-color: var(--brand-charcoal);
+  outline-color: var(--focus-ring);
 }
 
 .messages-workspace-modern .message-thread-head {
@@ -82,7 +82,7 @@
 .messages-workspace-modern
   .organizer-message-log
   > article[data-organizer-reply="true"] {
-  background: var(--green-soft);
+  background: var(--accent-soft);
 }
 
 .messages-workspace-modern .customer-message .message-meta {

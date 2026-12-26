@@ -127,7 +127,7 @@
 }
 
 .inquiry-inline-options button[aria-pressed="true"] {
-  border-color: var(--border-emphasis);
+  border-color: var(--border-strong);
   background: var(--surface-muted);
 }
 
@@ -295,7 +295,7 @@
 
 .inquiry-planning-picker-results
   .inquiry-planning-picker-result:hover:not(:disabled) {
-  border-color: var(--border-emphasis);
+  border-color: var(--border-strong);
   background: var(--surface-subtle);
 }
 

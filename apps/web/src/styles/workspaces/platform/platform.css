@@ -75,7 +75,7 @@
 
 .platform-queues [data-attention] .ui-listing-card-icon {
   background: var(--status-warning-surface);
-  color: var(--status-warning-dark);
+  color: var(--status-warning-text);
 }
 
 .platform-cell-stack,

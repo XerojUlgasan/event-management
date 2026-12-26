@@ -29,7 +29,7 @@
   background: var(--status-success-surface);
 }
 .booking-note-trigger:hover:not(:disabled) {
-  color: var(--brand-charcoal);
+  color: var(--accent);
   background: var(--surface-subtle);
 }
 .booking-note-panel {

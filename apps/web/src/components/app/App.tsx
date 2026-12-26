@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { Brand, Button, NotificationProvider } from "@event-management/ui";
+import { Brand, NotificationProvider } from "@event-management/ui";
 
 import { getPublicOrganizerCatalog } from "../../lib/data/catalog/public-discovery";
-import { claimGuestChat } from "../../lib/data/messages/guest";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
 import {
-  customerConversationPath,
   interceptWorkspaceLink,
   navigateWorkspace,
-  storefrontCustomerPath,
   useWorkspaceLocation,
 } from "../../lib/navigation/workspace-navigation";
 import {
-  hasStorefrontInquiryDraft,
-  parseStorefrontIntent,
-  storefrontResumeHref,
-} from "../../lib/services/salikha/storefront-intent";
+  LOGIN_PATH,
+  forgetLoginContinuation,
+  initializeLoginContinuation,
+  rememberLoginContinuation,
+} from "../../lib/navigation/login-continuation";
+import type { WorkspaceMode } from "../../lib/navigation/workspace-mode";
 import { AdminShell } from "../workspaces/admin/AdminShell";
 import { AuthPage } from "../auth/AuthPage";
 import { CustomerDashboard } from "../workspaces/customer/CustomerDashboard";
@@ -27,17 +26,11 @@ import {
   allowedWorkspacePath,
   appHome,
   canUseCustomerWorkspace,
-  customerPaths,
   customerTab,
   isCustomerWorkspacePath,
-  isStorefrontInquiryLogin,
   isSystemAdmin,
-  loginDestinationLabel,
   loginReturnPath,
   normalizePath,
-  parseOrganizerLoginIntent,
-  showsWorkspaceLoginToggle,
-  workspaceLoginMode,
 } from "./routes";
 import {
   defaultWorkspaceTitle,
@@ -48,10 +41,12 @@ export default function App({
   initialPath,
   initialSearch,
   initialBrandName,
+  initialLoginContinuation,
 }: {
   initialPath: string;
   initialSearch: string;
   initialBrandName: string;
+  initialLoginContinuation?: string | null;
 }) {
   const location = useWorkspaceLocation(`${initialPath}${initialSearch}`);
   const previousPath = useRef(location.path);
@@ -132,6 +127,10 @@ export default function App({
     }
   }, [location.path, location.hash]);
 
+  const [loginContinuation] = useState(() =>
+    initializeLoginContinuation(initialLoginContinuation),
+  );
+
   return (
     <NotificationProvider>
       <AuthProvider>
@@ -140,6 +139,7 @@ export default function App({
           search={location.search}
           hash={location.hash}
           brandName={brandName}
+          loginContinuation={loginContinuation}
         />
       </AuthProvider>
     </NotificationProvider>
@@ -151,89 +151,36 @@ function Workspace({
   search,
   hash,
   brandName,
+  loginContinuation,
 }: {
   pathname: string;
   search: string;
   hash: string;
   brandName: string;
+  loginContinuation?: string | null;
 }) {
   const { status, profile, signOut } = useAuth();
   const path = normalizePath(pathname);
-  const guestId =
-    path === "/login" ? new URLSearchParams(search).get("guest") : null;
-  const storefrontLogin = path === "/login" && isStorefrontInquiryLogin(search);
-  const storefrontIntent = storefrontLogin
-    ? parseStorefrontIntent(search)
-    : null;
-  const storefrontDashboardHref = storefrontIntent
-    ? storefrontCustomerPath(customerPaths.Home, storefrontIntent.organizerSlug)
-    : null;
-  const storefrontInquiryHref = storefrontIntent
-    ? storefrontResumeHref(storefrontIntent)
-    : null;
-  const organizerIntent =
-    path === "/login" ? parseOrganizerLoginIntent(search) : null;
-  let publicReturnHref = "/";
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("customer");
 
-  if (storefrontLogin)
-    publicReturnHref = storefrontInquiryHref ?? "/organizers";
-
-  if (organizerIntent) publicReturnHref = "/for-organizers";
-
-  const [claimAttempt, setClaimAttempt] = useState(0);
-  const [claimError, setClaimError] = useState("");
-  const mode =
-    new URLSearchParams(search).get("mode") === "register"
-      ? "register"
-      : "signin";
+  useEffect(() => {
+    if (path === LOGIN_PATH && search) navigateWorkspace(LOGIN_PATH, true);
+  }, [path, search]);
 
   useEffect(() => {
     if (status !== "signed-in" || !profile) return;
 
-    if (path === "/login" && guestId) {
-      if (!canUseCustomerWorkspace(profile)) {
-        setClaimError(
-          "This conversation can only be continued with a customer account. You are signed in as an administrator.",
-        );
-
-        return;
-      }
-
-      let active = true;
-      setClaimError("");
-      void claimGuestChat(guestId)
-        .then(({ conversationId, organizerSlug }) => {
-          if (active)
-            window.location.replace(
-              storefrontCustomerPath(
-                customerConversationPath(conversationId),
-                organizerSlug,
-              ),
-            );
-        })
-        .catch(() => {
-          if (active)
-            setClaimError(
-              "You are signed in, but we could not attach this conversation. Retry, or continue to your workspace.",
-            );
-        });
-
-      return () => {
-        active = false;
-      };
-    }
-
-    if (path === "/login") {
-      let storefrontReturnHref = canUseCustomerWorkspace(profile)
-        ? storefrontDashboardHref
-        : null;
-
-      if (storefrontIntent && hasStorefrontInquiryDraft(storefrontIntent))
-        storefrontReturnHref = storefrontInquiryHref;
-
-      window.location.replace(
-        loginReturnPath(profile, search, storefrontReturnHref, hash),
+    if (path === LOGIN_PATH) {
+      const returnPath = loginReturnPath(
+        profile,
+        loginContinuation ?? "",
+        null,
+        "",
+        workspaceMode,
       );
+
+      forgetLoginContinuation();
+      window.location.replace(returnPath);
 
       return;
     }
@@ -243,28 +190,18 @@ function Workspace({
     if (path === "/app") navigateWorkspace(`${home}${search}${hash}`, true);
     else if (!allowedWorkspacePath(profile, path))
       navigateWorkspace(home, true);
-  }, [
-    status,
-    profile,
-    path,
-    search,
-    hash,
-    guestId,
-    claimAttempt,
-    storefrontInquiryHref,
-    storefrontDashboardHref,
-  ]);
+  }, [status, profile, path, loginContinuation, workspaceMode, search, hash]);
 
   const handleSignOut = async () => {
     try {
       await signOut();
-      window.location.assign("/login");
+      window.location.assign(LOGIN_PATH);
     } catch {
       // Keep the current account visible until the API confirms logout.
     }
   };
 
-  if (status === "loading" && !storefrontInquiryHref && !organizerIntent) {
+  if (status === "loading") {
     return (
       <div className="auth-splash">
         <Brand />
@@ -274,9 +211,10 @@ function Workspace({
   }
 
   if (status !== "signed-in" || !profile) {
-    if (path !== "/login") {
+    if (path !== LOGIN_PATH) {
       const next = `${pathname}${search}${hash}`;
-      window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+      rememberLoginContinuation(next);
+      window.location.replace(LOGIN_PATH);
 
       return (
         <div className="auth-splash">
@@ -289,63 +227,18 @@ function Workspace({
     return (
       <AuthPage
         brandName={brandName}
-        destinationLabel={loginDestinationLabel(search)}
-        initialMode={mode}
-        workspaceMode={
-          showsWorkspaceLoginToggle(search)
-            ? (workspaceLoginMode(search) ?? "customer")
-            : undefined
-        }
-        onWorkspaceChange={(workspace) => {
-          const params = new URLSearchParams(search);
-          params.set("workspace", workspace);
-          navigateWorkspace(`/login?${params}`, true);
-        }}
-        storefrontInquiry={
-          storefrontLogin ? { href: storefrontInquiryHref } : undefined
-        }
-        organizerIntent={organizerIntent ?? undefined}
+        workspaceMode={loginContinuation ? undefined : workspaceMode}
+        onWorkspaceChange={setWorkspaceMode}
         onBack={() => {
-          window.location.assign(publicReturnHref);
+          forgetLoginContinuation();
+          window.location.assign("/");
         }}
       />
     );
   }
 
-  if (path === "/login" && guestId) {
-    return (
-      <main className="auth-splash">
-        <Brand />
-        <span>{claimError || "Continuing your conversation…"}</span>
-        {claimError && (
-          <>
-            <Button onClick={() => setClaimAttempt((value) => value + 1)}>
-              Retry
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => window.location.assign(appHome(profile))}
-            >
-              Continue to workspace
-            </Button>
-            <Button
-              variant="link"
-              onClick={() => {
-                void signOut()
-                  .then(() => window.location.assign(`/login${search}`))
-                  .catch(() => {});
-              }}
-            >
-              Sign in with another account
-            </Button>
-          </>
-        )}
-      </main>
-    );
-  }
-
   if (
-    path === "/login" ||
+    path === LOGIN_PATH ||
     path === "/app" ||
     !allowedWorkspacePath(profile, path)
   ) {

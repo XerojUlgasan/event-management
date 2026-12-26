@@ -5,6 +5,10 @@ import {
   loadOrganizerCatalog,
   loadOrganizerListing,
 } from "../../../lib/server/catalog/load-organizer-catalog";
+import {
+  loadPackage,
+  loadService,
+} from "../../../lib/server/catalog/load-catalog";
 import { loadPublicOrganizerDetails } from "../../../lib/server/organizers/load-public-organizer-details";
 import SalikhaDocument from "../../../layouts/SalikhaDocument.astro";
 
@@ -26,7 +30,21 @@ const [catalog, listing, details] = await Promise.all([
   slug && validPath ? loadPublicOrganizerDetails(slug) : null,
 ]);
 
-const unavailable = !validPath || (listingSlug !== undefined && !listing);
+// The public detail records carry fields the storefront listing omits.
+const [packageItem, serviceItem] = await Promise.all([
+  listing?.collection === "packages"
+    ? loadPackage(listing.slug, listing.id)
+    : null,
+  listing?.collection === "services"
+    ? loadService(listing.slug, listing.id)
+    : null,
+]);
+
+const unavailable =
+  !validPath ||
+  (listingSlug !== undefined && !listing) ||
+  (listing?.collection === "packages" && !packageItem) ||
+  (listing?.collection === "services" && !serviceItem);
 
 if (!catalog || unavailable) Astro.response.status = 404;
 ---
@@ -45,6 +63,8 @@ if (!catalog || unavailable) Astro.response.status = 404;
     details={unavailable || !catalog ? null : details}
     {collection}
     {listing}
+    {packageItem}
+    {serviceItem}
     {unavailable}
     inquiryIntent={
       validPath && (!listingSlug || collection)

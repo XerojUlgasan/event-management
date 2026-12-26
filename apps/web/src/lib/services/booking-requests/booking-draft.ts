@@ -9,7 +9,12 @@ export type BookingDraftDay = {
   notes: string;
   package: PublicPackage | null;
   venue: { id: string; name: string } | null;
-  services: { service: PublicService; hours: string; notes: string }[];
+  services: {
+    service: PublicService;
+    hours: string;
+    pax?: string;
+    notes: string;
+  }[];
 };
 
 export type BookingDraftFields = {
@@ -96,10 +101,11 @@ function validFields(fields: BookingDraftFields | undefined) {
       return false;
 
     return day.services.every(
-      ({ service, hours, notes }) =>
+      ({ service, hours, pax, notes }) =>
         typeof service?.id === "string" &&
         typeof service.name === "string" &&
         typeof hours === "string" &&
+        (pax === undefined || typeof pax === "string") &&
         typeof notes === "string",
     );
   });

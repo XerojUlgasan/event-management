@@ -34,7 +34,7 @@ import {
   setDemoSessionFallback,
 } from "../../../lib/services/salikha/demo-session-mode";
 import { AuthProvider, useAuth } from "../../../lib/auth/AuthProvider";
-import { organizerLoginHref } from "../../app/routes";
+import { LoginContinuationLink } from "../../auth/LoginContinuationLink";
 import { DemoOrganizerOperations } from "./operations/DemoOrganizerOperations";
 import {
   DemoOrganizerBilling,
@@ -55,8 +55,6 @@ const DemoOrganizerCatalog = lazy(() =>
 );
 
 const workspacesHref = organizerWorkspacesPath;
-
-const workspaceLoginHref = organizerLoginHref({ action: "open" });
 
 const sections = [
   { id: "overview", label: "Overview", icon: "grid" },
@@ -277,7 +275,7 @@ function DemoOrganizerPageContent({
     return (
       <p>
         Sign in to open your account’s demo workspace.{" "}
-        <ActionLink href={workspaceLoginHref}>Sign in</ActionLink>
+        <LoginContinuationLink intent={{ action: "open" }} label="Sign in" />
       </p>
     );
 
@@ -285,9 +283,11 @@ function DemoOrganizerPageContent({
     return (
       <p>
         This demo workspace is unavailable for this account.{" "}
-        <ActionLink href={accountOwner ? "/app/home" : workspaceLoginHref}>
-          {accountOwner ? "Customer home" : "Sign in"}
-        </ActionLink>
+        {accountOwner ? (
+          <ActionLink href="/app/home">Customer home</ActionLink>
+        ) : (
+          <LoginContinuationLink intent={{ action: "open" }} label="Sign in" />
+        )}
       </p>
     );
 

@@ -39,8 +39,8 @@
   background: var(--surface-muted);
 }
 .admin-event-selector > button.active {
-  color: var(--wine);
-  border-bottom-color: var(--wine);
+  color: var(--accent);
+  border-bottom-color: var(--accent);
   background: var(--surface-base);
 }
 .admin-event-selector > button::after {
@@ -64,7 +64,7 @@
 }
 .admin-event-workspace.panel {
   background: var(--surface-base);
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: 0 0 var(--radius-panel) var(--radius-panel);
   padding: 23px 24px 26px;
 }

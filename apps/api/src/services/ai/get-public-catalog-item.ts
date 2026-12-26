@@ -3,19 +3,18 @@ import {
   type OrganizerCatalogScope,
 } from "./organizer-catalog-scope.js";
 import { MAX_CURSOR_LENGTH } from "@event-management/contracts/pagination";
+import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
+import { centavosToPesos } from "@event-management/contracts/money";
 import { z } from "@hono/zod-openapi";
 import type { Kysely } from "kysely";
 import { HTTPException } from "hono/http-exception";
 import type { DB } from "../../db/types.js";
 import {
   getPublicCatalogItemData,
-  listPublicLinkedPackageIdsData,
-  listPublicLinkedServiceIdsData,
+  listPublicServiceNamesData,
 } from "../../data/ai/get-public-catalog-item.js";
 import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
-import { readCatalogSectionsService } from "../catalog-canvas/read-catalog-sections.js";
 import { catalogKnowledgeDigest } from "./catalog-knowledge-hash.js";
-import { includedServiceTermsLines } from "./catalog-service-terms.js";
 
 export const getPublicCatalogItemInputSchema = z.strictObject({
   catalogType: z.enum(["package", "service"]),
@@ -36,6 +35,9 @@ export class PublicCatalogItemNotFound extends Error {
 const PAGE_CODE_POINTS = 4000;
 
 const positionSchema = z.strictObject({ offset: z.number().int().positive() });
+
+const minorPesos = (value: string | null) =>
+  value === null ? null : centavosToPesos(Number(value));
 
 export async function getPublicCatalogItemService({
   db,
@@ -63,45 +65,6 @@ export async function getPublicCatalogItemService({
 
       if (!item) throw new PublicCatalogItemNotFound();
 
-      const sections = await readCatalogSectionsService(
-        trx,
-        {
-          kind: input.catalogType,
-          id: item.id,
-        },
-        organizerCatalog?.id,
-      );
-
-      const packageIds = [
-        ...new Set(
-          sections.flatMap((s) =>
-            s.widgets.flatMap((w) =>
-              w.type === "package" && w.packageId ? [w.packageId] : [],
-            ),
-          ),
-        ),
-      ];
-
-      const publicPackages = await listPublicLinkedPackageIdsData(
-        trx,
-        packageIds,
-        organizerCatalog?.id,
-      );
-
-      const publicServices = organizerCatalog
-        ? await listPublicLinkedServiceIdsData(
-            trx,
-            sections.flatMap(({ widgets }) =>
-              widgets.flatMap((widget) =>
-                widget.type === "service" && widget.serviceId
-                  ? [widget.serviceId]
-                  : [],
-              ),
-            ),
-            organizerCatalog.id,
-          )
-        : null;
-
       const lines = [
         `# ${item.name}`,
         `Type: ${item.type}`,
@@ -109,89 +72,119 @@ export async function getPublicCatalogItemService({
         `URL: ${publicCatalogUrl(item.type, item.slug, organizerCatalog)}`,
         `Updated at: ${new Date(item.updated_at).toISOString()}`,
         `Description: ${item.description}`,
-        ...(item.type === "package"
-          ? [
-              `Price: PHP ${item.price} per package`,
-              `Capacity: ${item.max_guests} guests`,
-            ]
-          : item.fixed_price_pesos !== null
-            ? [
-                `Price: PHP ${item.fixed_price_pesos} fixed`,
-                `Included hours: ${item.included_hours}`,
-                `Additional hourly rate: PHP ${item.hourly_rate_pesos} per hour`,
-              ]
-            : [`Price: PHP ${item.hourly_rate_pesos} per hour`]),
-        "",
-        "## Canvas",
       ];
 
-      for (const section of sections) {
-        lines.push("", `### ${section.title}`);
+      if (item.type === "package") {
+        const contents = packageContentsSchema.safeParse(item.contents);
+        const parsed = contents.success
+          ? contents.data
+          : { inclusions: [], exclusions: [] };
 
-        const widgets = section.widgets
-          .map((widget, index) => ({ widget, index }))
-          .sort(
-            (a, b) =>
-              a.widget.y - b.widget.y ||
-              a.widget.x - b.widget.x ||
-              a.index - b.index,
-          );
+        const serviceIds = parsed.inclusions.flatMap((inclusion) =>
+          inclusion.type === "service" ? [inclusion.service_id] : [],
+        );
 
-        for (const { widget } of widgets) {
-          if (widget.type === "markdown") lines.push("", widget.markdown);
-          else if (widget.type === "photo" || widget.type === "video") {
-            if (widget.media)
-              lines.push(
-                "",
-                `${widget.type === "photo" ? "Photo" : "Video"}: ${widget.media.url}`,
-                `Alt: ${widget.alt}`,
-                `Caption: ${widget.caption}`,
-              );
-          } else {
-            const reference =
-              widget.type === "package" ? widget.package : widget.service;
+        const serviceNames = await listPublicServiceNamesData(
+          trx,
+          serviceIds,
+          organizerCatalog?.id,
+        );
+        const downPayment = minorPesos(item.default_down_payment_minor);
 
-            if (
-              widget.type === "service" &&
-              publicServices &&
-              (!widget.serviceId || !publicServices.has(widget.serviceId))
-            )
-              continue;
+        lines.push(
+          `Price: PHP ${item.price} per package`,
+          `Capacity: ${item.max_guests} guests`,
+          ...(item.event_type ? [`Event type: ${item.event_type}`] : []),
+          ...(item.duration_minutes !== null
+            ? [`Duration: ${item.duration_minutes} minutes`]
+            : []),
+          ...(downPayment !== null && downPayment > 0
+            ? [`Default down payment: PHP ${downPayment}`]
+            : []),
+          ...(item.venue_id
+            ? [
+                `Venue: ${item.venue_name ?? "Linked venue"} (${
+                  item.venue_is_optional ? "optional" : "required"
+                })`,
+              ]
+            : []),
+          "",
+          "## Contents",
+        );
 
-            if (
-              !reference &&
-              !organizerCatalog &&
-              item.type === "package" &&
-              widget.type === "service"
-            ) {
-              lines.push(
-                "",
-                `Included service ID: ${widget.serviceId ?? "not specified"}`,
-                "Linked service details are unavailable.",
-                ...includedServiceTermsLines(widget.serviceTerms),
-                `Caption: ${widget.caption}`,
-              );
-              continue;
-            }
+        const inclusions = parsed.inclusions.map((inclusion) => {
+          if (inclusion.type === "service") {
+            const name = serviceNames.get(inclusion.service_id.toLowerCase());
 
-            if (
-              !reference ||
-              (widget.type === "package" && !publicPackages.has(reference.id))
-            )
-              continue;
-
-            lines.push(
-              "",
-              `Linked ${widget.type}: ${reference.name}`,
-              `ID: ${reference.id}`,
-              `Type: ${widget.type}`,
-              `URL: ${publicCatalogUrl(widget.type, reference.slug, organizerCatalog)}`,
-              `Caption: ${widget.caption}`,
-              ...(item.type === "package" && widget.type === "service"
-                ? includedServiceTermsLines(widget.serviceTerms)
-                : []),
-            );
+            return [
+              name
+                ? `Included service: ${name}`
+                : `Included service ID: ${inclusion.service_id} (details unavailable)`,
+              `pax: ${inclusion.pax ?? "not specified"}`,
+              `minutes: ${inclusion.minutes ?? "not specified"}`,
+            ].join(" — ");
           }
+
+          if (inclusion.type === "item")
+            return `Included item: ${inclusion.name} — ${inclusion.quantity} ${inclusion.unit}`;
+
+          return `Note: ${inclusion.text}`;
+        });
+
+        if (inclusions.length) lines.push("Included:", ...inclusions);
+        else lines.push("Included: none listed");
+
+        if (parsed.exclusions.length)
+          lines.push(
+            "Exclusions:",
+            ...parsed.exclusions.map((item) => `- ${item}`),
+          );
+      } else {
+        const basePrice = minorPesos(item.base_price_minor);
+
+        lines.push(
+          `Pricing mode: ${item.pricing_mode}`,
+          item.pricing_mode === "rate"
+            ? `Rate: PHP ${basePrice ?? "on request"} per ${item.rate_unit ?? "unit"}`
+            : `Base price: PHP ${basePrice ?? "on request"}`,
+          ...(item.minimum_pax !== null
+            ? [`Minimum pax: ${item.minimum_pax}`]
+            : []),
+          ...(item.pricing_mode === "rate"
+            ? [
+                `Maximum pax: ${item.maximum_pax ?? "no maximum"}`,
+                `Maximum minutes: ${item.maximum_minutes ?? "no maximum"}`,
+              ]
+            : []),
+          `Category: ${item.category ?? "not specified"}`,
+          `Provider type: ${item.provider_type}`,
+          ...(item.available_quantity !== null || item.available_unit !== null
+            ? [
+                `Availability: ${item.available_quantity ?? "unspecified"} ${
+                  item.available_unit ?? ""
+                }`.trim(),
+              ]
+            : []),
+          `Minimum lead days: ${item.minimum_lead_days}`,
+        );
+
+        if (item.pricing_mode === "base_excess") {
+          lines.push(
+            `Included pax: ${item.included_pax ?? "not specified"}`,
+            `Included minutes: ${item.included_minutes ?? "not specified"}`,
+            `Extra pax rate: ${
+              minorPesos(item.extra_pax_rate_minor) !== null
+                ? `PHP ${minorPesos(item.extra_pax_rate_minor)} per pax`
+                : "not specified"
+            }`,
+            `Extra hour rate: ${
+              minorPesos(item.extra_hour_rate_minor) !== null
+                ? `PHP ${minorPesos(item.extra_hour_rate_minor)} per hour`
+                : "not specified"
+            }`,
+            `Maximum pax: ${item.maximum_pax ?? "no maximum"}`,
+            `Maximum minutes: ${item.maximum_minutes ?? "no maximum"}`,
+          );
         }
       }
 

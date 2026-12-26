@@ -1,7 +1,8 @@
 import { centavosToPesos } from "@event-management/contracts/money";
-import type { Transaction } from "kysely";
-import type { DB } from "../../db/types.js";
+import { sql, type Transaction } from "kysely";
+import type { DB, JsonValue } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
+import { galleryIds } from "../../utils/catalog-gallery.js";
 
 export const packageColumns = (content: Content, slug: string) => ({
   name: content.name.trim(),
@@ -14,8 +15,29 @@ export const packageColumns = (content: Content, slug: string) => ({
   ...(content.thumbnailMediaId !== undefined
     ? { thumbnail_media_id: content.thumbnailMediaId ?? null }
     : {}),
+  ...(content.galleryMediaIds !== undefined
+    ? { gallery_media_ids: galleryIds(content.galleryMediaIds) }
+    : {}),
+  ...(content.addons !== undefined
+    ? { addons: sql<JsonValue>`${JSON.stringify(content.addons)}::jsonb` }
+    : {}),
   ...(content.eventType !== undefined
     ? { event_type: content.eventType ?? null }
+    : {}),
+  ...(content.durationMinutes !== undefined
+    ? { duration_minutes: content.durationMinutes }
+    : {}),
+  ...(content.defaultDownPaymentMinor !== undefined
+    ? { default_down_payment_minor: content.defaultDownPaymentMinor }
+    : {}),
+  ...(content.venueId !== undefined ? { venue_id: content.venueId } : {}),
+  ...(content.venueIsOptional !== undefined
+    ? { venue_is_optional: content.venueIsOptional }
+    : {}),
+  ...(content.contents !== undefined
+    ? {
+        contents: sql<JsonValue>`${JSON.stringify(content.contents)}::jsonb`,
+      }
     : {}),
 });
 

@@ -21,7 +21,6 @@ export function listNotificationsData(
     .$if(Boolean(organizerId), (query) =>
       query
         .where("organizer_id", "=", organizerId!)
-        .where("type", "=", "booking_request_created")
         .where(sql<boolean>`payload ? 'organizerId'`),
     );
 

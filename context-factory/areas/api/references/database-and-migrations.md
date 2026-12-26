@@ -24,4 +24,4 @@ Tests with their own PostgreSQL pools must create organizer fixtures first. Pref
 
 ## Stored documents and media
 
-Check both database constraints and the application readers/writers for JSONB changes. For catalog canvases, inspect the [runtime schemas](../../../../packages/contracts/src/catalog-canvas.ts) and [media reference queries](../../../../apps/api/src/data/catalog-media/). Verify older stored documents, concurrency checks on the owning row, and any required indexes or derived data after replay. Follow [catalog media](external-image-urls.md) before changing reference or cleanup logic.
+Check both database constraints and the application readers/writers for JSONB changes. For package contents and add-ons, inspect the [runtime schemas](../../../../packages/contracts/src/catalog-service-terms.ts) and [media reference queries](../../../../apps/api/src/data/catalog-media/). Verify stored documents, concurrency checks on the owning row, and any required indexes or derived data after replay. Follow [catalog media](external-image-urls.md) before changing reference or cleanup logic.

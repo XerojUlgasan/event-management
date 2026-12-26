@@ -7,8 +7,8 @@ import {
 import type { PublicService } from "../../lib/data/catalog/services";
 import {
   priceLabel,
-  servicePricingLabels,
 } from "../../lib/utils/formatting/money";
+import { serviceListingLabels } from "../../lib/utils/catalog/organizer-catalog";
 
 type CardAction =
   | { href: string }
@@ -92,7 +92,7 @@ export function ServiceCard({
   item,
   ...action
 }: { item: PublicService } & CardAction) {
-  const pricing = servicePricingLabels(item);
+  const pricing = serviceListingLabels(item);
 
   return (
     <CatalogListingCard

@@ -170,7 +170,7 @@ test("route families follow the longest owned prefix", () => {
   assert.equal(matchRouteFamily("/v1/services/svc"), "services");
 });
 
-test("private canvas payloads use the catalog cap in either runtime path format", () => {
+test("private custom package payloads use the catalog cap in either runtime path format", () => {
   assert.equal(
     bookingBodyLimit("/v1/admin/booking-requests/id/custom-package"),
     CATALOG_JSON_BODY_LIMIT_BYTES,

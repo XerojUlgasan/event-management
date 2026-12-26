@@ -58,12 +58,8 @@ const timestamp = z.iso.datetime({ offset: true });
 
 export const requestedDayServiceSchema = z.strictObject({
   serviceId: id,
-  requestedHours: z
-    .number()
-    .int()
-    .positive()
-    .max(MAX_BOOKING_ADDON_HOURS)
-    .optional(),
+  requestedHours: z.number().positive().max(MAX_BOOKING_ADDON_HOURS).optional(),
+  requestedPax: guestCount.optional(),
   notes: text(MAX_SPECIAL_REQUESTS_LENGTH).optional(),
 });
 
@@ -103,6 +99,18 @@ export const requestedDaysSchema = z
   .min(1)
   .max(366)
   .refine(uniqueDays, "Choose distinct dates and day IDs");
+
+export function hasAtLeastOneSelection(day: {
+  packageId?: string | null;
+  venueId?: string | null;
+  services?: readonly unknown[];
+}): boolean {
+  return (
+    Boolean(day.packageId) ||
+    Boolean(day.venueId) ||
+    Boolean(day.services?.length)
+  );
+}
 
 export const bookingDraftDaySchema = requestedDaySchema.extend({
   eventDayId: id,

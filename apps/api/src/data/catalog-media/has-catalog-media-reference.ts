@@ -3,7 +3,7 @@ import { sql, type ExpressionBuilder } from "kysely";
 import {
   anyCatalogOwnerContainsMedia,
   catalogOwnerContainsMedia,
-} from "./canvas-reference.js";
+} from "./media-reference.js";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
