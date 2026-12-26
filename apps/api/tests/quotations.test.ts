@@ -223,6 +223,7 @@ async function sendInput(
        and d.status='requested' and d.decision_at is null`,
     [dayIds],
   );
+
   const days = await Promise.all(
     dayIds.map(async (eventDayId) => {
       const preparation = await prepare(bookingId, eventDayId);

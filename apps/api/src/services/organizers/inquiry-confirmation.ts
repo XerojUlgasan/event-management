@@ -105,6 +105,7 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
   const days = workflow.days.filter(
     ({ status }) => status === "requested" || status === "scheduled",
   );
+
   const alreadyConfirmed = Boolean(
     brief &&
     currentQuotation &&
@@ -115,6 +116,7 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
         currentQuotation.days.some((day) => day.eventDayId === id),
     ),
   );
+
   const readOnly = Boolean(
     workflow.closedAt ||
     workflow.terminalState === "cancelled" ||
@@ -261,9 +263,11 @@ export function confirmInquiry(
       .execute();
 
     const followUp = review.workflow.followUp;
+
     const at = await sql<{ now: Date }>`select clock_timestamp() as now`
       .execute(trx)
       .then(({ rows }) => rows[0]!.now);
+
     const sections = new Map(quote.days.map((day) => [day.eventDayId, day.id]));
 
     await trx

@@ -611,6 +611,7 @@ export async function applyInquiryDayAction(
       )!;
 
       if (decision.blockedReason) return dayError(decision.blockedReason, 409);
+
       if (decision.confirmedAt) return null;
 
       await trx

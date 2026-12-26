@@ -488,8 +488,10 @@ export function validateQuotationSelection(
 
   const key = (item: QuotationItemInput) =>
     `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId ?? ""}`;
+
   const catalogLine = (item: QuotationItemInput) =>
     item.type === "package" || item.type === "venue" || item.type === "service";
+
   const selected = basis.items.filter(catalogLine).map(key).sort();
   const supplied = items.filter(catalogLine).map(key).sort();
 
@@ -511,6 +513,7 @@ export function validateQuotationSelection(
     const original = basis.items.find(
       (selected) => key(selected) === key(item),
     );
+
     const matches = (line: QuotationItemInput | undefined) =>
       line?.fixedPriceMinor === item.fixedPriceMinor &&
       line?.totalHours === item.totalHours;
@@ -521,12 +524,14 @@ export function validateQuotationSelection(
       const current = basis.catalogItems.find(
         (selected) => key(selected) === key(item),
       );
+
       const archived =
         (item.type === "package" && basis.pkg?.archived_at) ||
         (item.type === "venue" && basis.venue?.archived_at) ||
         basis.services.some(
           ({ id, archived_at }) => id === item.serviceId && archived_at,
         );
+
       if (!archived && matches(current)) continue;
     } else if (item.type === "service") {
       const line = basis.serviceLines.get(item.serviceId);
@@ -610,6 +615,7 @@ export async function writeDraft(
             line.serviceId === item.serviceId &&
             line.fixedPriceMinor === item.fixedPriceMinor,
         );
+
         const key = `service:${item.serviceId}`;
 
         if (agreedLine) {

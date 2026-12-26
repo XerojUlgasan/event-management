@@ -41,6 +41,7 @@ export async function listDayDecisions(
     .where("d.booking_request_id", "=", bookingId)
     .where("d.status", "=", "requested")
     .execute();
+
   const decisions = new Map(rows.map((row) => [row.id, row]));
 
   return requested.map((day) => {

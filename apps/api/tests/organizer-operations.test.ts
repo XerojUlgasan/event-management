@@ -1051,6 +1051,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     const workflow = inquiryWorkflowSchema.parse(
       await call(`${desk}/workflow`, 200, admin),
     );
+
     if (
       !workflow.dayDecisions.find(({ eventDayId }) => eventDayId === dayId)
         ?.confirmedAt

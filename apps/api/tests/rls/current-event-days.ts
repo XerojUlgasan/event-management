@@ -822,6 +822,7 @@ async function testBookingQuotationMigration(
           ),
         );
         assert.equal((await db.query(checks)).rows[0].name, null);
+
         for (const role of roles) {
           const {
             rows: [permissions],

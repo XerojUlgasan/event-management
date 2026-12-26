@@ -1822,6 +1822,7 @@ test("removing the catalog venue leaves a package-only day ready to quote, confi
     day: plannedDay(day, { packageId: custom.id, venueId: null }),
   });
   state = await confirmRequestedDay(inquiryId, admin, state, day.id);
+
   const editPackage = async (maxGuests: number, expectedUpdatedAt: string) => {
     const response = await app.request(`/v1${path}/custom-package`, {
       method: "PATCH",
@@ -1839,6 +1840,7 @@ test("removing the catalog venue leaves a package-only day ready to quote, confi
 
     return (await response.json()).package;
   };
+
   const samePackage = await editPackage(100, custom.updatedAt);
   const samePlan = await readWorkflow(inquiryId, admin);
   assert.equal(

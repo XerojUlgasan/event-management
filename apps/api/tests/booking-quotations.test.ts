@@ -459,7 +459,9 @@ async function deliver(
       await changeDay(bookingId, { kind: "confirm_day", eventDayId: day.id });
 
     const basis = await preparation(bookingId, day.id);
+
     const items = basis.items.map(({ item }) => item);
+
     if (day.id === repricedDay) {
       items.push({
         id: randomUUID(),
@@ -616,9 +618,11 @@ test("one booking confirmation schedules both days and concurrent retries delive
 for (const decision of ["accepted", "declined", "withdraw"] as const) {
   test(`scheduled prices stay pinned until the whole replacement is confirmed after ${decision}`, async () => {
     const { bookingId, friday, saturday } = await fixture();
+
     const originalDay = (await workflow(bookingId)).days.find(
       ({ id }) => id === saturday,
     )!;
+
     await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
     const original = await deliver(bookingId, friday, 5_000);
     await answer(original.id, "accepted");
@@ -651,6 +655,7 @@ for (const decision of ["accepted", "declined", "withdraw"] as const) {
       "update services set base_price_minor=700000 where id=$1",
       [serviceId],
     );
+
     try {
       assert.deepEqual(
         (await preparation(bookingId, friday)).items.map(
@@ -665,10 +670,12 @@ for (const decision of ["accepted", "declined", "withdraw"] as const) {
         replacement.days.map(({ totalAmountMinor }) => totalAmountMinor),
         [595_000, 700_000],
       );
+
       const heldVersion = async () =>
         confirmationStateSchema.parse(
           await read(await call(`${inquiryPath(bookingId)}/confirmation`), 200),
         ).confirmed?.quotation.version;
+
       assert.equal(await heldVersion(), 1);
       assert.equal((await workflow(bookingId)).days[0].status, "scheduled");
 
@@ -794,9 +801,11 @@ test("decline validates access and reason, outdates the offer, and closes the la
       },
     }),
   );
+
   const replacement = restored.days.find(
     ({ date, status }) => date === "2099-01-01" && status === "requested",
   );
+
   assert.ok(replacement);
   await changeDay(bookingId, {
     kind: "remove_day",
@@ -830,6 +839,7 @@ test("decline validates access and reason, outdates the offer, and closes the la
   const manual = await fixture(true, "manual");
   const { listBookingRequestDailyCountsService } =
     await import("../src/services/booking-requests/list-booking-request-daily-counts.js");
+
   const countForFirst = async () => {
     const dailyCounts = await listBookingRequestDailyCountsService(
       db,
@@ -842,6 +852,7 @@ test("decline validates access and reason, outdates the offer, and closes the la
         ?.count ?? 0
     );
   };
+
   const activeBefore = await countForFirst();
   assert.ok(activeBefore > 0);
   await changeDay(manual.bookingId, { ...action, eventDayId: manual.friday });
