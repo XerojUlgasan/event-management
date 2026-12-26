@@ -15,6 +15,12 @@
   min-width: 0;
 }
 
+/* Headings take focus for screen readers. They are not controls. */
+.planning-day-rail h2:focus,
+.planning-day-editor h2:focus {
+  outline: none;
+}
+
 .planning-day-rail-header,
 .planning-detail-header,
 .planning-detail-actions,
@@ -374,6 +380,10 @@
 .planning-day-dialog {
   display: grid;
   gap: 12px;
+}
+
+.planning-day-dialog:not(:empty) {
+  margin-top: 16px;
 }
 
 @media (max-width: 760px) {
