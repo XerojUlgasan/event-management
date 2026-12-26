@@ -1292,3 +1292,92 @@ test("a failed confirmation delivery rolls back every schedule and brief", async
     quotation.id,
   );
 });
+
+async function storedQuotationStatus(id: string) {
+  const {
+    rows: [row],
+  } = await pool.query("select status from booking_quotations where id=$1", [
+    id,
+  ]);
+  return row.status;
+}
+
+async function addRequestedDay(bookingId: string) {
+  return changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: null,
+    day: {
+      date: "2099-01-03",
+      startsAt: "2099-01-03T08:00:00Z",
+      endsAt: "2099-01-03T10:00:00Z",
+      guestCount: 25,
+      venueId: null,
+      packageId: null,
+      setup: null,
+      notes: null,
+      services: [{ serviceId, requestedHours: 3 }],
+    },
+  });
+}
+
+for (const entryPoint of ["organizer", "customer"] as const) {
+  test(`${entryPoint} closes every live day and clears requested-day decisions`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+    const reason = "Plans changed";
+    const quote = await deliver(bookingId);
+    let requestedIds = [friday, saturday];
+
+    if (entryPoint === "organizer") {
+      await answer(quote.id, "accepted");
+      await confirm(bookingId, quote.id);
+      await changeDay(bookingId, {
+        kind: "postpone_day",
+        eventDayId: saturday,
+      });
+      const added = inquiryWorkflowSchema.parse(
+        await addRequestedDay(bookingId),
+      );
+      const requestedDay = added.days.find(
+        ({ status }) => status === "requested",
+      )!;
+      requestedIds = [requestedDay.id];
+      await changeDay(bookingId, {
+        kind: "confirm_day",
+        eventDayId: requestedDay.id,
+      });
+      await changeDay(bookingId, { kind: "cancel_booking", reason });
+    } else {
+      await read(
+        await call(
+          `/booking-requests/${bookingId}/cancel`,
+          "PATCH",
+          { reason },
+          customerCookie,
+        ),
+        200,
+      );
+    }
+
+    const { rows } = await pool.query(
+      "select id, status, decision_at, decision_by, decision_snapshot from event_days where booking_request_id=$1",
+      [bookingId],
+    );
+    assert.equal(rows.length, entryPoint === "organizer" ? 3 : 2);
+    assert.ok(rows.every(({ status }) => status === "cancelled"));
+    for (const { id, decision_at, decision_by, decision_snapshot } of rows) {
+      if (requestedIds.includes(id))
+        assert.deepEqual(
+          [decision_at, decision_by, decision_snapshot],
+          [null, null, null],
+        );
+    }
+    assert.equal(await storedQuotationStatus(quote.id), "outdated");
+    const {
+      rows: [briefs],
+    } = await pool.query(
+      "select count(*)::int as count from inquiry_event_briefs where event_day_id=$1",
+      [friday],
+    );
+    assert.equal(briefs.count, entryPoint === "organizer" ? 1 : 0);
+  });
+}

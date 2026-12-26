@@ -14,6 +14,7 @@ import { addStatusHistoryData } from "../../data/booking-requests/add-status-his
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { outdateEventDayQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
+import { cancelBookingEventDaysService } from "./cancel-booking-event-days.js";
 import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
 import {
   requestedDayReadinessError,
@@ -851,17 +852,7 @@ ${action.reason}`,
       };
     }
     case "cancel_booking": {
-      const days = await trx
-        .selectFrom("event_days")
-        .select("id")
-        .where("booking_request_id", "=", booking.id)
-        .where("status", "in", ["scheduled", "postponed"])
-        .orderBy("id")
-        .forUpdate()
-        .execute();
-
-      for (const day of days)
-        await endEventDayData(trx, day.id, "cancelled", null);
+      await cancelBookingEventDaysService(trx, booking.id);
 
       await trx
         .updateTable("booking_requests")

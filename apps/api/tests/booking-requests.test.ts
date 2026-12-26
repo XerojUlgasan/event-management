@@ -2246,3 +2246,51 @@ test("manual submission retains separate daily attendance and retries once", asy
     404,
   );
 });
+
+for (const status of ["cancelled", "declined"] as const) {
+  test(`admin marking a booking ${status} ends all requested days`, async () => {
+    const pkg = await db
+      .insertInto("packages")
+      .values({
+        name: `Reception for ${status} request`,
+        slug: `reception-${status}`,
+        max_guests: 100,
+        price: 1000,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const { bookingRequest } = await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          submissionKey: randomUUID(),
+          eventType: "Wedding",
+          timeZone: "Asia/Manila",
+          contactName: "Customer",
+          phoneNumber: "09123456789",
+          requestedDays: [
+            { date: "2099-10-10", packageId: pkg.id },
+            { date: "2099-10-11", packageId: pkg.id },
+          ],
+        },
+        customerCookie,
+      ),
+      201,
+    );
+    const { bookingRequest: updated } = await read(
+      await call(
+        `/admin/booking-requests/${bookingRequest.id}/status`,
+        "PATCH",
+        { status, reason: "Plans changed" },
+        adminCookie,
+      ),
+      200,
+    );
+    assert.equal(updated.status, status);
+    assert.deepEqual(
+      updated.eventDays.map(({ status }: { status: string }) => status),
+      ["cancelled", "cancelled"],
+    );
+  });
+}
