@@ -2,7 +2,7 @@ import type {
   QuotationItem,
   QuotationItemInput,
 } from "@event-management/contracts/quotations";
-import type { Selectable } from "kysely";
+import { sql, type Selectable } from "kysely";
 import type { EventDaysQuotationsItems } from "../../db/types.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
 import type { Database } from "./quotation-revision.js";
@@ -120,15 +120,63 @@ export async function findLatestSentQuotation(
 }
 
 export async function findAgreedQuotation(db: Database, eventDayId: string) {
-  const brief = await db
-    .selectFrom("inquiry_event_briefs")
-    .select("quotation_id")
-    .where("event_day_id", "=", eventDayId)
-    .orderBy("confirmed_at", "desc")
-    .orderBy("id", "desc")
-    .executeTakeFirst();
+  // Stop at the nearest brief. Older moves are relevant only until a
+  // replacement has been confirmed against a new quotation.
+  const {
+    rows: [brief],
+  } = await sql<{ quotation_id: string; day_ids: string[] }>`
+    with recursive lineage as (
+      select id, booking_request_id, array[id] as day_ids
+      from event_days where id = ${eventDayId}::uuid
+      union all
+      select previous.id, previous.booking_request_id, lineage.day_ids || previous.id
+      from lineage join event_days previous
+        on previous.replacement_event_day_id = lineage.id
+        and previous.booking_request_id = lineage.booking_request_id
+        and previous.status = 'moved'
+      where not previous.id = any(lineage.day_ids)
+        and not exists (select from inquiry_event_briefs where event_day_id = lineage.id)
+    )
+    select brief.quotation_id, lineage.day_ids
+    from lineage join inquiry_event_briefs brief on brief.event_day_id = lineage.id
+    order by cardinality(lineage.day_ids), brief.confirmed_at desc, brief.id desc
+    limit 1
+  `.execute(db);
 
-  return brief ? findQuoteData(db, brief.quotation_id) : undefined;
+  if (!brief) return undefined;
+
+  const quote = await findQuoteData(db, brief.quotation_id);
+
+  return quote && { ...quote, dayIds: brief.day_ids };
+}
+
+export async function findRetainedQuotationSelections(
+  db: Database,
+  dayIds: string[],
+) {
+  const {
+    rows: [selections],
+  } = await sql<{
+    package_id: string | null;
+    venue_id: string | null;
+    service_ids: string[];
+  }>`
+    select (
+      select package_id from event_days_package where event_day_id = any(${dayIds}::uuid[])
+      group by package_id, notes having count(*) = ${dayIds.length}
+    ) as package_id, (
+      select venue_id from event_days_venue where event_day_id = any(${dayIds}::uuid[])
+      group by venue_id, notes having count(*) = ${dayIds.length}
+    ) as venue_id, array(
+      select service.service_id
+      from event_days_services service
+      where service.event_day_id = any(${dayIds}::uuid[])
+      group by service.service_id, service.requested_hours, service.requested_pax, service.notes
+      having count(*) = ${dayIds.length}
+    ) as service_ids
+  `.execute(db);
+
+  return selections!;
 }
 
 export async function hasPendingQuotationReviews(

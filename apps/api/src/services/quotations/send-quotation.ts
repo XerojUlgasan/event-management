@@ -197,7 +197,7 @@ export async function sendQuotationService(
 
         if (selectionError) return serviceError(selectionError.message, 409);
 
-        const comparable = (i: (typeof items)[number]) => [
+        const comparable = (i: (typeof basis.items)[number]) => [
           i.type,
           i.packageId,
           i.venueId,
@@ -209,11 +209,18 @@ export async function sendQuotationService(
           i.sortOrder,
         ];
 
-        const previous = basis.offer ?? basis.agreed;
+        // The move already authorized its selection changes. Treat the prepared
+        // replacement as the baseline until a quotation for that day is sent.
+        const previousItems =
+          basis.offer?.items ??
+          (basis.agreed &&
+            (basis.agreed.event_day_id === basis.day.id
+              ? basis.agreed.items
+              : basis.items));
         const changed =
-          previous &&
+          previousItems &&
           JSON.stringify(items.map(comparable)) !==
-            JSON.stringify(previous.items.map(comparable));
+            JSON.stringify(previousItems.map(comparable));
 
         if (changed && !basis.draft.revision_reason)
           return serviceError(
