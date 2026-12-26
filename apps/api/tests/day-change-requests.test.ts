@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { sql } from "kysely";
 import { Pool } from "pg";
 import { hashSessionToken } from "../src/utils/session.js";
+import type { Status } from "../src/controllers/booking-requests/schemas.js";
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
@@ -324,18 +325,17 @@ async function activeSchedule(manager: string) {
   return body.eventDays.map(({ id }) => id);
 }
 
-async function calendarCounts(manager: string, status?: string) {
-  const { dailyCounts } = await json<{
-    dailyCounts: { preferredDate: string; count: number }[];
-  }>(
-    await call(
-      `/admin/booking-requests/calendar?month=2027-03${status ? `&status=${status}` : ""}`,
-      manager,
-    ),
-    200,
-  );
+/** Reads the service: its admin route only serves single-organizer databases. */
+async function calendarCounts(organizerId: string, status?: Status) {
+  const { listBookingRequestDailyCountsService } =
+    await import("../src/services/booking-requests/list-booking-request-daily-counts.js");
+  const { user_id: managerId } = await db
+    .selectFrom("organizer_memberships")
+    .select("user_id")
+    .where("organizer_id", "=", organizerId)
+    .executeTakeFirstOrThrow();
 
-  return dailyCounts;
+  return listBookingRequestDailyCountsService(db, managerId, "2027-03", status);
 }
 
 async function selections(bookingId: string) {
@@ -477,8 +477,8 @@ test("approving the final cancellation closes the booking once", async () => {
   const pending = await request(await call(f.submit, f.customer, cancel), 201);
   assert.deepEqual(await activeSchedule(f.manager), [f.day]);
 
-  for (const status of [undefined, "accepted"])
-    assert.deepEqual(await calendarCounts(f.manager, status), [
+  for (const status of [undefined, "accepted"] as const)
+    assert.deepEqual(await calendarCounts(f.id, status), [
       { preferredDate: "2027-03-13", count: 1 },
     ]);
 
@@ -544,8 +544,8 @@ test("approving the final cancellation closes the booking once", async () => {
   );
   assert.deepEqual(await activeSchedule(f.manager), []);
 
-  for (const status of [undefined, "accepted", "cancelled"])
-    assert.deepEqual(await calendarCounts(f.manager, status), []);
+  for (const status of [undefined, "accepted", "cancelled"] as const)
+    assert.deepEqual(await calendarCounts(f.id, status), []);
 });
 
 test("a remaining active day keeps the booking open", async () => {
