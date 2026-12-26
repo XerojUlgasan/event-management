@@ -496,3 +496,70 @@ test("reopening a saved move-day draft preserves its lines and total when agreed
   await click("Save draft");
   assert.deepEqual(JSON.parse(posts("/draft").at(-1).body).items, saved.items);
 });
+
+test("the whole-booking draft keeps each day's fixed arrangements and adjustments separate", async () => {
+  const packageLine = {
+    ...item,
+    id: "package",
+    name: "Garden package",
+    type: "package",
+    packageId: "garden",
+    serviceId: null,
+    totalHours: null,
+    fixedPriceMinor: 200000,
+  };
+  const venueLine = {
+    ...item,
+    id: "venue",
+    name: "Reception hall",
+    type: "venue",
+    venueId: "hall",
+    serviceId: null,
+    totalHours: null,
+    fixedPriceMinor: 100000,
+  };
+  const first = preparation("day-1");
+  const second = preparation("day-2");
+  first.items = [{ item: packageLine, amountMinor: 200000, blockers: [] }];
+  second.items.push({ item: venueLine, amountMinor: 100000, blockers: [] });
+  await render({ preparations: { "day-1": first, "day-2": second } });
+
+  assert.match(container.textContent, /Garden package/);
+  assert.doesNotMatch(container.textContent, /Reception hall/);
+  await add("fee", "Garden delivery", "100.75");
+  await click("Save day pricing");
+  assert.match(container.textContent, /Reception hall/);
+  assert.match(container.textContent, /3 hours/);
+  assert.doesNotMatch(container.textContent, /Garden delivery/);
+  await click("Save day pricing");
+
+  const drafts = posts("/draft").map(({ body }) => JSON.parse(body));
+  assert.deepEqual(
+    drafts.map(({ eventDayId, items }) => [
+      eventDayId,
+      items.map(({ name, fixedPriceMinor }) => [name, fixedPriceMinor]),
+    ]),
+    [
+      [
+        "day-1",
+        [
+          ["Garden package", 200000],
+          ["Garden delivery", 10075],
+        ],
+      ],
+      [
+        "day-2",
+        [
+          ["DJ", 120000],
+          ["Reception hall", 100000],
+        ],
+      ],
+    ],
+  );
+  assert.equal(
+    container.querySelector(".quotation-send-summary .booking-summary-total")
+      .textContent,
+    "₱4,300.75",
+  );
+  assert.equal(button("Send quotation").disabled, false);
+});

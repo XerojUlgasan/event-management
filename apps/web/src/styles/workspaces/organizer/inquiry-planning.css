@@ -300,9 +300,18 @@
   gap: 8px;
 }
 
-.planning-picker-search .ui-control {
-  font-size: 15px;
+.inquiry-planning-picker > .modal-close {
+  min-width: 42px;
   min-height: 42px;
+}
+
+.planning-picker-search .search-field {
+  min-inline-size: 0;
+  height: 42px;
+}
+
+.planning-picker-search .search-field .ui-control-plain {
+  font-size: 15px;
 }
 
 .inquiry-planning-picker-results {

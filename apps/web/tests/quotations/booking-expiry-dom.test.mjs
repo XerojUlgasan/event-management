@@ -153,7 +153,13 @@ before(async () => {
 
     if (request.pathname.endsWith("/quotations/prepare"))
       return json({
-        preparation: { eventDayId, items: [], blockers: [], draft: null },
+        preparation: {
+          bookingRequestId: bookingId,
+          eventDayId,
+          items: [],
+          blockers: [],
+          draft: null,
+        },
       });
 
     if (request.pathname.endsWith("/quotations/comparison")) return json(null);
@@ -195,7 +201,7 @@ async function click(label) {
   });
 }
 
-test("outdated quote remains visible and replacement prepares requested days only", async () => {
+test("outdated quote remains visible and replacement prepares only active days", async () => {
   await render({ bookingId, admin: false });
 
   assert.ok(
@@ -205,7 +211,7 @@ test("outdated quote remains visible and replacement prepares requested days onl
   );
   assert.match(
     document.body.textContent,
-    /This quote no longer matches your event dates/,
+    /This quotation no longer matches your booking/,
   );
   assert.doesNotMatch(document.body.textContent, /Expired/);
   assert.equal(
@@ -220,24 +226,26 @@ test("outdated quote remains visible and replacement prepares requested days onl
     bookingId,
     organizerId: "organizer-1",
     admin: true,
+    dayDecisions: [{ eventDayId: "day-requested", confirmedAt: createdAt }],
     days: [
+      { id: "day-scheduled", date: "2099-07-07", status: "scheduled" },
       { id: "day-requested", date: "2099-07-09", status: "requested" },
       { id: "day-postponed", date: "2099-07-08", status: "postponed" },
     ],
   });
-  await click("New quotation");
+  await click("Revise quotation");
 
-  assert.match(document.body.textContent, /Private draft/);
+  assert.match(document.body.textContent, /Prepare quotation/);
   assert.deepEqual(
     calls
       .filter((call) => call.path.endsWith("/quotations/prepare"))
       .map((call) => call.search),
-    ["?eventDayId=day-requested"],
+    ["?eventDayId=day-scheduled", "?eventDayId=day-requested"],
   );
   assert.deepEqual(
     calls
       .filter((call) => call.path.endsWith("/quotations/comparison"))
       .map((call) => call.search),
-    ["?eventDayId=day-requested"],
+    ["?eventDayId=day-scheduled", "?eventDayId=day-requested"],
   );
 });

@@ -173,6 +173,7 @@
 @media (max-width: 560px) {
   .planning-editor-services .planning-service-row {
     grid-template-columns: 64px minmax(0, 1fr) 42px;
+    align-items: center;
   }
 
   .planning-service-row .planning-service-remove {
