@@ -36,6 +36,7 @@ import { BookingOverview } from "../../../booking-requests/BookingOverview";
 import { InquiryDayEditor } from "../../organizer/operations/InquiryDayEditor";
 import { BookingPackage } from "../../../booking-requests/BookingPackage";
 import { Quotations } from "../../../quotations/Quotations";
+import type { QuotationDraftNavigation } from "../../../quotations/QuotationComposer";
 import { AdminEventDays } from "../event-days/AdminEventDays";
 
 function AdminDaySelection({
@@ -196,6 +197,7 @@ export function BookingRequestPage({
   const changeStatusButton = useRef<HTMLButtonElement>(null);
   const historySummary = useRef<HTMLElement>(null);
   const [pageTab, setPageTab] = useState("details");
+  const quotationDraft = useRef<QuotationDraftNavigation>(null);
   const [eventDayId, setEventDayId] = useState("");
   const detailsPanelId = "booking-request-details-panel";
   const packagePanelId = "booking-request-package-panel";
@@ -329,8 +331,9 @@ export function BookingRequestPage({
           </Button>
         </section>
       )}
-      {item && !error && (
-        <>
+      {item && (
+        // Stays mounted while an error shows so a retry keeps unsaved quote edits.
+        <div hidden={!!error}>
           <div className="booking-request-heading">
             <PageHeader title={`${item.eventType} booking request`} />
             <div className="booking-request-status-row">
@@ -400,8 +403,14 @@ export function BookingRequestPage({
             onChange={(tab) => {
               if (tab === pageTab) return;
 
-              setEditStatus(false);
-              setPageTab(tab);
+              const proceed = () => {
+                setEditStatus(false);
+                setPageTab(tab);
+              };
+
+              if (pageTab === "quotation" && quotationDraft.current)
+                quotationDraft.current.requestLeave(proceed);
+              else proceed();
             }}
             aria-label="Booking sections"
             items={[
@@ -513,18 +522,22 @@ export function BookingRequestPage({
               {day ? (
                 <Quotations
                   bookingId={item.id}
+                  draftNavigationRef={quotationDraft}
                   admin
                   organizerId={item.organizerId}
                   days={item.eventDays}
                   readOnly={readOnly}
                   planningRevision={proposalRevision}
+                  onRefreshBooking={() =>
+                    refreshWithNotice("Unable to refresh this booking request.")
+                  }
                 />
               ) : (
                 <p>No event days are available.</p>
               )}
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );
