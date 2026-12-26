@@ -94,14 +94,16 @@ function OrganizerStorefrontContent({
             resume={resume}
           />
         )}
-        {inquiryIntent?.organizerSlug && (
-          <PublicChat
-            organizerSlug={inquiryIntent.organizerSlug}
-            organizerName="Organizer"
-            resumeOnly
-          />
-        )}
-        <ActionLink href="/organizers">Find an organizer</ActionLink>
+        <div className="salikha-actions">
+          {inquiryIntent?.organizerSlug && (
+            <PublicChat
+              organizerSlug={inquiryIntent.organizerSlug}
+              organizerName="Organizer"
+              resumeOnly
+            />
+          )}
+          <ActionLink href="/organizers">Find an organizer</ActionLink>
+        </div>
       </section>
     );
   }

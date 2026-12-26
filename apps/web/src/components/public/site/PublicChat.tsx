@@ -215,11 +215,9 @@ export default function PublicChat({
         };
       });
     } catch (cause) {
-      setError(
-        resumeOnly && cause instanceof ApiError && cause.status === 404
-          ? "No existing conversation is available for this storefront."
-          : "Unable to open chat. Please try again.",
-      );
+      // Having no earlier chat is an expected answer, shown in the panel body.
+      if (!(resumeOnly && cause instanceof ApiError && cause.status === 404))
+        setError("Unable to open chat. Please try again.");
     } finally {
       opening.current = false;
       setLoading(false);
@@ -693,7 +691,7 @@ export default function PublicChat({
             {!loading && !admin && !thread && (
               <>
                 <p>
-                  {resumeOnly
+                  {resumeOnly && !error
                     ? "No existing conversation is available for this storefront."
                     : "Chat is unavailable."}
                 </p>
