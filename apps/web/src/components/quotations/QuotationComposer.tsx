@@ -243,14 +243,17 @@ export function QuotationComposer({
         const isAdjustment = ({ type }: QuotationItemInput) =>
           type === "fee" || type === "discount";
 
+        const usePreviousAdjustments =
+          preparation.agreedAmountMinor == null ||
+          (referenceOffer?.status === "outdated" && !!previous);
         const items = (
           preparation.draft?.items ??
-          (preparation.agreedAmountMinor != null || !previousItems
-            ? prepared
-            : [
+          (usePreviousAdjustments && previousItems
+            ? [
                 ...prepared.filter((item) => !isAdjustment(item)),
                 ...previousItems.filter(isAdjustment),
-              ])
+              ]
+            : prepared)
         ).map((item, sortOrder) => ({ ...item, sortOrder }));
 
         return [

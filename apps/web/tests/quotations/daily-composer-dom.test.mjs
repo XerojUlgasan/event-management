@@ -499,6 +499,56 @@ test("scheduled pricing prefill keeps agreed fees and discounts exactly once", a
   );
 });
 
+test("replacing an outdated quote keeps proposed adjustments alongside the agreed scheduled price", async () => {
+  const scheduled = preparation("day-1");
+  const transport = {
+    ...item,
+    id: "transport",
+    name: "Transport",
+    type: "fee",
+    serviceId: null,
+    totalHours: null,
+    fixedPriceMinor: 5000,
+    amountMinor: 5000,
+    sortOrder: 1,
+  };
+  const referenceOffer = {
+    id: "booking-quote",
+    status: "outdated",
+    terms: null,
+    expiryDays: 7,
+    downPaymentMinor: null,
+    days: [
+      {
+        eventDayId: "day-1",
+        items: [
+          ...scheduled.items.map(({ item, amountMinor }) => ({
+            ...item,
+            amountMinor,
+          })),
+          transport,
+        ],
+      },
+    ],
+  };
+
+  await render(
+    { preparations: { "day-1": scheduled } },
+    { referenceOffer, days: [days[0]] },
+  );
+  assert.match(container.textContent, /Scheduled · agreed ₱1,100/);
+  assert.match(container.textContent, /₱1,100 → ₱1,250/);
+  assert.equal(
+    container.querySelectorAll('[aria-label="Edit Transport"]').length,
+    1,
+  );
+  await click("Send quotation");
+  assert.deepEqual(
+    JSON.parse(posts("/draft")[0].body).items.map(({ type }) => type),
+    ["service", "fee"],
+  );
+});
+
 test("reopening a saved move-day draft preserves its lines and total when agreed pricing is prefilled", async () => {
   const moved = preparation("day-1");
   const agreedFee = {

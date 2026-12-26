@@ -1322,7 +1322,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       );
     }
 
-    async function accept(quotationId: string) {
+    async function accept(quotationId: string, revised = false) {
       await customer.goto(
         `/app/messages?conversation=${conversationId}&quotation=${quotationId}`,
       );
@@ -1330,6 +1330,13 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
         name: "Quotation",
         exact: true,
       });
+      if (revised) {
+        const scheduledDay = quote.locator("summary").first();
+
+        await expect(scheduledDay).toContainText("Agreed ₱5,000");
+        await expect(scheduledDay).toContainText("₱5,500");
+      }
+
       await quote.getByRole("button", { name: "Accept quotation" }).click();
       await customer
         .getByRole("dialog", { name: "Accept quotation" })
@@ -1425,7 +1432,28 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     ]);
     expect(await agreed()).toBe(oldPrice);
 
-    await openDetails();
+    await expect(
+      planning.getByRole("button", { name: "Edit", exact: true }),
+    ).toBeEnabled();
+    await planning.getByRole("button", { name: "Edit", exact: true }).click();
+    await planning
+      .locator(".planning-editor-timing")
+      .getByLabel("Note (optional)", { exact: true })
+      .fill("Meet the coordinator at the garden entrance.");
+    const editing = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/workflow"),
+    );
+
+    await planning
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    expect(
+      (await read<InquiryWorkflow>(await editing)).days.find(
+        ({ id }) => id === secondId,
+      )?.notes,
+    ).toBe("Meet the coordinator at the garden entrance.");
     await confirmDay();
     await tabs("Quotes").click();
     await details.getByRole("button", { name: "Prepare new version" }).click();
@@ -1454,7 +1482,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     await expect(scheduledQuoteDay).toContainText("Agreed ₱5,000");
     await expect(scheduledQuoteDay).toContainText("₱5,500");
     expect(await agreed()).toBe(oldPrice);
-    await accept(replacement.id);
+    await accept(replacement.id, true);
     expect(await agreed()).toBe(oldPrice);
     expect((await workflow()).days.map(({ status }) => status)).toEqual([
       "scheduled",
