@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   confirmationStateSchema,
   type ConfirmInquiryInput,
@@ -13,6 +14,7 @@ import { touchBookingRevisionData } from "../../data/booking-requests/booking-re
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
 import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
+import { createNotificationData } from "../../data/notifications/create-notification.js";
 import {
   findLatestSentQuotation,
   findQuoteData,
@@ -301,6 +303,24 @@ export function confirmInquiry(
       kind: "booking_confirmed",
       body: `Event day confirmed for quotation version ${review.state.currentQuote.version}.`,
     });
+
+    if (booking.customer_id)
+      await createNotificationData(
+        trx,
+        { userId: booking.customer_id, organizerId: viewer.organizerId },
+        randomUUID(),
+        {
+          type: "event_day_updated",
+          payload: {
+            bookingRequestId: booking.id,
+            eventDayId: input.eventDayId,
+            change: "confirmed",
+            date: review.day.date,
+            previousDate: null,
+          },
+        },
+      );
+
     const saved = await loadReview(trx, viewer, input.eventDayId);
 
     return "message" in saved ? saved : saved.state;

@@ -24,6 +24,13 @@ export const edgeJobWorkers = {
     interval: "5 seconds",
     jobTypes: ["process_image_message"],
   },
+  emails: {
+    path: "/_internal/notification-emails",
+    secret: "clemora_notification_email_worker_signing",
+    scheduleName: "clemora-notification-emails",
+    interval: "10 seconds",
+    jobTypes: ["send_notification_email"],
+  },
 } as const satisfies Record<
   string,
   {

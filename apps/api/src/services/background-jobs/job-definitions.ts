@@ -104,6 +104,16 @@ export const jobDefinitions = {
     retryDelaysMs,
     timeoutMs: 60_000,
   }),
+  send_notification_email: defineJob({
+    payloadSchema: z.object({ notificationId: uuid }).strict(),
+    dedupeKey: (payload) => payload.notificationId,
+    handler: async (db, payload, signal, lease) =>
+      (
+        await import("./handlers/send-notification-email.js")
+      ).sendNotificationEmailJob(db, payload, signal, lease),
+    retryDelaysMs,
+    timeoutMs: 30_000,
+  }),
 } as const;
 
 export type BackgroundJobType = keyof typeof jobDefinitions;

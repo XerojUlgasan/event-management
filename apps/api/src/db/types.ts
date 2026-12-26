@@ -59,7 +59,7 @@ export type MediaSource = "sample" | "upload";
 
 export type MessageSenderRole = "admin" | "assistant" | "customer";
 
-export type NotificationType = "booking_request_created" | "booking_status_updated" | "human_review_requested" | "quotation_sent";
+export type NotificationType = "booking_cancelled_by_customer" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_declined" | "day_change_requested" | "event_day_updated" | "human_review_requested" | "quotation_responded" | "quotation_sent";
 
 export type Numeric = ColumnType<string, number | string, number | string>;
 
@@ -483,6 +483,14 @@ export interface Messages {
   suggested_replies: Json | null;
 }
 
+export interface NotificationEmails {
+  created_at: Generated<Timestamp>;
+  notification_id: string;
+  recipient_email: string;
+  resend_email_id: string | null;
+  sent_at: Timestamp | null;
+}
+
 export interface Notifications {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -717,6 +725,7 @@ export interface DB {
   media_assets: MediaAssets;
   message_images: MessageImages;
   messages: Messages;
+  notification_emails: NotificationEmails;
   notifications: Notifications;
   organizer_memberships: OrganizerMemberships;
   organizer_subscription_payments: OrganizerSubscriptionPayments;

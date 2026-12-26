@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { buildNotificationEmail } from "../src/services/notifications/build-notification-email.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import {
   grantLegacyAdmin,
@@ -305,5 +306,53 @@ test("booking quotation protects drafts, pricing and customer response", async (
       customerCookie,
     ),
     409,
+  );
+  const answers = await pool.query<{ response: string; emails: number }>(
+    `select n.payload->>'response' as response,
+        count(e.notification_id)::int as emails
+      from notifications n
+      left join notification_emails e on e.notification_id = n.id
+      where n.type = 'quotation_responded' and n.payload->>'quotationId' = $1
+      group by n.source_event_id, n.payload, n.created_at
+      order by n.created_at`,
+    [sent.id],
+  );
+  assert.deepEqual(
+    answers.rows.map(({ response }) => response),
+    ["accepted", "withdrawn"],
+  );
+  assert.ok(answers.rows.every(({ emails }) => emails > 0));
+
+  setTestConfig({ WEB_ORIGIN: "https://app.example.test" });
+  const { rows: stored } = await pool.query(
+    `select distinct on (n.source_event_id) n.*, o.name as organizer_name
+      from notifications n join organizers o on o.id = n.organizer_id
+      where n.payload->>'quotationId' = $1`,
+    [sent.id],
+  );
+
+  const emails = await Promise.all(
+    stored.map((row) => buildNotificationEmail(db, row)),
+  );
+
+  assert.equal(emails.length, 3);
+
+  for (const email of emails) assert.match(email!.text, /₱11,000\.00/);
+
+  const quotationEmail = emails.find((email) =>
+    email!.subject.includes("quotation is ready"),
+  );
+
+  assert.match(quotationEmail!.text, /Down payment: ₱2,750\.00/);
+  assert.match(quotationEmail!.text, /Valid until: \w+ \d+, \d{4}/);
+  assert.match(
+    quotationEmail!.text,
+    new RegExp(`/app/messages\\?conversation=[^&]+&quotation=${sent.id}`),
+  );
+  assert.ok(
+    emails.some((email) => email!.subject.includes("accepted your quotation")),
+  );
+  assert.ok(
+    emails.some((email) => email!.subject.includes("withdrew their quotation")),
   );
 });

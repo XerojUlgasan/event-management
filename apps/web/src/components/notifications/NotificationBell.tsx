@@ -32,6 +32,8 @@ import {
 } from "../../lib/services/messages/realtime-event";
 import {
   organizerBookingHref,
+  organizerConversationHref,
+  organizerChangeRequestsHref,
   organizerWorkspaceHref,
 } from "../../lib/navigation/salikha-routes";
 import { adminBookingRequestPath } from "../app/routes";
@@ -43,6 +45,20 @@ const statusTitles: Record<BookingStatus, string> = {
   accepted: "Booking request accepted for processing",
   declined: "Booking request declined",
   cancelled: "Booking request cancelled",
+};
+
+const eventDayTitles = {
+  confirmed: "Event day confirmed",
+  moved: "Event day moved",
+  postponed: "Event day postponed",
+  cancelled: "Event day cancelled",
+};
+
+const quotationResponseTitles = {
+  accepted: "Quotation accepted",
+  changes_requested: "Quotation changes requested",
+  declined: "Quotation declined",
+  withdrawn: "Quotation acceptance withdrawn",
 };
 
 type NotificationPresentation = {
@@ -106,7 +122,90 @@ function presentation(content: Notification): NotificationPresentation {
         title: "Human review requested",
         icon: "message",
         action: "View conversation",
-        path: customerConversationPath(content.payload.conversationId),
+        path: content.payload.organizerId
+          ? organizerConversationHref(
+              organizerWorkspaceHref(content.payload.organizerId),
+              content.payload.conversationId,
+            )
+          : customerConversationPath(content.payload.conversationId),
+      };
+    case "event_day_updated": {
+      const { change, date, previousDate } = content.payload;
+      const day = bookingDate(date);
+
+      return {
+        title: eventDayTitles[change],
+        details: [
+          eventType,
+          previousDate ? `${bookingDate(previousDate)} to ${day}` : day,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        icon: "calendar",
+        action: "View booking",
+        path: customerBookingRequestPath(content.payload.bookingRequestId),
+      };
+    }
+    case "consultation_updated":
+      return {
+        title: `Consultation ${content.payload.change}`,
+        details: [
+          content.payload.kind === "call" ? "Video call" : "Site visit",
+          bookingDate(content.payload.date),
+        ].join(" · "),
+        icon: "clock",
+        action: "View booking",
+        path: customerBookingRequestPath(content.payload.bookingRequestId),
+      };
+    case "day_change_declined":
+      return {
+        title:
+          content.payload.kind === "cancel"
+            ? "Cancellation request declined"
+            : "Date change request declined",
+        details: [eventType, bookingDate(content.payload.date)]
+          .filter(Boolean)
+          .join(" · "),
+        icon: "calendar",
+        action: "View booking",
+        path: customerBookingRequestPath(content.payload.bookingRequestId),
+      };
+    case "day_change_requested":
+      return {
+        title:
+          content.payload.kind === "cancel"
+            ? "Event day cancellation requested"
+            : "Event day move requested",
+        details: [eventType, bookingDate(content.payload.date)]
+          .filter(Boolean)
+          .join(" · "),
+        icon: "calendar",
+        action: "Review request",
+        path: organizerChangeRequestsHref(
+          organizerWorkspaceHref(content.payload.organizerId),
+        ),
+      };
+    case "booking_cancelled_by_customer":
+      return {
+        title: "Booking cancelled by customer",
+        details: eventType,
+        icon: "alert",
+        action: "View booking",
+        path: organizerBookingHref(
+          organizerWorkspaceHref(content.payload.organizerId),
+          content.payload.bookingRequestId,
+        ),
+      };
+    case "quotation_responded":
+      return {
+        title: quotationResponseTitles[content.payload.response],
+        details: eventType,
+        icon: "clipboard",
+        action: "View booking",
+        path: organizerBookingHref(
+          organizerWorkspaceHref(content.payload.organizerId),
+          content.payload.bookingRequestId,
+        ),
       };
     default: {
       const exhaustive: never = content;

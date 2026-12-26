@@ -88,8 +88,8 @@ export const listNotificationsRouteHandler: AppRouteHandler<
   for (const { notification, sourceEventId } of items) {
     if (
       query.includeBookingDetails &&
-      (notification.type === "booking_status_updated" ||
-        notification.type === "booking_request_created")
+      notification.type !== "human_review_requested" &&
+      notification.type !== "quotation_sent"
     )
       bookingIds.add(notification.payload.bookingRequestId.toLowerCase());
 

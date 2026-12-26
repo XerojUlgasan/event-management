@@ -35,6 +35,7 @@ import { hidePrivateDayNotes } from "./booking-request-response.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
 import { selectInquiryWorkflow } from "../../data/inquiries/select-inquiry-workflow.js";
 import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
+import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import type { DB } from "../../db/types.js";
 import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
@@ -282,6 +283,7 @@ export async function getInquiryWorkflow(
 }
 
 function applyAction(
+  bookingId: string,
   { state }: Awaited<ReturnType<typeof loadWorkflowForBooking>>,
   action: Exclude<
     InquiryWorkflowAction,
@@ -400,7 +402,7 @@ function applyAction(
     case "reschedule_consultation":
     case "cancel_consultation":
     case "record_consultation_outcome":
-      return applyConsultation(state, action);
+      return applyConsultation(bookingId, state, action);
   }
 }
 
@@ -456,6 +458,21 @@ async function recordWorkflowHistory(
   });
 }
 
+async function notifyCustomer(
+  trx: Transaction<DB>,
+  booking: { customer_id: string | null; organizer_id: string },
+  { notification }: PrivateUpdate,
+) {
+  if (!notification || !booking.customer_id) return;
+
+  await createNotificationData(
+    trx,
+    { userId: booking.customer_id, organizerId: booking.organizer_id },
+    notification.sourceEventId,
+    notification.content,
+  );
+}
+
 // The decision transaction already owns the booking lock. Record the same
 // history as Planning even for older bookings without a conversation.
 export async function recordApprovedChange(
@@ -508,6 +525,8 @@ export async function recordApprovedChange(
         ...update.milestone,
       });
   }
+
+  await notifyCustomer(trx, booking, update);
 }
 
 export async function saveInquiryWorkflow(
@@ -634,7 +653,13 @@ export async function saveInquiryWorkflow(
             action,
             now.toISOString(),
           )
-        : applyAction(loaded, action, now.toISOString(), actorId);
+        : applyAction(
+            target.bookingId,
+            loaded,
+            action,
+            now.toISOString(),
+            actorId,
+          );
 
     if (!update) return loadHistory(trx, target, loaded);
 
@@ -714,6 +739,7 @@ export async function saveInquiryWorkflow(
       update,
       now,
     );
+    await notifyCustomer(trx, booking, update);
 
     if (!dayAction) return loadHistory(trx, target, loaded);
 

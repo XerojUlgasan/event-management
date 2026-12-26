@@ -10,6 +10,7 @@ test("hosted worker routes require a signed request", async () => {
   for (const path of [
     "/_internal/image-messages",
     "/_internal/catalog-index",
+    "/_internal/notification-emails",
   ]) {
     const response = await fetch(api + path, { method: "POST" });
     assert.equal(response.status, 401);

@@ -129,6 +129,10 @@ export function organizerPreparationHref(
   return dayId ? `${path}?tab=timeline&day=${encodeURIComponent(dayId)}` : path;
 }
 
+export function organizerChangeRequestsHref(workspaceHref: string) {
+  return `${workspaceHref}/change-requests`;
+}
+
 export function organizerMessagesHref(workspaceHref: string) {
   return `${workspaceHref}/messages`;
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import {
@@ -16,7 +17,7 @@ import {
   recordInquiryCheck,
 } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
-import { createNotificationData } from "../../data/notifications/create-notification.js";
+import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
 import {
   requestedDayReadinessError,
   requestedDayTimesError,
@@ -575,6 +576,22 @@ async function savePlan(
   return { id: row.id, groups };
 }
 
+function eventDayNotification(
+  bookingRequestId: string,
+  eventDayId: string,
+  change: "moved" | "postponed" | "cancelled",
+  date: string,
+  previousDate: string | null = null,
+): PrivateUpdate["notification"] {
+  return {
+    sourceEventId: randomUUID(),
+    content: {
+      type: "event_day_updated",
+      payload: { bookingRequestId, eventDayId, change, date, previousDate },
+    },
+  };
+}
+
 export async function applyInquiryDayAction(
   trx: Transaction<DB>,
   booking: Booking,
@@ -582,7 +599,7 @@ export async function applyInquiryDayAction(
   actorId: string,
   action: DayAction,
   at: string,
-) {
+): Promise<PrivateUpdate | { error: string; status: 400 | 404 | 409 } | null> {
   const eventDayId = "eventDayId" in action ? action.eventDayId : null;
 
   const previous = eventDayId
@@ -708,6 +725,13 @@ export async function applyInquiryDayAction(
           kind: "event_day_moved",
           body: `Event day moved from ${previous.date} to ${action.day.date}. See the updated schedule in your booking details.`,
         },
+        notification: eventDayNotification(
+          booking.id,
+          result.id,
+          "moved",
+          action.day.date,
+          previous.date,
+        ),
       };
     }
     case "postpone_day":
@@ -729,6 +753,12 @@ export async function applyInquiryDayAction(
           kind: `event_day_${status}`,
           body: `Event day on ${previous!.date} was ${status}. See your booking details for the current schedule.`,
         },
+        notification: eventDayNotification(
+          booking.id,
+          previous!.id,
+          status,
+          previous!.date,
+        ),
       };
     }
     case "cancel_booking": {
@@ -751,22 +781,18 @@ export async function applyInquiryDayAction(
         action.reason,
       );
 
-      if (booking.customer_id)
-        await createNotificationData(
-          trx,
-          { userId: booking.customer_id, organizerId: booking.organizer_id },
-          event.id,
-          {
-            type: "booking_status_updated",
-            payload: { bookingRequestId: booking.id, status: "cancelled" },
-          },
-        );
-
       return {
         summary: "Booking cancelled",
         milestone: {
           kind: "booking_cancelled",
           body: `Booking cancelled\n${action.reason}`,
+        },
+        notification: {
+          sourceEventId: event.id,
+          content: {
+            type: "booking_status_updated",
+            payload: { bookingRequestId: booking.id, status: "cancelled" },
+          },
         },
       };
     }
