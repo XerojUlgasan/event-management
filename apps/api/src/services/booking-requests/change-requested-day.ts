@@ -2,7 +2,10 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
-import { outdateEventDayQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
+import {
+  outdateBookingQuotationData,
+  outdateEventDayQuotationData,
+} from "../../data/quotations/outdate-event-day-quotation.js";
 import {
   bookingRevision,
   nextBookingRevision,
@@ -130,11 +133,12 @@ export async function changeRequestedDayService(
       if (invalid) return error(invalid, 400);
     }
 
+    const status = input.kind === "cancel" ? "cancelled" : "requested";
     const current = {
       date: input.proposedDate ?? day.date,
       startsAt: startsAt?.toISOString() ?? null,
       endsAt: endsAt?.toISOString() ?? null,
-      status: input.kind === "cancel" ? "cancelled" : "requested",
+      status,
     };
 
     if (input.kind === "cancel") await outdateEventDayQuotationData(trx, dayId);
@@ -145,17 +149,27 @@ export async function changeRequestedDayService(
         event_date: new Date(`${current.date}T00:00:00Z`),
         starts_at: startsAt,
         ends_at: endsAt,
-        status: input.kind === "cancel" ? "cancelled" : "requested",
+        status,
+        ...(input.kind === "cancel" && {
+          decision_at: null,
+          decision_by: null,
+          decision_snapshot: null,
+        }),
         updated_at: sql<Date>`greatest(clock_timestamp(), updated_at + interval '1 microsecond')`,
       })
       .where("id", "=", dayId)
       .execute();
-    await recordDayQuotationReviews(trx, {
-      bookingId: id,
-      eventDayId: dayId,
-      actorId: customerId,
-      changes: [{ type: "schedule", previous, current }],
-    });
+
+    if (input.kind === "reschedule") {
+      await recordDayQuotationReviews(trx, {
+        bookingId: id,
+        eventDayId: dayId,
+        actorId: customerId,
+        changes: [{ type: "schedule", previous, current }],
+      });
+      await outdateBookingQuotationData(trx, id);
+    }
+
     const updated = await trx
       .updateTable("booking_requests")
       .set({ updated_at: nextBookingRevision })

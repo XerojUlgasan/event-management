@@ -630,7 +630,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         (SELECT count(*)::int FROM event_days_quotations) AS quotes,
         (SELECT count(*)::int FROM booking_quotations) AS headers,
         (SELECT count(*)::int FROM booking_quotations q JOIN booking_requests b ON b.id=q.booking_request_id
-          WHERE q.status='sent' AND q.customer_response='accepted' AND q.responded_by=b.customer_id
+          WHERE q.status IN ('sent', 'outdated') AND q.customer_response='accepted' AND q.responded_by=b.customer_id
             AND q.responded_at IS NOT NULL AND q.withdrawn_at IS NULL) AS accepted_headers,
         (SELECT count(*)::int FROM messages) AS messages,
         (SELECT count(*)::int FROM notifications) AS notifications,
@@ -684,7 +684,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
           JOIN event_days_quotations q ON q.id = brief.quotation_id
           JOIN booking_quotations h ON h.id = q.booking_quotation_id
           WHERE brief.booking_request_id <> b.id OR brief.organizer_id <> b.organizer_id
-            OR h.booking_request_id <> b.id OR q.event_day_id <> d.id OR h.status <> 'sent'
+            OR h.booking_request_id <> b.id OR q.event_day_id <> d.id OR h.status NOT IN ('sent', 'outdated')
             OR h.customer_response IS DISTINCT FROM 'accepted' OR h.withdrawn_at IS NOT NULL
             OR d.status <> 'scheduled') AS invalid_briefs
     `);
@@ -774,7 +774,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         AND a.organizer_id = b.organizer_id AND a.actor_id = q.created_by
         AND a.entity_type = 'quotation' AND a.metadata @> jsonb_build_object(
           'bookingRequestId', b.id, 'version', q.version)
-      WHERE q.status = 'sent'
+      WHERE q.status IN ('sent', 'outdated')
       GROUP BY q.id
     `);
     assert.equal(deliveries.rowCount, 3);
@@ -800,7 +800,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       JOIN event_days d ON d.id = q.event_day_id
       JOIN booking_requests b ON b.id = d.booking_request_id
       JOIN organizers o ON o.id = b.organizer_id
-      WHERE h.status = 'sent' GROUP BY q.id, o.slug, d.status
+      WHERE h.status IN ('sent', 'outdated') GROUP BY q.id, o.slug, d.status
     `);
     const expectedTotals = new Map([
       ["styled-by-amac:scheduled", 24_650_000n],
@@ -884,14 +884,15 @@ test("standard seed provisions and preserves the three-organizer rollout", async
 
     const { rows: multiDay } = await rolloutPool.query(`
       SELECT count(*) FILTER (WHERE d.status = 'scheduled')::int AS scheduled,
-        count(*) FILTER (WHERE d.status = 'requested' AND d.decision_at IS NULL)::int AS undecided
+        count(*) FILTER (WHERE d.status = 'requested' AND d.decision_at IS NULL)::int AS undecided,
+        (SELECT h.status FROM booking_quotations h WHERE h.booking_request_id = d.booking_request_id) AS quotation
       FROM event_days d WHERE d.status IN ('requested', 'scheduled')
       GROUP BY d.booking_request_id HAVING count(*) = 2
       ORDER BY scheduled DESC
     `);
     assert.deepEqual(multiDay, [
-      { scheduled: 1, undecided: 1 },
-      { scheduled: 0, undecided: 2 },
+      { scheduled: 1, undecided: 1, quotation: "outdated" },
+      { scheduled: 0, undecided: 2, quotation: null },
     ]);
 
     const snapshot = async () => {

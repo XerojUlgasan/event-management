@@ -1919,7 +1919,10 @@ test("organizers can quote and revise package-free storefront inquiries within t
   });
 
   await call("/quotations/send", 409, revisedBody([]));
-  assert.equal((await call(historyPath, 200)).currentOffer.id, original.id);
+  const outdatedHistory = await call(historyPath, 200);
+  assert.equal(outdatedHistory.currentOffer, null);
+  assert.equal(outdatedHistory.quotations[0].id, original.id);
+  assert.equal(outdatedHistory.quotations[0].status, "outdated");
   await changeDayWorkflow(call, { kind: "confirm_day", eventDayId: day.id });
   const updateRequestId = randomUUID();
   const update = bookingQuotationSchema.parse(
@@ -2021,7 +2024,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     (await expectDeskResponse(request(`/quotations/${original.id}`, buyer)))
       .quotation,
   );
-  assert.equal(earlier.status, "superseded");
+  assert.equal(earlier.status, "outdated");
   assert.deepEqual(quotationDay(earlier, day.id).items, originalDay.items);
   assert.equal(
     (await expectDeskResponse(request(`/quotations/${update.id}`, buyer)))
@@ -2198,7 +2201,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     ),
   );
 
-  assert.equal(old.status, "superseded");
+  assert.equal(old.status, "outdated");
   assert.deepEqual(quotationDay(old, first.id).items, firstSentDay.items);
   assert.equal(firstHistory.currentOffer.id, revised.id);
   assert.equal(quotationDay(revised, sibling.id).totalAmountMinor, 1100000);
@@ -2272,7 +2275,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
     "Replace archived catalog package",
   );
   assert.equal(next.items[0]?.packageId, replacement.id);
-  assert.equal(next.currentOffer?.id, quotationDay(revised, first.id).id);
+  assert.equal(next.currentOffer, null);
   const replaced = await sendInquiryQuotation(call, inquiryId, {
     drafts: {
       [first.id]: { revisionReason: "Replace archived catalog package" },
@@ -2435,10 +2438,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     403,
     draftInput,
   );
-  assert.equal(
-    (await call(confirmationPath, 200)).currentQuotation.id,
-    first.id,
-  );
+  assert.equal((await call(confirmationPath, 200)).currentQuotation, null);
   const readyDraft = await currentQuoteInput(
     call,
     eventDayId,

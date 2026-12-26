@@ -617,6 +617,24 @@ test("pending reviews survive draft save, stale keep and failed revision deliver
     )
   ).rows[0];
   assert.ok(later);
+  const outdated = await read(
+    await call(`${prefix(bookingId)}/comparison?eventDayId=${friday}`),
+    200,
+  );
+  assert.equal(outdated.quotation.status, "outdated");
+  assert.deepEqual(
+    outdated.reviews.map(({ id }: { id: string }) => id).sort(),
+    [reviewId, later.id].sort(),
+  );
+  await read(
+    await call(`${prefix(bookingId)}/keep`, "POST", {
+      eventDayId: friday,
+      quotationId: originalDay.id,
+      expectedQuotationUpdatedAt: outdated.quotation.updatedAt,
+      expectedPendingReviewIds: [reviewId, later.id],
+    }),
+    409,
+  );
   await read(
     await call(`${prefix(bookingId)}/keep`, "POST", {
       eventDayId: friday,
@@ -835,7 +853,7 @@ test("customer response is owned, one-time, withdrawable before confirmation and
   assert.ok(stored.withdrawn_at);
 });
 
-test("stale and superseded offers reject customer responses", async () => {
+test("outdated and replaced offers reject customer responses", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const quotation = (
     await read(
@@ -1115,8 +1133,8 @@ test("customer reschedule of a requested quoted day keeps the review gate", asyn
     await import("../src/services/quotations/booking-quotation.js");
   const current = await bookingQuotationDto(db, quotation.id);
 
-  assert.equal(current?.status, "sent");
-  assert.equal(current?.expiredAt, null);
+  assert.equal(current?.status, "outdated");
+  assert.ok(current?.expiredAt);
   assert.equal(current?.canRespond, false);
   await read(
     await call(

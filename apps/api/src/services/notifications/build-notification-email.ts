@@ -276,19 +276,13 @@ export async function buildNotificationEmail(
       };
 
       return toCustomer(
-        change === "confirmed"
-          ? messages.eventDayConfirmed({
-              ...input,
-              ...schedule,
-              packageName: day.packageName,
-            })
-          : messages.eventDayMoved({
-              ...customer,
-              ...schedule,
-              date: previousDate && longDate(previousDate),
-              newDate: input.date,
-              newShortDate: input.shortDate,
-            }),
+        messages.eventDayMoved({
+          ...customer,
+          ...schedule,
+          date: previousDate && longDate(previousDate),
+          newDate: input.date,
+          newShortDate: input.shortDate,
+        }),
       );
     }
 

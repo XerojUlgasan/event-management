@@ -158,11 +158,11 @@ export async function sendQuotationService(
             409,
           );
 
-        const pending = basis.offer
+        const pending = basis.latestDelivered
           ? await trx
               .selectFrom("event_days_quotation_reviews")
               .select("id")
-              .where("quotation_id", "=", basis.offer.id)
+              .where("quotation_id", "=", basis.latestDelivered.id)
               .where("status", "=", "pending")
               .orderBy("id")
               .execute()
@@ -212,7 +212,7 @@ export async function sendQuotationService(
         // The move already authorized its selection changes. Treat the prepared
         // replacement as the baseline until a quotation for that day is sent.
         const previousItems =
-          basis.offer?.items ??
+          basis.latestDelivered?.items ??
           (basis.agreed &&
             (basis.agreed.event_day_id === basis.day.id
               ? basis.agreed.items

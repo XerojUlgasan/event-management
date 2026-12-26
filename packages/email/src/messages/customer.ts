@@ -136,37 +136,6 @@ export function quotationUpdated(
   });
 }
 
-export function eventDayConfirmed(
-  i: CustomerFields<
-    | "date"
-    | "eventType"
-    | "packageName"
-    | "shortDate"
-    | "time"
-    | "timezone"
-    | "venue"
-  >,
-) {
-  return customer(i, {
-    subject: `Confirmed: your ${event(i.eventType)}${i.shortDate?.trim() ? ` on ${i.shortDate}` : ""}`,
-    previewText: `${i.organizerName} confirmed your event day.`,
-    status: { label: "Event day confirmed", tone: "success" },
-    heading: "Your event day is confirmed",
-    paragraphs: [
-      `${i.organizerName} confirmed your event day. Here is your schedule.`,
-    ],
-    details: [
-      row("Event", i.eventType),
-      row("Date", i.date),
-      row("Time", time(i.time, i.timezone)),
-      row("Venue", i.venue),
-      row("Package", i.packageName),
-    ],
-    button: booking,
-    note: "Need to move or cancel this day? Send a change request from your booking.",
-  });
-}
-
 export function eventDayMoved(
   i: CustomerFields<
     | "date"

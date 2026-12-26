@@ -48,7 +48,6 @@ const statusTitles: Record<BookingStatus, string> = {
 };
 
 const eventDayTitles = {
-  confirmed: "Event day confirmed",
   moved: "Event day moved",
   postponed: "Event day postponed",
   cancelled: "Event day cancelled",

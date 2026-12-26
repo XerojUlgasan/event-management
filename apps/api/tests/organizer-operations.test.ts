@@ -1211,12 +1211,12 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     revised.days[0]?.items.find(({ type }) => type === "service")?.totalHours,
     4,
   );
-  const superseded = bookingQuotationSchema.parse(
+  const outdated = bookingQuotationSchema.parse(
     (await call(`/quotations/${first.id}`, 200, customer)).quotation,
   );
-  assert.equal(superseded.status, "superseded");
-  assert.equal(superseded.totalAmountMinor, first.totalAmountMinor);
-  assert.deepEqual(superseded.days[0]?.items, first.days[0]?.items);
+  assert.equal(outdated.status, "outdated");
+  assert.equal(outdated.totalAmountMinor, first.totalAmountMinor);
+  assert.deepEqual(outdated.days[0]?.items, first.days[0]?.items);
   const stored = await db
     .selectFrom("event_days")
     .select(["id", "guest_count", "status"])
