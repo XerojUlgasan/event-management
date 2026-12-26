@@ -17,11 +17,27 @@ function cssValue(name) {
   return alias ? cssValue(alias[1]) : value;
 }
 
-test("colour tokens match theme.css", () => {
-  assert.ok(Object.keys(themeColors).length > 0);
+const emailColorTokens = {
+  line: "--border-subtle",
+  schedulePine: "--accent",
+  statusDangerDark: "--status-danger-text",
+  statusInfoText: "--status-info-text",
+  statusSuccessDark: "--status-success-text",
+  statusWarningDark: "--status-warning-text",
+  surfaceBase: "--surface-base",
+  surfaceSubtle: "--surface-subtle",
+  textMuted: "--text-muted",
+  textPrimary: "--text-primary",
+};
+
+test("email colors match semantic theme tokens", () => {
+  assert.deepEqual(
+    Object.keys(themeColors).sort(),
+    Object.keys(emailColorTokens).sort(),
+  );
 
   for (const [key, value] of Object.entries(themeColors)) {
-    const name = `--${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+    const name = emailColorTokens[key];
 
     assert.equal(value, cssValue(name), name);
   }

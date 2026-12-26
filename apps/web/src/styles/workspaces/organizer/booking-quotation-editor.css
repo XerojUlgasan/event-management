@@ -30,8 +30,6 @@
   margin-inline: auto;
   padding: clamp(0.3rem, 1.4vw, 1rem) 0;
   container-type: inline-size;
-  --quote-accent: var(--status-success-dark);
-  --quote-soft: var(--status-success-surface);
 }
 .bq p,
 .bq small,
@@ -82,8 +80,8 @@
 }
 .bq .bq-pill,
 .bq-row .bq-pill:first-child {
-  color: var(--quote-accent);
-  background: var(--quote-soft);
+  color: var(--accent);
+  background: var(--accent-soft);
   border-radius: 2rem;
   font-weight: 600;
   font-size: 0.8rem;
@@ -98,7 +96,7 @@
   gap: 0.55rem;
 }
 .bq-note {
-  background: var(--quote-soft);
+  background: var(--accent-soft);
 }
 .bq-note p,
 .bq-terms p {
@@ -201,9 +199,9 @@
 }
 .bq-actions .button:first-child {
   flex: 1;
-  background: var(--quote-accent);
-  border-color: var(--quote-accent);
-  color: var(--surface-base);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-on-accent);
 }
 .bq-actions .bq-danger {
   color: var(--status-danger-text);
@@ -222,8 +220,8 @@
 }
 .bq-tabs button[aria-pressed="true"],
 .bq-tabs button[aria-pressed="true"] small {
-  color: var(--quote-accent);
-  border-color: var(--quote-accent);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 .booking-quote-form label,
 .bq label {
@@ -241,7 +239,7 @@
 .booking-quote-check input {
   width: 1.2rem;
   height: 1.2rem;
-  accent-color: var(--status-success-dark);
+  accent-color: var(--accent);
 }
 .booking-quote-payment {
   display: grid;
@@ -256,7 +254,7 @@
   color: var(--status-danger-text);
 }
 .bq :focus-visible {
-  outline: 2px solid var(--quote-accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 @container (max-width:420px) {

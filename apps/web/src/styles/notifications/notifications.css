@@ -112,8 +112,8 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  color: var(--text-subtle);
-  background: var(--accent-faint);
+  color: var(--text-muted);
+  background: var(--accent-soft);
 }
 .notification-type-icon > svg {
   width: 16px;
@@ -157,7 +157,7 @@
   border-radius: 50%;
 }
 .notification-unread-indicator[data-unread="true"] {
-  background: var(--text-subtle);
+  background: var(--text-muted);
 }
 .notification-more {
   margin-top: 16px;

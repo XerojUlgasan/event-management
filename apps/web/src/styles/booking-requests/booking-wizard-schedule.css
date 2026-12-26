@@ -91,8 +91,8 @@
   min-height: 40px;
 }
 .schedule-presets button[aria-pressed="true"] {
-  border-color: var(--border-emphasis);
-  background: var(--surface-warm);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 .schedule-extra {
   display: grid;
@@ -142,7 +142,7 @@
   font-family: var(--font-sans);
 }
 .schedule-calendar-dialog::backdrop {
-  background: color-mix(in srgb, var(--overlay-ink) 45%, var(--transparent));
+  background: color-mix(in srgb, var(--overlay) 45%, var(--transparent));
 }
 .schedule-calendar {
   padding: 1rem;

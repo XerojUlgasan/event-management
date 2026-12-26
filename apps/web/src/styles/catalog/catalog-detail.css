@@ -2,7 +2,7 @@
   container: catalog-detail / inline-size;
   width: 100%;
   min-width: 0;
-  color: var(--color-catalog-ink);
+  color: var(--text-primary);
   text-align: left;
 }
 .catalog-detail-hero,
@@ -14,7 +14,7 @@
 }
 .catalog-detail-body {
   align-items: start;
-  border-top: 1px solid var(--color-catalog-line);
+  border-top: 1px solid var(--border-subtle);
 }
 .catalog-detail-copy,
 .catalog-detail-main,
@@ -37,7 +37,7 @@
 .catalog-detail-description,
 .catalog-detail-location,
 .catalog-detail-note {
-  color: var(--color-catalog-muted);
+  color: var(--text-muted);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -53,7 +53,7 @@
 }
 .catalog-detail-location svg {
   flex: none;
-  color: var(--color-catalog-accent);
+  color: var(--accent);
 }
 .catalog-detail p.catalog-detail-note {
   margin-top: 16px;
@@ -61,8 +61,8 @@
 }
 .catalog-detail-price {
   padding-top: 24px;
-  border-top: 1px solid var(--color-catalog-line);
-  color: var(--color-catalog-muted);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
   font-size: 14px;
 }
 .catalog-detail p.catalog-detail-amount {
@@ -73,7 +73,7 @@
   margin-block: 4px 8px;
 }
 .catalog-detail-amount strong {
-  color: var(--color-catalog-ink);
+  color: var(--text-primary);
   font-size: clamp(2rem, 6cqw, 2.875rem);
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -83,7 +83,7 @@
   font-size: 16px;
 }
 .catalog-detail-price strong {
-  color: var(--color-catalog-ink);
+  color: var(--text-primary);
 }
 .catalog-detail-cta {
   display: grid;
@@ -112,13 +112,13 @@
 }
 /* Outranks the storefront inquiry button's own colours. */
 .catalog-detail .catalog-detail-cta .button {
-  border-color: var(--color-catalog-accent);
+  border-color: var(--accent);
   color: var(--surface-base);
-  background: var(--color-catalog-accent);
+  background: var(--accent);
 }
 .catalog-detail .catalog-detail-cta .button:hover {
-  border-color: var(--color-catalog-accent-hover);
-  background: var(--color-catalog-accent-hover);
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
 }
 .catalog-detail-crumbs {
   display: flex;
@@ -126,8 +126,8 @@
   justify-content: space-between;
   gap: 8px 16px;
   padding-block: 20px 28px;
-  border-top: 1px solid var(--color-catalog-line);
-  color: var(--color-catalog-muted);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -176,7 +176,7 @@
 }
 .catalog-detail-storefront {
   padding-inline: clamp(16px, 4vw, 48px);
-  background: var(--color-catalog-paper);
+  background: var(--surface-subtle);
 }
 .catalog-detail-storefront > .catalog-detail {
   max-width: 1216px;

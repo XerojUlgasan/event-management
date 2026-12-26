@@ -8,7 +8,7 @@ const meta = {
   args: {
     title: "Today’s assignments",
     description: "Monday, June 16",
-    children: <p style={{ margin: 0, color: "var(--muted)" }}>Panel content</p>,
+    children: <p style={{ margin: 0, color: "var(--text-muted)" }}>Panel content</p>,
   },
 } satisfies Meta<typeof Panel>;
 

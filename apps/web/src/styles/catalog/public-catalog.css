@@ -38,9 +38,9 @@
   min-height: 44px;
 }
 .catalog-filter-toggle[data-active] {
-  color: var(--wine);
+  color: var(--accent);
   border-color: var(--accent-border);
-  background: var(--accent-faint);
+  background: var(--accent-soft);
 }
 .catalog-filters {
   padding-block: 4px 20px;
@@ -79,7 +79,7 @@
   font-variant-numeric: tabular-nums;
 }
 .customer-catalog [role="tabpanel"]:focus-visible {
-  outline: 2px solid var(--wine);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 4px;
 }
 @media (max-width: 900px) {
@@ -270,7 +270,7 @@
 .catalog-view-more:focus-visible,
 .catalog-pagination button:focus-visible,
 .service-preview-package button:focus-visible {
-  outline: 3px solid var(--catalog-accent, var(--wine));
+  outline: 3px solid var(--focus-ring);
   outline-offset: 4px;
 }
 .catalog-view-more {
@@ -287,7 +287,7 @@
   font-family: inherit;
   cursor: pointer;
   border-bottom: 1px solid currentColor;
-  color: var(--catalog-accent, var(--wine));
+  color: var(--accent);
   font-size: 15px;
   font-weight: 700;
   text-decoration: none;
@@ -295,9 +295,9 @@
 .catalog-status {
   margin: 0;
   padding: 26px;
-  border: 1px solid var(--catalog-line, var(--border-subtle));
-  color: var(--catalog-muted, var(--muted));
-  background: var(--catalog-card, var(--surface-base));
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  background: var(--surface-base);
   font-size: 15px;
   line-height: 1.6;
 }
@@ -305,7 +305,7 @@
   min-height: 44px;
   margin-left: 8px;
   border: 0;
-  color: var(--catalog-accent, var(--wine));
+  color: var(--accent);
   background: none;
   font: inherit;
   font-weight: 700;
@@ -316,15 +316,15 @@
   min-height: 80px;
   display: grid;
   place-items: center;
-  color: var(--catalog-muted, var(--muted));
+  color: var(--text-muted);
   font-size: 14px;
 }
 .catalog-pagination button {
   min-height: 44px;
   padding: 8px 18px;
-  border: 1px solid var(--catalog-ink, var(--ink));
+  border: 1px solid var(--text-primary);
   border-radius: 2px;
-  color: var(--catalog-ink, var(--ink));
+  color: var(--text-primary);
   background: var(--transparent);
   font: inherit;
   font-weight: 600;
@@ -344,7 +344,7 @@
   aspect-ratio: 1.45;
   overflow: hidden;
   border-radius: 16px;
-  background: var(--accent-violet-border);
+  background: var(--surface-raised);
 }
 .service-preview-image img {
   width: 100%;
@@ -358,7 +358,7 @@
   padding: clamp(28px, 4vw, 55px);
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
-  background: var(--cream-soft);
+  background: var(--surface-muted);
 }
 .service-preview-summary h1 {
   margin: 12px 0 18px;
@@ -417,7 +417,7 @@
   min-height: 44px;
   flex: none;
   border: 0;
-  color: var(--wine);
+  color: var(--accent);
   background: none;
   font: inherit;
   font-size: 14px;
@@ -452,15 +452,6 @@
     flex-direction: column;
   }
 }
-.catalog-overlay {
-  --catalog-line: var(--border-subtle);
-  --catalog-card: var(--surface-base);
-  --catalog-image: var(--accent-violet-border);
-  --catalog-accent: var(--wine);
-  --catalog-ink: var(--ink);
-  --catalog-muted: var(--muted);
-  --catalog-heading: var(--font-serif);
-}
 .catalog-overlay-main {
   max-width: 1440px;
   margin: 0 auto;
@@ -468,14 +459,14 @@
 }
 .catalog-overlay-main > h1 {
   margin: 12px 0;
-  color: var(--ink);
+  color: var(--text-primary);
   font-family: var(--font-serif);
   font-size: clamp(38px, 5vw, 64px);
   line-height: 1.1;
 }
 .catalog-overlay-main > p {
   margin: 0 0 36px;
-  color: var(--muted);
+  color: var(--text-muted);
   line-height: 1.6;
 }
 
@@ -492,7 +483,7 @@
 }
 .catalog-page-subtitle {
   margin: 0 0 24px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 15px;
   line-height: 1.5;
 }

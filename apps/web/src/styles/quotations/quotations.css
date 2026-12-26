@@ -165,7 +165,7 @@
 }
 
 .quotation-package-dialog .ui-control:enabled:not([aria-invalid="true"]) {
-  border-color: var(--border-emphasis);
+  border-color: var(--border-strong);
 }
 
 .quotation-package-dialog details > summary,
@@ -274,7 +274,7 @@
 }
 
 .quotation-daily-charges .ui-control:enabled:not([aria-invalid="true"]) {
-  border-color: var(--border-emphasis);
+  border-color: var(--border-strong);
 }
 
 .quotation-daily-charges .ui-control[aria-invalid="true"] {
