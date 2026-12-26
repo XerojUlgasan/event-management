@@ -14,6 +14,7 @@ import { activeOrganizerManager } from "../../data/auth/can-admin-access-organiz
 import {
   findAgreedQuotation,
   findLatestSentQuotation,
+  findRetainedQuotationSelections,
   quotationItemAmount,
 } from "../../data/quotations/find-quotation.js";
 import type { Database } from "../../data/quotations/quotation-revision.js";
@@ -207,6 +208,61 @@ export async function hasActiveQuotationManager(
   );
 }
 
+export function quotationItemKey(item: QuotationItemInput) {
+  return `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId ?? ""}`;
+}
+
+function inheritedQuotationItems(
+  agreed: QuotationItemInput[],
+  catalog: QuotationItemInput[],
+  retained: Awaited<ReturnType<typeof findRetainedQuotationSelections>>,
+) {
+  const catalogKeys = new Set(catalog.map(quotationItemKey));
+  const originalKeys = new Set(agreed.map(quotationItemKey));
+  const retainedServices = new Set(retained.service_ids);
+
+  const carried = agreed.filter((item) => {
+    switch (item.type) {
+      case "package":
+        return item.packageId === retained.package_id;
+      case "venue":
+        return item.venueId === retained.venue_id;
+      case "service":
+        return (
+          retainedServices.has(item.serviceId) &&
+          (retained.package_id !== null ||
+            catalogKeys.has(quotationItemKey(item)))
+        );
+      case "fee":
+      case "discount":
+        return true;
+    }
+  });
+
+  const carriedKeys = new Set(carried.map(quotationItemKey));
+
+  if (retained.package_id)
+    for (const serviceId of retainedServices) {
+      const key = `service:${serviceId}`;
+
+      // An unchanged service with no agreed line was covered by the package.
+      if (!originalKeys.has(key)) carriedKeys.add(key);
+    }
+
+  const added = catalog.filter(
+    (item) => !carriedKeys.has(quotationItemKey(item)),
+  );
+
+  return {
+    items: [...carried, ...added].map((item, sortOrder) => ({
+      ...item,
+      sortOrder,
+    })),
+    carriedKeys,
+    addedKeys: added.map(quotationItemKey),
+  };
+}
+
 export async function dailyBasis(
   db: Database,
   bookingId: string,
@@ -366,46 +422,72 @@ export async function dailyBasis(
     ]),
   };
 
-  const pricing = {
-    package: pkg && [
-      pkg.id,
-      pkg.updated_at,
-      pkg.price,
-      pkg.contents,
-      pkg.duration_minutes,
-      pkg.default_down_payment_minor,
-      pkg.venue_id,
-      pkg.venue_is_optional,
-      pkg.archived_at,
-    ],
-    venue: venue && [
-      venue.id,
-      venue.updated_at,
-      venue.fixed_price_pesos,
-      venue.archived_at,
-    ],
-    services: services.map((s) => [
-      s.id,
-      s.updated_at,
-      s.pricing_mode,
-      s.base_price_minor,
-      s.included_pax,
-      s.included_minutes,
-      s.extra_pax_rate_minor,
-      s.extra_hour_rate_minor,
-      s.maximum_pax,
-      s.maximum_minutes,
-      s.rate_unit,
-      s.minimum_pax,
-      s.archived_at,
-    ]),
-  };
-
   const offer = await findLatestSentQuotation(db, dayId);
   const agreed =
     day.status === "scheduled"
       ? await findAgreedQuotation(db, dayId)
       : undefined;
+
+  const agreedItems =
+    agreed?.items.map(({ amountMinor: _amountMinor, ...item }) => item) ?? [];
+
+  const inherited =
+    agreed && agreed.event_day_id !== dayId
+      ? inheritedQuotationItems(
+          agreedItems,
+          items,
+          await findRetainedQuotationSelections(db, agreed.dayIds),
+        )
+      : undefined;
+  const carriedKeys =
+    inherited?.carriedKeys ?? new Set(agreedItems.map(quotationItemKey));
+
+  const archivedKeys = new Set([
+    ...(pkg?.archived_at ? [`package:${pkg.id}`] : []),
+    ...(venue?.archived_at ? [`venue:${venue.id}`] : []),
+    ...services
+      .filter((service) => service.archived_at)
+      .map((service) => `service:${service.id}`),
+  ]);
+
+  const pricing = {
+    package: pkg &&
+      !carriedKeys.has(`package:${pkg.id}`) && [
+        pkg.id,
+        pkg.updated_at,
+        pkg.price,
+        pkg.contents,
+        pkg.duration_minutes,
+        pkg.default_down_payment_minor,
+        pkg.venue_id,
+        pkg.venue_is_optional,
+        pkg.archived_at,
+      ],
+    venue: venue &&
+      !carriedKeys.has(`venue:${venue.id}`) && [
+        venue.id,
+        venue.updated_at,
+        venue.fixed_price_pesos,
+        venue.archived_at,
+      ],
+    services: services
+      .filter((s) => !carriedKeys.has(`service:${s.id}`))
+      .map((s) => [
+        s.id,
+        s.updated_at,
+        s.pricing_mode,
+        s.base_price_minor,
+        s.included_pax,
+        s.included_minutes,
+        s.extra_pax_rate_minor,
+        s.extra_hour_rate_minor,
+        s.maximum_pax,
+        s.maximum_minutes,
+        s.rate_unit,
+        s.minimum_pax,
+        s.archived_at,
+      ]),
+  };
 
   const draft = await db
     .selectFrom("event_days_quotations as q")
@@ -422,19 +504,23 @@ export async function dailyBasis(
 
   return {
     day,
-    pkg,
-    venue,
-    services,
-    items:
-      agreed?.items.map(({ amountMinor: _amountMinor, ...item }) => item) ??
-      items,
+    items: inherited?.items ?? (agreed ? agreedItems : items),
+    carriedKeys,
+    archivedKeys,
     catalogItems: items,
     serviceLines,
     agreed,
     offer,
     draft,
     scopeRevision: hash(scope),
-    pricingRevision: hash(agreed ? { agreed: agreed.id } : pricing),
+    pricingRevision: hash(
+      agreed
+        ? {
+            agreed: agreed.id,
+            ...(inherited && { pricing, added: inherited.addedKeys }),
+          }
+        : pricing,
+    ),
   };
 }
 
@@ -470,24 +556,17 @@ export function validateBasis(
   return validateQuotationSelection(basis, input.items);
 }
 
-function unavailableQuotationSelection(basis: DailyBasis) {
-  return Boolean(
-    !basis.agreed &&
-    (basis.pkg?.archived_at ||
-      basis.venue?.archived_at ||
-      basis.services.some((service) => service.archived_at)),
-  );
-}
-
 export function validateQuotationSelection(
   basis: DailyBasis,
   items: QuotationItemInput[],
 ) {
-  if (unavailableQuotationSelection(basis))
+  if (
+    basis.agreed?.event_day_id !== basis.day.id &&
+    [...basis.archivedKeys].some((key) => !basis.carriedKeys.has(key))
+  )
     return serviceError("A selected catalog item is unavailable", 409);
 
-  const key = (item: QuotationItemInput) =>
-    `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId ?? ""}`;
+  const key = quotationItemKey;
 
   const catalogLine = (item: QuotationItemInput) =>
     item.type === "package" || item.type === "venue" || item.type === "service";
@@ -520,19 +599,12 @@ export function validateQuotationSelection(
 
     if (matches(original)) continue;
 
-    if (basis.agreed) {
+    if (basis.carriedKeys.has(key(item))) {
       const current = basis.catalogItems.find(
         (selected) => key(selected) === key(item),
       );
 
-      const archived =
-        (item.type === "package" && basis.pkg?.archived_at) ||
-        (item.type === "venue" && basis.venue?.archived_at) ||
-        basis.services.some(
-          ({ id, archived_at }) => id === item.serviceId && archived_at,
-        );
-
-      if (!archived && matches(current)) continue;
+      if (!basis.archivedKeys.has(key(item)) && matches(current)) continue;
     } else if (item.type === "service") {
       const line = basis.serviceLines.get(item.serviceId);
 
@@ -610,15 +682,18 @@ export async function writeDraft(
       input.items.flatMap((item) => {
         if (item.type !== "service") return [];
 
-        const agreedLine = basis.agreed?.items.find(
-          (line) =>
-            line.serviceId === item.serviceId &&
-            line.fixedPriceMinor === item.fixedPriceMinor,
-        );
+        const key = quotationItemKey(item);
 
-        const key = `service:${item.serviceId}`;
+        const retainsAgreedPrice =
+          basis.carriedKeys.has(key) &&
+          basis.agreed?.items.some(
+            (line) =>
+              line.serviceId === item.serviceId &&
+              line.fixedPriceMinor === item.fixedPriceMinor &&
+              line.totalHours === item.totalHours,
+          );
 
-        if (agreedLine) {
+        if (retainsAgreedPrice) {
           const pricing = basis.agreed?.day_snapshot as {
             servicePricing?: Record<string, ServiceBreakdown>;
           };
@@ -630,7 +705,7 @@ export async function writeDraft(
 
         const line = basis.serviceLines.get(item.serviceId);
 
-        return line?.ok ? [[`service:${item.serviceId}`, line.breakdown]] : [];
+        return line?.ok ? [[key, line.breakdown]] : [];
       }),
     ),
   };

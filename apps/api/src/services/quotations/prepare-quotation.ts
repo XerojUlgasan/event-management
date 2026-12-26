@@ -6,7 +6,11 @@ import type { Kysely } from "kysely";
 import { quotationItemAmount } from "../../data/quotations/find-quotation.js";
 import type { DB, EventDaysQuotationsItems } from "../../db/types.js";
 import type { Selectable } from "kysely";
-import { dailyBasis, draftRevision } from "./daily-quotation.js";
+import {
+  dailyBasis,
+  draftRevision,
+  quotationItemKey,
+} from "./daily-quotation.js";
 import { serviceError } from "../../utils/service-result.js";
 
 export function draftItem(
@@ -56,18 +60,13 @@ export async function prepareQuotationService(
           (Number.isSafeInteger(item.totalHours) && item.totalHours > 0);
         const safeItem = validHours ? item : { ...item, totalHours: null };
         const amount = validHours ? quotationItemAmount(safeItem) : null;
+        const key = quotationItemKey(item);
+        const carried = basis.carriedKeys.has(key);
         const line =
-          item.type === "service" && item.serviceId && !basis.agreed
+          item.type === "service" && !carried
             ? basis.serviceLines.get(item.serviceId)
             : undefined;
-
-        const inactive =
-          !basis.agreed &&
-          ((item.type === "package" && basis.pkg?.archived_at) ||
-            (item.type === "venue" && basis.venue?.archived_at) ||
-            (item.type === "service" &&
-              basis.services.find((s) => s.id === item.serviceId)
-                ?.archived_at));
+        const inactive = !carried && basis.archivedKeys.has(key);
 
         const blockers = inactive
           ? [`${item.name} is unavailable`]
