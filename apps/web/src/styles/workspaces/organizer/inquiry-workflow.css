@@ -126,7 +126,7 @@
 }
 
 .inquiry-workflow small {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .event-drawer-panel:has(> .inquiry-workflow) {
@@ -244,11 +244,11 @@
 }
 [data-state="works"] .planning-symbol {
   border: 0;
-  background: var(--status-success-dark);
+  background: var(--status-success-text);
   color: var(--surface-base);
 }
 [data-state="works"] .planning-result {
-  color: var(--status-success-dark);
+  color: var(--status-success-text);
   font-weight: 600;
 }
 :is([data-state="issue"], [data-state="stale"]) .planning-symbol {

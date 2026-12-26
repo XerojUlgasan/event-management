@@ -125,7 +125,7 @@
 }
 .quotation-editor-charges-header > .button {
   min-block-size: 2.3125rem;
-  border-color: var(--border-emphasis);
+  border-color: var(--border-strong);
 }
 .quotation-sheet .quotation-charge-list {
   gap: 0;
@@ -238,7 +238,7 @@
   padding-block: 0.25rem 0.625rem;
 }
 .quotation-sheet-details .ui-control:enabled:not([aria-invalid="true"]) {
-  border-color: var(--border-emphasis);
+  border-color: var(--border-strong);
 }
 @container (max-width: 31rem) {
   .quotation-editor-actions .button {

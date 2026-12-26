@@ -19,7 +19,7 @@
     .organizer-messages-main,
     .organizer-message-history
   ):focus-visible {
-  outline: 2px solid var(--cl-coral);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -149,7 +149,7 @@
 }
 
 .organizer-messages .organizer-messages-list li > a:focus-visible {
-  outline: 2px solid var(--cl-coral);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -336,7 +336,7 @@
 
 .organizer-message-log > article[data-organizer-reply="true"] {
   justify-self: end;
-  background: var(--accent-faint);
+  background: var(--accent-soft);
 }
 
 .organizer-message-log > article[data-inquiry-update="true"] {
@@ -421,7 +421,7 @@
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;
-  background: var(--green);
+  background: var(--status-success-text);
 }
 
 @container organizer-messages (max-width: 32rem) {

@@ -230,13 +230,13 @@ export function ActivityGrid({
                 gridColumnStart:
                   period === "month" && i === 0 ? offset + 1 : undefined,
                 backgroundColor: n
-                  ? `color-mix(in srgb, var(--overview-heat-high) ${intensity > 0.6 ? 60 + intensity * 40 : 12 + intensity * 42}%, var(--overview-heat-low))`
+                  ? `color-mix(in srgb, var(--accent) ${intensity > 0.6 ? 60 + intensity * 40 : 12 + intensity * 42}%, var(--surface-subtle))`
                   : undefined,
                 color: !n
                   ? undefined
                   : intensity > 0.6
-                    ? "var(--surface-base)"
-                    : "var(--overview-heat-ink)",
+                    ? "var(--text-on-accent)"
+                    : "var(--text-primary)",
               }}
               onPointerEnter={() => onActive(i)}
               onPointerLeave={() => onActive(null)}
@@ -262,12 +262,12 @@ export function ActivityGrid({
 }
 
 const palette = [
-  "var(--overview-chart-1)",
-  "var(--overview-chart-2)",
-  "var(--overview-chart-3)",
-  "var(--overview-chart-4)",
-  "var(--overview-chart-5)",
-  "var(--overview-chart-6)",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--chart-6)",
 ];
 
 export function Breakdown({
@@ -301,7 +301,7 @@ export function Breakdown({
               cy="50"
               r="40"
               fill="none"
-              stroke="var(--overview-line)"
+              stroke="var(--border-subtle)"
               strokeWidth="14"
             />
           )}
