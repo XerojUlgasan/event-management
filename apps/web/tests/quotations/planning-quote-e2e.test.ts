@@ -893,7 +893,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       .getByRole("button", { name: "Accept quotation" })
       .click();
     expect((await accepting).ok()).toBe(true);
-    await expect(customerQuote.getByText(/Quotation accepted/)).toBeVisible();
+    await expect(customerQuote.getByRole("status")).toHaveText("Accepted");
     expect((await history()).currentOffer?.customerResponse).toBe("accepted");
 
     await page.goto(
