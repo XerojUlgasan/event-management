@@ -37,6 +37,14 @@ const sections = {
   setup: { label: "Set up your business", icon: "settings" },
 } as const;
 
+// The API refuses these sections with "subscription_expired".
+const closedWhenExpired = new Set<string>([
+  "overview",
+  "catalog",
+  "details",
+  "supporting-documents",
+]);
+
 export type OrganizerSection = keyof typeof sections | "preparation";
 
 export function isOrganizerSection(
@@ -132,24 +140,13 @@ export function OrganizerShell({
 
   const inquiryOnly = organizer.role === "customer";
 
-  const closed = [
-    "overview",
-    "catalog",
-    "details",
-    "supporting-documents",
-  ].includes(section);
+  const closed = closedWhenExpired.has(section);
   const showNotice = expired && !inquiryOnly && closed;
 
   const nav: DemoNavItem[] = Object.entries(sections)
     .filter(([key]) =>
       expired && !inquiryOnly
-        ? ![
-            "overview",
-            "catalog",
-            "details",
-            "supporting-documents",
-            "setup",
-          ].includes(key)
+        ? key !== "setup" && !closedWhenExpired.has(key)
         : inquiryOnly || (organizer.setupRequired && section !== "setup")
           ? key === "messages"
           : organizer.setupRequired
