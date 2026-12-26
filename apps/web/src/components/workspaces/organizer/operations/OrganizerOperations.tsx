@@ -95,6 +95,7 @@ import {
   ConversationRows,
   InquiryScopeFacts,
   InquiryStatus,
+  InquirySummary,
 } from "./OrganizerInquiryViews";
 
 import { InquiryQuotations } from "./InquiryQuotations";
@@ -445,6 +446,12 @@ function InquiryDetails({
         setPlanningRevision((version) => version + 1);
         refreshConfirmation();
       }}
+      record={
+        <InquiryRecord
+          inquiry={bookingRequest}
+          catalogPreview={inquiry.catalogPreview}
+        />
+      }
     >
       {({ overview, planning, planningAvailable, saving }) => (
         <Dialog
@@ -512,10 +519,7 @@ function InquiryDetails({
             >
               {value === "overview" && (
                 <div className="event-overview-grid">
-                  <InquiryRecord
-                    inquiry={bookingRequest}
-                    catalogPreview={inquiry.catalogPreview}
-                  />
+                  <InquirySummary inquiry={bookingRequest} />
                   {overview}
                 </div>
               )}

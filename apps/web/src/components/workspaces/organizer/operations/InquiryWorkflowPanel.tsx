@@ -47,6 +47,7 @@ type WorkflowProps = {
   onSelectDay: (id: string) => void;
   refreshVersion: number | string;
   onChange: () => void;
+  record?: ReactNode;
   children: (panels: {
     overview: ReactNode;
     planning: ReactNode;
@@ -97,6 +98,7 @@ function WorkflowContent({
   onSelectDay,
   refreshVersion,
   onChange,
+  record,
   children,
 }: WorkflowProps) {
   const [dayCommand, setDayCommand] = useState<DayCommand>();
@@ -290,35 +292,6 @@ function WorkflowContent({
     }
   }
 
-  if (!state) {
-    const status = error ? (
-      <div className="inquiry-workflow-error">
-        <p role="alert">{error}</p>
-        <Button variant="secondary" onClick={reload}>
-          Reload workflow
-        </Button>
-      </div>
-    ) : (
-      <p role="status">Loading workflow…</p>
-    );
-
-    return children({ overview: status, planning: status, saving: false });
-  }
-
-  const readOnly = !!state.terminalState;
-
-  const canManageConfirmed =
-    state.canManageDays &&
-    (!state.terminalState || state.terminalState === "confirmed") &&
-    state.days.some(
-      ({ status }) => status === "scheduled" || status === "postponed",
-    );
-
-  const day =
-    dayCommand && "dayId" in dayCommand
-      ? state.days.find(({ id }) => id === dayCommand.dayId)
-      : undefined;
-
   const pending = busy || historyBusy || refreshing;
 
   const feedback = (section?: WorkflowSection) =>
@@ -335,6 +308,54 @@ function WorkflowContent({
         </Button>
       </div>
     ) : null;
+
+  const overview = (notice: ReactNode) => (
+    <>
+      {notice}
+      <InquiryOverviewWorkflow
+        state={state}
+        eventType={eventType}
+        pending={pending}
+        feedback={feedback}
+        save={save}
+        moreHistory={moreHistory}
+        record={record}
+      />
+    </>
+  );
+
+  if (!state) {
+    const status = error ? (
+      <div className="inquiry-workflow-error">
+        <p role="alert">{error}</p>
+        <Button variant="secondary" onClick={reload}>
+          Reload workflow
+        </Button>
+      </div>
+    ) : (
+      <p role="status">Loading workflow…</p>
+    );
+
+    return children({
+      overview: overview(status),
+      planning: status,
+      saving: false,
+    });
+  }
+
+  const readOnly = !!state.terminalState;
+
+  const canManageConfirmed =
+    state.canManageDays &&
+    (!state.terminalState || state.terminalState === "confirmed") &&
+    state.days.some(
+      ({ status }) => status === "scheduled" || status === "postponed",
+    );
+
+  const day =
+    dayCommand && "dayId" in dayCommand
+      ? state.days.find(({ id }) => id === dayCommand.dayId)
+      : undefined;
 
   const openDayCommand = (command: DayCommand | undefined) => {
     if (command && !canOpenDayCommand(state, command)) return;
@@ -501,19 +522,7 @@ function WorkflowContent({
   );
 
   return children({
-    overview: (
-      <>
-        {feedback()}
-        <InquiryOverviewWorkflow
-          state={state}
-          eventType={eventType}
-          pending={pending}
-          feedback={feedback}
-          save={save}
-          moreHistory={moreHistory}
-        />
-      </>
-    ),
+    overview: overview(feedback()),
     planning: planningContent,
     planningAvailable: state.days.length > 0,
     saving: busy || planningSaving,
