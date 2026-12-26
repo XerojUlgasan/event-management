@@ -528,8 +528,10 @@ test("a customer reopens the exact booking quotation and another customer is den
 
     const daySections = dialog.locator("details.bq-day");
     await expect(daySections).toHaveCount(quotation.days.length);
+
     for (const [index, day] of quotation.days.entries()) {
       const section = daySections.nth(index);
+
       if ((await section.getAttribute("open")) === null)
         await section.locator("summary").click();
 
