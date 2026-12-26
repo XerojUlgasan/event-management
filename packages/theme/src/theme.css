@@ -1,134 +1,177 @@
 @theme {
-  /* Tailwind aliases for the same brand palette used by the CSS variables. */
-  --color-clemora-surface: #f4f4f4;
-  --color-clemora-ink: #3a3937;
-  --color-clemora-slate: #71645a;
-  --color-clemora-coral: #71645a;
-  --color-clemora-panel: #3a3937;
-  --color-clemora-line: #d7d1cd;
-  --font-clemora: "DM Sans", sans-serif;
-
-  --color-wine: #3a3937;
-  --color-wine-dark: #272624;
-  --color-cream: #d8d0ca;
-  --color-cream-soft: #efebe8;
-  --color-ink: #3a3937;
-  --color-muted: #71645a;
-  --color-line: #dedad7;
-  --color-canvas: #f4f4f4;
   --font-sans: "DM Sans", sans-serif;
   --font-serif: "Playfair Display", serif;
 }
 
+@theme inline {
+  /* Legacy aliases: remove after migration. */
+  --font-clemora: var(--font-sans);
+  --color-clemora-surface: var(--surface-page);
+  --color-clemora-ink: var(--text-primary);
+  --color-clemora-slate: var(--text-muted);
+  --color-clemora-coral: var(--accent);
+  --color-clemora-panel: var(--accent);
+  --color-clemora-line: var(--border-default);
+  --color-wine: var(--accent);
+  --color-wine-dark: var(--accent-hover);
+  --color-cream: var(--surface-raised);
+  --color-cream-soft: var(--surface-muted);
+  --color-ink: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-line: var(--border-subtle);
+  --color-canvas: var(--surface-page);
+}
+
 :root {
-  --brand-charcoal: #3a3937;
-  --brand-paper: #f4f4f4;
-  --brand-taupe: #a89c95;
-  --brand-taupe-text: #71645a;
+  /* Layer 1: color primitives. Component styles use the semantic layer. */
+  --neutral-0: #ffffff;
+  --neutral-50: #fbfaf8;
+  --neutral-100: #f6f4f1;
+  --neutral-150: #efece9;
+  --neutral-200: #e6e2dd;
+  --neutral-300: #d6d0c9;
+  --neutral-400: #b1a9a2;
+  --neutral-500: #8d857c;
+  --neutral-600: #6f675f;
+  --neutral-700: #544f49;
+  --neutral-800: #3b3936;
+  --neutral-900: #282624;
+  --neutral-950: #191816;
 
-  /* Older token names remain available to every current consumer. */
-  --cl-surface: var(--brand-paper);
-  --cl-ink: var(--brand-charcoal);
-  --cl-slate: var(--brand-taupe-text);
-  --cl-coral: var(--brand-taupe-text);
-  --cl-panel: var(--brand-charcoal);
-  --cl-line: #d7d1cd;
-  --cl-font: "DM Sans", sans-serif;
+  --pine-50: #effaf4;
+  --pine-100: #ddf3e7;
+  --pine-200: #c0e5d1;
+  --pine-300: #96ccb0;
+  --pine-400: #65a988;
+  --pine-500: #448768;
+  --pine-600: #316b50;
+  --pine-700: #28513e;
+  --pine-800: #233e31;
+  --pine-900: #172c21;
 
-  --wine: var(--brand-charcoal);
-  --wine-dark: #272624;
-  --cream: #d8d0ca;
-  --cream-soft: #efebe8;
-  --ink: var(--brand-charcoal);
-  --muted: var(--brand-taupe-text);
-  --line: #dedad7;
-  --canvas: var(--brand-paper);
-  --green: #26735b;
-  --green-soft: #e7f3ed;
-  --amber: #a46511;
-  --amber-soft: #fff3d9;
-  --red-soft: #fbe8e8;
-  --blue: #345d79;
-  --blue-soft: #e9f2f7;
-  /* Shared palette for surfaces, text, borders, status and overlays. */
-  --transparent: transparent;
+  --green-50: #ebfaee;
+  --green-200: #bfe2c5;
+  --green-600: #33854a;
+  --green-700: #186933;
+
+  --red-50: #ffefed;
+  --red-200: #ffc8c3;
+  --red-600: #b54a46;
+  --red-700: #943230;
+
+  --amber-50: #fff3e6;
+  --amber-200: #efd2b2;
+  --amber-600: #9d6300;
+  --amber-700: #7f4a00;
+
+  --blue-50: #edf7ff;
+  --blue-200: #c2dbf1;
+  --blue-600: #4077a3;
+  --blue-700: #295c84;
+
+  --chart-hue-1: #36a275;
+  --chart-hue-2: #3a95cd;
+  --chart-hue-3: #8c7ed0;
+  --chart-hue-4: #bf6d9d;
+  --chart-hue-5: #c97152;
+  --chart-hue-6: #a38b23;
+
+  /* Layer 2: shared roles for surfaces, type, controls, charts, and states. */
+  --surface-page: var(--neutral-100);
+  --surface-base: var(--neutral-0);
+  --surface-subtle: var(--neutral-50);
+  --surface-muted: var(--neutral-150);
+  --surface-raised: var(--neutral-200);
+
+  --text-primary: var(--neutral-800);
+  --text-secondary: var(--neutral-700);
+  --text-muted: var(--neutral-600);
+  --text-disabled: var(--neutral-400);
+  --text-inverse: var(--neutral-0);
+  --text-on-accent: var(--neutral-0);
+
+  --border-subtle: var(--neutral-200);
+  --border-default: var(--neutral-300);
+  --border-strong: var(--neutral-400);
+
+  --accent: var(--pine-800);
+  --accent-hover: var(--pine-700);
+  --accent-soft: var(--pine-50);
+  --accent-border: var(--pine-200);
+  --focus-ring: var(--pine-500);
+
+  --status-success-surface: var(--green-50);
+  --status-success-border: var(--green-200);
+  --status-success-strong: var(--green-600);
+  --status-success-text: var(--green-700);
+
+  --status-danger-surface: var(--red-50);
+  --status-danger-border: var(--red-200);
+  --status-danger-strong: var(--red-600);
+  --status-danger-text: var(--red-700);
+
+  --status-warning-surface: var(--amber-50);
+  --status-warning-border: var(--amber-200);
+  --status-warning-strong: var(--amber-600);
+  --status-warning-text: var(--amber-700);
+
+  --status-info-surface: var(--blue-50);
+  --status-info-border: var(--blue-200);
+  --status-info-strong: var(--blue-600);
+  --status-info-text: var(--blue-700);
+
+  --chart-1: var(--chart-hue-1);
+  --chart-2: var(--chart-hue-2);
+  --chart-3: var(--chart-hue-3);
+  --chart-4: var(--chart-hue-4);
+  --chart-5: var(--chart-hue-5);
+  --chart-6: var(--chart-hue-6);
+
+  /* Sage, periwinkle, sky, honey, and rose use different chart hues. */
+  --category-1-text: color-mix(in srgb, var(--chart-1) 32%, var(--overlay));
+  --category-1-border: color-mix(in srgb, var(--chart-1) 75%, var(--overlay));
+  --category-1-surface: color-mix(
+    in srgb,
+    var(--chart-1) 16%,
+    var(--surface-base)
+  );
+  --category-2-text: color-mix(in srgb, var(--chart-3) 32%, var(--overlay));
+  --category-2-border: color-mix(in srgb, var(--chart-3) 75%, var(--overlay));
+  --category-2-surface: color-mix(
+    in srgb,
+    var(--chart-3) 16%,
+    var(--surface-base)
+  );
+  --category-3-text: color-mix(in srgb, var(--chart-2) 32%, var(--overlay));
+  --category-3-border: color-mix(in srgb, var(--chart-2) 75%, var(--overlay));
+  --category-3-surface: color-mix(
+    in srgb,
+    var(--chart-2) 16%,
+    var(--surface-base)
+  );
+  --category-4-text: color-mix(in srgb, var(--chart-6) 32%, var(--overlay));
+  --category-4-border: color-mix(in srgb, var(--chart-6) 75%, var(--overlay));
+  --category-4-surface: color-mix(
+    in srgb,
+    var(--chart-6) 16%,
+    var(--surface-base)
+  );
+  --category-5-text: color-mix(in srgb, var(--chart-4) 32%, var(--overlay));
+  --category-5-border: color-mix(in srgb, var(--chart-4) 75%, var(--overlay));
+  --category-5-surface: color-mix(
+    in srgb,
+    var(--chart-4) 16%,
+    var(--surface-base)
+  );
+
+  --overlay: var(--neutral-950);
+  --shadow: 0 8px 28px color-mix(in srgb, var(--overlay) 10%, transparent);
+
+  /* Google Sign-In colors are fixed by Google’s branding. */
   --google-blue: #4285f4;
   --google-red: #ea4335;
   --google-yellow: #fbbc05;
   --google-green: #34a853;
-  --surface-base: #ffffff;
-  --surface-parchment: #f8f5f0;
-  --overlay-umber: #362016;
-  --surface-subtle: #faf9f8;
-  --surface-muted: #f1eeec;
-  --surface-raised: #e9e5e2;
-  --surface-warm: var(--cream-soft);
-  --border-subtle: #e5e0dc;
-  --border-default: #d7d1cd;
-  --border-strong: #aaa19b;
-  --border-emphasis: #948b85;
-  --text-primary: var(--brand-charcoal);
-  --text-secondary: #514d49;
-  --text-muted: var(--brand-taupe-text);
-  --text-subtle: #71645a;
-  --text-faint: var(--brand-taupe-text);
-  --accent-deep: #272624;
-  --accent-dark: var(--wine-dark);
-  --accent: var(--wine);
-  --accent-strong: var(--brand-charcoal);
-  --accent-hover: #5a524c;
-  --accent-soft: #e9e2dd;
-  --accent-faint: #f3f0ee;
-  --accent-border: #d8cec7;
-  --status-danger-text: #9e3737;
-  --status-danger-strong: #bd4646;
-  --status-danger-dark: #882e2e;
-  --status-danger-surface: var(--red-soft);
-  --status-danger-subtle: #fdf5f6;
-  --status-danger-border: #e8c8c8;
-  --status-danger-border-strong: #d5a8a8;
-  --status-success-text: var(--green);
-  --status-success-dark: #1a5c47;
-  --status-success-strong: #38a87c;
-  --status-success-surface: var(--green-soft);
-  --status-success-border: #c8e8d8;
-  --status-success-muted: #506b64;
-  --status-warning-text: var(--amber);
-  --status-warning-dark: #7d5012;
-  --status-warning-strong: #b28b45;
-  --status-warning-surface: var(--amber-soft);
-  --status-warning-border: #ebca8f;
-  --status-warning-muted: #93714d;
-  --status-info-text: var(--blue);
-  --status-info-surface: var(--blue-soft);
-  --status-info-border: #cbdde8;
-  --accent-violet-dark: #514d49;
-  --accent-violet-text: var(--brand-taupe-text);
-  --accent-violet-muted: var(--brand-taupe-text);
-  --accent-violet-surface: #f1eeec;
-  --accent-violet-border: #d8d2ce;
-  --accent-coral: var(--cl-coral);
-  --accent-coral-dark: #514d49;
-  --accent-coral-surface: #f3f0ee;
-  --accent-coral-border: #d8cec7;
-  /* Organizer overview charts and activity scale. */
-  --overview-ink: #20243a;
-  --overview-muted: #626578;
-  --overview-line: #e2e3eb;
-  --overview-chart-1: #6256db;
-  --overview-chart-2: #25aa99;
-  --overview-chart-3: #f3a453;
-  --overview-chart-4: #dd7298;
-  --overview-chart-5: #4789da;
-  --overview-chart-6: #9b70cf;
-  --overview-heat-ink: #221d53;
-  --overview-heat-low: hsl(245 65% 97%);
-  --overview-heat-high: hsl(245 65% 43%);
-  --overlay-ink: #272624;
-  --overlay-accent: #272624;
-  --overlay-black: #000000;
-  --shadow: 0 8px 28px
-    color-mix(in srgb, var(--overlay-ink) 10%, var(--transparent));
 
   /* Shared component dimensions preserve the current workspace baseline. */
   --radius-control: 8px;
@@ -143,57 +186,133 @@
   --font-size-control: 14px;
   --font-size-control-small: 12px;
   --field-gap: 6px;
-
-  /* Catalog studio and public catalog pages */
-  --color-catalog-accent: #77263f;
-  --color-catalog-accent-hover: #621f34;
-  --color-catalog-tint: #f8efec;
-  --color-catalog-paper: #faf8f5;
-  --color-catalog-ink: #302426;
-  --color-catalog-muted: #716469;
-  --color-catalog-line: #e4ddda;
-  --color-catalog-included: #265f4e;
-  --color-catalog-excluded: #a8324a;
   --radius-catalog-card: 14px;
+}
 
-  /* Organizer schedule */
-  --schedule-pine: #233e31;
-  --schedule-grid: #e7e5e1;
-  --schedule-muted-text: #696763;
-  --schedule-header: #f9f9f7;
-  --schedule-border: #d9d7d1;
-  --schedule-scrollbar: #b8bdb8;
-  --schedule-corner: #f6f6f3;
-  --schedule-rail-shadow: #4c4a4655;
-  --schedule-hour: #5f625d;
-  --schedule-divider: #e3e5e1;
-  --schedule-date: #fcfcfa;
-  --schedule-weekend: #f6f5f2;
-  --schedule-today: #f2f7f3;
-  --schedule-today-grid: #fcfefc;
-  --schedule-next: #27543f;
-  --schedule-focus: #265b41;
-  --schedule-marker: #fff2;
-  --schedule-edge-shadow: #0000000b;
-  --schedule-blank: #74746f;
-  --schedule-shadow: #10231b30;
-  --schedule-eyebrow: #53645c;
-  --schedule-row: #efefec;
-  --schedule-hover: #315d49;
-  --schedule-backdrop: rgba(26, 35, 30, 0.36);
-  --schedule-sage-fg: #1f503c;
-  --schedule-sage-stroke: #438463;
-  --schedule-sage-fill: #dff0e7;
-  --schedule-periwinkle-fg: #434270;
-  --schedule-periwinkle-stroke: #807cb3;
-  --schedule-periwinkle-fill: #eeecfa;
-  --schedule-sky-fg: #294f69;
-  --schedule-sky-stroke: #5489a8;
-  --schedule-sky-fill: #e3eff8;
-  --schedule-honey-fg: #744b20;
-  --schedule-honey-stroke: #c38a44;
-  --schedule-honey-fill: #fbefd9;
-  --schedule-rose-fg: #793f48;
-  --schedule-rose-stroke: #c97881;
-  --schedule-rose-fill: #fae8ea;
+/* Legacy aliases: remove after migration. */
+:root {
+  --transparent: transparent;
+
+  --brand-charcoal: var(--accent);
+  --brand-paper: var(--surface-page);
+  --brand-taupe: var(--border-strong);
+  --brand-taupe-text: var(--text-muted);
+  --cl-surface: var(--surface-page);
+  --cl-ink: var(--text-primary);
+  --cl-slate: var(--text-muted);
+  --cl-coral: var(--accent);
+  --cl-panel: var(--accent);
+  --cl-line: var(--border-default);
+  --cl-font: var(--font-sans);
+  --wine: var(--accent);
+  --wine-dark: var(--accent-hover);
+  --cream: var(--surface-raised);
+  --cream-soft: var(--surface-muted);
+  --ink: var(--text-primary);
+  --muted: var(--text-muted);
+  --line: var(--border-subtle);
+  --canvas: var(--surface-page);
+  --green: var(--status-success-text);
+  --green-soft: var(--status-success-surface);
+  --amber: var(--status-warning-text);
+  --amber-soft: var(--status-warning-surface);
+  --red-soft: var(--status-danger-surface);
+  --blue: var(--status-info-text);
+  --blue-soft: var(--status-info-surface);
+
+  --surface-parchment: var(--surface-subtle);
+  --surface-warm: var(--surface-muted);
+  --border-emphasis: var(--border-strong);
+  --text-subtle: var(--text-muted);
+  --text-faint: var(--text-muted);
+  --accent-deep: var(--accent);
+  --accent-dark: var(--accent);
+  --accent-strong: var(--accent);
+  --accent-faint: var(--accent-soft);
+  --status-danger-dark: var(--status-danger-text);
+  --status-danger-subtle: var(--status-danger-surface);
+  --status-danger-border-strong: var(--status-danger-border);
+  --status-success-dark: var(--status-success-text);
+  --status-success-muted: var(--status-success-text);
+  --status-warning-dark: var(--status-warning-text);
+  --status-warning-muted: var(--status-warning-strong);
+  --accent-violet-dark: var(--text-secondary);
+  --accent-violet-text: var(--text-muted);
+  --accent-violet-muted: var(--text-muted);
+  --accent-violet-surface: var(--surface-muted);
+  --accent-violet-border: var(--border-default);
+  --accent-coral: var(--accent);
+  --accent-coral-dark: var(--accent-hover);
+  --accent-coral-surface: var(--accent-soft);
+  --accent-coral-border: var(--accent-border);
+  --overlay-umber: var(--overlay);
+  --overlay-ink: var(--overlay);
+  --overlay-accent: var(--overlay);
+  --overlay-black: var(--overlay);
+
+  --overview-ink: var(--text-primary);
+  --overview-muted: var(--text-muted);
+  --overview-line: var(--border-subtle);
+
+  --overview-chart-1: var(--chart-1);
+  --overview-chart-2: var(--chart-2);
+  --overview-chart-3: var(--chart-3);
+  --overview-chart-4: var(--chart-4);
+  --overview-chart-5: var(--chart-5);
+  --overview-chart-6: var(--chart-6);
+
+  --overview-heat-ink: var(--text-primary);
+  --overview-heat-low: var(--surface-subtle);
+  --overview-heat-high: var(--text-primary);
+
+  --color-catalog-accent: var(--accent);
+  --color-catalog-accent-hover: var(--accent-hover);
+  --color-catalog-tint: var(--accent-soft);
+  --color-catalog-paper: var(--surface-subtle);
+  --color-catalog-ink: var(--text-primary);
+  --color-catalog-muted: var(--text-muted);
+  --color-catalog-line: var(--border-subtle);
+  --color-catalog-included: var(--status-success-text);
+  --color-catalog-excluded: var(--status-danger-text);
+
+  --schedule-pine: var(--accent);
+  --schedule-grid: var(--border-subtle);
+  --schedule-muted-text: var(--text-muted);
+  --schedule-header: var(--surface-subtle);
+  --schedule-border: var(--border-default);
+  --schedule-scrollbar: var(--border-strong);
+  --schedule-corner: var(--surface-page);
+  --schedule-rail-shadow: color-mix(in srgb, var(--overlay) 33%, transparent);
+  --schedule-hour: var(--text-muted);
+  --schedule-divider: var(--border-subtle);
+  --schedule-date: var(--surface-base);
+  --schedule-weekend: var(--surface-page);
+  --schedule-today: var(--accent-soft);
+  --schedule-today-grid: var(--surface-subtle);
+  --schedule-next: var(--accent);
+  --schedule-focus: var(--focus-ring);
+  --schedule-marker: color-mix(in srgb, var(--text-inverse) 13%, transparent);
+  --schedule-edge-shadow: color-mix(in srgb, var(--overlay) 4%, transparent);
+  --schedule-blank: var(--text-muted);
+  --schedule-shadow: color-mix(in srgb, var(--overlay) 19%, transparent);
+  --schedule-eyebrow: var(--text-muted);
+  --schedule-row: var(--surface-muted);
+  --schedule-hover: var(--accent-hover);
+  --schedule-backdrop: color-mix(in srgb, var(--overlay) 36%, transparent);
+
+  --schedule-sage-fg: var(--category-1-text);
+  --schedule-sage-stroke: var(--category-1-border);
+  --schedule-sage-fill: var(--category-1-surface);
+  --schedule-periwinkle-fg: var(--category-2-text);
+  --schedule-periwinkle-stroke: var(--category-2-border);
+  --schedule-periwinkle-fill: var(--category-2-surface);
+  --schedule-sky-fg: var(--category-3-text);
+  --schedule-sky-stroke: var(--category-3-border);
+  --schedule-sky-fill: var(--category-3-surface);
+  --schedule-honey-fg: var(--category-4-text);
+  --schedule-honey-stroke: var(--category-4-border);
+  --schedule-honey-fill: var(--category-4-surface);
+  --schedule-rose-fg: var(--category-5-text);
+  --schedule-rose-stroke: var(--category-5-border);
+  --schedule-rose-fill: var(--category-5-surface);
 }
