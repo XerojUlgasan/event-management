@@ -859,6 +859,81 @@ test("decline validates access and reason, outdates the offer, and closes the la
   assert.equal(await countForFirst(), activeBefore - 1);
 });
 
+for (const scenario of [
+  { label: "both times missing", startsAt: null, endsAt: null, last: false },
+  {
+    label: "only the start time",
+    startsAt: "2099-01-01T08:00:00.000Z",
+    endsAt: null,
+    last: false,
+  },
+  {
+    label: "only the end time",
+    startsAt: null,
+    endsAt: "2099-01-01T10:00:00.000Z",
+    last: false,
+  },
+  {
+    label: "both times missing on the last open day",
+    startsAt: null,
+    endsAt: null,
+    last: true,
+  },
+]) {
+  test(`a requested day can be declined with ${scenario.label}`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+
+    if (scenario.last)
+      await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+
+    await pool.query(
+      "update event_days set starts_at=$2, ends_at=$3 where id=$1",
+      [friday, scenario.startsAt, scenario.endsAt],
+    );
+
+    const reason = "The venue is unavailable";
+    const result = inquiryWorkflowSchema.parse(
+      await changeDay(bookingId, {
+        kind: "decline_day",
+        eventDayId: friday,
+        reason,
+      }),
+    );
+
+    const day = result.days.find(({ id }) => id === friday);
+
+    assert.ok(day);
+    assert.equal(day.status, "declined");
+    assert.equal(day.declineReason, reason);
+    assert.equal(day.startsAt, scenario.startsAt);
+    assert.equal(day.endsAt, scenario.endsAt);
+    assert.equal(result.terminalState, scenario.last ? "declined" : null);
+
+    const { rows } = await pool.query(
+      `select n.type, n.payload, e.notification_id is not null as email_queued
+       from notifications n
+       left join notification_emails e on e.notification_id=n.id
+       where n.payload->>'bookingRequestId'=$1 and n.recipient_user_id=$2`,
+      [bookingId, customerId],
+    );
+
+    assert.deepEqual(rows, [
+      {
+        type: scenario.last ? "booking_status_updated" : "event_day_declined",
+        payload: scenario.last
+          ? { bookingRequestId: bookingId, status: "declined", reason }
+          : {
+              bookingRequestId: bookingId,
+              eventDayId: friday,
+              date: day.date,
+              reason,
+            },
+        email_queued: true,
+      },
+    ]);
+  });
+}
+
 test("readiness blocks decisions and only material plan changes clear a confirmed day", async () => {
   const { bookingId, friday } = await fixture();
   await pool.query("update event_days set starts_at=null where id=$1", [

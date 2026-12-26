@@ -10,6 +10,10 @@ DROP TYPE public.inquiry_feasibility_type;
 DROP TYPE public.inquiry_feasibility_status;
 
 ALTER TABLE public.event_days
+  DROP CONSTRAINT event_days_times_check,
+  ADD CONSTRAINT event_days_times_check CHECK (
+    status IN ('requested', 'cancelled', 'declined') OR (starts_at IS NOT NULL AND ends_at IS NOT NULL)
+  ),
   ADD COLUMN decline_reason text,
   ADD COLUMN decision_at timestamptz,
   ADD COLUMN decision_by uuid REFERENCES public.users(id),
