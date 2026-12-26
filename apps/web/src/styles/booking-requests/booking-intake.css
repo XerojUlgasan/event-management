@@ -23,7 +23,7 @@
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 .service-summary li,
 .booking-addon-row {
@@ -31,7 +31,7 @@
   align-items: center;
   gap: 12px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .service-summary li > div,
 .booking-addon-copy {

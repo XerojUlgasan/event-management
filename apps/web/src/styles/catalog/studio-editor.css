@@ -2,8 +2,8 @@
 
 /* The editor scrolls as one warm page with a header, a form card and a preview. */
 dialog.pe-overlay.pe-studio-editor {
-  background: var(--color-catalog-paper);
-  color: var(--color-catalog-ink);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
 }
 
 .pes-scroll {
@@ -41,7 +41,7 @@ dialog.pe-overlay.pe-studio-editor {
   align-items: center;
   gap: 0.35rem;
   margin: 0;
-  color: var(--color-catalog-muted);
+  color: var(--text-muted);
   font-size: 0.82rem;
 }
 
@@ -71,7 +71,7 @@ dialog.pe-overlay.pe-studio-editor {
 .pes-form,
 .pes-preview-card {
   min-width: 0;
-  border: 1px solid var(--color-catalog-line);
+  border: 1px solid var(--border-subtle);
   border-radius: 1rem;
   background: var(--surface-base);
 }
@@ -106,13 +106,13 @@ dialog.pe-overlay.pe-studio-editor {
     linear-gradient(
       45deg,
       var(--transparent) 44%,
-      var(--color-catalog-muted) 44% 56%,
+      var(--text-muted) 44% 56%,
       var(--transparent) 56%
     ),
     linear-gradient(
       135deg,
       var(--transparent) 44%,
-      var(--color-catalog-muted) 44% 56%,
+      var(--text-muted) 44% 56%,
       var(--transparent) 56%
     );
   background-position:
@@ -135,7 +135,7 @@ dialog.pe-overlay.pe-studio-editor {
 }
 
 .pes-section + .pes-section {
-  border-top: 1px solid var(--color-catalog-line);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .pes-section h3 {
@@ -185,7 +185,7 @@ dialog.pe-overlay.pe-studio-editor {
 
 .pes-row:not(.pes-rule) {
   padding: 0.9rem;
-  border: 1px solid var(--color-catalog-line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
 }
 
@@ -203,7 +203,7 @@ dialog.pe-overlay.pe-studio-editor {
 .pes-row-tools button {
   min-width: 34px;
   min-height: 40px;
-  color: var(--color-catalog-accent);
+  color: var(--accent);
 }
 
 .pes-row-tools button:disabled {
@@ -228,7 +228,7 @@ dialog.pe-overlay.pe-studio-editor {
 .pe-field-note {
   margin: 0;
   font-size: 0.8rem;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 @media (max-width: 900px) {

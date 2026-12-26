@@ -60,11 +60,11 @@
   cursor: pointer;
 }
 .agent-personality-options input:checked + span {
-  color: var(--surface-base);
-  background: var(--ink);
+  color: var(--text-on-accent);
+  background: var(--accent);
 }
 .agent-personality-options input:focus-visible + span {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 .agent-preview:empty {

@@ -100,12 +100,12 @@
   background: var(--surface-muted);
 }
 .messages-workspace > aside .conversation-row.active {
-  color: var(--surface-base);
-  background: var(--brand-charcoal);
+  color: var(--text-on-accent);
+  background: var(--accent);
   box-shadow: none;
 }
 .messages-workspace > aside .conversation-row:focus-visible {
-  outline: 2px solid var(--brand-charcoal);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 .messages-workspace > aside .conversation-row.active:focus-visible {
@@ -120,7 +120,7 @@
   font-size: 0.75rem;
 }
 .messages-workspace .conversation-row.active .avatar-accent {
-  color: var(--brand-charcoal);
+  color: var(--accent);
   background: var(--surface-base);
 }
 .messages-workspace > aside .conversation-copy {
@@ -179,8 +179,8 @@
   line-height: 1.4;
 }
 .messages-workspace .conversation-unread {
-  background: var(--brand-charcoal);
-  color: var(--surface-base);
+  background: var(--accent);
+  color: var(--text-on-accent);
 }
 .messages-workspace > aside .conversation-row.active :is(small, time) {
   color: inherit;
@@ -189,7 +189,7 @@
   border-color: currentColor;
 }
 .messages-workspace .conversation-row.active .conversation-unread {
-  color: var(--brand-charcoal);
+  color: var(--accent);
   background: var(--surface-base);
 }
 .messages-workspace > aside .messages-list-footer button,
@@ -294,8 +294,8 @@
 }
 .message-ai-switch[aria-checked="true"] .message-ai-switch-track {
   justify-content: flex-end;
-  border-color: var(--brand-charcoal);
-  background: var(--brand-charcoal);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 .message-ai-switch-thumb {
   display: grid;
@@ -307,7 +307,7 @@
   background: var(--surface-base);
 }
 .messages-workspace .message-handoff[data-pending="true"] .button {
-  color: var(--status-warning-dark);
+  color: var(--status-warning-text);
   border-color: var(--status-warning-border);
   background: var(--status-warning-surface);
 }
@@ -326,7 +326,7 @@
   flex: none;
 }
 .message-event-context > svg {
-  color: var(--wine);
+  color: var(--accent);
   flex: none;
 }
 .message-event-context > strong {
@@ -361,6 +361,9 @@
   margin-top: 4px;
   color: var(--text-muted);
   font-size: 0.75rem;
+}
+.messages-workspace .customer-message .message-meta {
+  color: var(--text-secondary);
 }
 .messages-workspace .bot .message-meta {
   text-align: start;
@@ -461,14 +464,14 @@
   color: var(--text-primary);
   font-size: 14px;
   line-height: 1.5;
-  caret-color: var(--wine);
+  caret-color: var(--accent);
 }
 .message-composer textarea::placeholder {
   color: var(--text-muted);
 }
 .message-composer textarea:focus-visible {
-  outline: 2px solid var(--accent-border);
-  border-color: var(--wine);
+  outline: 2px solid var(--focus-ring);
+  border-color: var(--focus-ring);
   outline-offset: 1px;
 }
 .messages-workspace .message-composer .message-attachments > .button {
@@ -481,7 +484,7 @@
   min-width: var(--message-touch-size);
 }
 .messages-workspace :is(aside, .message-thread):focus-visible {
-  outline: 2px solid var(--brand-taupe-text);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 .conversation-context-drawer {
@@ -671,7 +674,7 @@
   align-items: flex-start;
 }
 .conversation-requested-days svg {
-  color: var(--wine);
+  color: var(--accent);
   margin-top: 3px;
   flex: none;
 }
@@ -692,7 +695,7 @@
   padding: 26px 0;
 }
 .conversation-context-empty > svg {
-  color: var(--wine);
+  color: var(--accent);
 }
 .conversation-context-empty h3 {
   font-size: 18px;
@@ -705,8 +708,8 @@
   line-height: 1.65;
 }
 .messages-workspace ::selection {
-  background: var(--cream);
-  color: var(--wine-dark);
+  background: var(--surface-raised);
+  color: var(--accent-hover);
 }
 @media (max-width: 760px) {
   .customer-shell:has(.conversation-open) .customer-nav {
