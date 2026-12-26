@@ -1432,9 +1432,9 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     ]);
     expect(await agreed()).toBe(oldPrice);
 
-    await expect(
-      planning.getByRole("button", { name: "Edit", exact: true }),
-    ).toBeEnabled();
+    await openDetails();
+    await tabs("Planning").click();
+    await planning.getByRole("button", { name: /· Needs decision$/ }).click();
     await planning.getByRole("button", { name: "Edit", exact: true }).click();
     await planning
       .locator(".planning-editor-timing")
