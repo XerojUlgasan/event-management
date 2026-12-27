@@ -3,7 +3,7 @@ import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { sql } from "kysely";
 import {
-  packageAddonsSchema,
+  packageAddonsInputSchema,
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
 import type { JsonValue } from "../types.js";
@@ -203,7 +203,7 @@ export async function seedRolloutCatalog(
           ),
         )}::jsonb`,
         addons: sql<JsonValue>`${JSON.stringify(
-          packageAddonsSchema.parse(
+          packageAddonsInputSchema.parse(
             seedPackageAddons(
               (part) => scenarioId(`rollout:addon:${id}:${part}`),
               position,

@@ -5,7 +5,7 @@ import { lockServiceData } from "../../data/services/lock-service.js";
 import { updateServiceData } from "../../data/services/update-service.js";
 import { error, nextUpdate } from "../packages/package-rules.js";
 import { servicePricingTerms } from "../../data/services/service-columns.js";
-import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
+import { servicePricingTermsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { serviceDto } from "./service-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
@@ -50,7 +50,7 @@ export async function updateServiceService(
             ? (current.rate_unit as "pax" | "hour" | null)
             : data.rateUnit,
       };
-      const pricing = servicePricingTermsSchema.safeParse(
+      const pricing = servicePricingTermsInputSchema.safeParse(
         servicePricingTerms(content),
       );
 

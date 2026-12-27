@@ -225,7 +225,7 @@ export function serviceTermsFieldErrors(item: {
 }
 
 /**
- * Client-side mirror of `servicePricingTermsSchema` superRefine rules plus the
+ * Client-side mirror of `servicePricingTermsInputSchema` superRefine rules plus the
  * write-schema availability rule. Returns the first problem found.
  */
 export function validateServiceTerms(item: {

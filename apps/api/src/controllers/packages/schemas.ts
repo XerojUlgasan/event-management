@@ -6,6 +6,7 @@ import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
 const eventTypeSchema = z.enum(EVENT_TYPES).nullable().optional();
 
 import {
+  packageAddonsInputSchema,
   packageAddonsSchema,
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
@@ -54,7 +55,7 @@ export const contentSchema = z
     venueIsOptional: z.boolean().optional(),
     contents: packageContentsSchema.optional(),
     galleryMediaIds: galleryMediaIdsSchema.optional(),
-    addons: packageAddonsSchema.optional(),
+    addons: packageAddonsInputSchema.optional(),
   })
   .strict();
 

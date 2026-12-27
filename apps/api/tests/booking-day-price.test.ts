@@ -7,6 +7,12 @@ import {
   type PricedService,
 } from "@event-management/contracts/booking-day-price";
 import { applyBookingDraftPatch } from "@event-management/contracts/booking-draft";
+import {
+  packageAddonsInputSchema,
+  packageAddonsSchema,
+  servicePricingTermsInputSchema,
+  servicePricingTermsSchema,
+} from "@event-management/contracts/catalog-service-terms";
 
 const garden = {
   id: "garden",
@@ -263,4 +269,37 @@ test("drops add-ons and venue time when a draft changes listing", () => {
   assert.equal(patch({ packageId: second }).packageAddons, undefined);
   assert.equal(patch({ venueId: null }).venueMinutes, undefined);
   assert.equal(patch({ guestCount: 60 }).venueMinutes, 420);
+});
+
+test("a package saved with two per-guest add-ons stays readable but can't be saved again", () => {
+  const addons = ["one", "two"].map((id) => ({
+    id,
+    label: id,
+    unit: "guest",
+    priceMinor: 100,
+  }));
+
+  assert.equal(packageAddonsSchema.parse(addons).length, 2);
+  assert.equal(packageAddonsInputSchema.safeParse(addons).success, false);
+});
+
+test("a service capped at its base with no extra rate stays readable but can't be saved again", () => {
+  const terms = {
+    pricingMode: "base_excess",
+    basePriceMinor: 1_500_000,
+    includedPax: 50,
+    includedMinutes: 180,
+    extraPaxRateMinor: 10_000,
+    extraHourRateMinor: null,
+    maximumPax: null,
+    maximumMinutes: 180,
+  };
+
+  assert.equal(servicePricingTermsSchema.safeParse(terms).success, true);
+  assert.deepEqual(
+    servicePricingTermsInputSchema
+      .safeParse(terms)
+      .error?.issues.map(({ path }) => path),
+    [["extraHourRateMinor"]],
+  );
 });

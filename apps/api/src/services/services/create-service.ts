@@ -11,7 +11,7 @@ import {
 } from "../catalog-media/validate-catalog-images.js";
 import { error } from "../packages/package-rules.js";
 import { servicePricingTerms } from "../../data/services/service-columns.js";
-import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
+import { servicePricingTermsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
@@ -22,7 +22,7 @@ export async function createServiceService(
   actorId: string,
   organizerId?: string,
 ) {
-  const pricing = servicePricingTermsSchema.safeParse(
+  const pricing = servicePricingTermsInputSchema.safeParse(
     servicePricingTerms(data),
   );
 

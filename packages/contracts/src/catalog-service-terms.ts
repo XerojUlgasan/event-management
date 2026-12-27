@@ -89,22 +89,6 @@ export const servicePricingTermsSchema = z
     // Included amounts and excess rates only apply to base-plus-excess pricing.
     if (terms.pricingMode !== "base_excess") return;
 
-    if (terms.includedPax !== null && terms.includedMinutes !== null) {
-      if (terms.extraPaxRateMinor === null)
-        ctx.addIssue({
-          code: "custom",
-          message: "Enter the extra guest rate",
-          path: ["extraPaxRateMinor"],
-        });
-
-      if (terms.extraHourRateMinor === null)
-        ctx.addIssue({
-          code: "custom",
-          message: "Enter the extra hour rate",
-          path: ["extraHourRateMinor"],
-        });
-    }
-
     if (
       terms.maximumPax !== null &&
       terms.includedPax !== null &&
@@ -149,6 +133,31 @@ export const servicePricingTermsSchema = z
         code: "custom",
         message:
           "An excess hour rate is required when minutes can exceed the included amount",
+        path: ["extraHourRateMinor"],
+      });
+  });
+
+// Saving only. Services saved before this rule must stay readable.
+export const servicePricingTermsInputSchema =
+  servicePricingTermsSchema.superRefine((terms, ctx) => {
+    if (
+      terms.pricingMode !== "base_excess" ||
+      terms.includedPax === null ||
+      terms.includedMinutes === null
+    )
+      return;
+
+    if (terms.extraPaxRateMinor === null)
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter the extra guest rate",
+        path: ["extraPaxRateMinor"],
+      });
+
+    if (terms.extraHourRateMinor === null)
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter the extra hour rate",
         path: ["extraHourRateMinor"],
       });
   });
@@ -339,8 +348,11 @@ export const packageAddonsSchema = z
   .refine(
     (addons) => new Set(addons.map(({ id }) => id)).size === addons.length,
     "Add-on ids must be unique",
-  )
-  .superRefine((addons, ctx) => {
+  );
+
+// Saving only. Packages saved before this rule must stay readable.
+export const packageAddonsInputSchema = packageAddonsSchema.superRefine(
+  (addons, ctx) => {
     for (const unit of ["guest", "hour"] as const) {
       const indexes = addons.flatMap((addon, index) =>
         addon.unit === unit ? [index] : [],
@@ -353,7 +365,8 @@ export const packageAddonsSchema = z
           message: `Only one per-${unit} add-on is allowed`,
         });
     }
-  });
+  },
+);
 
 export type PackageAddon = z.infer<typeof packageAddonSchema>;
 
