@@ -21,6 +21,7 @@ import {
 } from "../catalog-media/validate-catalog-images.js";
 import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
+import { replacePackageServices } from "../../data/packages/replace-package-services.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
 import {
   packageDto,
@@ -293,11 +294,14 @@ export async function saveCustomPackageService(
           409,
         );
 
+      const existingServices = before?.services ?? [];
+      const requestedServices =
+        content.services ?? (create && current ? existingServices : undefined);
       const inclusionError = await validateIncludedServices(
         trx,
-        content.contents,
+        requestedServices,
         currentBooking.organizer_id,
-        current && parseContents(current.contents),
+        existingServices,
       );
 
       if (inclusionError) return inclusionError;
@@ -311,7 +315,7 @@ export async function saveCustomPackageService(
         currentBooking.organizer_id,
       );
 
-      const saved = create
+      let saved = create
         ? await createCustomPackageData(
             trx,
             id,
@@ -334,7 +338,28 @@ export async function saveCustomPackageService(
 
       if (!saved) throw new Error("Custom package state is unavailable");
 
-      if (saved === current) {
+      const serviceRowsChanged =
+        requestedServices !== undefined &&
+        !isDeepStrictEqual(
+          existingServices.map(({ name, slug, imageUrl, ...row }) => row),
+          requestedServices,
+        );
+      if (requestedServices && (create || serviceRowsChanged))
+        await replacePackageServices(
+          trx,
+          currentBooking.organizer_id,
+          saved.id,
+          requestedServices,
+        );
+      if (saved === current && serviceRowsChanged)
+        saved = await trx
+          .updateTable("packages")
+          .set({ updated_at: now })
+          .where("id", "=", saved.id)
+          .returningAll()
+          .executeTakeFirstOrThrow();
+
+      if (saved === current && !serviceRowsChanged) {
         const [bookingRequest] = await bookingRequestDtos(
           trx,
           [currentBooking],
@@ -369,6 +394,7 @@ export async function saveCustomPackageService(
           "price",
           "maxGuests",
           "contents",
+          "services",
           "addons",
           "gallery",
           "imageUrl",

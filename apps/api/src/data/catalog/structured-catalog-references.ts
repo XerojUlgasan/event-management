@@ -23,10 +23,9 @@ export const lockAvailableServicesData = (
 ) =>
   trx
     .selectFrom("services")
-    .select(["id", "pricing_mode"])
+    .selectAll()
     .where("organizer_id", "=", organizerId)
     .where("id", "in", ids)
-    .where("archived_at", "is", null)
     .orderBy("id")
     .forShare()
     .execute();

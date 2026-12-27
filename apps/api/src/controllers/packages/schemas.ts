@@ -9,6 +9,7 @@ import {
   packageAddonsInputSchema,
   packageAddonsSchema,
   packageContentsSchema,
+  packageServiceRowSchema,
 } from "@event-management/contracts/catalog-service-terms";
 
 import {
@@ -54,6 +55,16 @@ export const contentSchema = z
     venueId: z.string().uuid().nullable().optional(),
     venueIsOptional: z.boolean().optional(),
     contents: packageContentsSchema.optional(),
+    services: z
+      .array(packageServiceRowSchema)
+      .max(100)
+      .refine(
+        (rows) =>
+          new Set(rows.map((row) => row.serviceId.toLowerCase())).size ===
+          rows.length,
+        "Services must be unique",
+      )
+      .optional(),
     galleryMediaIds: galleryMediaIdsSchema.optional(),
     addons: packageAddonsInputSchema.optional(),
   })
@@ -82,6 +93,13 @@ export const publicSchema = z.object({
   venueId: z.string().uuid().nullable(),
   venueIsOptional: z.boolean(),
   contents: packageContentsSchema,
+  services: z.array(
+    packageServiceRowSchema.extend({
+      name: z.string(),
+      slug: z.string(),
+      imageUrl: z.string().nullable(),
+    }),
+  ),
   gallery: z.array(catalogGalleryImageSchema),
   addons: packageAddonsSchema,
   details: z
