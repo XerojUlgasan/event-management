@@ -21,6 +21,7 @@ import {
   adminVenueDto,
   saveVenueService,
 } from "../../services/venues/save-venue.js";
+import { archiveVenueService } from "../../services/venues/archive-venue.js";
 import {
   catalogCard,
   findStorefrontOrganizer,
@@ -183,6 +184,31 @@ routes.openapi(
       c.get("session").user.id,
       input,
       { id: c.req.valid("param").id, expectedUpdatedAt },
+    );
+
+    if ("status" in result)
+      return c.json({ error: result.message }, result.status);
+
+    return c.json(result, 200);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "post",
+    path: "/admin/venues/{id}/archive",
+    tags,
+    request: { params: idParams },
+    responses: {
+      200: jsonResponse(adminVenueSchema, "Archived venue"),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    const result = await archiveVenueService(
+      c.get("db"),
+      c.get("organizer").id,
+      c.req.valid("param").id,
     );
 
     if ("status" in result)

@@ -225,6 +225,20 @@ test("Node and Edge expose catalog venues but no retired scheduling, staff or ch
       );
 
     assert.ok(document.paths["/v1/admin/venues"].get);
+    assert.ok(document.paths["/v1/admin/venues/{id}/archive"].post);
+    assert.equal(document.paths["/v1/admin/venues/{id}"].delete, undefined);
+
+    for (const collection of ["packages", "services"]) {
+      const listing = `/v1/admin/organizer-catalog/${collection}/{id}`;
+      assert.ok(document.paths[listing].delete);
+      assert.ok(document.paths[`${listing}/archive`].post);
+      const denied = await runtime.request(
+        `${listing.replace("{id}", "00000000-0000-4000-8000-000000000001")}/archive`,
+        { method: "POST" },
+      );
+      assert.equal(denied.status, 401);
+    }
+
     assert.equal(document.paths[`/v1${schedulePath}`], undefined);
 
     for (const method of ["GET", "POST", "PATCH"]) {

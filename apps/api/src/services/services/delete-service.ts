@@ -6,12 +6,12 @@ import { error } from "../packages/package-rules.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { hasCatalogListingReferenceData } from "../../data/catalog/has-catalog-listing-reference.js";
 
-export async function deleteServiceService(db: Kysely<DB>, id: string) {
+export async function deleteServiceService(db: Kysely<DB>, id: string, organizerId?: string) {
   let media: string[] = [];
 
   try {
     const outcome = await db.transaction().execute(async (trx) => {
-      const row = await lockServiceData(trx, id);
+      const row = await lockServiceData(trx, id, organizerId);
 
       if (!row) return error("Service not found", 404);
 

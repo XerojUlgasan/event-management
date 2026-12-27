@@ -2,6 +2,8 @@ import {
   reviseServiceFixture,
   insertServiceFixture,
   insertVenueFixture,
+  insertDayPackageFixture,
+  insertDayVenueFixture,
   revisePackageFixture,
 } from "./helpers/catalog-versions.js";
 import "dotenv/config";
@@ -4838,7 +4840,11 @@ test("organizer catalog packages and services are organizer-membership scoped", 
   const [first, second] = organizers;
   assert.ok(first && second);
 
-  async function organizerSession(organizerId: string) {
+  async function organizerSession(
+    organizerId: string,
+    role: "admin" | "owner" = "admin",
+    activated = true,
+  ) {
     const token = randomUUID();
     const actor = await db
       .insertInto("users")
@@ -4854,7 +4860,8 @@ test("organizer catalog packages and services are organizer-membership scoped", 
       .values({
         organizer_id: organizerId,
         user_id: actor.id,
-        role: "admin",
+        role,
+        activated_at: role === "owner" && activated ? new Date() : null,
       })
       .execute();
     await db
@@ -5588,4 +5595,72 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     );
     assert.equal(publicNeighbor.id, other.id);
   }
+
+  const owner = await organizerSession(first.id, "owner");
+  const pendingOwner = await organizerSession(second.id, "owner", false);
+  const venue = await insertVenueFixture(db, {
+    organizer_id: first.id,
+    slug: `archive-venue-${randomUUID()}`,
+    name: "Archive venue",
+    published_at: new Date(),
+  });
+  await db.updateTable("organizers").set({ published_at: new Date() }).where("id", "=", first.id).execute();
+  const publicVenuePath = `/organizers/${first.slug}/catalog/venues/${venue.slug}`;
+  await read(await organizerCall(publicVenuePath, "GET", undefined), 200);
+  const booking = await db.insertInto("booking_requests")
+    .values({ organizer_id: first.id }).returning("id").executeTakeFirstOrThrow();
+  const day = await db.insertInto("event_days")
+    .values({ booking_request_id: booking.id, event_date: new Date("2099-04-15") })
+    .returning("id").executeTakeFirstOrThrow();
+  await insertDayPackageFixture(db, { event_day_id: day.id, package_id: created.id, added_by: "organizer" });
+  await insertDayVenueFixture(db, { event_day_id: day.id, venue_id: venue.id, added_by: "organizer" });
+
+  const packagePath = `/admin/organizer-catalog/packages/${created.id}`;
+  const servicePath = `/admin/organizer-catalog/services/${createdService.id}`;
+  const venueArchive = `/admin/venues/${venue.id}/archive`;
+
+  for (const [path, method] of [
+    [packagePath, "DELETE"], [servicePath, "DELETE"],
+    [`${packagePath}/archive`, "POST"], [`${servicePath}/archive`, "POST"],
+    [venueArchive, "POST"],
+  ]) {
+    await read(await organizerCall(path, method, undefined, otherAdmin, second.slug), 404);
+    await read(await organizerCall(path, method, undefined, otherAdmin, first.slug), 403);
+    await read(await organizerCall(path, method, undefined, customerCookie, first.slug), 403);
+  }
+
+  await read(await organizerCall(`/admin/organizer-catalog/services/${secondService.id}/archive`, "POST", undefined, pendingOwner, second.slug), 403);
+  await read(await organizerCall(packagePath, "DELETE", undefined, owner, first.slug), 409);
+  await read(await organizerCall(servicePath, "DELETE", undefined, firstAdmin, first.slug), 409);
+  await read(await organizerCall(`/admin/packages/${created.id}/archive`, "POST", undefined, adminCookie), 403);
+
+  const archivedPackage = await read(await organizerCall(`${packagePath}/archive`, "POST", undefined, owner, first.slug), 200);
+  assert.ok(archivedPackage.archivedAt);
+  await read(await organizerCall(packagePath, "DELETE", undefined, owner, first.slug), 409);
+  const unusedPackage = `/admin/organizer-catalog/packages/${linkedPackage.id}`;
+  await read(await organizerCall(`${unusedPackage}/archive`, "POST", undefined, firstAdmin, first.slug), 200);
+  await read(await organizerCall(unusedPackage, "DELETE", undefined, firstAdmin, first.slug), 204);
+  await read(await organizerCall(servicePath, "DELETE", undefined, firstAdmin, first.slug), 409);
+
+  const unusedService = `/admin/organizer-catalog/services/${secondService.id}`;
+  const archivedService = await read(await organizerCall(`${unusedService}/archive`, "POST", undefined, otherAdmin, second.slug), 200);
+  assert.ok(archivedService.archivedAt);
+  await read(await organizerCall(unusedService, "DELETE", undefined, otherAdmin, second.slug), 204);
+  const retiredPackage = await db.selectFrom("packages").select("deleted_at").where("id", "=", linkedPackage.id).executeTakeFirstOrThrow();
+  const retiredService = await db.selectFrom("services").select("deleted_at").where("id", "=", secondService.id).executeTakeFirstOrThrow();
+  assert.ok(retiredPackage.deleted_at);
+  assert.ok(retiredService.deleted_at);
+  await read(await organizerCall(unusedPackage, "GET", undefined, firstAdmin, first.slug), 404);
+  await read(await organizerCall(unusedService, "GET", undefined, otherAdmin, second.slug), 404);
+
+  const { app: edge } = await import("../src/edge/server.js");
+  const archivedVenue = await read(await edge.request(`/v1${venueArchive}`, {
+    method: "POST", headers: { Cookie: owner, "X-Organizer-Slug": first.slug },
+  }), 200);
+  assert.ok(archivedVenue.archivedAt);
+  await read(await organizerCall(`/admin/venues/${venue.id}`, "GET", undefined, firstAdmin, first.slug), 404);
+  await read(await organizerCall(publicVenuePath, "GET", undefined), 404);
+  const pin = await db.selectFrom("event_days_venue").select("venue_version_id").where("event_day_id", "=", day.id).executeTakeFirstOrThrow();
+  assert.equal(pin.venue_version_id, venue.version_id);
+  assert.equal(spec.paths["/v1/admin/venues/{id}"].delete, undefined);
 });

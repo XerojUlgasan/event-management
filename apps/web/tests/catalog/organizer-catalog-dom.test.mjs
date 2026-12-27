@@ -763,3 +763,83 @@ test("isolates cross-organizer requests and surfaces denied load errors without 
   assert.deepEqual(cardTitles(), [serviceListing.name]);
   assert.equal(seen[seen.length - 1].slug, "org-b");
 });
+
+test("uses organizer scope for catalog removal and displays reference conflicts", async (t) => {
+  let items = [packageListing, serviceListing, venue];
+  let serviceConflict = true;
+  const writes = [];
+
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    const path = new URL(String(url)).pathname;
+    assert.equal(request.headers["X-Organizer-Slug"], organizerSlug);
+
+    if (path === "/v1/admin/organizer-catalog" && request.method === "GET")
+      return Response.json({ organizer: { id: venue.id, slug: organizerSlug, name: "Catalog test" }, items });
+
+    writes.push([request.method, path]);
+
+    if (path === `/v1/admin/organizer-catalog/services/${serviceListing.id}` && request.method === "DELETE") {
+      if (serviceConflict) {
+        serviceConflict = false;
+
+        return Response.json({ error: "Referenced services cannot be deleted" }, { status: 409 });
+      }
+
+      items = items.filter(({ id }) => id !== serviceListing.id);
+
+      return new Response(null, { status: 204 });
+    }
+
+    for (const [item, prefix] of [[packageListing, "organizer-catalog/packages"], [venue, "venues"]]) {
+      if (path === `/v1/admin/${prefix}/${item.id}/archive` && request.method === "POST") {
+        items = items.filter(({ id }) => id !== item.id);
+
+        return Response.json({ ...item, archivedAt: publishedAt });
+      }
+    }
+
+    throw new Error(`Unexpected request ${request.method} ${path}`);
+  });
+
+  async function choose(item, label) {
+    const card = cardByTitle(item.name);
+    const menu = card.querySelector("summary");
+
+    assert.ok(menu);
+    await act(async () => menu.click());
+    await click(label, card);
+    const dialog = document.querySelector("dialog[open]");
+
+    assert.ok(dialog);
+    assert.match(dialog.textContent, new RegExp(`${label} ${item.name}`));
+
+    return dialog;
+  }
+
+  await mount(true);
+  const venueActions = cardByTitle(venue.name).querySelector("details");
+
+  assert.ok(venueActions);
+  assert.deepEqual([...venueActions.querySelectorAll("button")].map((button) => button.textContent.trim()), ["Archive"]);
+  await click("Cancel", await choose(packageListing, "Archive"));
+  assert.equal(writes.length, 0);
+  await click("Archive", await choose(packageListing, "Archive"));
+  assert.ok(!cardByTitle(packageListing.name));
+
+  const confirmService = await choose(serviceListing, "Delete");
+
+  await click("Delete", confirmService);
+  assert.match(confirmService.querySelector('[role="alert"]').textContent, /Referenced services/);
+  assert.ok(cardByTitle(serviceListing.name));
+  await click("Delete", confirmService);
+  assert.ok(!cardByTitle(serviceListing.name));
+
+  await click("Archive", await choose(venue, "Archive"));
+  assert.ok(!cardByTitle(venue.name));
+  assert.deepEqual(writes, [
+    ["POST", `/v1/admin/organizer-catalog/packages/${packageListing.id}/archive`],
+    ["DELETE", `/v1/admin/organizer-catalog/services/${serviceListing.id}`],
+    ["DELETE", `/v1/admin/organizer-catalog/services/${serviceListing.id}`],
+    ["POST", `/v1/admin/venues/${venue.id}/archive`],
+  ]);
+});

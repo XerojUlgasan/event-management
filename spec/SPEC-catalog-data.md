@@ -10,6 +10,8 @@ A package version pins its venue version and the service versions used by `packa
 
 Packages and services can be soft-deleted when no booking, quotation, or other catalog item’s version references them. Venues use archive as their removal action. Archived items and old versions continue to resolve for existing selections.
 
+Organizer catalog managers archive or delete packages and services under `/v1/admin/organizer-catalog/{packages|services}/{id}` and archive venues under `/v1/admin/venues/{id}/archive`. Archive is `POST` to the listing’s `/archive` path. Deletion is `DELETE` on the listing path. These operations use the same organizer membership and listing scope as catalog updates.
+
 Catalog versioning requires an empty test database at cutover. Migration `20261228120000_catalog_versions` adds version tables and mandatory day pins. Reset only the authorized local database. The seeds create version 1 for each listing.
 
 ## Objective

@@ -36,10 +36,14 @@ import {
 import {
   archiveServiceRoute,
   archiveServiceRouteHandler,
+  archiveOrganizerServiceRoute,
+  archiveOrganizerServiceRouteHandler,
 } from "./archive-service.js";
 import {
   deleteServiceRoute,
   deleteServiceRouteHandler,
+  deleteOrganizerServiceRoute,
+  deleteOrganizerServiceRouteHandler,
 } from "./delete-service.js";
 import {
   getOrganizerServiceRoute,
@@ -94,5 +98,7 @@ routes.openapi(deleteServiceRoute, deleteServiceRouteHandler);
 routes.openapi(getOrganizerServiceRoute, getOrganizerServiceRouteHandler);
 routes.openapi(createOrganizerServiceRoute, createOrganizerServiceRouteHandler);
 routes.openapi(updateOrganizerServiceRoute, updateOrganizerServiceRouteHandler);
+routes.openapi(archiveOrganizerServiceRoute, archiveOrganizerServiceRouteHandler);
+routes.openapi(deleteOrganizerServiceRoute, deleteOrganizerServiceRouteHandler);
 
 export default routes;

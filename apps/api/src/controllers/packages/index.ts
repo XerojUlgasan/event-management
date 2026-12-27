@@ -36,10 +36,14 @@ import {
 import {
   archivePackageRoute,
   archivePackageRouteHandler,
+  archiveOrganizerPackageRoute,
+  archiveOrganizerPackageRouteHandler,
 } from "./archive-package.js";
 import {
   deletePackageRoute,
   deletePackageRouteHandler,
+  deleteOrganizerPackageRoute,
+  deleteOrganizerPackageRouteHandler,
 } from "./delete-package.js";
 import {
   getOrganizerPackageRoute,
@@ -95,5 +99,7 @@ routes.openapi(deletePackageRoute, deletePackageRouteHandler);
 routes.openapi(getOrganizerPackageRoute, getOrganizerPackageRouteHandler);
 routes.openapi(createOrganizerPackageRoute, createOrganizerPackageRouteHandler);
 routes.openapi(updateOrganizerPackageRoute, updateOrganizerPackageRouteHandler);
+routes.openapi(archiveOrganizerPackageRoute, archiveOrganizerPackageRouteHandler);
+routes.openapi(deleteOrganizerPackageRoute, deleteOrganizerPackageRouteHandler);
 
 export default routes;

@@ -75,18 +75,22 @@ export const updatePackage = (
     organizerSlug ? { "X-Organizer-Slug": organizerSlug } : undefined,
   );
 
-export const archivePackage = (id: string) =>
+export const archivePackage = (id: string, organizerSlug?: string) =>
   request<AdminPackage>(
-    `/admin/packages/${encodeURIComponent(id)}/archive`,
+    `/admin/organizer-catalog/packages/${encodeURIComponent(id)}/archive`,
     {},
+    undefined,
+    "POST",
+    organizerSlug ? { "X-Organizer-Slug": organizerSlug } : undefined,
   );
 
-export const deletePackage = (id: string) =>
+export const deletePackage = (id: string, organizerSlug?: string) =>
   request<void>(
-    `/admin/packages/${encodeURIComponent(id)}`,
+    `/admin/organizer-catalog/packages/${encodeURIComponent(id)}`,
     undefined,
     undefined,
     "DELETE",
+    organizerSlug ? { "X-Organizer-Slug": organizerSlug } : undefined,
   );
 
 export const packageImageSrc = (imageUrl: string | null): string | undefined =>

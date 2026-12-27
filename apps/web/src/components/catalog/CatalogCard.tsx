@@ -65,41 +65,55 @@ export function CatalogCardActions({
   return (
     <div className="pe-card-actions">
       <Badge tone={status.tone}>{status.label}</Badge>
-      {actions.length > 0 && (
-        <details className="pe-actions-menu">
-          <summary
-            aria-label={`More actions for ${name}`}
-            aria-disabled={disabled}
-            onClick={(event) => {
-              if (disabled) event.preventDefault();
-            }}
-          >
-            ⋯
-          </summary>
-          <div>
-            {actions.map((action) => (
-              <Button
-                variant="secondary"
-                key={action.label}
-                disabled={disabled}
-                onClick={(event) => {
-                  const menu = event.currentTarget.closest("details");
-                  menu?.removeAttribute("open");
-                  menu?.querySelector("summary")?.focus();
-                  action.onSelect();
-                }}
-              >
-                {action.label}
-              </Button>
-            ))}
-          </div>
-        </details>
-      )}
+      <CatalogCardMenu name={name} actions={actions} disabled={disabled} />
       {onEdit && (
         <Button variant="secondary" disabled={disabled} onClick={onEdit}>
           Edit ↗
         </Button>
       )}
     </div>
+  );
+}
+
+export function CatalogCardMenu({
+  name,
+  actions,
+  disabled = false,
+}: {
+  name: string;
+  actions: CardAction[];
+  disabled?: boolean;
+}) {
+  if (!actions.length) return null;
+
+  return (
+    <details className="pe-actions-menu">
+      <summary
+        aria-label={`More actions for ${name}`}
+        aria-disabled={disabled}
+        onClick={(event) => {
+          if (disabled) event.preventDefault();
+        }}
+      >
+        ⋯
+      </summary>
+      <div>
+        {actions.map((action) => (
+          <Button
+            variant="secondary"
+            key={action.label}
+            disabled={disabled}
+            onClick={(event) => {
+              const menu = event.currentTarget.closest("details");
+              menu?.removeAttribute("open");
+              menu?.querySelector("summary")?.focus();
+              action.onSelect();
+            }}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+    </details>
   );
 }

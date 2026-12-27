@@ -28,6 +28,15 @@ export const getAdminVenue = (slug: string, id: string) =>
     scope(slug),
   );
 
+export const archiveAdminVenue = (slug: string, id: string) =>
+  request<AdminVenue>(
+    `/admin/venues/${encodeURIComponent(id)}/archive`,
+    {},
+    undefined,
+    "POST",
+    scope(slug),
+  );
+
 export const saveAdminVenue = (
   slug: string,
   input: VenueInput,

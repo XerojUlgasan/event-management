@@ -25,3 +25,23 @@ export const archivePackageRouteHandler: AppRouteHandler<
 
   return c.json(outcome, 200);
 };
+
+export const archiveOrganizerPackageRoute = createRoute({
+  ...archivePackageRoute,
+  path: "/admin/organizer-catalog/packages/{id}/archive",
+  tags: ["Organizer catalog"],
+});
+
+export const archiveOrganizerPackageRouteHandler: AppRouteHandler<
+  typeof archiveOrganizerPackageRoute
+> = async (c) => {
+  const value = await archivePackageService(
+    c.get("db"),
+    c.req.valid("param").id,
+    c.get("organizer").id,
+  );
+
+  if ("status" in value) return jsonError(c, value.message, value.status);
+
+  return c.json(value, 200);
+};

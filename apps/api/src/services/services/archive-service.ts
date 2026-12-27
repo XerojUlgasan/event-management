@@ -6,9 +6,9 @@ import { error, nextUpdate } from "../packages/package-rules.js";
 import { serviceDto } from "./service-response.js";
 import { findServiceContentsReferencesData } from "../../data/catalog/structured-catalog-references.js";
 
-export async function archiveServiceService(db: Kysely<DB>, id: string) {
+export async function archiveServiceService(db: Kysely<DB>, id: string, organizerId?: string) {
   const outcome = await db.transaction().execute(async (trx) => {
-    const s = await lockServiceData(trx, id);
+    const s = await lockServiceData(trx, id, organizerId);
 
     if (!s) return error("Service not found", 404);
 

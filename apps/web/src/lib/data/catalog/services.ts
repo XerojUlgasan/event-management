@@ -62,16 +62,20 @@ export const updateService = (
     "PATCH",
   );
 
-export const archiveService = (id: string) =>
+export const archiveService = (id: string, organizerSlug?: string) =>
   request<AdminService>(
-    `/admin/services/${encodeURIComponent(id)}/archive`,
+    `/admin/organizer-catalog/services/${encodeURIComponent(id)}/archive`,
     {},
+    undefined,
+    "POST",
+    organizerSlug ? { "X-Organizer-Slug": organizerSlug } : undefined,
   );
 
-export const deleteService = (id: string) =>
+export const deleteService = (id: string, organizerSlug?: string) =>
   request<void>(
-    `/admin/services/${encodeURIComponent(id)}`,
+    `/admin/organizer-catalog/services/${encodeURIComponent(id)}`,
     undefined,
     undefined,
     "DELETE",
+    organizerSlug ? { "X-Organizer-Slug": organizerSlug } : undefined,
   );
