@@ -2,7 +2,7 @@ import { paginationQuerySchema } from "../../utils/pagination.js";
 import { z } from "@hono/zod-openapi";
 import { createRoute } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { customerConversationsSchema } from "./schemas.js";
+import { conversationsSchema } from "./schemas.js";
 import { errors, json } from "./http.js";
 import { listCustomerConversationsService } from "../../services/messages/list-customer-conversations.js";
 
@@ -14,13 +14,12 @@ export const listCustomerConversationsRoute = createRoute({
   request: {
     query: paginationQuerySchema.extend({
       bookingRequestId: z.uuid().optional(),
-      includeLatestBookingDraft: z.literal("1").optional(),
     }),
   },
   responses: {
     400: errors[400],
     200: {
-      content: json(customerConversationsSchema),
+      content: json(conversationsSchema),
       description: "Customer conversations",
     },
     401: errors[401],
@@ -31,8 +30,7 @@ export const listCustomerConversationsRoute = createRoute({
 export const listCustomerConversationsRouteHandler: AppRouteHandler<
   typeof listCustomerConversationsRoute
 > = async (c) => {
-  const { limit, cursor, bookingRequestId, includeLatestBookingDraft } =
-    c.req.valid("query");
+  const { limit, cursor, bookingRequestId } = c.req.valid("query");
 
   return c.json(
     await listCustomerConversationsService(
@@ -41,7 +39,6 @@ export const listCustomerConversationsRouteHandler: AppRouteHandler<
       limit,
       cursor,
       bookingRequestId,
-      includeLatestBookingDraft === "1",
     ),
     200,
   );
