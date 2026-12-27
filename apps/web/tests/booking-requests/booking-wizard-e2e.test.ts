@@ -306,7 +306,9 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(
-    page.getByRole("heading", { name: reception.name }),
+    page
+      .locator(".booking-wizard")
+      .getByRole("heading", { name: reception.name }),
   ).toBeVisible();
   await quantity(page, "Additional guests", "15");
   await quantity(page, "Additional hours", "2");
@@ -356,8 +358,10 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
   await expect(venueHours).toHaveCount(0);
   await own.check();
   await page
+    .getByRole("group", { name: /^Venue/ })
+    .locator(".choice-grid")
     .getByRole("radio", { name: new RegExp(packageVenue.name) })
-    .check();
+    .click();
   await expect(venueHours).toHaveCount(0);
   await own.check();
   await page.getByRole("radio", { name: new RegExp(alternate.name) }).check();
