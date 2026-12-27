@@ -716,6 +716,7 @@ test("package server errors appear beside the included guest field", async () =>
       },
       400,
     );
+
   try {
     await render(PackageEditor, {
       initial: { ...packageItem, gallery: [] },
@@ -1048,7 +1049,6 @@ const legacyConversation = {
   customerId: "88888888-8888-4888-8888-888888888888",
   customerName: "Test Customer",
   organizerName: organizer.name,
-  isOrganizerAssistant: false,
   bookingRequestId: null,
   lastMessage: null,
   unreadCount: 0,
@@ -1079,9 +1079,6 @@ async function renderCustomerMessages(t, thread, respond) {
 
     if (path.pathname.endsWith("/me"))
       return json({ id: thread.customerId, role: "customer" });
-
-    if (path.pathname.endsWith("/ai/agent-profile"))
-      return json({ displayName: "Assistant", greeting: null });
 
     return respond(path, options);
   });
@@ -1203,7 +1200,7 @@ test("Messages keeps the chosen storefront package across searches and submits t
 
 for (const [name, fields] of [
   ["submitted booking", { bookingRequestId: inquiryId }],
-  ["private assistant", { isOrganizerAssistant: true }],
+  ["missing customer", { customerId: null }],
 ]) {
   test(`Messages hides Create booking request in a ${name} conversation`, async (t) => {
     await renderCustomerMessages(t, { ...conversation, ...fields }, () =>
