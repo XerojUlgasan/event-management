@@ -114,14 +114,16 @@ export async function getPublicCatalogItemService({
 
         const inclusions = parsed.inclusions.map((inclusion) => {
           if (inclusion.type === "service") {
-            const name = serviceNames.get(inclusion.service_id.toLowerCase());
+            const service = serviceNames.get(
+              inclusion.service_id.toLowerCase(),
+            );
 
             return [
-              name
-                ? `Included service: ${name}`
+              service
+                ? `Included service: ${service.name}`
                 : `Included service ID: ${inclusion.service_id} (details unavailable)`,
-              `pax: ${inclusion.pax ?? "not specified"}`,
-              `minutes: ${inclusion.minutes ?? "not specified"}`,
+              `pax: ${service?.includedPax ?? "not specified"}`,
+              `minutes: ${service?.includedMinutes ?? "not specified"}`,
             ].join(" — ");
           }
 

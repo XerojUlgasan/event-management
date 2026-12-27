@@ -4597,6 +4597,11 @@ test("mixed recommendations save in the displayed order and ground ordinal follo
       slug: `sound-${randomUUID()}`,
       description: "Sound setup and operation",
       base_price_minor: "123700",
+      pricing_mode: "base_excess",
+      included_pax: 30,
+      included_minutes: 180,
+      extra_pax_rate_minor: "100",
+      extra_hour_rate_minor: "200",
     })
     .returning(["id", "name"])
     .executeTakeFirstOrThrow();
@@ -4625,7 +4630,7 @@ test("mixed recommendations save in the displayed order and ground ordinal follo
             catalogType: "service",
             minPricePesos: 1237,
             maxPricePesos: 1237,
-            pricingType: "fixed",
+            pricingType: "base_excess",
           },
         },
       ],
@@ -4655,9 +4660,9 @@ test("mixed recommendations save in the displayed order and ground ordinal follo
   assert.equal(serviceCard.basePriceMinor, 123700);
   assert.equal(packageCard.id, packageId);
   assert.deepEqual(packageCard.inclusions, [
-    { name: service.name, serviceId: service.id, pax: 40, minutes: 120 },
+    { name: service.name, serviceId: service.id, pax: 30, minutes: 180 },
   ]);
-  assert.match(JSON.stringify(model.doGenerateCalls[2].prompt), /minutes: 120/);
+  assert.match(JSON.stringify(model.doGenerateCalls[2].prompt), /minutes: 180/);
   assert.match(
     JSON.stringify(model.doGenerateCalls[3].prompt),
     /already_attached/,

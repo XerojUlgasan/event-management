@@ -98,12 +98,15 @@ test("package contents serialize inclusions, items, notes, and exclusions", () =
     kind: "package",
     record: packageRecord,
     serviceNames,
+    serviceBases: new Map([
+      ["11111111-1111-4111-8111-111111111111", { pax: 40, minutes: 180 }],
+    ]),
     venueNames: new Map(),
   })[0].contentMarkdown;
 
   assert.match(
     text,
-    /Included service: Ceremony musicians — pax: 50 — minutes: 240/,
+    /Included service: Ceremony musicians — pax: 40 — minutes: 180/,
   );
   assert.match(text, /Included item: Chair covers — 80 item/);
   assert.match(text, /Note: Welcome drinks on arrival/);
@@ -128,6 +131,9 @@ test("structured field edits change the serialized text", () => {
     serviceNames: new Map([
       ["11111111-1111-4111-8111-111111111111", "Ceremony musicians"],
     ]),
+    serviceBases: new Map([
+      ["11111111-1111-4111-8111-111111111111", { pax: 40, minutes: 180 }],
+    ]),
   };
   const text = prepareCatalogKnowledge(input)[0].contentMarkdown;
   const changed = prepareCatalogKnowledge({
@@ -148,6 +154,14 @@ test("structured field edits change the serialized text", () => {
     },
   })[0].contentMarkdown;
   assert.notEqual(changed, text);
+  const serviceChanged = prepareCatalogKnowledge({
+    ...input,
+    serviceBases: new Map([
+      ["11111111-1111-4111-8111-111111111111", { pax: 60, minutes: 240 }],
+    ]),
+  })[0].contentMarkdown;
+  assert.match(serviceChanged, /pax: 60 — minutes: 240/);
+  assert.notEqual(serviceChanged, text);
 });
 
 test("service overview describes base_excess dual limits and fixed pricing", () => {

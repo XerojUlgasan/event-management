@@ -21,6 +21,7 @@ import { storefrontCustomerPath } from "../../../lib/navigation/workspace-naviga
 import {
   capacityLabel,
   organizerListingPrice,
+  serviceListingLabels,
 } from "../../../lib/utils/catalog/organizer-catalog";
 import { type StorefrontIntent } from "../../../lib/services/salikha/storefront-intent";
 import { AccountLink } from "../../auth/PublicAccountLink";
@@ -388,7 +389,11 @@ function StorefrontCollection({
                 price={
                   organizerListingPrice(item) ?? item.location ?? undefined
                 }
-                secondary={capacityLabel(item.maxGuests)}
+                secondary={
+                  item.collection === "services"
+                    ? (serviceListingLabels(item).excess ?? undefined)
+                    : capacityLabel(item.maxGuests, item.collection)
+                }
                 action={{ href }}
               />
             );

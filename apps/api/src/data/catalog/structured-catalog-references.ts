@@ -23,7 +23,7 @@ export const lockAvailableServicesData = (
 ) =>
   trx
     .selectFrom("services")
-    .select("id")
+    .select(["id", "pricing_mode"])
     .where("organizer_id", "=", organizerId)
     .where("id", "in", ids)
     .where("archived_at", "is", null)
@@ -59,3 +59,17 @@ export const findServiceContentsReferencesData = (
     .where(contentsIncludeService(serviceId))
     .limit(1)
     .executeTakeFirst();
+
+export const listActiveServicePackageReferencesData = (
+  db: Database,
+  organizerId: string,
+  serviceId: string,
+) =>
+  db
+    .selectFrom("packages")
+    .select(["id", "name", "package_type"])
+    .where("organizer_id", "=", organizerId)
+    .where("archived_at", "is", null)
+    .where(contentsIncludeService(serviceId))
+    .orderBy("name")
+    .execute();

@@ -89,6 +89,22 @@ export const servicePricingTermsSchema = z
     // Included amounts and excess rates only apply to base-plus-excess pricing.
     if (terms.pricingMode !== "base_excess") return;
 
+    if (terms.includedPax !== null && terms.includedMinutes !== null) {
+      if (terms.extraPaxRateMinor === null)
+        ctx.addIssue({
+          code: "custom",
+          message: "Enter the extra guest rate",
+          path: ["extraPaxRateMinor"],
+        });
+
+      if (terms.extraHourRateMinor === null)
+        ctx.addIssue({
+          code: "custom",
+          message: "Enter the extra hour rate",
+          path: ["extraHourRateMinor"],
+        });
+    }
+
     if (
       terms.maximumPax !== null &&
       terms.includedPax !== null &&
@@ -323,7 +339,21 @@ export const packageAddonsSchema = z
   .refine(
     (addons) => new Set(addons.map(({ id }) => id)).size === addons.length,
     "Add-on ids must be unique",
-  );
+  )
+  .superRefine((addons, ctx) => {
+    for (const unit of ["guest", "hour"] as const) {
+      const indexes = addons.flatMap((addon, index) =>
+        addon.unit === unit ? [index] : [],
+      );
+
+      for (const index of indexes.slice(1))
+        ctx.addIssue({
+          code: "custom",
+          path: [index, "unit"],
+          message: `Only one per-${unit} add-on is allowed`,
+        });
+    }
+  });
 
 export type PackageAddon = z.infer<typeof packageAddonSchema>;
 
@@ -347,10 +377,14 @@ export const packageServiceInclusionSchema = z
   .object({
     type: z.literal("service"),
     service_id: z.string().uuid(),
-    pax: positiveWholeNumber.optional(),
-    minutes: positiveWholeNumber.optional(),
+    pax: z.unknown().optional(),
+    minutes: z.unknown().optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ type, service_id }) => ({
+    type,
+    service_id: service_id.toLowerCase(),
+  }));
 
 export const packageItemInclusionSchema = z
   .object({

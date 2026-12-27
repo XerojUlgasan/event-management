@@ -506,6 +506,13 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `)
     ).rows;
     assert.deepEqual(incomplete, []);
+    const invalidInclusions = await rolloutPool.query(`
+      SELECT p.id FROM packages p
+      CROSS JOIN LATERAL jsonb_array_elements(p.contents->'inclusions') i
+      JOIN services s ON s.id::text = i->>'service_id'
+      WHERE i->>'type' = 'service' AND s.pricing_mode = 'rate'
+    `);
+    assert.equal(invalidInclusions.rowCount, 0);
 
     const packageCounts = await rolloutPool.query(`
       SELECT count(*)::int AS packages,
@@ -804,7 +811,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `);
     const expectedTotals = new Map([
       ["styled-by-amac:scheduled", 24_650_000n],
-      ["dapithapon-coastal-events:scheduled", 10_830_000n],
+      ["dapithapon-coastal-events:scheduled", 11_550_000n],
       ["luntian-studio-events:scheduled", 13_320_000n],
     ]);
     assert.equal(amounts.rowCount, 3);

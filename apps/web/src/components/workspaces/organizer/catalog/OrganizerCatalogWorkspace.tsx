@@ -31,6 +31,7 @@ import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import {
   capacityLabel,
   organizerListingPrice,
+  serviceListingLabels,
 } from "../../../../lib/utils/catalog/organizer-catalog";
 import { CatalogCard } from "../../../catalog/CatalogCard";
 import { PackageEditor } from "../../../catalog/PackageEditor";
@@ -50,6 +51,15 @@ const referenceOptions = (
       imageUrl: item.imageUrl,
       location: item.location,
       priceLabel: organizerListingPrice(item) ?? "Price on request",
+      pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
+      includedPax:
+        item.pricing?.pricingMode === "base_excess"
+          ? item.pricing.includedPax
+          : null,
+      includedMinutes:
+        item.pricing?.pricingMode === "base_excess"
+          ? item.pricing.includedMinutes
+          : null,
     }));
 
 const categories = [
@@ -293,7 +303,7 @@ function OrganizerCatalogContent({
           <div className="pe-cards organizer-catalog-grid">
             {visible.map((item) => {
               const price = organizerListingPrice(item);
-              const capacity = capacityLabel(item.maxGuests);
+              const capacity = capacityLabel(item.maxGuests, item.collection);
               const published = Boolean(item.publishedAt);
               const key = `${item.collection}/${item.id}`;
               const opening = openingKey === key;
@@ -318,6 +328,15 @@ function OrganizerCatalogContent({
                       ? [{ label: "Capacity", value: capacity }]
                       : []),
                     ...(price ? [{ label: "Price", value: price }] : []),
+                    ...(item.collection === "services" &&
+                    serviceListingLabels(item).excess
+                      ? [
+                          {
+                            label: "Extra rates",
+                            value: serviceListingLabels(item).excess!,
+                          },
+                        ]
+                      : []),
                   ]}
                   action={
                     <div className="organizer-catalog-card-footer">

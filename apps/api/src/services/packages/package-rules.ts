@@ -29,17 +29,23 @@ export async function validateIncludedServices(
 ) {
   const kept = new Set(serviceIds(existing));
 
-  const added = [...new Set(serviceIds(contents))].filter(
-    (id) => !kept.has(id),
-  );
+  const ids = [...new Set(serviceIds(contents ?? existing))];
 
-  if (!added.length) return null;
+  const added = ids.filter((id) => !kept.has(id));
 
-  const available = await lockAvailableServicesData(trx, organizerId, added);
+  if (!ids.length) return null;
 
-  return available.length === added.length
-    ? null
-    : error("An included service is unavailable", 400);
+  const available = await lockAvailableServicesData(trx, organizerId, ids);
+
+  const found = new Set(available.map(({ id }) => id.toLowerCase()));
+
+  if (added.some((id) => !found.has(id)))
+    return error("An included service is unavailable", 400);
+
+  if (available.some((service) => service.pricing_mode === "rate"))
+    return error("Needs a base price to be included in a package", 400);
+
+  return null;
 }
 
 export async function validatePackageStructuredData(

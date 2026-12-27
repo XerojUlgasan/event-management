@@ -102,15 +102,15 @@ async function readRecommendation(
     .flatMap((inclusion) => {
       if (inclusion.type !== "service") return [];
 
-      const name = serviceNames.get(inclusion.service_id.toLowerCase());
+      const service = serviceNames.get(inclusion.service_id.toLowerCase());
 
-      return name
+      return service
         ? [
             {
-              name,
+              name: service.name,
               serviceId: inclusion.service_id,
-              pax: inclusion.pax ?? null,
-              minutes: inclusion.minutes ?? null,
+              pax: service.includedPax,
+              minutes: service.includedMinutes,
             },
           ]
         : [];
