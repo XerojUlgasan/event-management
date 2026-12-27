@@ -684,6 +684,7 @@ test("package service terms persist and compare across packages", async ({
       await serviceRow
         .getByLabel("Included guests")
         .fill(index === 0 ? "50" : "20");
+      await expect(serviceRow.getByRole("alert")).toHaveCount(0);
       await serviceRow
         .getByLabel("Included hours")
         .fill(index === 0 ? "3" : "2");
