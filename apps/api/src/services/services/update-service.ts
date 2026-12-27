@@ -122,7 +122,8 @@ export async function updateServiceService(
         current.minimum_pax !== row.minimum_pax
       ) {
         for (const pkg of allPackageTerms) {
-          await syncCatalogKnowledge(trx, { kind: "package", id: pkg.id });
+          // The worker syncs knowledge after commit. Do not lock a package
+          // while holding the service: package saves lock in the opposite order.
           await enqueueBackgroundJobService(
             trx,
             "embed_package",

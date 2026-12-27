@@ -489,6 +489,62 @@ async function createService(content: object) {
   );
 }
 
+test("package and service saves can run concurrently without deadlocking", async () => {
+  const input = {
+    name: `Concurrent service ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "base_excess",
+    basePriceMinor: 50000,
+    includedPax: 30,
+    extraPaxRateMinor: 5000,
+    maximumPax: 100,
+  };
+  const service = await createService(input);
+  const terms = {
+    ...packageService(service.id),
+    includedPax: 50,
+    allowExtraGuests: true,
+  };
+  const pkg = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      {
+        ...data,
+        name: `Concurrent package ${randomUUID()}`,
+        services: [terms],
+      },
+      adminCookie,
+    ),
+    201,
+  );
+  const [packageSave, serviceSave] = await Promise.all([
+    call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      {
+        ...data,
+        name: pkg.name,
+        expectedUpdatedAt: pkg.updatedAt,
+        services: [terms],
+      },
+      adminCookie,
+    ),
+    call(
+      `/admin/services/${service.id}`,
+      "PATCH",
+      {
+        ...input,
+        extraPaxRateMinor: 6000,
+        expectedUpdatedAt: service.updatedAt,
+      },
+      adminCookie,
+    ),
+  ]);
+  await read(packageSave, 200);
+  await read(serviceSave, 200);
+});
+
 test("AC-04: changing a service rate refreshes every including package", async () => {
   const serviceInput = {
     name: `Rate refresh ${randomUUID()}`,
@@ -2010,7 +2066,10 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     "select content_markdown from catalog_knowledge where package_id = $1 and chunk_key = 'text'",
     [pkg.id],
   );
-  assert.match(knowledge.rows[0].content_markdown, /100/);
+  assert.match(
+    knowledge.rows[0].content_markdown,
+    /Included service: .* — guests: 100 — minutes: 240 — extra guest: PHP 150 — extra hour: PHP 200/,
+  );
 
   const packageRow = (
     await pool.query(

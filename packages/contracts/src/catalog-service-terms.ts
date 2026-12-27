@@ -397,19 +397,6 @@ const MAX_PACKAGE_CONTENTS_ITEMS = 100;
 const MAX_PACKAGE_EXCLUSIONS = 50;
 const MAX_HOUSE_RULES = 50;
 
-export const packageServiceInclusionSchema = z
-  .object({
-    type: z.literal("service"),
-    service_id: z.string().uuid(),
-    pax: z.unknown().optional(),
-    minutes: z.unknown().optional(),
-  })
-  .strict()
-  .transform(({ type, service_id }) => ({
-    type,
-    service_id: service_id.toLowerCase(),
-  }));
-
 export const packageItemInclusionSchema = z
   .object({
     type: z.literal("item"),
