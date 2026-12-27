@@ -16,11 +16,11 @@ Start here for investigation, planning, implementation, review and resumed work.
 
 1. Work read-only. Confirm the request, checkout, revision and local changes. Reuse earlier investigation only after checking its evidence against the current source, diff and scope. Fill gaps before recommending a change, drafting a plan or assigning implementation.
 2. Trace the actual entry points and roles to the owner of the rule. Follow callers in both directions, including shared components, configuration, validation, permissions, contracts, storage and returned results. Read the relevant area guides below as each dependency appears.
-3. Follow indirect effects to their destinations. Check readers of stored data, snapshots, generated clients, jobs, events, caches, notifications, exports and reports where applicable. Search beyond imports for other implementations using domain terms, labels, field names, routes, status values or formulas. Compare customer, organizer, admin and AI paths where present. Inspect matching tests and docs, including incoming links for guidance edits.
+3. Follow indirect effects to their destinations. Check readers of stored data, snapshots, generated clients, jobs, events, caches, notifications, exports and reports where applicable. Search beyond imports for other implementations using domain terms, labels, field names, routes, status values or formulas. Compare customer, organizer and admin paths where present. Inspect matching tests and docs, including incoming links for guidance edits.
 4. **Show the user the map before planning or editing.** Summarize the three searches below. Give one row per distinct workflow or area with its source (file and symbol or section), effect, intended action and check with expected outcome. Include the original target, unchanged consumers and plausible exclusions with reasons. If only one area is affected, explain why the other paths do not apply.
 5. Keep the map across handoffs. Give authorized delegates the map, boundaries and notification rules. On new evidence, notify immediately, reopen the relevant routes, update the user-visible map and repeat the pre-change check before continuing. Preserve earlier rows and user decisions.
 
-For example, a booking rule may also be implemented by an AI tool with no import from the form. Trace both paths. If an existing quotation stores a snapshot and its treatment is unclear, notify the user and ask whether historical totals must stay fixed. Wait before proposing or applying a change.
+For example, a booking rule may also be implemented by an API endpoint with no import from the form. Trace both paths. If an existing quotation stores a snapshot and its treatment is unclear, notify the user and ask whether historical totals must stay fixed. Wait before proposing or applying a change.
 
 ### Verify before completion
 
@@ -54,7 +54,6 @@ For repository edits, supply the map as JSON on standard input to `pnpm check:im
 | --- | --- |
 | Background jobs, queue, workers, retries, or job types | [Background jobs](areas/background-jobs/SKILL.md) and [API](areas/api/SKILL.md) |
 | HTTP routes, auth/sessions, API services, SQL, schema, migrations | [API](areas/api/SKILL.md); authentication/permission work also reads [auth/sessions](areas/api/references/auth-and-sessions.md) |
-| AI agents, tools, prompts, model decisions, knowledge retrieval, or AI Gateway | [AI](areas/ai/SKILL.md); API integration also reads [API](areas/api/SKILL.md) |
 | Astro pages, React views, client requests/auth, app CSS | [Frontend](areas/frontend/SKILL.md) |
 | Any UI change; shared components, Storybook, tokens | [Packages](areas/packages/SKILL.md); UI changes also require [frontend](areas/frontend/SKILL.md) and [package reuse](areas/packages/references/reuse.md) |
 | Shared DTOs, field/file/collection limits, API body caps | [Contracts](areas/contracts/SKILL.md), [API/type sync](areas/contracts/references/api-type-sync.md), and [limits](areas/contracts/references/shared-limits.md) as applicable |

@@ -57,11 +57,10 @@ Plan: [event-day-quotation-expiry-plan.md](event-day-quotation-expiry-plan.md)
 - [ ] Verify customer details and itinerary clearly label cancelled, moved and postponed days.
 - [ ] Show an expired-offer explanation and retain historical quote details without response actions.
 - [ ] Update `docs/booking-planning.md` for non-quotable statuses and fresh quote behavior.
-- [ ] Check the assistant booking-facts status response remains accurate; change it only if necessary.
-- **Acceptance:** customer sees clear day and quotation states; guidance matches the final behavior; no unrelated assistant behavior changes.
-- **Verification:** run customer event timeline tests, customer-side Playwright acceptance, and review the assistant status output and docs.
+- **Acceptance:** customer sees clear day and quotation states; guidance matches the final behavior.
+- **Verification:** run customer event timeline tests, customer-side Playwright acceptance, and review the docs.
 - **Dependencies:** Tasks 1–4.
-- **Likely files:** customer booking detail/timeline components and tests, quotation display, `docs/booking-planning.md`; assistant service only if required.
+- **Likely files:** customer booking detail/timeline components and tests, quotation display, `docs/booking-planning.md`.
 - **Size:** Medium.
 
 ### Final checkpoint

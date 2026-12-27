@@ -31,13 +31,13 @@
 - **Likely files** — `apps/web/src/components/public/site/StarterPlanLink.tsx`, the shared sign-in destination logic, and focused web tests.
 - **Size** — Medium.
 
-## Task 4 — Verify guest chat and draft continuation
+## Task 4 — Verify booking draft continuation
 
 - [x] Verify task 4 and fix any in-scope regression.
 - **Dependencies** — Task 3.
-- **Acceptance** — Guest chat resumes the correct thread and storefront. Failed or cancelled sign-in preserves unsent inquiry and booking drafts. Signing in does not send the inquiry by itself.
+- **Acceptance** — Failed or cancelled sign-in preserves the booking wizard draft.
 - **Verification** — Reuse the existing web coverage in `tests/messages/storefront-dashboard-e2e.test.ts` and the closest other suites under `apps/web/tests`. Exercise these cases through their real controls in Playwright, verify no unintended submission through the app's actual test API or records as applicable, and check visual behavior on desktop and mobile.
-- **Likely files** — Existing guest chat, storefront inquiry, and booking draft tests. Change production code only for a demonstrated regression within this scope.
+- **Likely files** — Existing booking draft tests. Change production code only for a demonstrated regression within this scope.
 - **Size** — Medium.
 
 ### Final checkpoint
