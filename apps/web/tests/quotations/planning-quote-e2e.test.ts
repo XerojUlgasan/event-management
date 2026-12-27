@@ -1725,7 +1725,7 @@ for (const storefront of [false, true]) {
     await page.setViewportSize(
       storefront ? { width: 390, height: 844 } : { width: 1366, height: 900 },
     );
-    const { api, profile } = await login(page, fixtures.customerEmails[0]!);
+    const { api, profile } = await login(page, fixtures.customerEmails[6]!);
     expect(profile.role).toBe("customer");
     const contact = "Daily " + randomUUID().slice(0, 8);
     const wizard = page.locator("dialog.booking-wizard");
@@ -1754,11 +1754,11 @@ for (const storefront of [false, true]) {
       await button("Done").click();
     };
 
-    // The dashboard preselects a package with 100 included guests.
-    const includedGuests = storefront ? 0 : 100;
+    // The seeded package includes 50 guests.
+    const includedGuests = storefront ? 0 : 50;
     const includedServices = storefront
       ? []
-      : ["Hiraya Reception Table Florals"];
+      : ["Hiraya Photo Booth", "Hiraya Catering"];
 
     const setGuests = async (guests: number) => {
       const input = wizard.getByRole("spinbutton", {

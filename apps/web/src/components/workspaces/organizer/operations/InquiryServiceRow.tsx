@@ -38,6 +38,12 @@ export function serviceChoiceSummary(service: Service) {
       `${pax} guests${extras(service.includedPax, additionalGuests(pax, basePax))}`,
     hours != null &&
       `${hours} ${hours === 1 ? "hour" : "hours"}${extras(service.includedMinutes == null ? null : baseMinutes / 60, Math.max(0, hours - baseMinutes / 60))}`,
+    service.included &&
+      service.allowExtraGuests !== undefined &&
+      `Extra guests: ${service.allowExtraGuests ? (service.extraPaxRateMinor == null ? "Price on request" : `${formatQuotationMoney(service.extraPaxRateMinor)} per guest`) : "Not available"}`,
+    service.included &&
+      service.allowExtraHours !== undefined &&
+      `Extra hours: ${service.allowExtraHours ? (service.extraHourRateMinor == null ? "Price on request" : `${formatQuotationMoney(service.extraHourRateMinor)} per hour`) : "Not available"}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -78,26 +84,6 @@ export function InquiryServiceRow({
       <div className="planning-service-name">
         <strong id={nameId}>{service.name}</strong>
         {service.included && <small>{serviceChoiceSummary(service)}</small>}
-        {service.included && service.allowExtraGuests !== undefined && (
-          <small>
-            Extra guests:{" "}
-            {service.allowExtraGuests
-              ? service.extraPaxRateMinor == null
-                ? "Price on request"
-                : `${formatQuotationMoney(service.extraPaxRateMinor)} per guest`
-              : "Not available"}
-          </small>
-        )}
-        {service.included && service.allowExtraHours !== undefined && (
-          <small>
-            Extra hours:{" "}
-            {service.allowExtraHours
-              ? service.extraHourRateMinor == null
-                ? "Price on request"
-                : `${formatQuotationMoney(service.extraHourRateMinor)} per hour`
-              : "Not available"}
-          </small>
-        )}
       </div>
       <div className="planning-service-quantity">
         <FormField

@@ -716,7 +716,7 @@ test("customer estimate, Planning and first quotation agree for both venue choic
             facts.getByText(`${includedVenue.name} · included in package`),
           ).toBeVisible();
           await expect(
-            overview.getByText(`${booth.name} · 60 pax`, { exact: true }),
+            overview.getByText(`${booth.name} · 60 pax`, { exact: false }),
           ).toBeVisible();
         } else {
           await expect(
@@ -725,7 +725,7 @@ test("customer estimate, Planning and first quotation agree for both venue choic
             ),
           ).toBeVisible();
           await expect(
-            overview.getByText(booth.name, { exact: true }),
+            overview.getByText(booth.name, { exact: false }),
           ).toBeVisible();
         }
       }
@@ -763,16 +763,23 @@ test("package service terms carry through estimate and first quotation", async (
     if (!catering) throw new Error("Catering fixture is missing");
     await customer.goto(`/o/${slug}/packages/${reception.slug}`);
     const aside = customer.locator(".catalog-detail-aside");
+    const apply = aside.getByRole("button", {
+      name: "Inquire with this estimate",
+    });
+    await expect(
+      apply.locator("xpath=ancestor::astro-island"),
+    ).not.toHaveAttribute("ssr", "");
     await setQuantity(aside, "Extra guest", "15");
-    await aside
-      .getByRole("button", { name: "Inquire with this estimate" })
-      .click();
+    await apply.click();
     const wizard = customer.locator("dialog.booking-wizard");
+    const details = customer.getByRole("dialog", {
+      name: "Tell us about your event",
+    });
     const button = (name: string) =>
       wizard.getByRole("button", { name, exact: true });
-    await wizard.getByRole("radio", { name: "Wedding" }).check();
-    await wizard.getByLabel("Contact name").fill("Package Terms Customer");
-    await wizard.getByLabel("Phone number").fill("09171234567");
+    await details.getByRole("radio", { name: "Wedding" }).check();
+    await details.getByLabel("Contact name").fill("Package Terms Customer");
+    await details.getByLabel("Phone number").fill("09171234567");
     await button("Continue").click();
     await button("Continue").click();
     await wizard.getByRole("button", { name: /^Start date:/ }).click();
@@ -797,7 +804,7 @@ test("package service terms carry through estimate and first quotation", async (
     });
     await expect(review).toContainText("₱159,450");
     await button("Sign in to continue").click();
-    const buyer = await login(customer, fixtures.customerEmails[0]!);
+    const buyer = await login(customer, fixtures.customerEmails[5]!);
     expect(buyer.profile.role).toBe("customer");
     const posted = postResponse(customer, /\/organizers\/[^/]+\/inquiries$/);
     await button("Submit Booking Request").click();
@@ -937,13 +944,16 @@ test("package service terms carry through estimate and first quotation", async (
     );
     expect(rejected.status()).toBe(400);
     await customer.goto(`/o/${slug}/packages/${reception.slug}`);
-    await customer
+    const reopen = customer
       .locator(".catalog-detail-aside")
-      .getByRole("button", { name: "Inquire with this estimate" })
-      .click();
-    await wizard.getByRole("radio", { name: "Wedding" }).check();
-    await wizard.getByLabel("Contact name").fill("Package Terms Customer");
-    await wizard.getByLabel("Phone number").fill("09171234567");
+      .getByRole("button", { name: "Inquire with this estimate" });
+    await expect(
+      reopen.locator("xpath=ancestor::astro-island"),
+    ).not.toHaveAttribute("ssr", "");
+    await reopen.click();
+    await details.getByRole("radio", { name: "Wedding" }).check();
+    await details.getByLabel("Contact name").fill("Package Terms Customer");
+    await details.getByLabel("Phone number").fill("09171234567");
     await button("Continue").click();
     await button("Continue").click();
     await wizard.getByRole("button", { name: /^Start date:/ }).click();
