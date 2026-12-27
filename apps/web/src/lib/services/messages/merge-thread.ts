@@ -1,30 +1,7 @@
 import type {
-  ChatConversation,
   ChatMessage,
   ChatThread,
 } from "../../data/messages/conversations";
-
-type ConversationAiState = Pick<
-  ChatConversation,
-  "aiEnabled" | "aiVersion" | "aiHandoff"
->;
-
-export function mergeAiStateByVersion<T extends ConversationAiState>(
-  current: ConversationAiState | null,
-  next: T,
-): T {
-  return current && current.aiVersion > next.aiVersion
-    ? {
-        ...next,
-        aiEnabled: current.aiEnabled,
-        aiVersion: current.aiVersion,
-        aiHandoff: current.aiHandoff,
-        ...("aiReplyPending" in current
-          ? { aiReplyPending: current.aiReplyPending }
-          : {}),
-      }
-    : next;
-}
 
 // Keep fetched order intact. Serialized dates lose microseconds, so insert after
 // equal timestamps unless a known following sent message anchors the position.
@@ -94,15 +71,9 @@ export function mergeThread(
 ): ChatThread {
   if (!current || current.conversation.id !== next.conversation.id) return next;
 
-  const conversation = mergeAiStateByVersion(
-    current.conversation,
-    next.conversation,
-  );
-
   if (!next.messages.length)
     return {
       ...next,
-      conversation,
       messages: current.messages,
       nextCursor: current.nextCursor,
     };
@@ -131,7 +102,6 @@ export function mergeThread(
 
   return {
     ...next,
-    conversation,
     messages: [...prefix, ...next.messages, ...suffix],
     nextCursor: current.nextCursor,
   };
@@ -191,10 +161,6 @@ export function mergePolledThread(
   return {
     thread: {
       ...next,
-      conversation: mergeAiStateByVersion(
-        current.conversation,
-        next.conversation,
-      ),
       messages: [
         ...next.messages,
         ...current.messages.filter(
