@@ -149,8 +149,6 @@ export const sendMyMessage = (
 ) =>
   request<{
     message: ChatMessage;
-    assistantMessage: ChatMessage | null;
-    assistantError: string | null;
   }>(
     "/messages/conversation/messages",
     messagePayload(body, images, {

@@ -1,7 +1,4 @@
-import {
-  reconcileSubmissionRetries,
-  retryableSubmissionError,
-} from "../../../lib/services/messages/booking-review";
+import { reconcileSubmissionRetries } from "../../../lib/services/messages/booking-review";
 import { ApiError } from "../../../lib/http/request";
 import {
   customerConversationPath,
@@ -633,15 +630,6 @@ export function CustomerDashboard({
     conversation: ChatConversation,
     message: ChatMessage,
   ) => {
-    if (conversation.aiEnabled)
-      setPendingReplies((current) => ({
-        ...current,
-        [message.id]: {
-          conversationId: conversation.id,
-          aiVersion: conversation.aiVersion,
-        },
-      }));
-
     if (message.pendingFiles?.length)
       localFiles.current.set(message.id, message.pendingFiles);
 
@@ -661,74 +649,18 @@ export function CustomerDashboard({
         conversation.id,
         message.id,
         message.pendingFiles ?? [],
-        message.reviewMessageId,
       );
       replyRevision.current++;
 
-      if (result.message.processing?.replyPending)
-        setMessageThread((current) =>
-          current?.conversation.id === conversation.id &&
-          current.conversation.aiEnabled &&
-          current.conversation.aiVersion === conversation.aiVersion &&
-          !hasObservedReply(current.messages, message.id) &&
-          !current.messages.some(
-            (item) =>
-              item.id === message.id &&
-              ["completed", "failed", "suppressed"].includes(
-                item.processing?.status ?? "",
-              ),
-          )
-            ? {
-                ...current,
-                conversation: { ...current.conversation, aiReplyPending: true },
-              }
-            : current,
-        );
-
-      const sent = result.assistantMessage
-        ? [result.message, result.assistantMessage]
-        : [result.message];
-      sent.forEach((item) => localMessages.current.add(item.id));
+      const sent = [result.message];
+      localMessages.current.add(result.message.id);
       appendMessages(sent, conversation.id);
-      setOutbox((current) => {
-        if (!current[message.id]) return current;
-
-        if (retryableSubmissionError(message, result.assistantError))
-          return {
-            ...current,
-            [message.id]: {
-              conversationId: conversation.id,
-              message,
-              failed: true,
-              error:
-                "Your message was saved, but the AI reply could not be completed.",
-            },
-          };
-
-        if (message.reviewMessageId) {
-          const next = { ...current };
-          delete next[message.id];
-
-          return next;
-        }
-
-        return {
-          ...current,
-          [message.id]: { ...current[message.id], message: result.message },
-        };
-      });
-      showSentInList(
-        conversation,
-        result.assistantMessage ?? result.message,
-        sent,
+      setOutbox((current) =>
+        current[message.id]
+          ? { ...current, [message.id]: { ...current[message.id], message: result.message } }
+          : current,
       );
-
-      if (message.reviewMessageId) {
-        setThreadRevision((value) => value + 1);
-        void inbox.refresh();
-      }
-
-      if (result.assistantError) notifyError(new Error(result.assistantError));
+      showSentInList(conversation, result.message, sent);
     } catch (cause) {
       const error =
         message.pendingFiles?.length &&
@@ -744,13 +676,6 @@ export function CustomerDashboard({
             }
           : current,
       );
-    } finally {
-      setPendingReplies((current) => {
-        const next = { ...current };
-        delete next[message.id];
-
-        return next;
-      });
     }
   };
 
