@@ -7,7 +7,7 @@ import {
 } from "@event-management/contracts/quotations";
 import {
   packageAddonsSchema,
-  packageContentsSchema,
+  resolvePackageServiceTerms,
   type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
@@ -25,6 +25,7 @@ import {
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import {
   findAgreedQuotation,
   findLatestDeliveredQuotation,
@@ -305,7 +306,8 @@ export async function dailyBasis(
   const pkg = await pkgQuery.executeTakeFirst();
   const venue = await venueQuery.executeTakeFirst();
   const services = await serviceQuery.execute();
-  const contents = pkg ? packageContentsSchema.safeParse(pkg.contents) : null;
+  const packageServices = await loadPackageServices(db, pkg ? [pkg.id] : []);
+  const packageServiceById = new Map(packageServices.map((row) => [row.service_id, row]));
 
   const packageAddons = packageAddonChoicesSchema
     .parse(pkg?.addon_quantities ?? [])
@@ -319,10 +321,7 @@ export async function dailyBasis(
         includedGuests: pkg.max_guests,
         addons: packageAddonsSchema.safeParse(pkg.addons).data ?? [],
         venueId: pkg.venue_id,
-        includedServiceIds: (contents?.success
-          ? contents.data.inclusions
-          : []
-        ).flatMap((item) => (item.type === "service" ? [item.service_id] : [])),
+        includedServiceIds: packageServices.map((row) => row.service_id),
       }
     : null;
 
@@ -336,23 +335,47 @@ export async function dailyBasis(
       }
     : null;
 
-  const pricedServices = services.map((service): PricedService => ({
+  const pricedServices = services.map((service): PricedService => {
+    const row = packageServiceById.get(service.id);
+    const terms = row ? resolvePackageServiceTerms({
+      pricingMode: service.pricing_mode,
+      basePriceMinor: minor(service.base_price_minor) ?? 0,
+      rateUnit: service.rate_unit as ServiceRateUnit | null,
+      includedPax: service.included_pax,
+      includedMinutes: service.included_minutes,
+      extraPaxRateMinor: minor(service.extra_pax_rate_minor),
+      extraHourRateMinor: minor(service.extra_hour_rate_minor),
+      minimumPax: service.minimum_pax,
+      maximumPax: service.maximum_pax,
+      maximumMinutes: service.maximum_minutes,
+    }, {
+      serviceId: row.service_id,
+      includedPax: row.included_pax,
+      includedMinutes: row.included_minutes,
+      allowExtraGuests: row.allow_extra_guests,
+      extraPaxRateMinor: minor(row.extra_pax_rate_minor),
+      allowExtraHours: row.allow_extra_hours,
+      extraHourRateMinor: minor(row.extra_hour_rate_minor),
+      sortOrder: row.sort_order,
+    }) : null;
+    return {
     id: service.id,
     name: service.name,
     pricingMode: service.pricing_mode,
     basePriceMinor: minor(service.base_price_minor),
     rateUnit: service.rate_unit as ServiceRateUnit | null,
-    includedPax: service.included_pax,
-    includedMinutes: service.included_minutes,
-    extraPaxRateMinor: minor(service.extra_pax_rate_minor),
-    extraHourRateMinor: minor(service.extra_hour_rate_minor),
+    includedPax: terms ? terms.includedPax : service.included_pax,
+    includedMinutes: terms ? terms.includedMinutes : service.included_minutes,
+    extraPaxRateMinor: terms ? terms.extraPaxRateMinor : minor(service.extra_pax_rate_minor),
+    extraHourRateMinor: terms ? terms.extraHourRateMinor : minor(service.extra_hour_rate_minor),
     minimumPax: service.minimum_pax,
     maximumPax: service.maximum_pax,
     maximumMinutes: service.maximum_minutes,
+    ...(terms ? { packageTerms: terms } : {}),
     requestedPax: service.requested_pax,
     requestedHours:
       service.requested_hours === null ? null : Number(service.requested_hours),
-  }));
+  }; });
 
   const price = priceBookingDay(
     {
