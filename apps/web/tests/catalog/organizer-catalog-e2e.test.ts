@@ -631,10 +631,13 @@ test("package service terms persist and compare across packages", async ({
     await serviceEditor.getByLabel("Description").fill("Photo booth coverage");
     await serviceEditor.getByLabel("Pricing type").selectOption("pax");
     await serviceEditor.getByLabel("How to charge").selectOption("base_excess");
+    await serviceEditor.getByLabel("Pricing type").selectOption("both");
     await serviceEditor.getByLabel("Base price").fill("4000");
     await serviceEditor.getByLabel("Included pax").fill("30");
     await serviceEditor.getByLabel("Excess rate per guest").fill("50");
     await serviceEditor.getByLabel("Maximum pax").fill("100");
+    await serviceEditor.getByLabel("Included time").fill("2");
+    await serviceEditor.getByLabel("Excess rate per hour").fill("1500");
     await addPhotos(serviceEditor, serviceName);
     const serviceCreated = written(
       page,
@@ -681,6 +684,15 @@ test("package service terms persist and compare across packages", async ({
       await serviceRow
         .getByLabel("Included guests")
         .fill(index === 0 ? "50" : "20");
+      await serviceRow
+        .getByLabel("Included hours")
+        .fill(index === 0 ? "3" : "2");
+      await serviceRow
+        .getByLabel("Extra guest rate")
+        .fill(index === 0 ? "60" : "70");
+      await serviceRow
+        .getByLabel("Extra hour rate")
+        .fill(index === 0 ? "1200" : "1700");
       const created = written(
         page,
         "POST",
@@ -703,6 +715,15 @@ test("package service terms persist and compare across packages", async ({
       await expect(row.getByLabel("Included guests")).toHaveValue(
         index === 0 ? "50" : "20",
       );
+      await expect(row.getByLabel("Included hours")).toHaveValue(
+        index === 0 ? "3" : "2",
+      );
+      await expect(row.getByLabel("Extra guest rate")).toHaveValue(
+        index === 0 ? "60" : "70",
+      );
+      await expect(row.getByLabel("Extra hour rate")).toHaveValue(
+        index === 0 ? "1200" : "1700",
+      );
       await editor.getByRole("button", { name: "Cancel", exact: true }).click();
       await page.goto(`/o/${organizer.slug}/packages/${slugs[index]}`);
       const card = page
@@ -713,6 +734,8 @@ test("package service terms persist and compare across packages", async ({
         await expect(card.locator("del")).toContainText([
           "₱4,000",
           "30 guests",
+          "2 hours",
+          "₱1,500",
         ]);
       } else {
         await expect(card.locator("del")).toHaveCount(0);

@@ -203,7 +203,9 @@ test("proposal is scoped to the authenticated conversation and reads current pri
       included_pax: 40,
       included_minutes: 240,
       allow_extra_guests: true,
+      extra_pax_rate_minor: "170",
       allow_extra_hours: true,
+      extra_hour_rate_minor: "180",
     })
     .execute();
   const unselected = await getMyPackageService({
@@ -264,7 +266,8 @@ test("proposal is scoped to the authenticated conversation and reads current pri
   assert.equal(includedService?.serviceId, service.id);
   assert.equal(includedService?.includedPax, 40);
   assert.equal(includedService?.includedMinutes, 240);
-  assert.equal(includedService?.extraPaxRateMinor, 100);
+  assert.equal(includedService?.extraPaxRateMinor, 170);
+  assert.equal(includedService?.extraHourRateMinor, 180);
   assert.equal("sections" in result.proposals[0]!.proposal, false);
   assert.deepEqual(
     await getMyPackageService({
