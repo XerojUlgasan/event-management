@@ -340,7 +340,9 @@ export function PackageEditor({
           {
             value: "inclusions",
             label: "Inclusions",
-            count: content.contents?.inclusions.length ?? 0,
+            count:
+              (content.contents?.inclusions.length ?? 0) +
+              (content.services?.length ?? 0),
           },
           {
             value: "exclusions",

@@ -116,10 +116,19 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     );
     expect(listed.ok()).toBe(true);
     const { items } = (await listed.json()) as {
-      items: { collection: string; id: string; name: string }[];
+      items: {
+        collection: string;
+        id: string;
+        name: string;
+        pricing?: { pricingMode: string };
+      }[];
     };
 
-    const service = items.find((item) => item.collection === "services")!;
+    const service = items.find(
+      (item) =>
+        item.collection === "services" &&
+        item.pricing?.pricingMode === "base_excess",
+    )!;
 
     const venue = items.find((item) => item.collection === "venues")!;
 
@@ -584,6 +593,203 @@ test("the seeded hourly service is labelled and quoted per hour", async ({
     }
   } finally {
     await customerContext.close();
+    await logout(page, api);
+  }
+});
+
+test("package service terms persist and compare across packages", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { api, organizer } = await signInOrganizer(
+    page,
+    fixtures.organizerAdminEmails.amac,
+    "styled-by-amac",
+  );
+  const catalogUrl = `/app/organizers/${organizer.id}/catalog`;
+  const suffix = randomUUID().slice(0, 8);
+  const serviceName = `Terms service ${suffix}`;
+  const packageNames = [
+    `Terms package A ${suffix}`,
+    `Terms package B ${suffix}`,
+  ];
+  const editor = page.getByRole("dialog", { name: "Package editor" });
+  const save = editor.getByRole("button", { name: "Save changes" });
+  const tab = (label: string) =>
+    editor.getByRole("tab", { name: new RegExp(`^${label}`) });
+  try {
+    await page.goto(catalogUrl);
+    await page
+      .getByRole("group", { name: "Catalog categories" })
+      .getByRole("button", { name: "Services" })
+      .click();
+    await page
+      .getByRole("button", { name: "Add service", exact: true })
+      .click();
+    const serviceEditor = page.getByRole("dialog", { name: "Service editor" });
+    await serviceEditor.getByLabel("Service name").fill(serviceName);
+    await serviceEditor.getByLabel("Description").fill("Photo booth coverage");
+    await serviceEditor.getByLabel("Pricing type").selectOption("pax");
+    await serviceEditor.getByLabel("How to charge").selectOption("base_excess");
+    await serviceEditor.getByLabel("Base price").fill("4000");
+    await serviceEditor.getByLabel("Included pax").fill("30");
+    await serviceEditor.getByLabel("Excess rate per guest").fill("50");
+    await serviceEditor.getByLabel("Maximum pax").fill("100");
+    await addPhotos(serviceEditor, serviceName);
+    const serviceCreated = written(
+      page,
+      "POST",
+      "/v1/admin/organizer-catalog/services",
+    );
+    await serviceEditor.getByRole("button", { name: "Save changes" }).click();
+    expect((await serviceCreated).status()).toBe(201);
+    await expect(serviceEditor).toBeHidden();
+    const categories = page.getByRole("group", { name: "Catalog categories" });
+    await categories.getByRole("button", { name: "Packages" }).click();
+    const slugs: string[] = [];
+    for (const [index, name] of packageNames.entries()) {
+      await page
+        .getByRole("button", { name: "Add package", exact: true })
+        .click();
+      await editor.getByLabel("Package name").fill(name);
+      await editor.getByLabel("Base price").fill("20000");
+      await addPhotos(editor, name);
+      await tab("Inclusions").click();
+      await editor
+        .getByRole("group", { name: "Services" })
+        .getByRole("checkbox", { name: serviceName })
+        .check();
+      const serviceRow = editor
+        .locator(".pes-row")
+        .filter({ has: page.getByRole("heading", { name: serviceName }) });
+      await expect(
+        serviceRow.getByLabel("Let customers add guests"),
+      ).toBeChecked();
+      if (index === 0) {
+        await serviceRow.getByLabel("Included guests").fill("101");
+        const rejected = written(
+          page,
+          "POST",
+          "/v1/admin/organizer-catalog/packages",
+        );
+        await save.click();
+        expect((await rejected).status()).toBe(400);
+        await expect(serviceRow.getByRole("alert")).toBeVisible();
+      }
+      await serviceRow
+        .getByLabel("Included guests")
+        .fill(index === 0 ? "50" : "20");
+      const created = written(
+        page,
+        "POST",
+        "/v1/admin/organizer-catalog/packages",
+      );
+      await save.click();
+      const response = await created;
+      expect(response.status(), await response.text()).toBe(201);
+      slugs.push((await response.json()).slug);
+      await expect(editor).toBeHidden();
+    }
+    for (const [index, name] of packageNames.entries()) {
+      await page.reload();
+      await categories.getByRole("button", { name: "Packages" }).click();
+      await page.getByRole("button", { name: `Edit ${name}` }).click();
+      await tab("Inclusions").click();
+      const row = editor
+        .locator(".pes-row")
+        .filter({ has: page.getByRole("heading", { name: serviceName }) });
+      await expect(row.getByLabel("Included guests")).toHaveValue(
+        index === 0 ? "50" : "20",
+      );
+      await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.goto(`/o/${organizer.slug}/packages/${slugs[index]}`);
+      const card = page
+        .locator(".ui-listing-card")
+        .filter({ hasText: serviceName });
+      await expect(card).toContainText(index === 0 ? "50 guests" : "20 guests");
+      if (index === 0) {
+        await expect(card.locator("del")).toContainText([
+          "₱4,000",
+          "30 guests",
+        ]);
+      } else {
+        await expect(card.locator("del")).toHaveCount(0);
+      }
+      await page.goto(catalogUrl);
+    }
+
+    const rateName = `Rate service ${suffix}`;
+    await categories.getByRole("button", { name: "Services" }).click();
+    await page
+      .getByRole("button", { name: "Add service", exact: true })
+      .click();
+    await serviceEditor.getByLabel("Service name").fill(rateName);
+    await serviceEditor.getByLabel("Description").fill("Per guest service");
+    await serviceEditor.getByLabel("Pricing type").selectOption("pax");
+    await serviceEditor.getByLabel("How to charge").selectOption("rate");
+    await serviceEditor.getByLabel("Rate per pax").fill("300");
+    await addPhotos(serviceEditor, rateName);
+    const rateCreated = written(
+      page,
+      "POST",
+      "/v1/admin/organizer-catalog/services",
+    );
+    await serviceEditor.getByRole("button", { name: "Save changes" }).click();
+    expect((await rateCreated).status()).toBe(201);
+    await expect(serviceEditor).toBeHidden();
+    await categories.getByRole("button", { name: "Packages" }).click();
+    const ratePackage = `Rate package ${suffix}`;
+    await page
+      .getByRole("button", { name: "Add package", exact: true })
+      .click();
+    await editor.getByLabel("Package name").fill(ratePackage);
+    await editor.getByLabel("Base price").fill("20000");
+    await editor.getByLabel("Guests included").fill("9999");
+    await addPhotos(editor, ratePackage);
+    await tab("Inclusions").click();
+    const catalog = await page.request.get(
+      new URL("admin/organizer-catalog", api).href,
+      { headers: { "X-Organizer-Slug": organizer.slug } },
+    );
+    expect(catalog.ok()).toBe(true);
+    const { items } = (await catalog.json()) as {
+      items: { collection: string; name: string; maxGuests: number | null }[];
+    };
+    const venue = items.find(
+      (item) =>
+        item.collection === "venues" &&
+        item.maxGuests != null &&
+        item.maxGuests < 9999,
+    );
+    expect(venue).toBeTruthy();
+    await editor
+      .getByRole("radiogroup", { name: "Venues" })
+      .getByRole("radio", { name: venue!.name })
+      .check();
+    await expect(
+      editor.getByText(/Package guests exceed the venue maximum/),
+    ).toBeVisible();
+    await editor
+      .getByRole("group", { name: "Services" })
+      .getByRole("checkbox", { name: rateName })
+      .check();
+    const rateRow = editor
+      .locator(".pes-row")
+      .filter({ has: page.getByRole("heading", { name: rateName }) });
+    const invalid = written(
+      page,
+      "POST",
+      "/v1/admin/organizer-catalog/packages",
+    );
+    await save.click();
+    expect((await invalid).status()).toBe(400);
+    await expect(rateRow.getByRole("alert")).toBeVisible();
+    await rateRow.getByLabel("Included guests").fill("50");
+    const valid = written(page, "POST", "/v1/admin/organizer-catalog/packages");
+    await save.click();
+    expect((await valid).status()).toBe(201);
+    await expect(editor).toBeHidden();
+  } finally {
     await logout(page, api);
   }
 });

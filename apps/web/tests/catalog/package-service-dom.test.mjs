@@ -496,6 +496,10 @@ test("package saves contents, add-ons and the chosen cover, sending only structu
   await change("Item", "Banquet chairs");
   await click("Add note");
   await change("Note", "Includes a toast.");
+  assert.match(
+    document.querySelector('[role="tab"][aria-selected="true"]').textContent,
+    /3/,
+  );
   await tab("Exclusions");
   await click("Add exclusion");
   await change("Exclusion 1", "Corkage");

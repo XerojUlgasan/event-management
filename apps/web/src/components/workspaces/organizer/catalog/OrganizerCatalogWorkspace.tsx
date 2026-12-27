@@ -50,6 +50,11 @@ const referenceOptions = (
       name: item.name,
       imageUrl: item.imageUrl,
       location: item.location,
+      maxGuests: item.maxGuests,
+      rateUnit: item.pricing?.rateUnit ?? item.rateUnit,
+      basePriceMinor: item.pricing?.basePriceMinor,
+      extraPaxRateMinor: item.pricing?.extraPaxRateMinor,
+      extraHourRateMinor: item.pricing?.extraHourRateMinor,
       priceLabel: organizerListingPrice(item) ?? "Price on request",
       pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
       includedPax:
@@ -57,9 +62,11 @@ const referenceOptions = (
           ? item.pricing.includedPax
           : null,
       includedMinutes:
-        item.pricing?.pricingMode === "base_excess"
-          ? item.pricing.includedMinutes
-          : null,
+        item.collection === "venues"
+          ? item.includedMinutes
+          : item.pricing?.pricingMode === "base_excess"
+            ? item.pricing.includedMinutes
+            : null,
     }));
 
 const categories = [
