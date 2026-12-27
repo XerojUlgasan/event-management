@@ -2644,3 +2644,76 @@ test("migration keeps valid Planning decisions and saved reviewed drafts with a 
     await confirm(bookingId, quoteId);
   }
 });
+
+test("private package decision scope changes when included service terms change", async () => {
+  const { bookingId, friday } = await fixture(false);
+  const id = randomUUID();
+  await pool.query(
+    "insert into packages (id, organizer_id, slug, name, price, max_guests, package_type, custom_for_booking_request_id, published_at) values ($1,$2,$3,'Private',1000,50,'custom',$4,null)",
+    [id, testOrganizerId, `private-${id}`, bookingId],
+  );
+  await pool.query(
+    "insert into event_days_package (event_day_id, package_id, added_by) values ($1,$2,'organizer')",
+    [friday, id],
+  );
+  await pool.query(
+    "insert into package_services (organizer_id,package_id,service_id,included_minutes,allow_extra_hours) values ($1,$2,$3,120,true)",
+    [testOrganizerId, id, serviceId],
+  );
+  const before = (
+    await pool.query("select public.event_day_decision_scope($1) as scope", [
+      friday,
+    ])
+  ).rows[0].scope;
+  await pool.query(
+    "update package_services set included_minutes=180 where package_id=$1 and service_id=$2",
+    [id, serviceId],
+  );
+  const after = (
+    await pool.query("select public.event_day_decision_scope($1) as scope", [
+      friday,
+    ])
+  ).rows[0].scope;
+  assert.notDeepEqual(after, before);
+});
+
+test("package loader and organizer catalog read included service rows", async () => {
+  const { loadPackageServices } =
+    await import("../src/data/packages/load-package-services.js");
+  const { packageDto } =
+    await import("../src/services/packages/package-response.js");
+  const { listOrganizerCatalog } =
+    await import("../src/services/venues/organizer-catalog.js");
+  await pool.query(
+    "insert into package_services (organizer_id,package_id,service_id,included_minutes,allow_extra_hours,sort_order) values ($1,$2,$3,180,true,2),($1,$2,$4,null,false,1)",
+    [testOrganizerId, packageId, serviceId, secondServiceId],
+  );
+  try {
+    const rows = await loadPackageServices(db, [packageId]);
+    assert.deepEqual(
+      rows.map((row) => row.service_id),
+      [secondServiceId, serviceId],
+    );
+    const pkg = await db
+      .selectFrom("packages")
+      .selectAll()
+      .where("id", "=", packageId)
+      .executeTakeFirstOrThrow();
+    const dto = await packageDto(db, pkg, { resolveReferences: true });
+    assert.deepEqual(
+      dto.services.map((row) => row.serviceId),
+      [secondServiceId, serviceId],
+    );
+    assert.equal(dto.services[1]?.includedMinutes, 180);
+    assert.deepEqual(
+      (await listOrganizerCatalog(db, testOrganizerId, true)).find(
+        (row) => row.id === packageId,
+      )?.includedServiceIds,
+      [secondServiceId, serviceId],
+    );
+  } finally {
+    await pool.query("delete from package_services where package_id=$1", [
+      packageId,
+    ]);
+  }
+});

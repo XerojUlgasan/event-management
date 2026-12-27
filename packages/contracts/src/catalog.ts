@@ -4,6 +4,7 @@ import type {
   PackageAddon,
   PackageContents,
   PackageInclusionUnit,
+  PackageServiceRow,
   ServiceCategory,
   ServicePricingTerms,
   ServiceRateUnit,
@@ -106,6 +107,7 @@ export type PackageContent = {
   venueId?: string | null;
   venueIsOptional?: boolean;
   contents?: PackageContents;
+  services?: PackageServiceRow[];
   details?: PackageDetails;
   galleryMediaIds?: string[];
   gallery?: CatalogGalleryImage[];
@@ -134,6 +136,11 @@ export type CatalogPackage = PackageContent & {
   venueIsOptional: boolean;
   /** Ordered inclusions and exclusions. */
   contents: PackageContents;
+  services: (PackageServiceRow & {
+    name: string;
+    slug: string;
+    imageUrl: string | null;
+  })[];
   /** Resolved inclusion names and linked venue for public rendering. */
   details?: PackageDetails;
   /** Ordered gallery images. `imageUrl` remains the cover. */

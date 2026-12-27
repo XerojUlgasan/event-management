@@ -442,7 +442,6 @@ export const packageNoteInclusionSchema = z
   .strict();
 
 export const packageInclusionSchema = z.discriminatedUnion("type", [
-  packageServiceInclusionSchema,
   packageItemInclusionSchema,
   packageNoteInclusionSchema,
 ]);

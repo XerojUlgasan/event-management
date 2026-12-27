@@ -506,22 +506,18 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `)
     ).rows;
     assert.deepEqual(incomplete, []);
-    const invalidInclusions = await rolloutPool.query(`
-      SELECT p.id FROM packages p
-      CROSS JOIN LATERAL jsonb_array_elements(p.contents->'inclusions') i
-      JOIN services s ON s.id::text = i->>'service_id'
-      WHERE i->>'type' = 'service' AND s.pricing_mode = 'rate'
+    const rateIncluded = await rolloutPool.query(`
+      SELECT count(*)::int AS count FROM package_services ps
+      JOIN services s ON s.id = ps.service_id AND s.organizer_id = ps.organizer_id
+      WHERE s.pricing_mode = 'rate' AND ((s.rate_unit = 'hour' AND ps.included_minutes > 0) OR (s.rate_unit = 'pax' AND ps.included_pax > 0))
     `);
-    assert.equal(invalidInclusions.rowCount, 0);
+    assert.ok(rateIncluded.rows[0].count > 0);
 
     const packageCounts = await rolloutPool.query(`
       SELECT count(*)::int AS packages,
         count(*) FILTER (WHERE price > 0)::int AS priced,
         sum(cardinality(gallery_media_ids))::int AS photos,
-        sum((SELECT count(*) FROM jsonb_array_elements(contents -> 'inclusions') i
-          WHERE i ->> 'type' = 'service'
-            AND EXISTS (SELECT 1 FROM services s WHERE s.id::text = i ->> 'service_id'
-              AND s.organizer_id = p.organizer_id)))::int AS service_inclusions,
+        sum((SELECT count(*) FROM package_services ps WHERE ps.package_id = p.id AND ps.organizer_id = p.organizer_id))::int AS service_inclusions,
         sum((SELECT count(*) FROM jsonb_array_elements(contents -> 'inclusions') i
           WHERE i ->> 'type' = 'item'))::int AS item_inclusions
       FROM packages p

@@ -1,3 +1,4 @@
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import {
   packageAddonsSchema,
@@ -39,47 +40,22 @@ export async function resolvePackageDetails(
   row: Selectable<Packages>,
   contents: PackageContents = parseContents(row.contents),
 ): Promise<PackageDetails> {
-  const serviceIds = contents.inclusions.flatMap((item) =>
-    item.type === "service" ? [item.service_id] : [],
-  );
-
-  const [services, venue] = await Promise.all([
-    serviceIds.length
-      ? db
-          .selectFrom("services")
-          .select([
-            "id",
-            "slug",
-            "name",
-            "thumbnail_media_id",
-            "pricing_mode",
-            "included_pax",
-            "included_minutes",
-          ])
-          .where("organizer_id", "=", row.organizer_id)
-          .where("id", "in", serviceIds)
-          .where("archived_at", "is", null)
-          .execute()
-      : Promise.resolve([]),
-    row.venue_id
-      ? db
-          .selectFrom("venues")
-          .select([
-            "id",
-            "slug",
-            "name",
-            "location",
-            "thumbnail_media_id",
-            "fixed_price_pesos",
-          ])
-          .where("organizer_id", "=", row.organizer_id)
-          .where("id", "=", row.venue_id)
-          .where("archived_at", "is", null)
-          .executeTakeFirst()
-      : Promise.resolve(undefined),
-  ]);
-
-  const byId = new Map(services.map((service) => [service.id, service]));
+  const venue = await (row.venue_id
+    ? db
+        .selectFrom("venues")
+        .select([
+          "id",
+          "slug",
+          "name",
+          "location",
+          "thumbnail_media_id",
+          "fixed_price_pesos",
+        ])
+        .where("organizer_id", "=", row.organizer_id)
+        .where("id", "=", row.venue_id)
+        .where("archived_at", "is", null)
+        .executeTakeFirst()
+    : Promise.resolve(undefined));
 
   const thumbnail = (id: string | null) =>
     id ? `/v1/catalog-media/${id}` : null;
@@ -94,25 +70,7 @@ export async function resolvePackageDetails(
           unit: item.unit,
         };
 
-      if (item.type === "note") return { type: "note", text: item.text };
-
-      const service = byId.get(item.service_id);
-
-      return {
-        type: "service",
-        serviceId: item.service_id,
-        name: service?.name ?? null,
-        slug: service?.slug ?? null,
-        imageUrl: thumbnail(service?.thumbnail_media_id ?? null),
-        ...(service?.pricing_mode === "base_excess" &&
-        service.included_pax != null
-          ? { pax: service.included_pax }
-          : {}),
-        ...(service?.pricing_mode === "base_excess" &&
-        service.included_minutes != null
-          ? { minutes: service.included_minutes }
-          : {}),
-      };
+      return { type: "note", text: item.text };
     },
   );
 
@@ -140,6 +98,28 @@ export async function packageDto(
     ? `/v1/catalog-media/${row.thumbnail_media_id}`
     : null;
   const contents = parseContents(row.contents);
+  const serviceRows = await loadPackageServices(db, [row.id]);
+  const services = serviceRows.map((service) => ({
+    serviceId: service.service_id,
+    includedPax: service.included_pax,
+    includedMinutes: service.included_minutes,
+    allowExtraGuests: service.allow_extra_guests,
+    extraPaxRateMinor:
+      service.extra_pax_rate_minor === null
+        ? null
+        : Number(service.extra_pax_rate_minor),
+    allowExtraHours: service.allow_extra_hours,
+    extraHourRateMinor:
+      service.extra_hour_rate_minor === null
+        ? null
+        : Number(service.extra_hour_rate_minor),
+    sortOrder: service.sort_order,
+    name: service.name,
+    slug: service.slug,
+    imageUrl: service.thumbnail_media_id
+      ? `/v1/catalog-media/${service.thumbnail_media_id}`
+      : null,
+  }));
   const details = options?.resolveReferences
     ? await resolvePackageDetails(db, row, contents)
     : undefined;
@@ -171,6 +151,7 @@ export async function packageDto(
     venueId: row.venue_id,
     venueIsOptional: row.venue_is_optional,
     contents,
+    services,
     gallery: galleryDto(row.gallery_media_ids),
     addons: parseAddons(row.addons),
     ...(details ? { details } : {}),
