@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { packageAddonSchema } from "./catalog-service-terms.js";
 import {
   inquiryDetailsSchema,
   organizerInquirySchema,
@@ -34,6 +35,8 @@ const instant = z.iso.datetime({ offset: true });
 
 export const selectionAddedBySchema = z.enum(["customer", "organizer"]);
 
+const count = z.int().positive();
+
 export const bookingDayServiceSchema = z.object({
   serviceId: id,
   name: z.string(),
@@ -41,6 +44,16 @@ export const bookingDayServiceSchema = z.object({
   requestedPax: z.int().positive().nullish(),
   notes: z.string().nullable(),
   included: z.boolean(),
+  // The service's own base and limits, from its service page.
+  includedPax: count.nullable(),
+  includedMinutes: count.nullable(),
+  maximumPax: count.nullable(),
+  maximumMinutes: count.nullable(),
+});
+
+/** One hour or item add-on chosen for a day's package. */
+export const bookingDayPackageAddonSchema = packageAddonSchema.extend({
+  quantity: count,
 });
 
 export const bookingEventDaySchema = z.object({
@@ -52,9 +65,21 @@ export const bookingEventDaySchema = z.object({
   guestCount: z.int().positive().nullable(),
   venueId: id.nullable(),
   venueName: z.string().nullable(),
+  // True when the venue is charged apart from the package.
+  venueIsSeparate: z.boolean(),
+  venueMaxGuests: count.nullable(),
+  venueIncludedMinutes: count.nullable(),
+  venueExcessMinutes: z.int().nonnegative(),
+  venueOvertimeRateMinor: z.int().nonnegative().nullable(),
   packageId: id.nullable(),
   packageName: z.string().nullable(),
+  // Guests covered by the package price.
   packageMaxGuests: z.int().positive().nullable(),
+  packageIncludedMinutes: count.nullable(),
+  packageAddons: z.array(bookingDayPackageAddonSchema),
+  packageVenueId: id.nullable(),
+  packageVenueName: z.string().nullable(),
+  packageVenueMaxGuests: count.nullable(),
   setup: z.string().nullable(),
   notes: z.string().nullable(),
   services: z.array(bookingDayServiceSchema),
