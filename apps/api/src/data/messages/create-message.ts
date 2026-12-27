@@ -1,23 +1,13 @@
 import { touchBookingRevisionData } from "../booking-requests/booking-revision.js";
 import { getInquiryTerminalState } from "../inquiries/terminal-state.js";
 import { organizerReadableConversation } from "./conversation-access.js";
-import { withConversationActivity } from "../guest-chat/activity.js";
-import {
-  enqueueImageMessageProcessingData,
-  messageProcessingSelection,
-} from "./message-processing.js";
 import {
   insertMessageImagesData,
   listMessageImagesData,
   matchingMessageImagesData,
   type SavedMessageImage,
 } from "./message-images.js";
-import {
-  clearPendingAiHandoff,
-  parseAiHandoff,
-} from "../../utils/ai-handoff.js";
 import { sql, type Kysely } from "kysely";
-import { assertGuestActive } from "../guest-chat/guest-conversation.js";
 import type { DB } from "../../db/types.js";
 import { publishConversationMessageData } from "./publish-conversation-message.js";
 import { activeOrganizerManager } from "../auth/can-admin-access-organizer.js";
@@ -142,30 +132,16 @@ export async function createMessageData(
           .executeTakeFirstOrThrow();
 
         return {
-          aiEnabled: conversation.ai_enabled,
-          aiVersion: conversation.ai_version,
-          aiHandoff: parseAiHandoff(conversation.ai_handoff),
           replayed: true,
           message: {
             ...previous,
             images: await listMessageImagesData(trx, previous.id),
-            processing:
-              (
-                await trx
-                  .selectFrom("messages as m")
-                  .select(messageProcessingSelection())
-                  .where("m.id", "=", previous.id)
-                  .executeTakeFirst()
-              )?.processing ?? null,
             sender_display_name: sender.display_name,
             sender_email: sender.email,
           },
         };
       }
     }
-
-    if (conversation.guest_identity_id)
-      assertGuestActive(await withConversationActivity(trx, conversation));
 
     const terminalState = inquiry
       ? await getInquiryTerminalState(trx, inquiry)
@@ -232,19 +208,6 @@ export async function createMessageData(
       answersLatest = isLatest && !terminalState;
     }
 
-    const previousHandoff = parseAiHandoff(conversation.ai_handoff);
-    const aiHandoff =
-      senderRole === "admin"
-        ? clearPendingAiHandoff(conversation.ai_handoff)
-        : previousHandoff;
-    const aiEnabled = senderRole === "admin" ? false : conversation.ai_enabled;
-    const aiVersion =
-      conversation.ai_version +
-      (senderRole === "admin" &&
-      (conversation.ai_enabled || previousHandoff?.pending)
-        ? 1
-        : 0);
-
     const row = await trx
       .insertInto("messages")
       .values({
@@ -279,14 +242,6 @@ export async function createMessageData(
 
     await insertMessageImagesData(trx, row.id, conversation.id, images);
 
-    const processing = await enqueueImageMessageProcessingData(
-      trx,
-      row.id,
-      { ...conversation, ai_enabled: aiEnabled, ai_version: aiVersion },
-      senderRole,
-      images.some((image) => !image.validated_inquiry_photo),
-    );
-
     const reopens = senderRole === "customer" && terminalState === "closed";
 
     if (reopens && inquiry && conversation.organizer_id) {
@@ -303,9 +258,6 @@ export async function createMessageData(
       .updateTable("conversations")
       .set({
         updated_at: row.created_at,
-        ai_enabled: aiEnabled,
-        ai_version: aiVersion,
-        ...(senderRole === "admin" ? { ai_handoff: aiHandoff } : {}),
         ...(inquiry && (senderRole === "customer" || answersLatest || reopens)
           ? {
               inquiry_attention: sql`coalesce(inquiry_attention, '{}'::jsonb) || ${JSON.stringify(
@@ -334,15 +286,11 @@ export async function createMessageData(
     await publishConversationMessageData(trx, conversation.id, row.id);
 
     return {
-      aiEnabled,
-      aiVersion,
-      aiHandoff,
       replayed: false,
       message: {
         ...row,
         shared_catalog_destination: sharedCatalog?.destination,
         images,
-        processing,
         sender_display_name: sender.display_name,
         sender_email: sender.email,
       },

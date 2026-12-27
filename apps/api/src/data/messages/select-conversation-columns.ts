@@ -1,8 +1,5 @@
-import { conversationActivity } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import type { DB } from "../../db/types.js";
-import { conversationAiReplyPendingSelection } from "./message-processing.js";
 import { storefrontConversation } from "../organizers/storefront-conversation.js";
 
 type Database = Kysely<DB>;
@@ -34,24 +31,14 @@ export function selectConversationColumnsData(db: Database) {
     .select((eb) => [
       "c.id",
       "c.organizer_id",
-      organizerAssistantPredicate("c.ai_handoff").as("is_organizer_assistant"),
       "o.name as organizer_name",
       "o.slug as organizer_slug",
-      "c.guest_identity_id",
-      "c.claimed_guest_identity_id",
-      conversationActivity().as("last_activity_at"),
-      "c.guest_customer_message_count",
       "c.customer_id",
-      "c.ai_enabled",
-      "c.ai_version",
-      conversationAiReplyPendingSelection(),
-      "c.ai_handoff",
       eb.ref("br.id").as("booking_request_id"),
       "c.created_at",
       "c.updated_at",
       eb.ref("customer.display_name").as("customer_display_name"),
       eb.ref("customer.email").as("customer_email"),
-      sql<boolean>`false`.as("text_only"),
       storefrontConversation("c").as("is_storefront_inquiry"),
       eb.ref("br.event_type").as("event_type"),
       sql<string | null>`first_request.event_date::text`.as(

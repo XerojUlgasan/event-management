@@ -3,8 +3,6 @@ import type { DB } from "../../db/types.js";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { createServiceData } from "../../data/services/create-service.js";
 import { serviceDto } from "./service-response.js";
-import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
-import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import {
   InvalidCatalogMedia,
   validateCatalogImages,
@@ -49,16 +47,6 @@ export async function createServiceService(
 
       await validateCatalogImages(trx, actorId, data, undefined, organizerId);
       const row = await createServiceData(trx, data, title.slug, organizerId);
-      const chunks = await syncCatalogKnowledge(trx, {
-        kind: "service",
-        id: row.id,
-      });
-
-      if (chunks.length)
-        await enqueueBackgroundJobService(trx, "embed_service", {
-          serviceId: row.id,
-        });
-
       return serviceDto(row);
     });
 

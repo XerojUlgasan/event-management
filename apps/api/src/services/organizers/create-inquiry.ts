@@ -8,7 +8,6 @@ import {
 import { error } from "../booking-requests/booking-request-rules.js";
 import { publishConversationMessageData } from "../../data/messages/publish-conversation-message.js";
 import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 
 type InquiryResult =
   | { inquiryId: string; conversationId: string }
@@ -52,9 +51,8 @@ export async function createOrganizerInquiryInTransaction(
   organizerId: string,
   customerId: string,
   input: InquiryInput,
-  assistantDraft?: { id: string; conversationId: string },
 ): Promise<InquiryResult> {
-  // Legacy forms and the assistant lock the thread before validating listings.
+  // Lock the thread before validating listings.
   const lockedThread = input.conversationId
     ? await lockBookingConversation(
         trx,
@@ -94,7 +92,6 @@ export async function createOrganizerInquiryInTransaction(
       .where("booking_request_id", "=", prior.inquiryId)
       .where("organizer_id", "=", organizerId)
       .where("customer_id", "=", customerId)
-      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
       .executeTakeFirst();
 
     if (!conversation || (lockedThread && conversation.id !== lockedThread.id))
@@ -103,7 +100,7 @@ export async function createOrganizerInquiryInTransaction(
     return { inquiryId: prior.inquiryId, conversationId: conversation.id };
   }
 
-  if (!assistantDraft) {
+  {
     const pending = await trx
       .selectFrom("booking_requests")
       .select("id")
@@ -156,7 +153,6 @@ export async function createOrganizerInquiryInTransaction(
       organizerId,
       submissionKey: input.submissionKey,
       conversation: lockedThread,
-      assistantDraft,
     },
   );
 

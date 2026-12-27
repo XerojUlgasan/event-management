@@ -4,7 +4,6 @@ import type {
   InquiryFilter,
 } from "@event-management/contracts/inquiry-desk";
 import type { DB } from "../../db/types.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
 import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
 
@@ -32,8 +31,7 @@ export function customerMessages(
     .selectFrom("messages")
     .where("conversation_id", "=", conversationId)
     .where("sender_id", "=", customerId)
-    .where("sender_role", "=", "customer")
-    .where("guest_origin", "=", false);
+    .where("sender_role", "=", "customer");
 }
 
 const closed = sql<boolean>`workflow.closed_at is not null or booking_requests.status in ('declined', 'cancelled')`;
@@ -74,10 +72,7 @@ export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
       join
         .onRef("thread.booking_request_id", "=", "booking_requests.id")
         .onRef("thread.organizer_id", "=", "booking_requests.organizer_id")
-        .onRef("thread.customer_id", "=", "booking_requests.customer_id")
-        .on(
-          sql<boolean>`not ${organizerAssistantPredicate("thread.ai_handoff")}`,
-        ),
+        .onRef("thread.customer_id", "=", "booking_requests.customer_id"),
     )
     .leftJoinLateral(
       (eb) =>
@@ -87,7 +82,6 @@ export function inquiryAttentionQuery(db: Kysely<DB>, scope: InquiryScope) {
           .whereRef("incoming.conversation_id", "=", "thread.id")
           .whereRef("incoming.sender_id", "=", "thread.customer_id")
           .where("incoming.sender_role", "=", "customer")
-          .where("incoming.guest_origin", "=", false)
           .orderBy("incoming.created_at", "desc")
           .orderBy("incoming.id", "desc")
           .limit(1)
@@ -207,7 +201,7 @@ export async function lockConversationInquiry(
     ])
     .where("thread.id", "=", conversationId)
     .where("booking_requests.submitted_at", "is not", null)
-    .where((eb) => eb.not(organizerAssistantPredicate("thread.ai_handoff")))
+
     .$if(senderRole === "customer", (query) =>
       query.where("thread.customer_id", "=", senderId),
     )

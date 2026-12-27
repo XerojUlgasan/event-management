@@ -70,7 +70,7 @@ export async function scheduleEdgeWorkers(client: Client, functionUrl: URL) {
 
   try {
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [
-      edgeJobWorkers.catalog.scheduleName,
+      "clemora-edge-workers",
     ]);
     await client.query("create extension if not exists pg_cron");
     await client.query(
@@ -78,8 +78,14 @@ export async function scheduleEdgeWorkers(client: Client, functionUrl: URL) {
     );
 
     await client.query(
-      "select cron.unschedule(jobid) from cron.job where jobname = $1",
-      ["clemora-supporting-documents"],
+      "select cron.unschedule(jobid) from cron.job where jobname = any($1::text[])",
+      [
+        [
+          "clemora-supporting-documents",
+          "clemora-catalog-indexing",
+          "clemora-image-messages",
+        ],
+      ],
     );
 
     for (const worker of Object.values(edgeJobWorkers)) {

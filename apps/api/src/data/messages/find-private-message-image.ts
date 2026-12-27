@@ -1,4 +1,3 @@
-import { guestIsActive } from "../guest-chat/activity.js";
 import { sql, type Kysely } from "kysely";
 import { organizerReadableConversation } from "./conversation-access.js";
 import type { DB } from "../../db/types.js";
@@ -17,32 +16,14 @@ export function findPrivateMessageImageData(db: Kysely<DB>, id: string) {
       "i.storage_key",
       "i.mime_type",
       "i.byte_size",
-      "i.interpretation",
       "i.validated_inquiry_photo",
       "c.customer_id",
       "c.organizer_id",
-      "c.guest_identity_id",
     ])
-    .select(guestIsActive().as("guest_active"))
     .select(storefrontConversation("c").as("is_storefront_inquiry"))
     .select(organizerReadableConversation("c").as("organizer_readable"))
     .where("i.id", "=", id)
     .executeTakeFirst();
-}
-
-export async function ownsMessageImageGuestData(
-  db: Kysely<DB>,
-  identityId: string,
-  organizerId: string,
-  tokenHash: string,
-) {
-  return !!(await db
-    .selectFrom("guest_chat_identities")
-    .select("id")
-    .where("id", "=", identityId)
-    .where("organizer_id", "=", organizerId)
-    .where("token_hash", "=", tokenHash)
-    .executeTakeFirst());
 }
 
 export async function canAdminReadMessageImageData(

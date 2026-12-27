@@ -21,7 +21,6 @@ import {
 } from "../../data/booking-requests/booking-intake.js";
 import { readBookingDayCatalog } from "../../data/booking-requests/read-booking-draft-catalog.js";
 import { resolveCustomerDay } from "./resolve-customer-day.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { error } from "./booking-request-rules.js";
 import { submittedDayTimesError } from "./requested-day-times.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
@@ -121,8 +120,6 @@ export function lockBookingConversation(
     .where("id", "=", conversationId)
     .where("customer_id", "=", customerId)
     .where("organizer_id", "=", organizerId)
-    .where("guest_identity_id", "is", null)
-    .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
     .forUpdate()
     .executeTakeFirst();
 }
@@ -135,7 +132,6 @@ export async function createBookingRequestInTransaction(
   storefront?: {
     organizerId: string;
     submissionKey: string;
-    assistantDraft?: { id: string; conversationId: string };
     conversation?: NonNullable<
       Awaited<ReturnType<typeof lockBookingConversation>>
     >;
@@ -165,8 +161,7 @@ export async function createBookingRequestInTransaction(
   if (conversationId && !conversation)
     return error("Conversation is unavailable", 409);
 
-  const draftId =
-    storefront?.assistantDraft?.id ?? conversation?.booking_request_id;
+  const draftId = conversation?.booking_request_id;
 
   const submissionKey = storefront?.submissionKey ?? input.submissionKey;
   await sql`select pg_advisory_xact_lock(hashtextextended(${`storefront:${organizerId}:${customerId}:${submissionKey}`}, 0))`.execute(
@@ -298,18 +293,6 @@ export async function createBookingRequestInTransaction(
   await writeBookingIntakeData(trx, row, days, catalog.venues, !!draftId);
   await addStatusHistoryData(trx, row.id, "under_review", customerId, null);
 
-  if (storefront?.assistantDraft)
-    await trx
-      .updateTable("conversations")
-      .set({ booking_request_id: null })
-      .where("id", "=", storefront.assistantDraft.conversationId)
-      .where("booking_request_id", "=", row.id)
-      .where("organizer_id", "=", organizerId)
-      .where("customer_id", "=", customerId)
-      .where(organizerAssistantPredicate("ai_handoff"))
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
   if (conversation && !draftId)
     await trx
       .updateTable("conversations")
@@ -321,7 +304,6 @@ export async function createBookingRequestInTransaction(
       customer_id: customerId,
       booking_request_id: row.id,
       organizer_id: organizerId,
-      ...(storefront ? { ai_enabled: false } : {}),
     });
 
   await createNotificationData(

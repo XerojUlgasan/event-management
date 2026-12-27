@@ -128,7 +128,6 @@ before(async () => {
   }
 
   // This human-messaging suite must never make live provider requests.
-  setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
