@@ -8,18 +8,6 @@ import {
 } from "../organizers/organizers.js";
 import { activeVenues } from "../venues/venue-queries.js";
 
-export async function readBookingDraftCatalog(
-  trx: Transaction<DB>,
-  organizerId: string,
-  days: Parameters<typeof readBookingDayCatalog>[2],
-  lock: boolean,
-) {
-  const organizer = await readPublishedDraftOrganizer(trx, organizerId, lock);
-  const catalog = await readBookingDayCatalog(trx, organizerId, days, lock);
-
-  return { organizer, ...catalog };
-}
-
 export async function readBookingDayCatalog(
   trx: Transaction<DB>,
   organizerId: string,
@@ -150,18 +138,4 @@ export async function readPublishedBookingServices(
       },
     ]),
   );
-}
-
-function readPublishedDraftOrganizer(
-  trx: Transaction<DB>,
-  organizerId: string,
-  lock: boolean,
-) {
-  const query = trx
-    .selectFrom("organizers")
-    .select(["id", "name"])
-    .where("id", "=", organizerId)
-    .where("published_at", "is not", null);
-
-  return (lock ? query.forShare() : query).executeTakeFirst();
 }

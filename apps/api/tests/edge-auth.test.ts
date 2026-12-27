@@ -6,16 +6,19 @@ import test from "node:test";
 const api =
   process.env.EDGE_API_URL ?? "http://127.0.0.1:54321/functions/v1/api";
 
-test("hosted worker routes require a signed request", async () => {
+test("only the email worker remains and requires a signed request", async () => {
   for (const path of [
     "/_internal/image-messages",
     "/_internal/catalog-index",
-    "/_internal/notification-emails",
   ]) {
     const response = await fetch(api + path, { method: "POST" });
-    assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { error: "Invalid worker token" });
+    assert.equal(response.status, 404);
   }
+  const response = await fetch(api + "/_internal/notification-emails", {
+    method: "POST",
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "Invalid worker token" });
 });
 
 test("the Edge auth router loads and rejects a missing session", async () => {
