@@ -78,6 +78,17 @@ export const eventDayPlanSchema = z
     { message: "End must be after start", path: ["endsAt"] },
   );
 
+export const useLatestDaySelectionVersionSchema = z.strictObject({
+  eventDayId,
+  kind: z.enum(["package", "service", "venue"]),
+  itemId: z.uuid().toLowerCase(),
+  expectedDayUpdatedAt: z.iso.datetime({ offset: true }),
+});
+
+export type UseLatestDaySelectionVersionInput = z.infer<
+  typeof useLatestDaySelectionVersionSchema
+>;
+
 export const inquiryClosureReasonSchema = z.enum([
   "date_unavailable",
   "client_declined",
