@@ -8,17 +8,7 @@ export const requestedDateSchema = z.iso
   .date()
   .refine((value) => !value.startsWith("0000-"), "Invalid date");
 
-export const requestedDaySchema = z
-  .object({
-    date: requestedDateSchema,
-    startsAt: z.iso.datetime({ offset: true }).nullable(),
-    endsAt: z.iso.datetime({ offset: true }).nullable(),
-  })
-  .strict()
-  .refine(
-    (value) => (value.startsAt === null) === (value.endsAt === null),
-    "Start and end are required together",
-  );
+export { requestedDaySchema } from "@event-management/contracts/booking-draft";
 
 export const requestedDayResponseSchema = z.object({
   id: z.uuid(),

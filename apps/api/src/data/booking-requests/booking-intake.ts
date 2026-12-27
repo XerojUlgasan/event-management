@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { BookingDraftFields } from "@event-management/contracts/booking-draft";
+import {
+  packageAddonChoicesSchema,
+  type BookingDraftFields,
+} from "@event-management/contracts/booking-draft";
+import { venueExcessMinutes } from "@event-management/contracts/booking-day-choices";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -14,6 +18,7 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
     .selectFrom("event_days as d")
     .leftJoin("event_days_venue as v", "v.event_day_id", "d.id")
     .leftJoin("event_days_package as p", "p.event_day_id", "d.id")
+    .leftJoin("venues as listing", "listing.id", "v.venue_id")
     .select([
       "d.id",
       sql<string>`d.event_date::text`.as("date"),
@@ -23,7 +28,10 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       "d.setup",
       "d.notes",
       "v.venue_id",
+      "v.excess_minutes",
+      "listing.included_minutes",
       "p.package_id",
+      "p.addon_quantities",
     ])
     .where("d.booking_request_id", "=", booking.id)
     .where("d.status", "=", "requested")
@@ -63,6 +71,14 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       notes: day.notes,
       venueId: day.venue_id,
       packageId: day.package_id,
+      packageAddons: packageAddonChoicesSchema.parse(day.addon_quantities ?? []),
+      venueMinutes: !day.venue_id || day.included_minutes === null
+        ? null
+        : day.package_id
+          ? day.included_minutes + (day.excess_minutes ?? 0)
+          : day.starts_at && day.ends_at
+            ? (day.ends_at.getTime() - day.starts_at.getTime()) / 60_000
+            : null,
       services: services
         .filter((service) => service.event_day_id === day.id)
         .map((service) => ({
@@ -84,6 +100,7 @@ export async function writeBookingIntakeData(
   trx: Transaction<DB>,
   booking: Booking,
   days: InputDay[],
+  venues: ReadonlyMap<string, { included_minutes: number | null }>,
   editingDraft: boolean,
   newDraftDayIds?: ReadonlySet<string>,
 ) {
@@ -212,7 +229,11 @@ export async function writeBookingIntakeData(
         .where("service_id", "in", removedServices)
         .execute();
 
-    if (day.venueId && old?.venueId !== day.venueId)
+    if (day.venueId) {
+      const excess_minutes = venueExcessMinutes(
+        day.venueMinutes, venues.get(day.venueId)?.included_minutes ?? null,
+      );
+
       await trx
         .insertInto("event_days_venue")
         .values({
@@ -220,10 +241,15 @@ export async function writeBookingIntakeData(
           venue_id: day.venueId,
           added_by: "customer",
           notes: null,
+          excess_minutes,
         })
+        .onConflict((oc) => oc.column("event_day_id").doUpdateSet({ excess_minutes }))
         .execute();
+    }
 
-    if (day.packageId && old?.packageId !== day.packageId)
+    if (day.packageId) {
+      const addon_quantities = JSON.stringify(day.packageAddons ?? []);
+
       await trx
         .insertInto("event_days_package")
         .values({
@@ -231,8 +257,11 @@ export async function writeBookingIntakeData(
           package_id: day.packageId,
           added_by: "customer",
           notes: null,
+          addon_quantities,
         })
+        .onConflict((oc) => oc.column("event_day_id").doUpdateSet({ addon_quantities }))
         .execute();
+    }
 
     for (const service of day.services ?? []) {
       const previous = previousServices.get(service.serviceId);

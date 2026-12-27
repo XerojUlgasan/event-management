@@ -10,6 +10,18 @@ import { activeVenues } from "../venues/venue-queries.js";
 export async function readBookingDraftCatalog(
   trx: Transaction<DB>,
   organizerId: string,
+  days: Parameters<typeof readBookingDayCatalog>[2],
+  lock: boolean,
+) {
+  const organizer = await readPublishedDraftOrganizer(trx, organizerId, lock);
+  const catalog = await readBookingDayCatalog(trx, organizerId, days, lock);
+
+  return { organizer, ...catalog };
+}
+
+export async function readBookingDayCatalog(
+  trx: Transaction<DB>,
+  organizerId: string,
   days: Array<{
     packageId?: string | null;
     venueId?: string | null;
@@ -17,8 +29,6 @@ export async function readBookingDraftCatalog(
   }>,
   lock: boolean,
 ) {
-  const organizer = await readPublishedDraftOrganizer(trx, organizerId, lock);
-
   const packageIds = [
     ...new Set(days.flatMap((day) => (day.packageId ? [day.packageId] : []))),
   ].sort();
@@ -36,12 +46,15 @@ export async function readBookingDraftCatalog(
   ].sort();
 
   const packageQuery = publishedPackages(trx, organizerId)
-    .select(["id", "name", "price", "max_guests", "updated_at"])
+    .select([
+      "id", "name", "price", "max_guests", "duration_minutes", "addons",
+      "venue_id", "contents",
+    ])
     .select(utcTimestampSql("updated_at").as("revision"))
     .where("id", "in", packageIds)
     .orderBy("id");
   const venueQuery = activeVenues(trx, organizerId)
-    .select(["id", "name", "location"])
+    .select(["id", "name", "location", "included_minutes"])
     .select(utcTimestampSql("updated_at").as("revision"))
     .where("published_at", "is not", null)
     .where("id", "in", venueIds)
@@ -60,7 +73,6 @@ export async function readBookingDraftCatalog(
   );
 
   return {
-    organizer,
     packages: new Map(packages.map((row) => [row.id, row])),
     venues: new Map(venues.map((row) => [row.id, row])),
     services,

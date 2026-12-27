@@ -66,7 +66,7 @@ const englishBookingReviewCopy: BookingReviewCopy = {
   guestCount: "Guest count",
   location: "Preferred location",
   package: "Package",
-  packageCapacity: "up to [[capacity]] guests",
+  packageCapacity: "[[capacity]] guests included",
   noPackage: "No package selected",
   budget: "Budget",
   specialRequests: "Special requests",
@@ -93,7 +93,7 @@ export const bookingReviewPresets = {
     phone: "Phone number",
     guestCount: "Guests",
     location: "Preferred venue",
-    packageCapacity: "hanggang [[capacity]] guests",
+    packageCapacity: "kasama ang [[capacity]] guests",
     noPackage: "Walang napiling package",
     included: "Kasama sa package",
     capacityWarning:
@@ -116,7 +116,7 @@ export const bookingReviewPresets = {
     guestCount: "Dami ng bisita",
     location: "Lugar na gusto mo",
     package: "Package",
-    packageCapacity: "hanggang [[capacity]] bisita",
+    packageCapacity: "apil ang [[capacity]] bisita",
     noPackage: "Walang napiling package",
     budget: "Badyet",
     specialRequests: "Iba pang gusto mo",
@@ -279,7 +279,7 @@ export function bookingReviewBody(
       lines.push(
         line(
           copy.location,
-          `${day.selectedVenue.name} · ${day.selectedVenue.location}`,
+          `${[day.selectedVenue.name, day.selectedVenue.location, day.venueMinutes == null ? null : `${day.venueMinutes} min`].filter(Boolean).join(" · ")}`,
         ),
       );
 
@@ -292,6 +292,9 @@ export function bookingReviewBody(
           : copy.noPackage,
       ),
     );
+
+    for (const addon of pkg?.addons ?? [])
+      lines.push(`- ${quote(addon.label)} × ${addon.quantity}`);
 
     if (day.selectedServices.length) {
       lines.push(`**${quote(copy.services)}**`);
