@@ -118,12 +118,14 @@ test("My events shows public day arrangements and restores focus after viewing d
       eventDays: [
         {
           ...eventDay,
-          guestCount: 135,
+          guestCount: 65,
           venueId: "hall",
           venueName: "Reception hall",
           packageId: "garden",
           packageName: "Garden celebration",
-          packageMaxGuests: 100,
+          packageMaxGuests: 50,
+          venueMaxGuests: 75,
+          packageVenueMaxGuests: 40,
           services: [
             service("florals", "Table florals", null, true),
             service("lights", "String lights", null),
@@ -142,6 +144,13 @@ test("My events shows public day arrangements and restores focus after viewing d
         {
           ...eventDay,
           id: "reunion-day",
+          guestCount: 65,
+          packageId: "garden",
+          packageName: "Garden celebration",
+          packageMaxGuests: 50,
+          packageVenueId: "garden-hall",
+          packageVenueMaxGuests: 60,
+          packageVenueName: "Garden hall",
           date: "2027-02-01",
           startsAt: null,
           endsAt: null,
@@ -353,12 +362,9 @@ test("My events shows public day arrangements and restores focus after viewing d
     const facts = popup.querySelector(".booking-overview-facts");
     assert.deepEqual(
       [...facts.querySelectorAll("dd")].map((row) => row.textContent),
-      ["Reception hall", "135"],
+      ["Reception hall", "65"],
     );
-    assert.match(
-      popup.textContent,
-      /exceeds the selected package’s capacity of 100/,
-    );
+    assert.doesNotMatch(popup.textContent, /exceeds.*capacity/);
     const catalog = popup.querySelector(".booking-overview-services");
     assert.match(catalog.textContent, /Garden celebration/);
     assert.match(catalog.textContent, /Included servicesTable florals/);
@@ -433,6 +439,7 @@ test("My events shows public day arrangements and restores focus after viewing d
     const reunion = document.querySelector("dialog[open]");
     assert.match(reunion.textContent, /February 1, 2027/);
     assert.match(reunion.textContent, /Negotiable/);
+    assert.match(reunion.textContent, /exceeds the venue’s capacity of 60/);
     const more = reunion.querySelector(".booking-overview-services details");
     assert.equal(more.open, false);
     assert.equal(previewRequests.length, 4);

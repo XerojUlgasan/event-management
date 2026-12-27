@@ -141,7 +141,7 @@ test("returns current public structured facts with visibility gates", async () =
     input: { catalogType: "package", id: pkg.id },
   });
   assert.match(result.markdown, /Price: PHP 1200 per package/);
-  assert.match(result.markdown, /Capacity: 50 guests/);
+  assert.match(result.markdown, /Included guests: 50/);
   assert.match(
     result.markdown,
     /Included service: Music — pax: 40 — minutes: 120/,

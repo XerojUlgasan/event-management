@@ -250,21 +250,26 @@ export function CurrentPackage({ booking }: { booking: BookingRequest }) {
 }
 
 export function CapacityNotice({ booking }: { booking: BookingRequest }) {
-  const overCapacity = booking.eventDays.filter(
-    (day) =>
+  const overCapacity = booking.eventDays.flatMap((day) => {
+    const capacity = day.venueId
+      ? day.venueMaxGuests
+      : day.packageVenueMaxGuests;
+
+    return capacity != null &&
       day.guestCount != null &&
-      day.packageMaxGuests != null &&
-      day.guestCount > day.packageMaxGuests,
-  );
+      day.guestCount > capacity
+      ? [{ day, capacity }]
+      : [];
+  });
 
   if (!overCapacity.length) return null;
 
   return (
     <>
-      {overCapacity.map((day) => (
+      {overCapacity.map(({ day, capacity }) => (
         <p key={day.id} className="booking-details-note">
-          {bookingDate(day.date)}: guest count exceeds the selected package’s
-          capacity of {day.packageMaxGuests}.
+          {bookingDate(day.date)}: guest count exceeds the venue’s capacity of{" "}
+          {capacity}.
         </p>
       ))}
     </>

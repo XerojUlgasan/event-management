@@ -141,7 +141,7 @@ function packageOverview(
     ...nonemptyLine("Description", record.description),
     ...nonemptyLine("Event type", record.event_type),
     `Price: PHP ${record.price} per package.`,
-    `Capacity: up to ${record.max_guests} guests.`,
+    `Included guests: ${record.max_guests}.`,
     ...(record.duration_minutes !== null
       ? [`Duration: ${record.duration_minutes} minutes.`]
       : []),

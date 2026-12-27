@@ -167,6 +167,18 @@ test("validates filters and never embeds queryless searches", async () => {
         name: `Package ${i}`,
         slug: `package-${i}`,
         description: "description",
+        addons: JSON.stringify(
+          i === 0
+            ? [
+                {
+                  id: "extra-guest",
+                  label: "Extra guest",
+                  unit: "guest",
+                  priceMinor: 10000,
+                },
+              ]
+            : [],
+        ),
         max_guests: 50,
         price: 100,
       })
@@ -219,6 +231,15 @@ test("validates filters and never embeds queryless searches", async () => {
       input: { catalogType: "package", pax: 41, cursor: first.nextCursor },
     }),
   );
+  const extraGuests = await searchPublicCatalogService({
+    db,
+    input: { catalogType: "package", pax: 65 },
+  });
+  assert.deepEqual(
+    extraGuests.results.map(({ name }) => name),
+    ["Package 0"],
+  );
+  assert.equal(extraGuests.nextCursor, null);
   assert.equal(calls, 0);
 });
 

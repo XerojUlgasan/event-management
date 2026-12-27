@@ -69,6 +69,7 @@ test("day correction retains identity and distinct selections for review", () =>
       services: [],
       selectedPackage: null,
       selectedVenue: null,
+      venueCapacity: null,
       selectedServices: (entry.services ?? []).map((service) => ({
         ...service,
         name: "DJ",

@@ -92,6 +92,7 @@ test("reviews show each dated day's own guest count", () => {
     services: [],
     selectedPackage: null,
     selectedVenue: null,
+    venueCapacity: null,
     selectedServices: [],
   };
   const second = {
