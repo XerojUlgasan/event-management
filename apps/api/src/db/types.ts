@@ -290,6 +290,7 @@ export interface EventDays {
 
 export interface EventDaysPackage {
   added_by: SelectionAddedBy;
+  addon_quantities: Generated<Json>;
   created_at: Generated<Timestamp>;
   event_day_id: string;
   notes: string | null;
@@ -353,6 +354,7 @@ export interface EventDaysVenue {
   added_by: SelectionAddedBy;
   created_at: Generated<Timestamp>;
   event_day_id: string;
+  excess_minutes: Generated<number>;
   notes: string | null;
   updated_at: Generated<Timestamp>;
   venue_id: string;
