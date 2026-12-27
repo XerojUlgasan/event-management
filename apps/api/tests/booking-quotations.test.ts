@@ -2666,6 +2666,7 @@ test("package loader and organizer catalog read included service rows", async ()
     "insert into package_services (organizer_id,package_id,service_id,included_minutes,allow_extra_hours,sort_order) values ($1,$2,$3,180,true,2),($1,$2,$4,null,false,1)",
     [testOrganizerId, packageId, serviceId, secondServiceId],
   );
+
   try {
     const rows = await loadPackageServices(db, [packageId]);
     assert.deepEqual(

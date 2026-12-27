@@ -57,6 +57,7 @@ export async function createPackageService(
         now,
         organizerId,
       );
+
       return packageDto(trx, row);
     });
 

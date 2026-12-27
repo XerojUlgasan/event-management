@@ -14,6 +14,7 @@ test("only the email worker remains and requires a signed request", async () => 
     const response = await fetch(api + path, { method: "POST" });
     assert.equal(response.status, 404);
   }
+
   const response = await fetch(api + "/_internal/notification-emails", {
     method: "POST",
   });

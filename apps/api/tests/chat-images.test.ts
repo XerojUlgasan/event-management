@@ -207,8 +207,10 @@ test("human image sends are private, durable and idempotent", async () => {
   assert.equal(replay.message.id, sent.message.id);
   assert.equal(sent.message.images.length, 1);
   const url = sent.message.images[0].url;
+
   const readImage = (cookie: string) =>
     app.request(url, { headers: { Cookie: cookie } });
+
   assert.equal((await readImage(customer.cookie)).status, 200);
   assert.equal((await readImage(other.cookie)).status, 404);
   assert.equal((await readImage(team.cookie)).status, 200);

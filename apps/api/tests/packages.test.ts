@@ -621,6 +621,7 @@ test("AC-04: changing a service rate preserves package-specific terms", async ()
     includedPax: 50,
     allowExtraGuests: true,
   };
+
   const create = async (name: string, services: object[]) =>
     read(
       await call(
@@ -631,6 +632,7 @@ test("AC-04: changing a service rate preserves package-specific terms", async ()
       ),
       201,
     );
+
   const first = await create(`Refresh one ${randomUUID()}`, [row]);
   const second = await create(`Refresh two ${randomUUID()}`, [
     { ...row, extraPaxRateMinor: 6000 },
@@ -685,6 +687,7 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
     extraHourRateMinor: null,
     sortOrder: 0,
   };
+
   const create = async (row: typeof terms) =>
     read(
       await call(
@@ -695,12 +698,14 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
       ),
       201,
     );
+
   const first = await create(terms);
   const second = await create({
     ...terms,
     includedPax: 70,
     extraPaxRateMinor: 6000,
   });
+
   for (const [pkg, included, rate] of [
     [first, 50, null],
     [second, 70, 6000],
@@ -709,6 +714,7 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
     assert.equal(reopened.services[0].includedPax, included);
     assert.equal(reopened.services[0].extraPaxRateMinor, rate);
   }
+
   for (const includedPax of [null, 101]) {
     const rejected = await read(
       await call(
@@ -3574,6 +3580,7 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
     expectedBookingUpdatedAt: before.bookingUpdatedAt,
     services: undefined,
   };
+
   const duplicate = (unit: "guest" | "hour") => [
     { id: "one", label: "One", unit, priceMinor: 100 },
     { id: "two", label: "Two", unit, priceMinor: 100 },
@@ -3938,6 +3945,7 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
   assert.equal(history.length, 2);
   assert.equal(history[0].before.name, original.name);
   assert.equal(history[0].after.name, "Changed");
+
   for (const snapshot of [history[0].before, history[0].after]) {
     assert.equal(snapshot.services[0].serviceId, privateIncludedService.id);
     assert.equal(
@@ -3950,6 +3958,7 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
     );
     assert.equal("standalone" in snapshot.services[0], false);
   }
+
   assert.equal(
     (await read(await call(`/packages/${original.id}`), 200)).name,
     original.name,

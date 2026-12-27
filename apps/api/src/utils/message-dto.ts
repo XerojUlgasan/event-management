@@ -11,6 +11,7 @@ export function messageDto(
   const sharedCatalog = inquiryCatalogItemSchema.safeParse(row.shared_catalog);
 
   const destination = row.shared_catalog_destination;
+
   return {
     id: row.id,
     images: (row.images ?? []).map((value) => {

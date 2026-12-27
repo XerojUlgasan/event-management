@@ -69,6 +69,7 @@ export async function updateServiceService(
         .where("ps.service_id", "=", id)
         .orderBy("p.id")
         .execute();
+
       if (
         current.pricing_mode !== "rate" &&
         pricing.data.pricingMode === "rate" &&
@@ -78,6 +79,7 @@ export async function updateServiceService(
           `This service is included in: ${allPackageTerms.map((pkg) => pkg.name).join(", ")}`,
           409,
         );
+
       const incompatible = allPackageTerms.filter(
         (pkg) =>
           validatePackageServiceTerms(pricing.data, {
@@ -97,6 +99,7 @@ export async function updateServiceService(
             sortOrder: pkg.sort_order,
           }).length > 0,
       );
+
       if (incompatible.length)
         return error(
           `This service has incompatible terms in: ${incompatible.map((pkg) => pkg.name).join(", ")}. Remove it from those packages first.`,

@@ -1552,6 +1552,7 @@ test("AC-06: direct booking refuses disabled package service extras and maximum 
       sort_order: 0,
     })
     .execute();
+
   for (const choice of [
     { requestedPax: 31 },
     { requestedPax: 81 },

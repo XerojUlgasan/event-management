@@ -27,9 +27,11 @@ test("retired AI schedules are removed in the scheduler transaction", async () =
       "clemora-image-messages",
     ],
   ]);
+
   const secrets = calls.find(({ sql }) =>
     sql.includes("delete from vault.secrets"),
   );
+
   assert.deepEqual(secrets?.params, [
     [
       "clemora_catalog_index_worker",
