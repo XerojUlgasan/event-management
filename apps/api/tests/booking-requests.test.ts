@@ -1540,6 +1540,9 @@ test("AC-06: direct booking refuses disabled package service extras and maximum 
       pricing_mode: "base_excess",
       base_price_minor: "10000",
       included_pax: 20,
+      included_minutes: 120,
+      extra_hour_rate_minor: "1000",
+      maximum_minutes: 240,
       extra_pax_rate_minor: "100",
       maximum_pax: 80,
     })
@@ -1562,7 +1565,7 @@ test("AC-06: direct booking refuses disabled package service extras and maximum 
       package_id: pkg.id,
       service_id: service.id,
       included_pax: 30,
-      included_minutes: null,
+      included_minutes: 120,
       allow_extra_guests: false,
       extra_pax_rate_minor: null,
       allow_extra_hours: false,
@@ -1570,7 +1573,12 @@ test("AC-06: direct booking refuses disabled package service extras and maximum 
       sort_order: 0,
     })
     .execute();
-  for (const requestedPax of [31, 81]) {
+  for (const choice of [
+    { requestedPax: 31 },
+    { requestedPax: 81 },
+    { requestedHours: 3 },
+    { requestedHours: 5 },
+  ]) {
     const submissionKey = randomUUID();
     const response = await call(
       "/booking-requests",
@@ -1585,7 +1593,7 @@ test("AC-06: direct booking refuses disabled package service extras and maximum 
           {
             date: "2099-04-01",
             packageId: pkg.id,
-            services: [{ serviceId: service.id, requestedPax }],
+            services: [{ serviceId: service.id, ...choice }],
           },
         ],
       },
