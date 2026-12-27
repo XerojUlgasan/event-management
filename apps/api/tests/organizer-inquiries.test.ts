@@ -363,6 +363,55 @@ test("directory and catalog return only the selected organizer's published listi
   assert.equal((await request("/organizers/missing/catalog")).status, 404);
 });
 
+test("organizer catalog returns package service terms and standalone pricing", async () => {
+  await pool.query(
+    `insert into package_services (organizer_id, package_id, service_id, included_pax, included_minutes, allow_extra_guests, extra_pax_rate_minor, allow_extra_hours, extra_hour_rate_minor, sort_order)
+     values ($1, $2, $3, 50, 180, true, 5000, true, 120000, 0)`,
+    [alphaId, alphaPackageId, alphaServiceId],
+  );
+  try {
+    const response = await request("/organizers/alpha/catalog");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    const pkg = body.items.find(
+      (item: { id: string }) => item.id === alphaPackageId,
+    );
+    assert.deepEqual(pkg.includedServiceIds, [alphaServiceId]);
+    assert.deepEqual(pkg.packageServices, [
+      {
+        serviceId: alphaServiceId,
+        includedPax: 50,
+        includedMinutes: 180,
+        allowExtraGuests: true,
+        extraPaxRateMinor: 5000,
+        allowExtraHours: true,
+        extraHourRateMinor: 120000,
+        sortOrder: 0,
+        name: "Alpha Florals",
+        slug: "florals",
+        imageUrl: null,
+        standalone: {
+          pricingMode: "fixed",
+          basePriceMinor: 100000,
+          includedPax: null,
+          includedMinutes: null,
+          extraPaxRateMinor: null,
+          extraHourRateMinor: null,
+          maximumPax: null,
+          maximumMinutes: null,
+          minimumPax: null,
+          rateUnit: null,
+        },
+      },
+    ]);
+  } finally {
+    await pool.query(
+      "delete from package_services where package_id = $1 and service_id = $2",
+      [alphaPackageId, alphaServiceId],
+    );
+  }
+});
+
 test("the chat booking picker lists packages accepted by the legacy booking route", async () => {
   const search = "search=Garden+Wedding";
   const publicPage = await request(`/packages?${search}`);
