@@ -115,7 +115,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
 
   const requestedHours = days.map((_, position) => (position === 0 ? 4 : 8));
 
-  const guestCount = Math.min(pkg.max_guests, 22 + index * 3);
+  const guestCount = Math.max(pkg.max_guests, 22 + index * 3);
 
   async function seedDay(position: number, at: Date) {
     const eventDay = days[position];
@@ -141,16 +141,17 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         updated_at: at,
       })
       .execute();
-    await db
-      .insertInto("event_days_venue")
-      .values({
-        event_day_id: eventDayId,
-        venue_id: catalog.venue.id,
-        added_by: "customer",
-        created_at: at,
-        updated_at: at,
-      })
-      .execute();
+    if (catalog.venue.id !== pkg.venue_id)
+      await db
+        .insertInto("event_days_venue")
+        .values({
+          event_day_id: eventDayId,
+          venue_id: catalog.venue.id,
+          added_by: "customer",
+          created_at: at,
+          updated_at: at,
+        })
+        .execute();
 
     for (const [serviceIndex, service] of catalog.services.entries()) {
       await insertIfNew(db, "event_days_services", {
