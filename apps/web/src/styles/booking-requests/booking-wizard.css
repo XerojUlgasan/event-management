@@ -345,3 +345,14 @@
   margin: 0;
   padding-inline-start: 20px;
 }
+.wizard-kept-estimate {
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-subtle);
+}
+.wizard-kept-estimate p {
+  color: var(--text-secondary);
+  font-size: 14px;
+}

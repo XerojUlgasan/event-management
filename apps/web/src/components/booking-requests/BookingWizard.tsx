@@ -499,6 +499,21 @@ export function BookingWizard({
               advance();
             }}
           >
+            {draft.fromEstimate && (
+              <div className="wizard-kept-estimate">
+                <strong>
+                  {days[0].selections.package?.name ??
+                    days[0].selections.venue?.name ??
+                    days[0].selections.services[0]?.name}
+                  {models[0].normalized.guestCount != null &&
+                    `, ${models[0].normalized.guestCount} guests`}
+                </strong>
+                <p>
+                  We kept the choices from your estimate. You can edit them in
+                  Selections.
+                </p>
+              </div>
+            )}
             <BookingWizardInformation
               data={info}
               validate={Boolean(issue)}
