@@ -1116,3 +1116,80 @@ test("included services respect package extras and coverage", async () => {
   assert.match(container.textContent, /Catering covers 50 of your 65 guests/);
   assert.equal(model.error, "");
 });
+
+test("Planning and booking details show package service terms and unknown rates", async () => {
+  const { InquiryServiceRow } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryServiceRow.tsx",
+  );
+  const { BookingOverview } = await server.ssrLoadModule(
+    "/src/components/booking-requests/BookingOverview.tsx",
+  );
+  const included = {
+    serviceId: null,
+    name: "Catering",
+    included: true,
+    includedPax: 50,
+    includedMinutes: 180,
+    requestedPax: null,
+    requestedHours: null,
+    maximumPax: 70,
+    maximumMinutes: 300,
+    notes: null,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+    extraPaxRateMinor: 50000,
+    extraHourRateMinor: null,
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const show = (element) => act(async () => root.render(element));
+  await show(
+    createElement(
+      "ul",
+      null,
+      createElement(InquiryServiceRow, {
+        service: included,
+        organizerId: organizer.id,
+        inquiryId: "inquiry",
+        onChange: () => {},
+        onRemove: () => {},
+      }),
+    ),
+  );
+  assert.match(container.textContent, /50 guests/);
+  assert.match(container.textContent, /3 hours/);
+  assert.match(container.textContent, /Extra guests: ₱500 per guest/);
+  assert.match(container.textContent, /Extra hours: Price on request/);
+  const item = {
+    inquiryDetails: {},
+    eventDays: [
+      { id: "day", date: "2099-06-12", guestCount: 65, services: [included] },
+    ],
+  };
+  await show(createElement(BookingOverview, { item }));
+  assert.match(container.textContent, /50 guests included/);
+  assert.match(container.textContent, /3 h included/);
+  assert.match(container.textContent, /Extra guests: ₱500 per guest/);
+  assert.match(container.textContent, /Extra hours: Price on request/);
+  const disabled = {
+    ...included,
+    allowExtraGuests: false,
+    allowExtraHours: false,
+  };
+  await show(
+    createElement(
+      "ul",
+      null,
+      createElement(InquiryServiceRow, {
+        service: disabled,
+        organizerId: organizer.id,
+        inquiryId: "inquiry",
+        onChange: () => {},
+        onRemove: () => {},
+      }),
+    ),
+  );
+  assert.match(container.textContent, /Extra guests: Not available/);
+  assert.match(container.textContent, /Extra hours: Not available/);
+});
