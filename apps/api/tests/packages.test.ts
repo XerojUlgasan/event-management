@@ -3341,7 +3341,7 @@ test("service media is promoted, hidden on archive, and removed on delete", asyn
   );
 });
 
-test("booking-owned packages retain the inquiry and isolate copied media", async () => {
+test("AC-12: booking-owned packages copy service terms and isolate media", async () => {
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
   const media = await read(await uploadCatalogMedia(png, "image/png"), 201);
   const thumbnail = await read(await uploadCatalogMedia(png, "image/png"), 201);
@@ -3359,6 +3359,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     durationMinutes: 120,
     thumbnailMediaId: thumbnail.id,
     galleryMediaIds: [media.id],
+    services: [packageService(privateIncludedService.id)],
   };
   const original = await read(
     await call("/admin/packages", "POST", content, adminCookie),
@@ -3435,18 +3436,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     thumbnailMediaId: undefined,
     expectedUpdatedAt: before.package.updatedAt,
     expectedBookingUpdatedAt: before.bookingUpdatedAt,
-    services: [
-      {
-        serviceId: privateIncludedService.id,
-        includedPax: null,
-        includedMinutes: null,
-        allowExtraGuests: false,
-        extraPaxRateMinor: null,
-        allowExtraHours: false,
-        extraHourRateMinor: null,
-        sortOrder: 0,
-      },
-    ],
+    services: undefined,
   };
   const duplicate = (unit: "guest" | "hour") => [
     { id: "one", label: "One", unit, priceMinor: 100 },
@@ -3569,6 +3559,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     200,
   );
   const custom = saved.package;
+  assert.equal(custom.services[0].serviceId, privateIncludedService.id);
   const rejectedSwitch = await read(
     await call(
       `/admin/services/${privateIncludedService.id}`,
@@ -3612,8 +3603,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   assertStoredMedia(sourceThumbnailKey, png, "image/png");
   assert.equal(custom.name, original.name);
   assert.equal(custom.packageType, "custom");
-  assert.equal("services" in custom, false);
-  assert.equal("services" in original, false);
+  assert.deepEqual(custom.services, original.services);
   assert.equal(custom.customForBookingRequestId, booking.id);
   assert.equal(saved.bookingRequest.eventDays[0].packageId, original.id);
   const managed = await read(
