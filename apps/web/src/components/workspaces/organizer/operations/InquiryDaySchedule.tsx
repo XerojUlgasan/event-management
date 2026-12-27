@@ -77,9 +77,14 @@ export function InquiryDaySchedule({
           {day.guestCount === null
             ? "Not set"
             : `${day.guestCount.toLocaleString("en-PH")} guests`}
-          {day.guestCount !== null &&
-            day.packageMaxGuests != null &&
-            ` (${day.packageMaxGuests} included + ${additionalGuests(day.guestCount, day.packageMaxGuests)} additional)`}
+          {day.guestCount !== null && day.packageMaxGuests != null && (
+            <>
+              {" "}
+              <span className="planning-guest-split planning-muted">
+                {`(${day.packageMaxGuests} included + ${additionalGuests(day.guestCount, day.packageMaxGuests)} additional)`}
+              </span>
+            </>
+          )}
         </dd>
       </div>
     </dl>

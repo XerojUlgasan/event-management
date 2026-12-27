@@ -676,7 +676,7 @@ export function InquiryDayEditor({
             )}
             {separateVenue && venue.includedMinutes !== null && (
               <FormField
-                label="Total venue time"
+                label="Total venue time (hours)"
                 description={`${formatVenueHours(venue.includedMinutes)} hr included + ${formatVenueHours(venueExcessMinutes(venueMinutes, venue.includedMinutes))} hr overtime`}
               >
                 {(field) => (
