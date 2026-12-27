@@ -1,11 +1,5 @@
 export const routeFamilies = [
-  { id: "guest-chat", prefixes: ["/v1/guest"] },
   { id: "staff-timeline", prefixes: ["/v1/staff-timeline"] },
-  { id: "ai", prefixes: ["/v1/admin/ai/knowledge", "/v1/admin/ai/documents"] },
-  {
-    id: "ai-agent-settings",
-    prefixes: ["/v1/admin/ai/agent-settings", "/v1/ai/agent-profile"],
-  },
   {
     id: "organizers",
     prefixes: ["/v1/organizer-workspaces", "/v1/public/organizers"],

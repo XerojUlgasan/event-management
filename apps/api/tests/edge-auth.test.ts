@@ -54,9 +54,9 @@ test("Edge OpenAPI loads every router including auth", async () => {
     document.components.securitySchemes.XenditCallbackToken.name,
     "x-callback-token",
   );
-  assert.ok(document.paths["/v1/admin/ai/documents"].get);
-  assert.ok(document.paths["/v1/admin/ai/documents"].post);
-  assert.ok(document.paths["/v1/admin/ai/documents/{id}/retry"].post);
+  assert.equal(document.paths["/v1/admin/ai/documents"], undefined);
+  assert.equal(document.paths["/v1/admin/ai/knowledge"], undefined);
+  assert.equal(document.paths["/v1/guest/conversation"], undefined);
   const adminBooking = "/v1/admin/booking-requests/{id}";
   assert.ok(document.paths[`${adminBooking}/quotations`].get);
   assert.equal(document.paths[`${adminBooking}/quotations`].post, undefined);

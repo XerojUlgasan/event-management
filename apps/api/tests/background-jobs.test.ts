@@ -166,14 +166,8 @@ test("a hosted catalog invocation claims one catalog job and leaves other jobs q
   await clear();
 });
 
-test("the hosted image worker claims a photo while catalog and document jobs wait", async () => {
+test("the hosted image worker claims a photo while catalog jobs wait", async () => {
   const catalogId = await enqueue(pkg());
-
-  const documentId = await db.transaction().execute((trx) =>
-    enqueueBackgroundJobService(trx, "extract_supporting_document", {
-      documentId: randomUUID(),
-    }),
-  );
 
   const imageId = await db.transaction().execute((trx) =>
     enqueueBackgroundJobService(trx, "process_image_message", {
@@ -213,7 +207,7 @@ test("the hosted image worker claims a photo while catalog and document jobs wai
   const records = await rows();
   assert.equal(records.find(({ id }) => id === imageId)?.status, "completed");
 
-  for (const other of [catalogId, documentId]) {
+  for (const other of [catalogId]) {
     const waiting = records.find(({ id }) => id === other);
 
     assert.equal(waiting?.status, "pending");

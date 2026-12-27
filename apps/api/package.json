@@ -34,12 +34,11 @@
     "test:booking-quotations": "tsx --test tests/booking-quotations.test.ts",
     "test:quotations": "tsx --test tests/quotations.test.ts tests/quotation-schedule.test.ts tests/quotation-acceptance-removal-migration.test.ts",
     "test:proposal-migration": "tsx --test tests/proposal-migration.test.ts",
-    "test:catalog-knowledge": "tsx --test tests/catalog-knowledge-migration.test.ts tests/knowledge-index-http.test.ts tests/ai/prepare-catalog-knowledge.test.ts tests/ai/embed-catalog-content.test.ts tests/ai/catalog-embedding-images.test.ts tests/ai/catalog-embeddings.test.ts tests/ai/catalog-knowledge-dashboard.test.ts tests/ai/catalog-knowledge-search.test.ts tests/ai/catalog-media-relocation.test.ts",
+    "test:catalog-knowledge": "tsx --test tests/catalog-knowledge-migration.test.ts tests/ai/prepare-catalog-knowledge.test.ts tests/ai/embed-catalog-content.test.ts tests/ai/catalog-embedding-images.test.ts tests/ai/catalog-embeddings.test.ts tests/ai/catalog-knowledge-dashboard.test.ts tests/ai/catalog-knowledge-search.test.ts tests/ai/catalog-media-relocation.test.ts",
     "test:booking-assistant": "tsx --test --test-concurrency=1 tests/ai/booking-intake.test.ts tests/ai/booking-chat-language.test.ts tests/ai/get-my-proposal.test.ts tests/ai/assistant-turn.test.ts",
     "test:organizer-assistant-flow": "tsx --test --test-name-pattern=\"organizer assistant submits a corrected dated draft through Messages\" tests/ai/assistant-turn.test.ts",
     "test:organizer-assistant-realtime": "tsx --test --test-name-pattern=\"Realtime permits organizer assistant discovery\" tests/dual-account-access.test.ts",
-    "test:organizer-assistant": "tsx --test --test-concurrency=1 tests/ai/search-public-catalog.test.ts tests/conversational-booking.test.ts tests/guest-chat.test.ts tests/organizer-inquiries.test.ts",
-    "test:guest-chat": "tsx --test tests/guest-chat.test.ts",
+    "test:organizer-assistant": "tsx --test --test-concurrency=1 tests/ai/search-public-catalog.test.ts tests/conversational-booking.test.ts tests/organizer-inquiries.test.ts",
     "test:organizer-subscriptions": "tsx --test tests/organizer-subscriptions.test.ts",
     "test:organizer-operations": "tsx --test tests/organizer-operations.test.ts",
     "test:organizer-inquiries": "tsx --test tests/organizer-inquiries.test.ts",
@@ -55,7 +54,6 @@
     "worker:background-jobs": "tsx src/workers/background-jobs.ts",
     "test:background-jobs": "tsx --test tests/background-jobs.test.ts tests/background-jobs-worker.test.ts",
     "test:business-information": "tsx --test tests/business-information.test.ts",
-    "test:supporting-documents": "tsx --test tests/supporting-document-preparation.test.ts tests/supporting-documents.test.ts && tsx --test --test-name-pattern=\"supporting document\" tests/ai/assistant-turn.test.ts",
     "test:day-change-requests": "tsx --test tests/day-change-requests.test.ts"
   },
   "dependencies": {
