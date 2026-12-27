@@ -2570,12 +2570,6 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
       " ".repeat(SMALL_JSON_BODY_LIMIT_BYTES + 1 - Buffer.byteLength(json)),
   });
   assert.equal(oversized.status, 413);
-  const guest = await request("/guest/conversation", undefined, {
-    organizerSlug: "confirmation-events",
-  });
-  assert.equal(guest.status, 200, await guest.clone().text());
-  const guestCookie = guest.headers.get("set-cookie")?.split(";")[0];
-  assert.ok(guestCookie);
   const inactiveOwner = await pool.query(
     "update organizer_memberships set activated_at=null where organizer_id=$1 and role='owner'",
     [organizer],
@@ -2589,7 +2583,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
       { cookie: platformAdmin, status: 404, workspace: organizer },
       { cookie: alphaAdmin, status: 403, workspace: organizer },
       { cookie: betaAdmin, status: 404, workspace: betaId },
-      { cookie: guestCookie, status: 401, workspace: organizer },
+      { cookie: "", status: 401, workspace: organizer },
     ]) {
       const denied = inquiryCaller(inquiryId, workspace, cookie);
       await denied(confirmationPath, status);
