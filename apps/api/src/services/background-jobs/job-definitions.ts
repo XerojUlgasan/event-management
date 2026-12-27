@@ -84,26 +84,6 @@ export const jobDefinitions = {
     retryDelaysMs,
     timeoutMs: 120_000,
   }),
-  extract_supporting_document: defineJob({
-    payloadSchema: z.object({ documentId: uuid }).strict(),
-    dedupeKey: (payload) => payload.documentId,
-    handler: async (db, payload, signal, lease) =>
-      (
-        await import("./handlers/extract-supporting-document.js")
-      ).extractSupportingDocumentJob(db, payload, signal, lease),
-    retryDelaysMs,
-    timeoutMs: 120_000,
-  }),
-  embed_document_chunk: defineJob({
-    payloadSchema: z.object({ chunkId: uuid }).strict(),
-    dedupeKey: (payload) => payload.chunkId,
-    handler: async (db, payload, signal, lease) =>
-      (
-        await import("./handlers/embed-document-chunk.js")
-      ).embedDocumentChunkJob(db, payload, signal, lease),
-    retryDelaysMs,
-    timeoutMs: 60_000,
-  }),
   send_notification_email: defineJob({
     payloadSchema: z.object({ notificationId: uuid }).strict(),
     dedupeKey: (payload) => payload.notificationId,
