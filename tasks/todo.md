@@ -35,16 +35,16 @@
 
 - [x] Verify task 4 and fix any in-scope regression.
 - **Dependencies** — Task 3.
-- **Acceptance** — Failed or cancelled sign-in preserves the booking wizard draft.
+- **Acceptance** — Failed or cancelled sign-in preserves unsent inquiry and booking drafts. Signing in does not send the inquiry by itself.
 - **Verification** — Reuse the closest booking draft suites under `apps/web/tests`. Exercise these cases through their real controls in Playwright, verify no unintended submission through the app's actual test API or records as applicable, and check visual behavior on desktop and mobile.
-- **Likely files** — Existing booking draft tests. Change production code only for a demonstrated regression within this scope.
+- **Likely files** — Existing storefront inquiry and booking draft tests. Change production code only for a demonstrated regression within this scope.
 - **Size** — Medium.
 
 ### Final checkpoint
 
 - [x] Verify affected Playwright journeys and visual states, `pnpm check`, `pnpm check:design`, and the build against the final revision. Verify independent review and cleanup.
 
-Verified `c0c2704c` in the seeded `signinqa` Node room. Playwright confirmed the booking draft after failed sign-in, cancellation and retry, without a submission request or database record. The 27 earlier sign-in cases, desktop and mobile inspection, project checks, build and independent review are complete. The room is stopped and its volume preserved.
+Verified `c0c2704c` in the seeded `signinqa` Node room. Playwright confirmed both inquiry and booking drafts after failed sign-in, cancellation and retry. Neither draft produced a submission request or database record. The 27 earlier sign-in cases, desktop and mobile inspection, project checks, build and independent review are complete. The room is stopped and its volume preserved.
 
 
 Two pre-existing limits remain. On mobile, dismiss the error notification to reach the inquiry sign-in close button. After logout in another tab and a reload, successful sign-in on `?book=<slug>` starts a fresh booking and overwrites the draft. `?booking=resume` restores it.
