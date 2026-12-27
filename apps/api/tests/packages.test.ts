@@ -1204,6 +1204,8 @@ test("public package and service filters apply before pagination", async () => {
     [0, 765000, 100],
     [1, 765000, 150],
     [2, 765001, 200],
+    [3, 765002, 50],
+    [4, 765002, 50],
   ]) {
     packages.push(
       await read(
@@ -1214,6 +1216,17 @@ test("public package and service filters apply before pagination", async () => {
             ...data,
             name: `Filter package ${index}`,
             maxGuests: guests,
+            addons:
+              index === 3
+                ? [
+                    {
+                      id: "extra-guest",
+                      label: "Extra guest",
+                      unit: "guest",
+                      priceMinor: 10000,
+                    },
+                  ]
+                : [],
             price: { ...data.price, amountMinor: price * 100 },
           },
           adminCookie,
@@ -1258,6 +1271,18 @@ test("public package and service filters apply before pagination", async () => {
     ),
     400,
   );
+
+  const withExtraGuests = await read(
+    await call(
+      "/packages?limit=1&minPricePesos=765002&maxPricePesos=765002&guests=65",
+    ),
+    200,
+  );
+  assert.deepEqual(
+    withExtraGuests.packages.map(({ id }: { id: string }) => id),
+    [packages[3].id],
+  );
+  assert.equal(withExtraGuests.nextCursor, null);
 
   const services: { id: string }[] = [];
 

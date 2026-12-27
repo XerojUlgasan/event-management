@@ -4,6 +4,7 @@ import {
   publicCatalogPackages,
   publicCatalogServices,
 } from "./public-catalog-queries.js";
+import { packageGuestFilter } from "../packages/package-guest-filter.js";
 import type { DB } from "../../db/types.js";
 
 type Filters = {
@@ -38,7 +39,8 @@ export async function searchPublicCatalogData(
     if (input.maxPricePesos !== undefined)
       q = q.where("price", "<=", input.maxPricePesos);
 
-    if (input.pax !== undefined) q = q.where("max_guests", ">=", input.pax);
+    const { pax } = input;
+    if (pax !== undefined) q = q.where((eb) => packageGuestFilter(eb, pax));
 
     return (await q.execute()).map((row) => ({
       id: row.id,
