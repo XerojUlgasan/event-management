@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PackageContent } from "@event-management/contracts/catalog";
 import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
 import { Badge, Tabs } from "@event-management/ui";
@@ -24,6 +24,8 @@ import { priceLabel } from "../../lib/utils/formatting/money";
 import { PackageDetail } from "./CatalogContent";
 import { useGallery } from "../../lib/services/catalog/use-gallery";
 import { ApiError } from "../../lib/http/request";
+import { listAdminOrganizerCatalog } from "../../lib/data/catalog/organizer-catalog";
+import { getAdminServices } from "../../lib/data/catalog/services";
 import "../../styles/catalog/package-editor.css";
 
 const blank = (): PackageContent => ({
@@ -68,8 +70,8 @@ const previewDetails = (
                 ?.name ?? null,
             slug: null,
             imageUrl: null,
-            pax: inclusion.pax,
-            minutes: inclusion.minutes,
+            pax: references?.services.find(({ id }) => id === inclusion.service_id)?.includedPax ?? undefined,
+            minutes: references?.services.find(({ id }) => id === inclusion.service_id)?.includedMinutes ?? undefined,
           }
         : inclusion,
     ),
@@ -104,7 +106,7 @@ export function PackageCard({
           label: "Package price",
           value: priceLabel(item.price).replace(/ total$/, ""),
         },
-        { label: "Maximum guests", value: `Up to ${item.maxGuests} guests` },
+        { label: "Guests included", value: `${item.maxGuests} guests included` },
       ]}
       eventTypeBadge={item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null}
       action={action}
@@ -140,6 +142,37 @@ export function PackageEditor({
   const [draft, setDraft] = useState(blank);
   const [prepared, setPrepared] = useState(false);
   const [tab, setTab] = useState("overview");
+  const [loadedReferences, setLoadedReferences] = useState<PackageReferences>();
+  const [referenceError, setReferenceError] = useState("");
+
+  useEffect(() => {
+    if (references) return;
+    let active = true;
+    const load = async () => {
+      if (organizerSlug) {
+        const catalog = await listAdminOrganizerCatalog(organizerSlug);
+        const options = catalog.items.map((item) => ({
+          id: item.id, name: item.name, imageUrl: item.imageUrl,
+          location: item.location, pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
+          includedPax: item.pricing?.includedPax, includedMinutes: item.pricing?.includedMinutes,
+          collection: item.collection,
+        }));
+        return { services: options.filter((item) => item.collection === "services"), venues: options.filter((item) => item.collection === "venues") };
+      }
+      const services: PackageReferences["services"] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await getAdminServices({ archived: "active", cursor });
+        services.push(...page.services.map((service) => ({ id: service.id, name: service.name, imageUrl: service.imageUrl, pricingMode: service.pricingMode, includedPax: service.includedPax, includedMinutes: service.includedMinutes })));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return { services, venues: [] };
+    };
+    void load().then((result) => { if (active) setLoadedReferences(result); }).catch(() => { if (active) setReferenceError("Could not load services. Try again."); });
+    return () => { active = false; };
+  }, [references, organizerSlug]);
+
+  const packageReferences = references ?? loadedReferences;
 
   const gallery = useGallery(initial, organizerSlug);
 
@@ -245,6 +278,7 @@ export function PackageEditor({
 
         return (
           <>
+            {referenceError && <p role="alert">{referenceError}</p>}
             <Tabs
               role="tablist"
               className="pes-tabs"
@@ -271,7 +305,7 @@ export function PackageEditor({
                   }
                 />
               ) : tab === "inclusions" ? (
-                <PackageInclusionsFields {...props} references={references} />
+                <PackageInclusionsFields {...props} references={packageReferences} />
               ) : tab === "exclusions" ? (
                 <PackageExclusionsFields {...props} />
               ) : (
@@ -287,7 +321,7 @@ export function PackageEditor({
           item={{
             ...content,
             ...gallery.preview,
-            details: previewDetails(content, references),
+            details: previewDetails(content, packageReferences),
           }}
         />
       )}

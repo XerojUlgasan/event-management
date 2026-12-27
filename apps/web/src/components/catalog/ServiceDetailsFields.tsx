@@ -43,15 +43,18 @@ const CATEGORY_LABELS: Record<ServiceCategory, string> = {
 
 const UNIT_OPTIONS = ["Teams", "Units", "Items", "Staff"];
 
-type Change = (content: ServiceContent) => void;
-
-type PricingType = "fixed" | "pax" | "hour";
+export type PricingType = "fixed" | "pax" | "hour" | "both";
+export type ServiceDraft = ServiceContent & { pricingChoice?: PricingType };
+type Change = (content: ServiceDraft) => void;
 
 const numberOrNull = (value: string) => (value === "" ? null : Number(value));
 
 /** The pricing unit a base-plus-excess service is described in. */
-export const baseExcessUnit = (content: ServiceContent): "pax" | "hour" =>
-  content.rateUnit ??
+export const baseExcessUnit = (content: ServiceDraft): "pax" | "hour" | "both" =>
+  content.pricingChoice === "both" ||
+  (content.includedPax != null && content.includedMinutes != null)
+    ? "both"
+    : content.rateUnit ??
   (content.includedPax == null &&
   content.extraPaxRateMinor == null &&
   (content.includedMinutes != null || content.extraHourRateMinor != null)
@@ -129,7 +132,7 @@ function PricingFields({
   content,
   onChange,
 }: {
-  content: ServiceContent;
+  content: ServiceDraft;
   onChange: Change;
 }) {
   const errors = serviceTermsFieldErrors(content);
@@ -148,10 +151,11 @@ function PricingFields({
 
     set({
       pricingMode: charge,
-      rateUnit: nextType,
+      pricingChoice: nextType,
+      rateUnit: nextType === "both" ? null : nextType,
       // The other unit's amounts would keep affecting a base-plus-excess price.
       ...(charge === "base_excess"
-        ? nextType === "pax"
+        ? nextType === "both" ? {} : nextType === "pax"
           ? { includedMinutes: null, extraHourRateMinor: null }
           : { includedPax: null, extraPaxRateMinor: null }
         : {}),
@@ -178,6 +182,7 @@ function PricingFields({
             <option value="fixed">Fixed</option>
             <option value="pax">Per pax</option>
             <option value="hour">Per hour</option>
+            {mode === "base_excess" && <option value="both">Per pax and hour</option>}
           </Select>
         )}
       </FormField>
@@ -188,7 +193,7 @@ function PricingFields({
               {...field}
               value={excess ? "base_excess" : "rate"}
               onChange={(event) =>
-                choose(type, event.target.value as "rate" | "base_excess")
+                choose(type === "both" && event.target.value === "rate" ? "pax" : type, event.target.value as "rate" | "base_excess")
               }
             >
               <option value="rate">Rate only</option>
@@ -210,7 +215,7 @@ function PricingFields({
         error={errors.basePriceMinor}
         onChange={(basePriceMinor) => set({ basePriceMinor })}
       />
-      {excess && (unit === "pax" || terms.includedPax != null) && (
+      {excess && (unit === "pax" || unit === "both" || terms.includedPax != null) && (
         <>
           <NumberField
             label="Included pax"
@@ -228,7 +233,7 @@ function PricingFields({
           />
         </>
       )}
-      {excess && (unit === "hour" || terms.includedMinutes != null) && (
+      {excess && (unit === "hour" || unit === "both" || terms.includedMinutes != null) && (
         <>
           <NumberField
             hours
@@ -287,7 +292,7 @@ export function ServiceDetailsFields({
   onChange,
   photos,
 }: {
-  content: ServiceContent;
+  content: ServiceDraft;
   onChange: Change;
   photos: ReactNode;
 }) {

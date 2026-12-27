@@ -348,7 +348,7 @@ export function PackageDetail({
     meta.push({
       id: "guests",
       icon: "users",
-      label: `Up to ${count(item.maxGuests, "guest")}`,
+      label: `${count(item.maxGuests, "guest")} included`,
     });
 
   if (item.durationMinutes)

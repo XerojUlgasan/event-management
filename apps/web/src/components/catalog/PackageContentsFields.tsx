@@ -33,6 +33,9 @@ export type PackageReferenceOption = {
   imageUrl?: string | null;
   location?: string | null;
   priceLabel?: string;
+  pricingMode?: "fixed" | "base_excess" | "rate";
+  includedPax?: number | null;
+  includedMinutes?: number | null;
 };
 
 export type PackageReferences = {
@@ -55,9 +58,6 @@ const UNIT_LABELS: Record<PackageInclusionUnit, string> = {
 
 const contentsOf = (content: PackageContent) =>
   content.contents ?? { inclusions: [], exclusions: [] };
-
-const optionalNumber = (value: string) =>
-  value === "" ? undefined : Number(value);
 
 function move<T>(list: T[], from: number, to: number): T[] {
   const next = [...list];
@@ -206,7 +206,7 @@ function InclusionFields({
               Choose a service…
             </option>
             {(references?.services ?? []).map((service) => (
-              <option key={service.id} value={service.id}>
+              <option key={service.id} value={service.id} disabled={service.pricingMode === "rate"}>
                 {service.name}
               </option>
             ))}
@@ -215,46 +215,6 @@ function InclusionFields({
                 (service) => service.id === inclusion.service_id,
               ) && <option value={inclusion.service_id}>Linked service</option>}
           </Select>
-        )}
-      </FormField>
-      <FormField label="Guests">
-        {(field) => (
-          <InputGroup trailing={<span>guests</span>}>
-            <Input
-              {...field}
-              variant="plain"
-              type="number"
-              min="1"
-              step="1"
-              value={inclusion.pax ?? ""}
-              onChange={(event) =>
-                onChange({
-                  ...inclusion,
-                  pax: optionalNumber(event.target.value),
-                })
-              }
-            />
-          </InputGroup>
-        )}
-      </FormField>
-      <FormField label="Time">
-        {(field) => (
-          <InputGroup trailing={<span>minutes</span>}>
-            <Input
-              {...field}
-              variant="plain"
-              type="number"
-              min="1"
-              step="1"
-              value={inclusion.minutes ?? ""}
-              onChange={(event) =>
-                onChange({
-                  ...inclusion,
-                  minutes: optionalNumber(event.target.value),
-                })
-              }
-            />
-          </InputGroup>
         )}
       </FormField>
     </>
@@ -323,10 +283,11 @@ function ReferenceGrid({
             name: option.name,
             imageUrl: option.imageUrl,
             icon,
-            subline: [option.location, option.priceLabel]
+            subline: option.pricingMode === "rate" ? "Needs a base price to be included in a package" : [option.location, option.priceLabel]
               .filter(Boolean)
               .join(" · "),
             selected: selected.includes(option.id),
+            disabled: option.pricingMode === "rate",
           })),
         ]}
       />
@@ -590,7 +551,7 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
                     </InputGroup>
                   )}
                 </FormField>
-                <FormField label="Charged per">
+                <FormField label="Charged per" error={addon.unit !== "item" && addons.findIndex((other) => other.unit === addon.unit) !== index ? `Only one per-${addon.unit} add-on is allowed` : undefined}>
                   {(field) => (
                     <Select
                       {...field}

@@ -17,7 +17,7 @@ import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import { ServiceDetail } from "./CatalogContent";
 import { CatalogPhotosField } from "./CatalogPhotosField";
-import { baseExcessUnit, ServiceDetailsFields } from "./ServiceDetailsFields";
+import { baseExcessUnit, ServiceDetailsFields, type ServiceDraft } from "./ServiceDetailsFields";
 
 const content = (version: AdminService | null): ServiceContent => ({
   name: version?.name ?? "",
@@ -33,14 +33,15 @@ const content = (version: AdminService | null): ServiceContent => ({
 
 /** Request body with only the fields the chosen pricing uses. */
 function writable(
-  form: ServiceContent,
+  form: ServiceDraft,
   galleryMediaIds: string[] | undefined,
 ): ServiceContent {
   const mode = form.pricingMode ?? "base_excess";
   const rateUnit = mode === "rate" ? (form.rateUnit ?? "pax") : null;
 
+  const { pricingChoice: _pricingChoice, ...values } = form;
   return {
-    ...form,
+    ...values,
     pricingMode: mode,
     rateUnit,
     minimumPax: rateUnit === "pax" ? (form.minimumPax ?? null) : null,
@@ -99,7 +100,7 @@ export function ServiceEditor({
   const gallery = useGallery(initial, organizerSlug);
 
   return (
-    <CatalogStudioEditor<ServiceContent>
+    <CatalogStudioEditor<ServiceDraft>
       initial={draft}
       entity="service"
       isNew={!initial}

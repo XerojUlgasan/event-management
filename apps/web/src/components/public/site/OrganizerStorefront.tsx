@@ -388,7 +388,7 @@ function StorefrontCollection({
                 price={
                   organizerListingPrice(item) ?? item.location ?? undefined
                 }
-                secondary={capacityLabel(item.maxGuests)}
+                secondary={capacityLabel(item.maxGuests, item.collection)}
                 action={{ href }}
               />
             );

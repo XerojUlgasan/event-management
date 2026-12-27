@@ -71,7 +71,10 @@ export async function getMyPackageService({
 
         if (!day) throw new ProposalAccessDenied();
 
-        const pkg = await packageDto(trx, row);
+        const pkg = await packageDto(trx, row, { resolveReferences: true });
+        const bases = new Map(pkg.details?.inclusions.flatMap((item) =>
+          item.type === "service" ? [[item.serviceId, item] as const] : [],
+        ));
         proposals.push({
           date: day.date,
           proposal: {
@@ -81,7 +84,14 @@ export async function getMyPackageService({
             maxGuests: day.packageMaxGuests ?? pkg.maxGuests,
             price: pkg.price,
             updatedAt: pkg.updatedAt,
-            contents: pkg.contents,
+            contents: {
+              ...pkg.contents,
+              inclusions: pkg.contents.inclusions.map((item) => {
+                if (item.type !== "service") return item;
+                const base = bases.get(item.service_id);
+                return { ...item, ...(base?.pax != null ? { pax: base.pax } : {}), ...(base?.minutes != null ? { minutes: base.minutes } : {}) };
+              }),
+            },
           },
         });
       }

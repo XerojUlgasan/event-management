@@ -27,7 +27,7 @@ function OrganizerListingCard({ organizer, listing }: DiscoveryListing) {
     venues: "venue",
   } as const;
 
-  const secondary = [listing.location, capacityLabel(listing.maxGuests)]
+  const secondary = [listing.location, capacityLabel(listing.maxGuests, listing.collection)]
     .filter(Boolean)
     .join(" · ");
 

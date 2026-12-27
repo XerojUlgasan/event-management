@@ -50,6 +50,9 @@ const referenceOptions = (
       imageUrl: item.imageUrl,
       location: item.location,
       priceLabel: organizerListingPrice(item) ?? "Price on request",
+      pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
+      includedPax: item.pricing?.includedPax,
+      includedMinutes: item.pricing?.includedMinutes,
     }));
 
 const categories = [
@@ -293,7 +296,7 @@ function OrganizerCatalogContent({
           <div className="pe-cards organizer-catalog-grid">
             {visible.map((item) => {
               const price = organizerListingPrice(item);
-              const capacity = capacityLabel(item.maxGuests);
+              const capacity = capacityLabel(item.maxGuests, item.collection);
               const published = Boolean(item.publishedAt);
               const key = `${item.collection}/${item.id}`;
               const opening = openingKey === key;

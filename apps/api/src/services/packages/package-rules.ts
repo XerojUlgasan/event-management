@@ -37,9 +37,13 @@ export async function validateIncludedServices(
 
   const available = await lockAvailableServicesData(trx, organizerId, added);
 
-  return available.length === added.length
-    ? null
-    : error("An included service is unavailable", 400);
+  if (available.length !== added.length)
+    return error("An included service is unavailable", 400);
+
+  if (available.some((service) => service.pricing_mode === "rate"))
+    return error("Needs a base price to be included in a package", 400);
+
+  return null;
 }
 
 export async function validatePackageStructuredData(

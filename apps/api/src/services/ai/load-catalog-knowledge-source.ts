@@ -8,7 +8,7 @@ export async function loadCatalogKnowledgeSource(
   db: Database,
   owner: CatalogKnowledgeOwner,
 ) {
-  const { packages, services, serviceNames, venueNames } =
+  const { packages, services, serviceNames, serviceBases, venueNames } =
     await loadKnowledgeSourcesData(db, owner);
 
   if (owner.kind === "package") {
@@ -20,6 +20,7 @@ export async function loadCatalogKnowledgeSource(
       kind: "package" as const,
       record,
       serviceNames,
+      serviceBases,
       venueNames,
     };
   }

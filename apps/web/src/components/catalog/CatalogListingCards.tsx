@@ -82,7 +82,7 @@ export function PackageCard({
       kind="package"
       item={item}
       price={priceLabel(item.price)}
-      secondary={`Up to ${item.maxGuests} guests`}
+      secondary={`${item.maxGuests} guests included`}
       action={action}
     />
   );

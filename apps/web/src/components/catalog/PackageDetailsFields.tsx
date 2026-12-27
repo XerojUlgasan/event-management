@@ -93,7 +93,7 @@ export function PackageDetailsFields({
       <section className="pes-section">
         <h3>Limits &amp; pricing</h3>
         <div className="form-grid">
-          <FormField label="Guest limit">
+          <FormField label="Guests included">
             {(field) => (
               <InputGroup trailing={<span>guests</span>}>
                 <Input

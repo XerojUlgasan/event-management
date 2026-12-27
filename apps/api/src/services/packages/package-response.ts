@@ -47,7 +47,7 @@ export async function resolvePackageDetails(
     serviceIds.length
       ? db
           .selectFrom("services")
-          .select(["id", "slug", "name", "thumbnail_media_id"])
+          .select(["id", "slug", "name", "thumbnail_media_id", "included_pax", "included_minutes"])
           .where("organizer_id", "=", row.organizer_id)
           .where("id", "in", serviceIds)
           .where("archived_at", "is", null)
@@ -96,8 +96,8 @@ export async function resolvePackageDetails(
         name: service?.name ?? null,
         slug: service?.slug ?? null,
         imageUrl: thumbnail(service?.thumbnail_media_id ?? null),
-        ...(item.pax !== undefined ? { pax: item.pax } : {}),
-        ...(item.minutes !== undefined ? { minutes: item.minutes } : {}),
+        ...(service?.included_pax != null ? { pax: service.included_pax } : {}),
+        ...(service?.included_minutes != null ? { minutes: service.included_minutes } : {}),
       };
     },
   );

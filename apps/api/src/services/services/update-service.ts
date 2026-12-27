@@ -17,6 +17,7 @@ import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-med
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
+import { listActiveServicePackageReferencesData } from "../../data/catalog/structured-catalog-references.js";
 
 export async function updateServiceService(
   db: Kysely<DB>,
@@ -59,6 +60,19 @@ export async function updateServiceService(
           400,
         );
 
+      if (pricing.data.pricingMode === "rate") {
+        const packages = await listActiveServicePackageReferencesData(
+          trx,
+          current.organizer_id,
+          id,
+        );
+        if (packages.length)
+          return error(
+            `This service is included in: ${packages.map((pkg) => pkg.name).join(", ")}`,
+            409,
+          );
+      }
+
       const title = catalogTitle(data.name);
 
       if (organizerId) title.slug = current.slug;
@@ -76,6 +90,13 @@ export async function updateServiceService(
         now,
         organizerId,
       );
+
+      if (current.included_pax !== row.included_pax || current.included_minutes !== row.included_minutes) {
+        const packages = await listActiveServicePackageReferencesData(trx, current.organizer_id, id);
+        for (const pkg of packages)
+          if (pkg.package_type === "catalog")
+            await enqueueBackgroundJobService(trx, "embed_package", { packageId: pkg.id }, current.organizer_id);
+      }
 
       if (current.thumbnail_media_id)
         previousMedia.push(current.thumbnail_media_id);

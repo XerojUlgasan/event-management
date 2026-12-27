@@ -78,7 +78,7 @@ export function serviceListingLabels(item: ServiceListing): {
   ].filter(Boolean);
 
   return {
-    price: `${price} for ${included.join(" or ")}`,
+    price: `${price} for ${included.join(" and ")}`,
     excess: excess.join(" · ") || null,
   };
 }
@@ -98,8 +98,8 @@ export function organizerListingPrice(
   return undefined;
 }
 
-export const capacityLabel = (maxGuests: number | null) =>
-  maxGuests === null ? undefined : `Up to ${maxGuests} guests`;
+export const capacityLabel = (maxGuests: number | null, collection?: OrganizerCatalogCollection) =>
+  maxGuests === null ? undefined : collection === "packages" ? `${maxGuests} guests included` : `Up to ${maxGuests} guests`;
 
 export type DiscoveryListing = {
   organizer: OrganizerCatalog["organizer"];
