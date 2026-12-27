@@ -173,11 +173,19 @@ export function serviceTermsFieldErrors(item: {
 
   if (terms.pricingMode === "base_excess") {
     if (item.pricingChoice === "both") {
-      if (terms.includedPax == null) errors.includedPax = "Enter included guests.";
-      if (terms.includedMinutes == null) errors.includedMinutes = "Enter included time.";
-      if (terms.extraPaxRateMinor == null) errors.extraPaxRateMinor = "Enter the extra guest rate.";
-      if (terms.extraHourRateMinor == null) errors.extraHourRateMinor = "Enter the extra hour rate.";
+      if (terms.includedPax == null)
+        errors.includedPax = "Enter included guests.";
+
+      if (terms.includedMinutes == null)
+        errors.includedMinutes = "Enter included time.";
+
+      if (terms.extraPaxRateMinor == null)
+        errors.extraPaxRateMinor = "Enter the extra guest rate.";
+
+      if (terms.extraHourRateMinor == null)
+        errors.extraHourRateMinor = "Enter the extra hour rate.";
     }
+
     if (
       terms.maximumPax != null &&
       terms.includedPax != null &&

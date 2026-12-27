@@ -66,6 +66,7 @@ export async function updateServiceService(
           current.organizer_id,
           id,
         );
+
         if (packages.length)
           return error(
             `This service is included in: ${packages.map((pkg) => pkg.name).join(", ")}`,
@@ -91,11 +92,25 @@ export async function updateServiceService(
         organizerId,
       );
 
-      if (current.included_pax !== row.included_pax || current.included_minutes !== row.included_minutes) {
-        const packages = await listActiveServicePackageReferencesData(trx, current.organizer_id, id);
+      if (
+        current.pricing_mode !== row.pricing_mode ||
+        current.included_pax !== row.included_pax ||
+        current.included_minutes !== row.included_minutes
+      ) {
+        const packages = await listActiveServicePackageReferencesData(
+          trx,
+          current.organizer_id,
+          id,
+        );
+
         for (const pkg of packages)
           if (pkg.package_type === "catalog")
-            await enqueueBackgroundJobService(trx, "embed_package", { packageId: pkg.id }, current.organizer_id);
+            await enqueueBackgroundJobService(
+              trx,
+              "embed_package",
+              { packageId: pkg.id },
+              current.organizer_id,
+            );
       }
 
       if (current.thumbnail_media_id)

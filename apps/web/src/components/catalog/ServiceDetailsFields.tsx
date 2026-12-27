@@ -44,22 +44,26 @@ const CATEGORY_LABELS: Record<ServiceCategory, string> = {
 const UNIT_OPTIONS = ["Teams", "Units", "Items", "Staff"];
 
 export type PricingType = "fixed" | "pax" | "hour" | "both";
+
 export type ServiceDraft = ServiceContent & { pricingChoice?: PricingType };
+
 type Change = (content: ServiceDraft) => void;
 
 const numberOrNull = (value: string) => (value === "" ? null : Number(value));
 
 /** The pricing unit a base-plus-excess service is described in. */
-export const baseExcessUnit = (content: ServiceDraft): "pax" | "hour" | "both" =>
+export const baseExcessUnit = (
+  content: ServiceDraft,
+): "pax" | "hour" | "both" =>
   content.pricingChoice === "both" ||
   (content.includedPax != null && content.includedMinutes != null)
     ? "both"
-    : content.rateUnit ??
-  (content.includedPax == null &&
-  content.extraPaxRateMinor == null &&
-  (content.includedMinutes != null || content.extraHourRateMinor != null)
-    ? "hour"
-    : "pax");
+    : (content.rateUnit ??
+      (content.includedPax == null &&
+      content.extraPaxRateMinor == null &&
+      (content.includedMinutes != null || content.extraHourRateMinor != null)
+        ? "hour"
+        : "pax"));
 
 function NumberField({
   label,
@@ -143,7 +147,7 @@ function PricingFields({
       : (content.rateUnit ?? "pax");
   const type: PricingType = mode === "fixed" ? "fixed" : unit;
 
-  const set = (patch: Partial<ServiceContent>) =>
+  const set = (patch: Partial<ServiceDraft>) =>
     onChange({ ...content, ...patch });
 
   const choose = (nextType: PricingType, charge: "rate" | "base_excess") => {
@@ -155,9 +159,11 @@ function PricingFields({
       rateUnit: nextType === "both" ? null : nextType,
       // The other unit's amounts would keep affecting a base-plus-excess price.
       ...(charge === "base_excess"
-        ? nextType === "both" ? {} : nextType === "pax"
-          ? { includedMinutes: null, extraHourRateMinor: null }
-          : { includedPax: null, extraPaxRateMinor: null }
+        ? nextType === "both"
+          ? {}
+          : nextType === "pax"
+            ? { includedMinutes: null, extraHourRateMinor: null }
+            : { includedPax: null, extraPaxRateMinor: null }
         : {}),
     });
   };
@@ -182,7 +188,9 @@ function PricingFields({
             <option value="fixed">Fixed</option>
             <option value="pax">Per pax</option>
             <option value="hour">Per hour</option>
-            {mode === "base_excess" && <option value="both">Per pax and hour</option>}
+            {mode === "base_excess" && (
+              <option value="both">Per pax and hour</option>
+            )}
           </Select>
         )}
       </FormField>
@@ -193,7 +201,12 @@ function PricingFields({
               {...field}
               value={excess ? "base_excess" : "rate"}
               onChange={(event) =>
-                choose(type === "both" && event.target.value === "rate" ? "pax" : type, event.target.value as "rate" | "base_excess")
+                choose(
+                  type === "both" && event.target.value === "rate"
+                    ? "pax"
+                    : type,
+                  event.target.value as "rate" | "base_excess",
+                )
               }
             >
               <option value="rate">Rate only</option>
@@ -215,43 +228,47 @@ function PricingFields({
         error={errors.basePriceMinor}
         onChange={(basePriceMinor) => set({ basePriceMinor })}
       />
-      {excess && (unit === "pax" || unit === "both" || terms.includedPax != null) && (
-        <>
-          <NumberField
-            label="Included pax"
-            unit="guests"
-            value={content.includedPax}
-            error={errors.includedPax}
-            onChange={(includedPax) => set({ includedPax })}
-          />
-          <NumberField
-            money
-            label="Excess rate per guest"
-            value={content.extraPaxRateMinor}
-            error={errors.extraPaxRateMinor}
-            onChange={(extraPaxRateMinor) => set({ extraPaxRateMinor })}
-          />
-        </>
-      )}
-      {excess && (unit === "hour" || unit === "both" || terms.includedMinutes != null) && (
-        <>
-          <NumberField
-            hours
-            label="Included time"
-            unit="hours"
-            value={content.includedMinutes}
-            error={errors.includedMinutes}
-            onChange={(includedMinutes) => set({ includedMinutes })}
-          />
-          <NumberField
-            money
-            label="Excess rate per hour"
-            value={content.extraHourRateMinor}
-            error={errors.extraHourRateMinor}
-            onChange={(extraHourRateMinor) => set({ extraHourRateMinor })}
-          />
-        </>
-      )}
+      {excess &&
+        (unit === "pax" || unit === "both" || terms.includedPax != null) && (
+          <>
+            <NumberField
+              label="Included pax"
+              unit="guests"
+              value={content.includedPax}
+              error={errors.includedPax}
+              onChange={(includedPax) => set({ includedPax })}
+            />
+            <NumberField
+              money
+              label="Excess rate per guest"
+              value={content.extraPaxRateMinor}
+              error={errors.extraPaxRateMinor}
+              onChange={(extraPaxRateMinor) => set({ extraPaxRateMinor })}
+            />
+          </>
+        )}
+      {excess &&
+        (unit === "hour" ||
+          unit === "both" ||
+          terms.includedMinutes != null) && (
+          <>
+            <NumberField
+              hours
+              label="Included time"
+              unit="hours"
+              value={content.includedMinutes}
+              error={errors.includedMinutes}
+              onChange={(includedMinutes) => set({ includedMinutes })}
+            />
+            <NumberField
+              money
+              label="Excess rate per hour"
+              value={content.extraHourRateMinor}
+              error={errors.extraHourRateMinor}
+              onChange={(extraHourRateMinor) => set({ extraHourRateMinor })}
+            />
+          </>
+        )}
       {mode === "rate" && unit === "pax" && (
         <NumberField
           label="Minimum pax"

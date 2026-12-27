@@ -98,8 +98,15 @@ export function organizerListingPrice(
   return undefined;
 }
 
-export const capacityLabel = (maxGuests: number | null, collection?: OrganizerCatalogCollection) =>
-  maxGuests === null ? undefined : collection === "packages" ? `${maxGuests} guests included` : `Up to ${maxGuests} guests`;
+export const capacityLabel = (
+  maxGuests: number | null,
+  collection?: OrganizerCatalogCollection,
+) =>
+  maxGuests === null
+    ? undefined
+    : collection === "packages"
+      ? `${maxGuests} guests included`
+      : `Up to ${maxGuests} guests`;
 
 export type DiscoveryListing = {
   organizer: OrganizerCatalog["organizer"];

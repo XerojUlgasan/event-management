@@ -33,7 +33,7 @@ export type PackageReferenceOption = {
   imageUrl?: string | null;
   location?: string | null;
   priceLabel?: string;
-  pricingMode?: "fixed" | "base_excess" | "rate";
+  pricingMode?: "fixed" | "base_excess" | "rate" | null;
   includedPax?: number | null;
   includedMinutes?: number | null;
 };
@@ -206,7 +206,11 @@ function InclusionFields({
               Choose a service…
             </option>
             {(references?.services ?? []).map((service) => (
-              <option key={service.id} value={service.id} disabled={service.pricingMode === "rate"}>
+              <option
+                key={service.id}
+                value={service.id}
+                disabled={service.pricingMode === "rate"}
+              >
                 {service.name}
               </option>
             ))}
@@ -283,9 +287,12 @@ function ReferenceGrid({
             name: option.name,
             imageUrl: option.imageUrl,
             icon,
-            subline: option.pricingMode === "rate" ? "Needs a base price to be included in a package" : [option.location, option.priceLabel]
-              .filter(Boolean)
-              .join(" · "),
+            subline:
+              option.pricingMode === "rate"
+                ? "Needs a base price to be included in a package"
+                : [option.location, option.priceLabel]
+                    .filter(Boolean)
+                    .join(" · "),
             selected: selected.includes(option.id),
             disabled: option.pricingMode === "rate",
           })),
@@ -551,7 +558,16 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
                     </InputGroup>
                   )}
                 </FormField>
-                <FormField label="Charged per" error={addon.unit !== "item" && addons.findIndex((other) => other.unit === addon.unit) !== index ? `Only one per-${addon.unit} add-on is allowed` : undefined}>
+                <FormField
+                  label="Charged per"
+                  error={
+                    addon.unit !== "item" &&
+                    addons.findIndex((other) => other.unit === addon.unit) !==
+                      index
+                      ? `Only one per-${addon.unit} add-on is allowed`
+                      : undefined
+                  }
+                >
                   {(field) => (
                     <Select
                       {...field}

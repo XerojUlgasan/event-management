@@ -60,7 +60,13 @@ export async function loadKnowledgeSourcesData(
     contentServiceIds.size
       ? db
           .selectFrom("services")
-          .select(["id", "name", "included_pax", "included_minutes"])
+          .select([
+            "id",
+            "name",
+            "pricing_mode",
+            "included_pax",
+            "included_minutes",
+          ])
           .where("id", "in", [...contentServiceIds])
           .execute()
       : Promise.resolve([]),
@@ -76,8 +82,16 @@ export async function loadKnowledgeSourcesData(
   const serviceNames = new Map(
     contentServices.map((row) => [row.id.toLowerCase(), row.name]),
   );
+
   const serviceBases = new Map(
-    contentServices.map((row) => [row.id.toLowerCase(), { pax: row.included_pax, minutes: row.included_minutes }]),
+    contentServices.map((row) => [
+      row.id.toLowerCase(),
+      {
+        pax: row.pricing_mode === "base_excess" ? row.included_pax : null,
+        minutes:
+          row.pricing_mode === "base_excess" ? row.included_minutes : null,
+      },
+    ]),
   );
 
   const venueNames = new Map(venues.map((row) => [row.id, row.name]));

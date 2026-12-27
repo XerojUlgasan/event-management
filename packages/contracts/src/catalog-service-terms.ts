@@ -89,6 +89,22 @@ export const servicePricingTermsSchema = z
     // Included amounts and excess rates only apply to base-plus-excess pricing.
     if (terms.pricingMode !== "base_excess") return;
 
+    if (terms.includedPax !== null && terms.includedMinutes !== null) {
+      if (terms.extraPaxRateMinor === null)
+        ctx.addIssue({
+          code: "custom",
+          message: "Enter the extra guest rate",
+          path: ["extraPaxRateMinor"],
+        });
+
+      if (terms.extraHourRateMinor === null)
+        ctx.addIssue({
+          code: "custom",
+          message: "Enter the extra hour rate",
+          path: ["extraHourRateMinor"],
+        });
+    }
+
     if (
       terms.maximumPax !== null &&
       terms.includedPax !== null &&
@@ -329,6 +345,7 @@ export const packageAddonsSchema = z
       const indexes = addons.flatMap((addon, index) =>
         addon.unit === unit ? [index] : [],
       );
+
       for (const index of indexes.slice(1))
         ctx.addIssue({
           code: "custom",
@@ -364,7 +381,10 @@ export const packageServiceInclusionSchema = z
     minutes: z.unknown().optional(),
   })
   .strict()
-  .transform(({ type, service_id }) => ({ type, service_id }));
+  .transform(({ type, service_id }) => ({
+    type,
+    service_id: service_id.toLowerCase(),
+  }));
 
 export const packageItemInclusionSchema = z
   .object({

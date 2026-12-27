@@ -70,8 +70,12 @@ const previewDetails = (
                 ?.name ?? null,
             slug: null,
             imageUrl: null,
-            pax: references?.services.find(({ id }) => id === inclusion.service_id)?.includedPax ?? undefined,
-            minutes: references?.services.find(({ id }) => id === inclusion.service_id)?.includedMinutes ?? undefined,
+            pax:
+              references?.services.find(({ id }) => id === inclusion.service_id)
+                ?.includedPax ?? undefined,
+            minutes:
+              references?.services.find(({ id }) => id === inclusion.service_id)
+                ?.includedMinutes ?? undefined,
           }
         : inclusion,
     ),
@@ -106,7 +110,10 @@ export function PackageCard({
           label: "Package price",
           value: priceLabel(item.price).replace(/ total$/, ""),
         },
-        { label: "Guests included", value: `${item.maxGuests} guests included` },
+        {
+          label: "Guests included",
+          value: `${item.maxGuests} guests included`,
+        },
       ]}
       eventTypeBadge={item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null}
       action={action}
@@ -147,29 +154,74 @@ export function PackageEditor({
 
   useEffect(() => {
     if (references) return;
+
     let active = true;
+
     const load = async () => {
       if (organizerSlug) {
         const catalog = await listAdminOrganizerCatalog(organizerSlug);
+
         const options = catalog.items.map((item) => ({
-          id: item.id, name: item.name, imageUrl: item.imageUrl,
-          location: item.location, pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
-          includedPax: item.pricing?.includedPax, includedMinutes: item.pricing?.includedMinutes,
+          id: item.id,
+          name: item.name,
+          imageUrl: item.imageUrl,
+          location: item.location,
+          pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
+          includedPax:
+            item.pricing?.pricingMode === "base_excess"
+              ? item.pricing.includedPax
+              : null,
+          includedMinutes:
+            item.pricing?.pricingMode === "base_excess"
+              ? item.pricing.includedMinutes
+              : null,
           collection: item.collection,
         }));
-        return { services: options.filter((item) => item.collection === "services"), venues: options.filter((item) => item.collection === "venues") };
+
+        return {
+          services: options.filter((item) => item.collection === "services"),
+          venues: options.filter((item) => item.collection === "venues"),
+        };
       }
+
       const services: PackageReferences["services"] = [];
       let cursor: string | undefined;
+
       do {
         const page = await getAdminServices({ archived: "active", cursor });
-        services.push(...page.services.map((service) => ({ id: service.id, name: service.name, imageUrl: service.imageUrl, pricingMode: service.pricingMode, includedPax: service.includedPax, includedMinutes: service.includedMinutes })));
+        services.push(
+          ...page.services.map((service) => ({
+            id: service.id,
+            name: service.name,
+            imageUrl: service.imageUrl,
+            pricingMode: service.pricingMode,
+            includedPax:
+              service.pricingMode === "base_excess"
+                ? service.includedPax
+                : null,
+            includedMinutes:
+              service.pricingMode === "base_excess"
+                ? service.includedMinutes
+                : null,
+          })),
+        );
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
+
       return { services, venues: [] };
     };
-    void load().then((result) => { if (active) setLoadedReferences(result); }).catch(() => { if (active) setReferenceError("Could not load services. Try again."); });
-    return () => { active = false; };
+
+    void load()
+      .then((result) => {
+        if (active) setLoadedReferences(result);
+      })
+      .catch(() => {
+        if (active) setReferenceError("Could not load services. Try again.");
+      });
+
+    return () => {
+      active = false;
+    };
   }, [references, organizerSlug]);
 
   const packageReferences = references ?? loadedReferences;
@@ -305,7 +357,10 @@ export function PackageEditor({
                   }
                 />
               ) : tab === "inclusions" ? (
-                <PackageInclusionsFields {...props} references={packageReferences} />
+                <PackageInclusionsFields
+                  {...props}
+                  references={packageReferences}
+                />
               ) : tab === "exclusions" ? (
                 <PackageExclusionsFields {...props} />
               ) : (

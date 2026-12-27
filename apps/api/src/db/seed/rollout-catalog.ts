@@ -196,7 +196,8 @@ export async function seedRolloutCatalog(
           packageContentsSchema.parse(
             seedPackageContents(
               services[position].pricing_mode === "rate"
-                ? services.find((service) => service.pricing_mode !== "rate")!.id
+                ? services.find((service) => service.pricing_mode !== "rate")!
+                    .id
                 : services[position].id,
             ),
           ),

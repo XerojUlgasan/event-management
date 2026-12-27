@@ -114,7 +114,9 @@ export async function getPublicCatalogItemService({
 
         const inclusions = parsed.inclusions.map((inclusion) => {
           if (inclusion.type === "service") {
-            const service = serviceNames.get(inclusion.service_id.toLowerCase());
+            const service = serviceNames.get(
+              inclusion.service_id.toLowerCase(),
+            );
 
             return [
               service

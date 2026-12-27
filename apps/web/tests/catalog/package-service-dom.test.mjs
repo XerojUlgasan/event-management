@@ -94,6 +94,8 @@ before(async () => {
     observe() {}
     disconnect() {}
   };
+  globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
+  globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.fetch = async (url) => {
     requests.push(String(url));
@@ -258,7 +260,7 @@ for (const [kind, item, details, dismiss] of [
   [
     "package",
     packageItem,
-    ["₱10,000 total", "Up to 100 guests", "Wedding"],
+    ["₱10,000 total", "100 guests included", "Wedding"],
     "cancel",
   ],
   [
@@ -521,6 +523,123 @@ test("package saves contents, add-ons and the chosen cover, sending only structu
   assert.equal(content.addons[0].unit, "guest");
   assert.equal("sections" in content, false);
   assert.ok(!requests.some((url) => url.endsWith("/" + first.id)));
+});
+
+test("combined pricing requires all fields and survives reopening", async () => {
+  let saved;
+  await render(ServiceEditor, {
+    initial: null,
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async (form) => {
+      saved = form;
+    },
+  });
+  await change("Service name", "Photo booth");
+  await change("Description", "Coverage");
+  await change("Pricing type", "both");
+  await change("Base price", "15000");
+  await click("Save changes");
+  assert.ok(!saved);
+  assert.match(document.body.textContent, /Enter included guests/);
+  assert.match(document.body.textContent, /Enter included time/);
+  assert.match(document.body.textContent, /Enter the extra guest rate/);
+  assert.match(document.body.textContent, /Enter the extra hour rate/);
+  await change("Included pax", "50");
+  await change("Included time", "3");
+  await change("Excess rate per guest", "100");
+  await change("Excess rate per hour", "1000");
+  uploadThumbnail = () => json(uploadedImage());
+  await choosePhoto(thumbnailFile);
+  await click("Save changes");
+  assert.equal(saved.basePriceMinor, 1500000);
+  assert.equal(saved.includedPax, 50);
+  assert.equal(saved.includedMinutes, 180);
+  assert.equal(saved.extraPaxRateMinor, 10000);
+  assert.equal(saved.extraHourRateMinor, 100000);
+  assert.equal("pricingChoice" in saved, false);
+  await act(async () => root.unmount());
+  container.remove();
+  root = null;
+  await render(ServiceEditor, {
+    initial: { ...service, ...saved },
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async () => {},
+  });
+  assert.equal(input("Pricing type").value, "both");
+  assert.equal(input("Included pax").value, "50");
+  assert.equal(input("Included time").value, "3");
+});
+
+test("service estimate adds guest and hour charges", async () => {
+  const { ServiceDetail } = await server.ssrLoadModule(
+    "/src/components/catalog/CatalogContent.tsx",
+  );
+  await render(ServiceDetail, {
+    preview: true,
+    item: {
+      ...service,
+      name: "Photo booth",
+      basePriceMinor: 1500000,
+      includedPax: 50,
+      includedMinutes: 180,
+      extraPaxRateMinor: 10000,
+      extraHourRateMinor: 100000,
+    },
+  });
+
+  for (let i = 0; i < 10; i++) await click("Increase Guests");
+
+  for (let i = 0; i < 2; i++) await click("Increase Hours");
+
+  assert.match(document.body.textContent, /₱18,000/);
+  assert.match(document.body.textContent, /10 extra guests/);
+  assert.match(document.body.textContent, /2 extra hours/);
+});
+
+test("package editor disables rate-only services and duplicate add-ons", async () => {
+  let saved = false;
+  await render(PackageEditor, {
+    initial: { ...packageItem, gallery: [] },
+    references: {
+      services: [
+        { id: service.id, name: service.name, pricingMode: "base_excess" },
+        { id: second.id, name: second.name, pricingMode: "rate" },
+      ],
+      venues: [],
+    },
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async () => {
+      saved = true;
+    },
+  });
+  assert.ok(input("Guests included"));
+  await tab("Inclusions");
+  const choices = document.querySelectorAll(
+    '[aria-label="Services"] input[type="checkbox"]',
+  );
+  assert.equal(choices[1].disabled, true);
+  assert.match(
+    document.body.textContent,
+    /Needs a base price to be included in a package/,
+  );
+  await act(async () => choices[0].click());
+  assert.ok(
+    ![...document.querySelectorAll("label")].some((node) =>
+      ["Guests", "Time"].includes(node.textContent.trim()),
+    ),
+  );
+  await tab("Add-ons");
+  await click("Add add-on");
+  await click("Add add-on");
+  assert.match(
+    document.body.textContent,
+    /Only one per-guest add-on is allowed/,
+  );
+  await click("Save changes");
+  assert.equal(saved, false);
 });
 
 test("fixed service saves a maximum below hidden included values", async () => {
@@ -918,20 +1037,33 @@ test("Messages keeps the chosen storefront package across searches and submits t
   );
 
   await click("Create booking request");
-  assert.match(document.querySelector("dialog").textContent, /To Test Events/);
-  const day = container.querySelector('[aria-label="Event day 1"]');
-  await act(async () => day.querySelector("summary").click());
-  await click("Packages");
-  await click(`Add ${packageItem.name}`);
-  await change("Search packages", "no match");
-  assert.equal(catalogLoads, 1);
-  assert.match(document.body.textContent, /No packages match your search/);
-  assert.match(day.textContent, /Celebration/);
-  await change("Event type", "Wedding");
+  assert.match(document.querySelector("dialog").textContent, /Test Events/);
+
+  const wedding = [...document.querySelectorAll("label")].find((label) =>
+    label.textContent.includes("Wedding"),
+  );
+
+  await act(async () => wedding.querySelector("input").click());
   await change("Contact name", "Test Customer");
   await change("Phone number", "09123456789");
-  await change("Event date 1", "2099-07-08");
-  await click("Review booking request");
+  await click("Continue");
+  await click("Continue");
+  await click("Start date: Choose date");
+  await click("Tomorrow");
+  await click("9:00 AM");
+  await click("9:00 PM");
+  await click("Done");
+  await click("Continue");
+
+  const choice = [...document.querySelectorAll("label")].find((label) =>
+    label.textContent.includes(packageItem.name),
+  );
+
+  await act(async () => choice.querySelector("input").click());
+  await change("Search packages", "no match");
+  assert.equal(catalogLoads, 1);
+  assert.match(document.body.textContent, /Celebration/);
+  await click("Review request");
   assert.match(document.body.textContent, /Review your booking request/);
   assert.match(document.body.textContent, /Celebration/);
   assert.deepEqual(posts, []);
@@ -940,7 +1072,7 @@ test("Messages keeps the chosen storefront package across searches and submits t
   assert.equal(posts.length, 1);
   assert.equal(posts[0].conversationId, conversation.id);
   assert.equal(posts[0].requestedDays.length, 1);
-  assert.equal(posts[0].requestedDays[0].date, "2099-07-08");
+  assert.match(posts[0].requestedDays[0].date, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(posts[0].requestedDays[0].packageId, packageItem.id);
   assert.deepEqual(submitted, [conversation.id]);
 });

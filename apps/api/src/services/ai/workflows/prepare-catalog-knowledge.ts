@@ -53,7 +53,10 @@ export type PrepareCatalogKnowledgeInput =
       kind: "package";
       record: PackageRecord;
       serviceNames?: ReadonlyMap<string, string>;
-      serviceBases?: ReadonlyMap<string, { pax: number | null; minutes: number | null }>;
+      serviceBases?: ReadonlyMap<
+        string,
+        { pax: number | null; minutes: number | null }
+      >;
       venueNames?: ReadonlyMap<string, string>;
     }
   | {
@@ -84,7 +87,9 @@ function packageContents(record: PackageRecord): PackageContents {
 function inclusionLines(
   contents: PackageContents,
   serviceNames: ReadonlyMap<string, string> | undefined,
-  serviceBases: ReadonlyMap<string, { pax: number | null; minutes: number | null }> | undefined,
+  serviceBases:
+    | ReadonlyMap<string, { pax: number | null; minutes: number | null }>
+    | undefined,
 ) {
   const lines: string[] = [];
 
@@ -152,7 +157,11 @@ function packageOverview(
       : []),
   ];
 
-  const inclusions = inclusionLines(contents, input.serviceNames, input.serviceBases);
+  const inclusions = inclusionLines(
+    contents,
+    input.serviceNames,
+    input.serviceBases,
+  );
 
   if (inclusions.length) lines.push("Included:", ...inclusions);
 

@@ -100,12 +100,31 @@ export async function listPublicServiceNamesData(
   ids: string[],
   organizerId?: string,
 ) {
-  if (!ids.length) return new Map<string, { name: string; includedPax: number | null; includedMinutes: number | null }>();
+  if (!ids.length)
+    return new Map<
+      string,
+      {
+        name: string;
+        includedPax: number | null;
+        includedMinutes: number | null;
+      }
+    >();
 
   const rows = await publicCatalogServices(db, organizerId)
-    .select(["id", "name", "included_pax", "included_minutes"])
+    .select(["id", "name", "pricing_mode", "included_pax", "included_minutes"])
     .where("id", "in", ids)
     .execute();
 
-  return new Map(rows.map((row) => [row.id.toLowerCase(), { name: row.name, includedPax: row.included_pax, includedMinutes: row.included_minutes }]));
+  return new Map(
+    rows.map((row) => [
+      row.id.toLowerCase(),
+      {
+        name: row.name,
+        includedPax:
+          row.pricing_mode === "base_excess" ? row.included_pax : null,
+        includedMinutes:
+          row.pricing_mode === "base_excess" ? row.included_minutes : null,
+      },
+    ]),
+  );
 }

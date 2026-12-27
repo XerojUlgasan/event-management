@@ -49,7 +49,9 @@ export function validatePackageDetails(
     return "Every add-on needs a name.";
 
   for (const unit of ["guest", "hour"] as const)
-    if ((content.addons ?? []).filter((addon) => addon.unit === unit).length > 1)
+    if (
+      (content.addons ?? []).filter((addon) => addon.unit === unit).length > 1
+    )
       return `Only one per-${unit} add-on is allowed`;
 }
 

@@ -20,6 +20,13 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
+.pes-picker .choice-card:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pes-picker .choice-card:has(input:disabled) .choice-card-select {
+  cursor: not-allowed;
+}
 .choice-card input {
   position: absolute;
   top: 9px;

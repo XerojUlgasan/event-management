@@ -39,9 +39,7 @@ export function PackageDetailsFields({
         <div className="form-grid">
           {showName && (
             <FormField
-              label={
-                privateProposal ? "Private package name" : "Package name"
-              }
+              label={privateProposal ? "Private package name" : "Package name"}
             >
               {(field) => (
                 <Input
@@ -140,9 +138,7 @@ export function PackageDetailsFields({
               </InputGroup>
             )}
           </FormField>
-          <FormField
-            label={privateProposal ? "Package price" : "Base price"}
-          >
+          <FormField label={privateProposal ? "Package price" : "Base price"}>
             {(field) => (
               <InputGroup leading={<span>₱</span>}>
                 <Input

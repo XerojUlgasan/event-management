@@ -5,9 +5,7 @@ import {
   type PublicPackage,
 } from "../../lib/data/catalog/packages";
 import type { PublicService } from "../../lib/data/catalog/services";
-import {
-  priceLabel,
-} from "../../lib/utils/formatting/money";
+import { priceLabel } from "../../lib/utils/formatting/money";
 import { serviceListingLabels } from "../../lib/utils/catalog/organizer-catalog";
 
 type CardAction =

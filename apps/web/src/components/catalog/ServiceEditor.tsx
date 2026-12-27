@@ -17,9 +17,12 @@ import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import { ServiceDetail } from "./CatalogContent";
 import { CatalogPhotosField } from "./CatalogPhotosField";
-import { baseExcessUnit, ServiceDetailsFields, type ServiceDraft } from "./ServiceDetailsFields";
+import {
+  ServiceDetailsFields,
+  type ServiceDraft,
+} from "./ServiceDetailsFields";
 
-const content = (version: AdminService | null): ServiceContent => ({
+const content = (version: AdminService | null): ServiceDraft => ({
   name: version?.name ?? "",
   description: version?.description ?? "",
   eventType: version?.eventType ?? null,
@@ -29,6 +32,11 @@ const content = (version: AdminService | null): ServiceContent => ({
   availableUnit: version?.availableUnit ?? null,
   minimumLeadDays: version?.minimumLeadDays,
   ...(version ? serviceTerms(version) : {}),
+  ...(version?.pricingMode === "base_excess" &&
+  version.includedPax != null &&
+  version.includedMinutes != null
+    ? { pricingChoice: "both" as const }
+    : {}),
 });
 
 /** Request body with only the fields the chosen pricing uses. */
@@ -40,6 +48,7 @@ function writable(
   const rateUnit = mode === "rate" ? (form.rateUnit ?? "pax") : null;
 
   const { pricingChoice: _pricingChoice, ...values } = form;
+
   return {
     ...values,
     pricingMode: mode,
@@ -115,7 +124,7 @@ export function ServiceEditor({
         validateServiceTerms({
           ...form,
           minimumPax:
-            form.pricingMode === "rate" && baseExcessUnit(form) === "pax"
+            form.pricingMode === "rate" && form.rateUnit === "pax"
               ? form.minimumPax
               : null,
           rateUnit: form.rateUnit ?? "pax",

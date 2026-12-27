@@ -556,7 +556,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
   await click("Add package");
   const pkgDialog = document.querySelector("dialog");
   await typeField("Package name", "Sunset Package", pkgDialog);
-  await typeField("Guest limit", "80", pkgDialog);
+  await typeField("Guests included", "80", pkgDialog);
   await typeField("Base price", "25000", pkgDialog);
   await typeField("Description", "Golden hour celebration.", pkgDialog);
   await uploadThumbnail(pkgDialog);

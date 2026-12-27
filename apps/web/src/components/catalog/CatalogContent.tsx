@@ -313,8 +313,8 @@ export function PackageDetail({
 
       const service = match?.type === "service" ? match : undefined;
       const detail = [
-        inclusion.pax != null && count(inclusion.pax, "guest"),
-        inclusion.minutes != null && duration(inclusion.minutes),
+        service?.pax != null && count(service.pax, "guest"),
+        service?.minutes != null && duration(service.minutes),
       ]
         .filter(Boolean)
         .join(" · ");
@@ -526,7 +526,7 @@ export function ServiceDetail({
         : mode === "fixed"
           ? "per booking"
           : included.length
-            ? `for ${included.join(" or ")}`
+            ? `for ${included.join(" and ")}`
             : "base price";
 
   const asksGuests =
