@@ -182,3 +182,22 @@
   max-width: 1216px;
   margin-inline: auto;
 }
+
+.catalog-package-cards {
+  display: grid;
+  gap: 1rem;
+}
+.catalog-package-cards .ui-listing-card-main {
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1rem;
+}
+.catalog-package-cards .ui-listing-card-meta {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.catalog-package-cards .ui-listing-card-eyebrow del,
+.catalog-package-cards .ui-listing-card-meta del {
+  margin-inline-end: 0.35rem;
+}

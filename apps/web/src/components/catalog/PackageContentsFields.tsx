@@ -275,10 +275,12 @@ export function PackageInclusionsFields({
   onChange,
   references,
   fieldErrors = {},
+  onClearFieldErrors,
 }: FieldsProps & {
   /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
   fieldErrors?: Record<string, string>;
+  onClearFieldErrors?: (serviceId: string, fields: string[]) => void;
 }) {
   const contents = contentsOf(content);
   const { inclusions } = contents;
@@ -399,13 +401,15 @@ export function PackageInclusionsFields({
           const service = services.find(
             (option) => option.id === row.serviceId,
           );
-          const update = (changes: Partial<typeof row>) =>
+          const update = (changes: Partial<typeof row>) => {
+            onClearFieldErrors?.(row.serviceId, Object.keys(changes));
             onChange({
               ...content,
               services: (content.services ?? []).map((item, i) =>
                 i === index ? { ...item, ...changes } : item,
               ),
             });
+          };
           const error = (field: string) =>
             fieldErrors[`services.${row.serviceId}.${field}`];
           const guestRate =
@@ -427,7 +431,7 @@ export function PackageInclusionsFields({
               ? service.includedMinutes != null
               : service?.pricingMode === "rate" && service.rateUnit === "hour";
           return (
-            <div className="pes-row" key={row.serviceId}>
+            <div className="pes-row pes-service-row" key={row.serviceId}>
               <h4>{service?.name ?? "Included service"}</h4>
               {!guests && !hours && <p>Included</p>}
               {guests && (

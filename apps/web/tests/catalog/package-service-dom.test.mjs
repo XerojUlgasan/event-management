@@ -745,6 +745,11 @@ test("package server errors appear beside the included guest field", async () =>
       input("Included guests").closest("label").textContent,
       /Above the service maximum/,
     );
+    await change("Included guests", "50");
+    assert.doesNotMatch(
+      input("Included guests").closest("label").textContent,
+      /Above the service maximum/,
+    );
   } finally {
     globalThis.fetch = previous;
   }
