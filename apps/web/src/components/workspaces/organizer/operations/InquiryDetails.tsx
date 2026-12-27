@@ -22,6 +22,7 @@ export type InquiryDetailsTab = "overview" | "planning" | "quotes" | "booking";
 
 export function InquiryDetails({
   organizerId,
+  organizerSlug,
   inquiry,
   canQuote,
   initialTab = "overview",
@@ -30,6 +31,7 @@ export function InquiryDetails({
   onChange,
 }: {
   organizerId: string;
+  organizerSlug: string;
   inquiry: Awaited<ReturnType<typeof getOrganizerInquiry>>;
   canQuote?: boolean;
   initialTab?: InquiryDetailsTab;
@@ -129,6 +131,7 @@ export function InquiryDetails({
 
   return (
     <InquiryWorkflowPanel
+      organizerSlug={organizerSlug}
       organizerId={organizerId}
       inquiryId={inquiryId}
       eventType={bookingRequest.eventType?.trim() || "Event inquiry"}

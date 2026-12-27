@@ -313,6 +313,7 @@ function MessageOptions({
 
 function OrganizerMessages({
   organizerId,
+  organizerSlug,
   workspaceHref,
   conversationId,
   inquiryId,
@@ -561,6 +562,7 @@ function OrganizerMessages({
           <OrganizerThread
             key={activeKey}
             selection={selection}
+            organizerSlug={organizerSlug}
             openInbox={openInbox}
             organizerId={organizerId}
             canQuote={canQuote}
@@ -575,6 +577,7 @@ function OrganizerMessages({
 }
 
 type OrganizerThreadProps = {
+  organizerSlug: string;
   openInbox: () => void;
   organizerId: string;
   canQuote?: boolean;
@@ -702,6 +705,7 @@ function OrganizerThread({
 }
 
 function OrganizerThreadContent({
+  organizerSlug,
   openInbox,
   organizerId,
   canQuote,
@@ -1242,6 +1246,7 @@ function OrganizerThreadContent({
 
       {details && inquiry && (
         <InquiryDetails
+          organizerSlug={organizerSlug}
           organizerId={organizerId}
           canQuote={canQuote}
           inquiry={inquiry}
