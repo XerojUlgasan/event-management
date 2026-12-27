@@ -446,8 +446,10 @@ test("organizer creates and edits an hourly service from Organizer Catalog", asy
       const increase = estimate.getByRole("button", {
         name: "Increase Hours",
       });
-      await increase.click();
-      await increase.click();
+
+      // Each press adds half an hour, from 1 hour to 3.
+      for (let press = 0; press < 4; press += 1) await increase.click();
+
       await expect(estimate).toContainText(`3 hours × ${rate}`);
       await expect(estimate.locator(".ui-price-card-total dd")).toHaveText(
         threeHours,
