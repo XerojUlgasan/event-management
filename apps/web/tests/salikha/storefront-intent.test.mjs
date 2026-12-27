@@ -1115,6 +1115,20 @@ test("included services respect package extras and coverage", async () => {
   assert.ok(!field("Additional guests for Catering"));
   assert.match(container.textContent, /Catering covers 50 of your 65 guests/);
   assert.equal(model.error, "");
+
+  profile = customer;
+  await mount(false, pkg, undefined, { items: catalog });
+  await startWizard();
+  await scheduleDay();
+  await click("Continue");
+  for (let i = 0; i < 15; i++) await click("Increase Additional guests");
+  assert.match(
+    document.body.textContent,
+    /Catering covers 50 of your 65 guests/,
+  );
+  await click("Review request");
+  await click("Submit Booking Request");
+  assert.equal(posts.length, 1);
 });
 
 test("Planning and booking details show package service terms and unknown rates", async () => {
