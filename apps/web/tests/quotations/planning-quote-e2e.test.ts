@@ -971,10 +971,8 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     ).toHaveCount(2);
 
     await expect(
-      page
-        .getByRole("list", { name: "Booking progress" })
-        .locator("li[data-done=true]"),
-    ).toHaveCount(4);
+      page.getByRole("progressbar", { name: "Booking progress" }),
+    ).toHaveAttribute("aria-valuetext", "Booking confirmed");
     const schedule = await read<{
       eventDays: { id: string; inquiryId: string; status: string }[];
     }>(
@@ -1686,7 +1684,7 @@ test("declining requested days keeps the reason and closes the booking only afte
       "Booking declined",
     );
     await expect(
-      details.getByRole("list", { name: "Booking progress" }),
+      details.getByRole("progressbar", { name: "Booking progress" }),
     ).toHaveCount(0);
     expect((await readBooking()).status).toBe("declined");
   } finally {

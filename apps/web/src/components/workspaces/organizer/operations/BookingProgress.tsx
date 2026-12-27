@@ -1,5 +1,3 @@
-import { Icon } from "@event-management/ui";
-
 const steps = [
   "Confirm days",
   "Send quotation",
@@ -18,35 +16,22 @@ export function BookingProgress({
     return <p className="booking-progress">{progress}</p>;
 
   const step = composing ? 2 : progress;
+  const done = step > steps.length;
+  const label = done ? "Booking confirmed" : steps[step - 1];
+  const count = done ? "Done" : `Step ${step} of ${steps.length}`;
 
   return (
-    <div className="booking-progress">
-      <ol aria-label="Booking progress">
-        {steps.map((label, index) => {
-          const position = index + 1;
-
-          return (
-            <li
-              key={label}
-              aria-current={step === position ? "step" : undefined}
-              data-done={step > position}
-            >
-              <span aria-hidden="true">
-                {step > position ? <Icon name="check" size={14} /> : position}
-              </span>
-              {label}
-            </li>
-          );
-        })}
-      </ol>
-      <p
-        className="booking-progress-mobile"
-        aria-current={step <= steps.length ? "step" : undefined}
-      >
-        {step <= steps.length
-          ? `Step ${step} of ${steps.length} · ${steps[step - 1]}`
-          : "Booking confirmed"}
+    <div className="booking-progress" data-done={done}>
+      <p>
+        <strong>{label}</strong>
+        <span>{count}</span>
       </p>
+      <progress
+        aria-label="Booking progress"
+        aria-valuetext={done ? label : `${count}: ${label}`}
+        value={Math.min(step - 1, steps.length)}
+        max={steps.length}
+      />
     </div>
   );
 }
