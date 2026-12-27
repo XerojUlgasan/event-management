@@ -1031,7 +1031,17 @@ test("Messages keeps the chosen storefront package across searches and submits t
 
       return json({
         organizer,
-        items: [{ ...packageItem, collection: "packages" }],
+        items: [
+          { ...packageItem, collection: "packages" },
+          // The search box appears once there are more than four packages.
+          ...[1, 2, 3, 4].map((number) => ({
+            ...packageItem,
+            id: crypto.randomUUID(),
+            slug: `other-${number}`,
+            name: `Other ${number}`,
+            collection: "packages",
+          })),
+        ],
       });
     },
   );
@@ -1051,7 +1061,6 @@ test("Messages keeps the chosen storefront package across searches and submits t
   await click("Start date: Choose date");
   await click("Tomorrow");
   await click("9:00 AM");
-  await click("9:00 PM");
   await click("Done");
   await click("Continue");
 
@@ -1060,7 +1069,9 @@ test("Messages keeps the chosen storefront package across searches and submits t
   );
 
   await act(async () => choice.querySelector("input").click());
+  await click("Change");
   await change("Search packages", "no match");
+  assert.doesNotMatch(document.body.textContent, /Other 1/);
   assert.equal(catalogLoads, 1);
   assert.match(document.body.textContent, /Celebration/);
   await click("Review request");

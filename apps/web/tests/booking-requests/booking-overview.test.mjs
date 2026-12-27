@@ -84,7 +84,9 @@ test("the booking overview keeps selections and attendance on their own days", a
           ...item,
           eventDays: item.eventDays.map((day) => ({
             ...day,
-            packageMaxGuests: day.id === "first" ? 30 : 100,
+            // Going over the included guests is not a capacity warning.
+            packageMaxGuests: 10,
+            packageVenueMaxGuests: day.id === "first" ? 30 : 100,
           })),
         },
       }),
