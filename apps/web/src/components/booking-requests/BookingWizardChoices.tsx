@@ -460,6 +460,12 @@ export function BookingWizardChoices({
   const chooseSeparate = separate || choice.chooseVenue;
   const actualVenue = separate ? venueItem : keptVenue;
 
+  const guestRate = pkg?.addons.find(
+    ({ unit }) => unit === "guest",
+  )?.priceMinor;
+
+  const overtime = estimate?.lines.find(({ part }) => part === "overtime");
+
   const available = (collection: InquiryCollection) =>
     items.filter((item) => item.collection === collection);
 
@@ -551,7 +557,7 @@ export function BookingWizardChoices({
                 >
                   {changePackage ? "Cancel change" : "Change"}
                 </Button>
-                <Button variant="plain" onClick={() => pickPackage(null)}>
+                <Button variant="link" onClick={() => pickPackage(null)}>
                   Remove package
                 </Button>
               </>
@@ -559,7 +565,7 @@ export function BookingWizardChoices({
           >
             <ChoiceQuantity
               label="Additional guests"
-              description={`${normalized.guestCount ?? pkg.includedGuests} guests total`}
+              description={`${guestRate == null ? "Price on request" : `${moneyLabel(guestRate)} per guest`} · ${normalized.guestCount ?? pkg.includedGuests} guests total`}
               value={additionalGuests(
                 normalized.guestCount,
                 pkg.includedGuests,
@@ -709,7 +715,7 @@ export function BookingWizardChoices({
             price={organizerListingPrice(venueItem) ?? "Price on request"}
             actions={
               <Button
-                variant="plain"
+                variant="link"
                 onClick={() =>
                   update({
                     chooseVenue: false,
@@ -726,8 +732,8 @@ export function BookingWizardChoices({
               <FormField
                 label="Hours at this venue"
                 description={
-                  estimate?.lines.some(({ part }) => part === "overtime")
-                    ? `Overtime · ${moneyLabel(estimate.lines.find(({ part }) => part === "overtime")?.amountMinor ?? null)}`
+                  overtime
+                    ? `${venueItem.includedMinutes / 60} included + ${overtime.quantity} overtime ${overtime.quantity === 1 ? "hour" : "hours"} · ${moneyLabel(overtime.unitRateMinor)}${overtime.unitRateMinor == null ? "" : " each"}`
                     : pkg && choice.venueHours === undefined
                       ? "Filled in from your event hours."
                       : undefined

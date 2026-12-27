@@ -1,5 +1,5 @@
 import "../../styles/booking-requests/storefront-inquiry.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActionLink,
   Badge,
@@ -84,6 +84,8 @@ export function StorefrontInquiry({
   resume = false,
   autoOpen = false,
   estimateChoices,
+  initialEstimate,
+  renderActions,
   unavailableIntent,
   conversation,
 }: {
@@ -93,6 +95,8 @@ export function StorefrontInquiry({
   resume?: boolean;
   autoOpen?: boolean;
   estimateChoices?: StorefrontEstimateChoices;
+  initialEstimate?: StorefrontEstimateChoices;
+  renderActions?: (hero: ReactNode, estimate?: ReactNode) => ReactNode;
   unavailableIntent?: StorefrontIntent;
   conversation?: {
     id: string;
@@ -107,7 +111,6 @@ export function StorefrontInquiry({
     organizerName: organizer.name,
     organizerId: organizer.id,
     conversationId: conversation?.id,
-    estimateChoices,
     listing:
       unavailableIntent?.listing ??
       (listing
@@ -141,7 +144,7 @@ export function StorefrontInquiry({
   const accountMismatch = Boolean(
     draft?.attempt && draft.attempt.customerId !== profile?.id,
   );
-  function openInquiry(restore = false) {
+  function openInquiry(restore = false, estimate?: StorefrontEstimateChoices) {
     if (!intent) return;
 
     const saved = readStorefrontInquiryDraft(intent, current);
@@ -149,20 +152,16 @@ export function StorefrontInquiry({
 
     if (!nextContext || (unavailableIntent && !saved)) return;
 
-    let next = saved?.draft ?? newDraft(listing, estimateChoices);
+    let next = saved?.draft ?? newDraft(listing, estimate);
 
     if (
       !restore &&
       saved &&
       !next.attempt &&
       listing &&
-      estimateChoices?.collection === listing.collection
+      estimate?.collection === listing.collection
     ) {
-      const first = applyStorefrontEstimate(
-        next.days[0],
-        listing,
-        estimateChoices,
-      );
+      const first = applyStorefrontEstimate(next.days[0], listing, estimate);
       next = {
         ...next,
         fromEstimate: true,
@@ -179,7 +178,7 @@ export function StorefrontInquiry({
     if (
       !restore &&
       saved &&
-      !estimateChoices &&
+      !estimate &&
       !next.attempt &&
       listing &&
       isInquiryCollection(listing.collection) &&
@@ -200,7 +199,17 @@ export function StorefrontInquiry({
     }
 
     setInquiry({ context: nextContext, draft: next });
-    setHasSaved(saveStorefrontInquiryDraft(nextContext, next));
+    const stored = saveStorefrontInquiryDraft(nextContext, next);
+
+    setHasSaved(stored);
+
+    if (stored && estimate && !restore && !conversation) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("inquiry", "resume");
+      url.searchParams.delete("estimate");
+      window.history.replaceState(window.history.state, "", url);
+    }
+
     setError(next.rejection ?? "");
     setStage(restore && next.attempt ? "review" : "details");
   }
@@ -211,7 +220,7 @@ export function StorefrontInquiry({
     setHasSaved(Boolean(saved));
 
     if (resume && saved) openInquiry(true);
-    else if (autoOpen && current) openInquiry();
+    else if (autoOpen && current) openInquiry(false, initialEstimate);
   }, [resume, autoOpen]);
   function save(next: InquiryDraft) {
     if (!context) return false;
@@ -344,33 +353,51 @@ export function StorefrontInquiry({
   function close() {
     if (busy.current) return;
 
+    if (draft?.fromEstimate && !conversation) {
+      const url = new URL(window.location.href);
+
+      if (url.searchParams.get("inquiry") === "resume") {
+        url.searchParams.delete("inquiry");
+        window.history.replaceState(window.history.state, "", url);
+      }
+    }
+
     setStage(null);
     setReceipt(null);
     setError("");
     conversation?.onClose();
   }
 
-  if ((!current || unavailableIntent) && !hasSaved && !stage) return null;
+  if ((!current || unavailableIntent) && !hasSaved && !stage)
+    return renderActions?.(null) ?? null;
+
+  const estimateAction =
+    listingCta && estimateChoices?.collection === listing?.collection ? (
+      <Button onClick={() => openInquiry(false, estimateChoices)}>
+        Inquire with this estimate <Icon name="arrow" size={18} />
+      </Button>
+    ) : undefined;
+
+  const hero = !conversation && (current || hasSaved) && (
+    <Button
+      className="salikha-primary"
+      icon={listingCta ? undefined : "message"}
+      onClick={() => openInquiry()}
+    >
+      {!current || unavailableIntent
+        ? "Open saved inquiry"
+        : listing
+          ? bookLabels[listing.collection]
+          : "Plan a custom event"}
+      {listingCta && <Icon name="arrow" size={18} />}
+    </Button>
+  );
 
   return (
     <>
-      {!conversation && (current || hasSaved) && (
-        <Button
-          className="salikha-primary"
-          icon={listingCta ? undefined : "message"}
-          onClick={() => openInquiry()}
-        >
-          {!current || unavailableIntent
-            ? "Open saved inquiry"
-            : estimateChoices &&
-                listing?.collection === estimateChoices.collection
-              ? "Inquire with this estimate"
-              : listing
-                ? bookLabels[listing.collection]
-                : "Plan a custom event"}
-          {listingCta && <Icon name="arrow" size={18} />}
-        </Button>
-      )}
+      {renderActions
+        ? renderActions(hero, estimateAction)
+        : (estimateAction ?? hero)}
       {stage && stage !== "receipt" && context && draft && (
         <BookingWizard
           key={reset}

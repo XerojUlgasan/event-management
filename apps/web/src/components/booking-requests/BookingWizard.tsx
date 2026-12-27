@@ -23,6 +23,7 @@ import {
   type InquiryDay,
   type InquiryDraft,
 } from "../../lib/services/salikha/storefront-intent";
+import { formatEnPh } from "../../lib/utils/formatting/dates";
 import { maxInquiryDates } from "../../lib/utils/booking-requests/booking-dates";
 import {
   BookingWizardInformation,
@@ -139,6 +140,19 @@ export function BookingWizard({
   const next = useRef<HTMLButtonElement>(null);
   const title = useId();
   const days = draft.days;
+
+  const multipleYears =
+    new Set(days.map(({ date }) => date.slice(0, 4)).filter(Boolean)).size > 1;
+
+  const dayLabel = (date: string) =>
+    date
+      ? formatEnPh(new Date(`${date}T00:00:00Z`), {
+          timeZone: "UTC",
+          month: "short",
+          day: "numeric",
+          ...(multipleYears ? { year: "numeric" } : {}),
+        })
+      : "";
 
   const models = days.map((day) => bookingWizardDay(day, items));
 
@@ -663,7 +677,7 @@ export function BookingWizard({
                     >
                       Day {index + 1}
                       <small>
-                        {day.date}
+                        {dayLabel(day.date)}
                         {day.guestCount && ` · ${day.guestCount} guests`}
                       </small>
                     </Button>
@@ -678,7 +692,7 @@ export function BookingWizard({
                   >
                     {days.map((day, index) => (
                       <option value={index} key={day.id}>
-                        Day {index + 1} · {day.date}
+                        Day {index + 1} · {dayLabel(day.date)}
                       </option>
                     ))}
                   </Select>
