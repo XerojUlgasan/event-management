@@ -743,6 +743,69 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
   );
 });
 
+test("package service cards compare only better terms and rate-only prices", () => {
+  const standalone = {
+    pricingMode: "base_excess",
+    rateUnit: null,
+    basePriceMinor: 400000,
+    includedPax: 30,
+    includedMinutes: 120,
+    extraPaxRateMinor: 5000,
+    extraHourRateMinor: 150000,
+    maximumPax: null,
+    maximumMinutes: null,
+  };
+  const row = {
+    serviceId: "s",
+    name: "Photo booth",
+    slug: "photo",
+    imageUrl: null,
+    includedPax: 50,
+    includedMinutes: 180,
+    allowExtraGuests: true,
+    extraPaxRateMinor: null,
+    allowExtraHours: true,
+    extraHourRateMinor: 120000,
+    sortOrder: 0,
+    standalone,
+  };
+  const html = render(content.PackageDetail, {
+    item: { ...packageItem, services: [row] },
+  });
+  for (const pattern of [
+    /<del>₱4,000<\/del>/,
+    /<del>30 guests/,
+    /<del>2 hours/,
+    /<del>₱1,500/,
+    /₱1,200/,
+  ])
+    assert.match(html, pattern);
+  const fewer = render(content.PackageDetail, {
+    item: { ...packageItem, services: [{ ...row, includedPax: 20 }] },
+  });
+  assert.doesNotMatch(fewer, /<del>₱4,000|<del>30 guests/);
+  const rate = render(content.PackageDetail, {
+    item: {
+      ...packageItem,
+      services: [
+        {
+          ...row,
+          standalone: {
+            ...standalone,
+            pricingMode: "rate",
+            rateUnit: "pax",
+            basePriceMinor: 30000,
+            includedPax: null,
+            includedMinutes: null,
+          },
+          includedMinutes: null,
+        },
+      ],
+    },
+  });
+  assert.match(rate, /<del>₱300 per guest<\/del>/);
+});
+
 test("service detail estimates a per-guest rate from the minimum", () => {
   const html = render(content.ServiceDetail, {
     item: {

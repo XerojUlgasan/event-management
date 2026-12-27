@@ -643,6 +643,81 @@ test("package editor permits rate-only services and rejects duplicate add-ons", 
   assert.equal(saved, false);
 });
 
+test("venue limits warn without preventing a package save", async () => {
+  let saved = false;
+  await render(PackageEditor, {
+    initial: {
+      ...packageItem,
+      durationMinutes: 240,
+      venueId: "venue-1",
+      gallery: [],
+    },
+    references: {
+      services: [],
+      venues: [
+        { id: "venue-1", name: "Hall", maxGuests: 80, includedMinutes: 120 },
+      ],
+    },
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async () => {
+      saved = true;
+    },
+  });
+  await tab("Inclusions");
+  assert.match(document.body.textContent, /guests exceed the venue maximum/);
+  assert.match(document.body.textContent, /hours exceed the venue/);
+  await click("Save changes");
+  assert.equal(saved, true);
+});
+
+test("package server errors appear beside the included guest field", async () => {
+  const { request } = await server.ssrLoadModule("/src/lib/http/request.ts");
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () =>
+    json(
+      {
+        error: "Invalid service",
+        fieldErrors: {
+          [`services.${service.id}.includedPax`]: "Above the service maximum",
+        },
+      },
+      400,
+    );
+  try {
+    await render(PackageEditor, {
+      initial: { ...packageItem, gallery: [] },
+      references: {
+        services: [
+          {
+            id: service.id,
+            name: service.name,
+            pricingMode: "base_excess",
+            includedPax: 30,
+            extraPaxRateMinor: 5000,
+          },
+        ],
+        venues: [],
+      },
+      onClose: () => {},
+      onSaved: () => {},
+      onSave: () => request("/test", {}),
+    });
+    await tab("Inclusions");
+    await act(async () =>
+      document.querySelector('[aria-label="Services"] input').click(),
+    );
+    assert.equal(input("Let customers add guests").checked, true);
+    await click("Save changes");
+    assert.match(
+      input("Included guests").closest("label").textContent,
+      /Above the service maximum/,
+    );
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
 test("fixed service saves a maximum below hidden included values", async () => {
   let saved;
   await render(ServiceEditor, {
