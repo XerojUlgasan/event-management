@@ -96,7 +96,7 @@ test("Node and Edge path policies accept the cap and reject the first extra byte
 });
 
 test("route families follow the longest owned prefix", () => {
-  assert.equal(matchRouteFamily("/v1/ai/agent-profile"), "agent-profile");
+  assert.equal(matchRouteFamily("/v1/ai/agent-profile"), null);
   assert.equal(matchRouteFamily("/v1/admin/ai/agent-settings"), null);
   assert.equal(matchRouteFamily("/v1/admin/ai/knowledge"), null);
   assert.equal(matchRouteFamily("/v1/admin/ai/knowledge/search"), null);

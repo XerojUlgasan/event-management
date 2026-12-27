@@ -1,4 +1,3 @@
-import agentProfileRoutes from "./controllers/ai-agent-settings/index.js";
 import organizerRoutes from "./controllers/organizers/index.js";
 import messageImageRoutes from "./controllers/message-images/index.js";
 import { messageBodyLimit } from "./constants/http.js";
@@ -77,7 +76,6 @@ app.use(
 app.route("/v1", healthRoutes);
 app.route("/v1", webhookRoutes);
 app.route("/v1", organizerRoutes);
-app.route("/v1", agentProfileRoutes);
 app.use(
   "/v1/admin/catalog-media",
   bodyLimit({
