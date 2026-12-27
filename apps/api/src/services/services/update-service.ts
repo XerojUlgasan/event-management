@@ -17,7 +17,6 @@ import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-med
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
-import { listActiveServicePackageReferencesData } from "../../data/catalog/structured-catalog-references.js";
 
 export async function updateServiceService(
   db: Kysely<DB>,
@@ -60,19 +59,37 @@ export async function updateServiceService(
           400,
         );
 
-      if (pricing.data.pricingMode === "rate") {
-        const packages = await listActiveServicePackageReferencesData(
-          trx,
-          current.organizer_id,
-          id,
+      const allPackageTerms = await trx
+        .selectFrom("package_services as ps")
+        .innerJoin("packages as p", "p.id", "ps.package_id")
+        .select(["p.id", "p.name", "ps.included_pax", "ps.included_minutes"])
+        .where("ps.organizer_id", "=", current.organizer_id)
+        .where("ps.service_id", "=", id)
+        .orderBy("p.id")
+        .execute();
+      if (
+        current.pricing_mode !== "rate" &&
+        pricing.data.pricingMode === "rate" &&
+        allPackageTerms.length
+      )
+        return error(
+          `This service is included in: ${allPackageTerms.map((pkg) => pkg.name).join(", ")}`,
+          409,
         );
-
-        if (packages.length)
-          return error(
-            `This service is included in: ${packages.map((pkg) => pkg.name).join(", ")}`,
-            409,
-          );
-      }
+      const exceeding = allPackageTerms.filter(
+        (pkg) =>
+          (pricing.data.maximumPax !== null &&
+            pkg.included_pax !== null &&
+            pkg.included_pax > pricing.data.maximumPax) ||
+          (pricing.data.maximumMinutes !== null &&
+            pkg.included_minutes !== null &&
+            pkg.included_minutes > pricing.data.maximumMinutes),
+      );
+      if (exceeding.length)
+        return error(
+          `Maximum is below the included amount in: ${exceeding.map((pkg) => pkg.name).join(", ")}`,
+          409,
+        );
 
       const title = catalogTitle(data.name);
 
@@ -94,23 +111,25 @@ export async function updateServiceService(
 
       if (
         current.pricing_mode !== row.pricing_mode ||
+        current.rate_unit !== row.rate_unit ||
+        current.base_price_minor !== row.base_price_minor ||
         current.included_pax !== row.included_pax ||
-        current.included_minutes !== row.included_minutes
+        current.included_minutes !== row.included_minutes ||
+        current.extra_pax_rate_minor !== row.extra_pax_rate_minor ||
+        current.extra_hour_rate_minor !== row.extra_hour_rate_minor ||
+        current.maximum_pax !== row.maximum_pax ||
+        current.maximum_minutes !== row.maximum_minutes ||
+        current.minimum_pax !== row.minimum_pax
       ) {
-        const packages = await listActiveServicePackageReferencesData(
-          trx,
-          current.organizer_id,
-          id,
-        );
-
-        for (const pkg of packages)
-          if (pkg.package_type === "catalog")
-            await enqueueBackgroundJobService(
-              trx,
-              "embed_package",
-              { packageId: pkg.id },
-              current.organizer_id,
-            );
+        for (const pkg of allPackageTerms) {
+          await syncCatalogKnowledge(trx, { kind: "package", id: pkg.id });
+          await enqueueBackgroundJobService(
+            trx,
+            "embed_package",
+            { packageId: pkg.id },
+            current.organizer_id,
+          );
+        }
       }
 
       if (current.thumbnail_media_id)

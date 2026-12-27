@@ -2,6 +2,7 @@ import { centavosToPesos } from "@event-management/contracts/money";
 import { sql, type Transaction } from "kysely";
 import type { DB, JsonValue } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
+import { replacePackageServices } from "./replace-package-services.js";
 import { galleryIds } from "../../utils/catalog-gallery.js";
 
 export const packageColumns = (content: Content, slug: string) => ({
@@ -41,14 +42,14 @@ export const packageColumns = (content: Content, slug: string) => ({
     : {}),
 });
 
-export function createPackageData(
+export async function createPackageData(
   db: Transaction<DB>,
   content: Content,
   slug: string,
   now: Date,
   organizerId?: string,
 ) {
-  return db
+  const row = await db
     .insertInto("packages")
     .values({
       ...packageColumns(content, slug),
@@ -59,4 +60,12 @@ export function createPackageData(
     })
     .returningAll()
     .executeTakeFirstOrThrow();
+  if (content.services)
+    await replacePackageServices(
+      db,
+      row.organizer_id,
+      row.id,
+      content.services,
+    );
+  return row;
 }
