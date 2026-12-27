@@ -177,7 +177,12 @@ export async function getBookingDetailsService({
                 endsAt,
                 setup,
                 venueName,
+                venueIsSeparate,
+                venueIncludedMinutes,
+                venueExcessMinutes,
+                packageVenueName,
                 packageName,
+                packageAddons,
                 services,
               }) => {
                 const agreed =
@@ -193,8 +198,13 @@ export async function getBookingDetailsService({
                   startsAt,
                   endsAt,
                   setup,
-                  venueName,
+                  venueName: venueIsSeparate ? venueName : packageVenueName,
+                  venueIncludedMinutes,
+                  venueExcessMinutes,
                   packageName,
+                  packageAddons: packageAddons.map(({ label, unit, quantity }) => ({
+                    label, unit, quantity,
+                  })),
                   agreedQuotation: agreed
                     ? {
                         version: agreed.version,

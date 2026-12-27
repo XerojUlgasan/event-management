@@ -1,3 +1,7 @@
+import {
+  confirmedBookingDaySelections,
+  listBookingEventDaysData,
+} from "../../data/booking-requests/list-booking-event-days.js";
 import { sql } from "kysely";
 import { dailyBasis } from "../../services/quotations/daily-quotation.js";
 import {
@@ -469,6 +473,11 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     .set({ status: "scheduled", updated_at: confirmedAt })
     .where("id", "=", eventDayId)
     .execute();
+  const confirmedDay = (await listBookingEventDaysData(db, [id]))
+    .get(id)?.find(({ id }) => id === eventDayId);
+
+  if (!confirmedDay) throw new Error("Seeded event day is missing");
+
   await db
     .insertInto("inquiry_event_briefs")
     .values({
@@ -480,16 +489,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       confirmed_at: confirmedAt,
       evidence: "Customer agreed to the quotation in Messages.",
       rule_snapshot: JSON.stringify({
-        selections: {
-          packageName: pkg.name,
-          packageMaxGuests: pkg.max_guests,
-          venueName: catalog.venue.name,
-          services: catalog.services.map(({ id, name }) => ({
-            serviceId: id,
-            name,
-            included: catalog.includedServiceIds.has(id),
-          })),
-        },
+        selections: confirmedBookingDaySelections(confirmedDay),
       }),
     })
     .execute();

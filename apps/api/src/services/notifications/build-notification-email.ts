@@ -276,7 +276,7 @@ export async function buildNotificationEmail(
           booking.time_zone &&
           timeRange(day.startsAt, day.endsAt, booking.time_zone),
         timezone: zoneLabel(booking.time_zone),
-        venue: day.venueName,
+        venue: day.venueIsSeparate ? day.venueName : day.packageVenueName,
       };
 
       return toCustomer(

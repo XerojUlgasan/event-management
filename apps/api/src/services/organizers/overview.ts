@@ -6,6 +6,7 @@ import {
 } from "@event-management/contracts/organizer-overview";
 import type { DB } from "../../db/types.js";
 import { bookingMilestone } from "../booking-requests/booking-request-response.js";
+import { effectiveVenueId, effectiveVenueJoins } from "../../data/booking-requests/effective-day-venue.js";
 
 const catalog = {
   packages: {
@@ -15,9 +16,6 @@ const catalog = {
     detail: sql`event_type::text`,
   },
   venues: {
-    confirmedName: sql`brief.rule_snapshot #>> '{selections,venueName}'`,
-    selection: "event_days_venue",
-    key: "venue_id",
     detail: sql`location`,
   },
   services: {
@@ -32,6 +30,18 @@ const catalog = {
 type Collection = keyof typeof catalog;
 
 function selections(category: Collection) {
+  if (category === "venues")
+    return sql`
+      select b.at, coalesce(
+        brief.rule_snapshot #>> '{selections,venueName}',
+        brief.rule_snapshot #>> '{selections,packageVenueName}', item.name
+      ) as name, 'venues'::text as category
+      from submissions b
+      join event_days d on d.booking_request_id = b.id
+      ${effectiveVenueJoins}
+      join venues item on item.id = ${effectiveVenueId} and item.organizer_id = b.organizer_id
+      where d.status not in ('moved', 'declined')`;
+
   const { selection, key, confirmedName } = catalog[category];
 
   return sql`
