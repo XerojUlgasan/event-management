@@ -23,6 +23,7 @@ import {
 } from "../../lib/navigation/workspace-navigation";
 import { ApiError } from "../../lib/http/request";
 import {
+  applyStorefrontEstimate,
   clearStorefrontInquiryDraft,
   inquiryFieldErrors,
   inquiryPayload,
@@ -33,12 +34,14 @@ import {
   selectInquiryListing,
   storefrontHref,
   type InquiryDraft,
+  type StorefrontEstimateChoices,
   type StorefrontInquiryContext,
   type StorefrontIntent,
 } from "../../lib/services/salikha/storefront-intent";
 import { canUseCustomerWorkspace } from "../app/routes";
 import { AuthDialog } from "../auth/AuthDialog";
 import { BookingWizard } from "./BookingWizard";
+import { shareInquiryDay } from "./booking-wizard-day";
 
 const bookLabels = {
   packages: "Inquire about this package",
@@ -47,14 +50,21 @@ const bookLabels = {
   showcases: "Plan a custom event",
 };
 
-function newDraft(listing?: StorefrontListing): InquiryDraft {
-  const day = newInquiryDay();
+function newDraft(
+  listing?: StorefrontListing,
+  estimate?: StorefrontEstimateChoices,
+): InquiryDraft {
+  let day = newInquiryDay();
 
-  if (listing && isInquiryCollection(listing.collection))
+  if (listing && estimate?.collection === listing.collection)
+    day = applyStorefrontEstimate(day, listing, estimate);
+  else if (listing && isInquiryCollection(listing.collection))
     day.selections = selectInquiryListing(day.selections, listing);
 
   return {
     applyToAll: true,
+    dayChoiceVersion: 2,
+    fromEstimate: estimate ? true : undefined,
     fields: {
       eventType: "",
       contactName: "",
@@ -73,6 +83,7 @@ export function StorefrontInquiry({
   items = [],
   resume = false,
   autoOpen = false,
+  estimateChoices,
   unavailableIntent,
   conversation,
 }: {
@@ -81,6 +92,7 @@ export function StorefrontInquiry({
   items?: readonly StorefrontListing[];
   resume?: boolean;
   autoOpen?: boolean;
+  estimateChoices?: StorefrontEstimateChoices;
   unavailableIntent?: StorefrontIntent;
   conversation?: {
     id: string;
@@ -95,6 +107,7 @@ export function StorefrontInquiry({
     organizerName: organizer.name,
     organizerId: organizer.id,
     conversationId: conversation?.id,
+    estimateChoices,
     listing:
       unavailableIntent?.listing ??
       (listing
@@ -136,11 +149,37 @@ export function StorefrontInquiry({
 
     if (!nextContext || (unavailableIntent && !saved)) return;
 
-    let next = saved?.draft ?? newDraft(listing);
+    let next = saved?.draft ?? newDraft(listing, estimateChoices);
 
     if (
       !restore &&
       saved &&
+      !next.attempt &&
+      listing &&
+      estimateChoices?.collection === listing.collection
+    ) {
+      const first = applyStorefrontEstimate(
+        next.days[0],
+        listing,
+        estimateChoices,
+      );
+      next = {
+        ...next,
+        fromEstimate: true,
+        days: next.days.map((day, index) =>
+          index === 0
+            ? first
+            : next.applyToAll
+              ? shareInquiryDay(first, day, items)
+              : day,
+        ),
+      };
+    }
+
+    if (
+      !restore &&
+      saved &&
+      !estimateChoices &&
       !next.attempt &&
       listing &&
       isInquiryCollection(listing.collection) &&
@@ -323,9 +362,12 @@ export function StorefrontInquiry({
         >
           {!current || unavailableIntent
             ? "Open saved inquiry"
-            : listing
-              ? bookLabels[listing.collection]
-              : "Plan a custom event"}
+            : estimateChoices &&
+                listing?.collection === estimateChoices.collection
+              ? "Inquire with this estimate"
+              : listing
+                ? bookLabels[listing.collection]
+                : "Plan a custom event"}
           {listingCta && <Icon name="arrow" size={18} />}
         </Button>
       )}

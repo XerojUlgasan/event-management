@@ -8,6 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   Button,
+  Dialog,
   Icon,
   Input,
   NativeDialog,
@@ -19,10 +20,8 @@ import {
 } from "@event-management/contracts/calendar-date";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import {
-  newInquiryDay,
   type InquiryDay,
   type InquiryDraft,
-  type InquirySelections,
 } from "../../lib/services/salikha/storefront-intent";
 import { maxInquiryDates } from "../../lib/utils/booking-requests/booking-dates";
 import {
@@ -35,10 +34,15 @@ import {
   scheduleLabel,
   type Day,
 } from "./BookingWizardSchedule";
+import { BookingWizardChoices } from "./BookingWizardChoices";
 import {
-  BookingWizardChoices,
-  bookingChoiceError,
-} from "./BookingWizardChoices";
+  bookingWizardDay,
+  copyInquiryDay,
+  hoursLabel,
+  moneyLabel,
+  shareInquiryDay,
+  venueChangeMessage,
+} from "./booking-wizard-day";
 import "../../styles/booking-requests/booking-wizard.css";
 
 const timeZone = "Asia/Manila";
@@ -72,28 +76,26 @@ function scheduleOf(day: InquiryDay): Day {
   const end = localParts(day.endsAt);
 
   return {
-    startDate: start.date || day.date,
-    startTime: start.time,
-    endDate: end.date || day.date,
+    endDate: end.date,
     endTime: end.time,
-    ...day.schedule,
-    guestCount: day.guestCount,
+    startDate: day.schedule?.startDate ?? (start.date || day.date),
+    startTime: day.schedule?.startTime ?? start.time,
     notes: day.notes,
   };
 }
 
 function applySchedule(day: InquiryDay, value: Day): InquiryDay {
-  const { startDate, startTime, endDate, endTime, guestCount, notes } = value;
-  const complete = startDate && startTime && endDate && endTime;
+  const { startDate, startTime, notes } = value;
+  const startsAt =
+    startDate && startTime ? `${startDate}T${startTime}:00+08:00` : undefined;
 
   return {
     ...day,
     date: startDate,
-    guestCount,
     notes,
-    schedule: { startDate, startTime, endDate, endTime },
-    startsAt: complete ? `${startDate}T${startTime}:00+08:00` : undefined,
-    endsAt: complete ? `${endDate}T${endTime}:00+08:00` : undefined,
+    schedule: { startDate, startTime },
+    startsAt,
+    endsAt: startsAt === day.startsAt ? day.endsAt : undefined,
   };
 }
 
@@ -129,9 +131,7 @@ export function BookingWizard({
   const [issue, setIssue] = useState("");
   const [editingReview, setEditingReview] = useState(false);
   const [focusVersion, setFocusVersion] = useState(0);
-  const [individualChoices, setIndividualChoices] = useState<
-    InquirySelections[] | null
-  >(null);
+  const [confirmShared, setConfirmShared] = useState(false);
   const reviewDraft = useRef<InquiryDraft | null>(null);
   const root = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -139,16 +139,35 @@ export function BookingWizard({
   const next = useRef<HTMLButtonElement>(null);
   const title = useId();
   const days = draft.days;
-  const schedule = days.map(scheduleOf);
+
+  const models = days.map((day) => bookingWizardDay(day, items));
+
+  const schedule = days.map((day, index) =>
+    scheduleOf(
+      readOnly
+        ? day
+        : { ...day, endsAt: models[index].normalized.endsAt ?? undefined },
+    ),
+  );
+
+  const estimateMinor = models.reduce(
+    (sum, { estimate }) => sum + (estimate?.totalMinor ?? 0),
+    0,
+  );
+
   const firstChoice = days[0].selections;
 
   const shared =
     draft.applyToAll ??
     days.every(
-      (day) => JSON.stringify(day.selections) === JSON.stringify(firstChoice),
+      (day) =>
+        day.guestCount === days[0].guestCount &&
+        JSON.stringify(day.selections) === JSON.stringify(firstChoice),
     );
 
-  const currentChoice = shared ? firstChoice : days[choiceDay].selections;
+  const currentIndex = shared ? 0 : choiceDay;
+  const currentDay = days[currentIndex];
+  const currentModel = models[currentIndex];
   const { fields } = draft;
   const presetEvent = ["Birthday", "Wedding", "Corporate"].includes(
     fields.eventType,
@@ -212,29 +231,45 @@ export function BookingWizard({
     setFocusVersion((version) => version + 1);
   }
   function saveDays(nextDays: InquiryDay[]) {
-    onChange({ ...draft, fields: { ...fields, timeZone }, days: nextDays });
+    onChange({
+      ...draft,
+      dayChoiceVersion: 2,
+      fields: { ...fields, timeZone },
+      days: nextDays,
+    });
   }
-  function updateChoice(choice: InquirySelections) {
+  function updateChoice(choice: InquiryDay) {
     setIssue("");
     saveDays(
-      days.map((day, index) =>
-        shared || index === choiceDay ? { ...day, selections: choice } : day,
-      ),
+      days.map((day, index) => {
+        if (index === currentIndex) return { ...choice, endsAt: undefined };
+
+        return shared ? shareInquiryDay(choice, day, items) : day;
+      }),
     );
   }
   function toggleShared(value: boolean) {
     setIssue("");
 
-    if (value) setIndividualChoices(days.map((day) => day.selections));
+    if (value) {
+      setConfirmShared(true);
 
-    const choices = days.map((day, index) => ({
-      ...day,
-      selections: value
-        ? currentChoice
-        : (individualChoices?.[index] ?? firstChoice),
-    }));
+      return;
+    }
 
-    onChange({ ...draft, applyToAll: value, days: choices });
+    setChoiceDay(0);
+    onChange({ ...draft, applyToAll: false });
+  }
+  function applyShared() {
+    setConfirmShared(false);
+    setChoiceDay(0);
+    onChange({
+      ...draft,
+      applyToAll: true,
+      days: days.map((day, index) =>
+        index === 0 ? day : shareInquiryDay(days[0], day, items),
+      ),
+    });
   }
   function selectChoiceDay(index: number) {
     setIssue("");
@@ -267,14 +302,10 @@ export function BookingWizard({
       if (!Number.isInteger(value) || value < 1 || value > maxInquiryDates)
         return fail(`Enter a whole number from 1 to ${maxInquiryDates}.`);
 
-      const resized = Array.from(
-        { length: value },
-        (_, index) =>
-          days[index] ?? {
-            ...newInquiryDay(),
-            selections: shared ? firstChoice : { services: [] },
-          },
-      );
+      const resized = days.slice(0, value);
+
+      while (resized.length < value)
+        resized.push(copyInquiryDay(resized[resized.length - 1], items));
 
       const ranges = resized.map(scheduleOf);
 
@@ -303,20 +334,14 @@ export function BookingWizard({
 
       setChoiceDay(0);
 
-      const allSelected = days.every(
-        (day) => !bookingChoiceError(day.selections, items, day.guestCount),
-      );
+      const allSelected = models.every(({ error }) => !error);
 
       go(editingReview && allSelected ? 4 : 3);
 
       return;
     }
 
-    const invalid = bookingChoiceError(
-      currentChoice,
-      items,
-      days[shared ? 0 : choiceDay]?.guestCount,
-    );
+    const invalid = currentModel.error;
 
     if (invalid) return fail(invalid);
 
@@ -326,23 +351,35 @@ export function BookingWizard({
       return;
     }
 
-    if (!shared) {
-      const missing = days.findIndex((day) =>
-        bookingChoiceError(day.selections, items, day.guestCount),
-      );
+    const missing = models.findIndex(({ error }) => Boolean(error));
 
-      if (missing >= 0) {
-        selectChoiceDay(missing);
+    if (missing >= 0) {
+      if (shared) onChange({ ...draft, applyToAll: false });
 
-        return fail("Complete the selections for every event day.");
-      }
+      selectChoiceDay(missing);
+
+      return fail(models[missing].error);
     }
 
     saveDays(
-      days.map((day) => ({
-        ...day,
-        selections: shared ? firstChoice : day.selections,
-      })),
+      days.map((day, index) => {
+        const { normalized, serviceEntries } = models[index];
+
+        return {
+          ...day,
+          guestCount: normalized.guestCount?.toString() ?? "",
+          endsAt: normalized.endsAt ?? undefined,
+          selections: {
+            ...day.selections,
+            venue: normalized.venueId ? day.selections.venue : undefined,
+            venueHours:
+              normalized.venueMinutes === null
+                ? undefined
+                : day.selections.venueHours,
+            services: serviceEntries,
+          },
+        };
+      }),
     );
     go(4);
   }
@@ -368,7 +405,6 @@ export function BookingWizard({
           reviewDraft.current.fields.eventType,
         ),
       );
-      setIndividualChoices(null);
       setChoiceDay(0);
       go(4);
 
@@ -386,9 +422,7 @@ export function BookingWizard({
 
   const reviewChoiceDay =
     step === 4 && !readOnly
-      ? days.findIndex((day) =>
-          bookingChoiceError(day.selections, items, day.guestCount),
-        )
+      ? models.findIndex(({ error }) => Boolean(error))
       : -1;
 
   const reviewIssue =
@@ -413,11 +447,7 @@ export function BookingWizard({
   const nextDay =
     !shared &&
     ((!editingReview && choiceDay < days.length - 1) ||
-      days.some(
-        (day, index) =>
-          index !== choiceDay &&
-          bookingChoiceError(day.selections, items, day.guestCount),
-      ));
+      models.some(({ error }, index) => index !== choiceDay && error));
 
   return createPortal(
     <NativeDialog
@@ -478,6 +508,21 @@ export function BookingWizard({
               advance();
             }}
           >
+            {draft.fromEstimate && (
+              <div className="wizard-kept-estimate">
+                <strong>
+                  {days[0].selections.package?.name ??
+                    days[0].selections.venue?.name ??
+                    days[0].selections.services[0]?.name}
+                  {models[0].normalized.guestCount != null &&
+                    `, ${models[0].normalized.guestCount} guests`}
+                </strong>
+                <p>
+                  We kept the choices from your estimate. You can edit them in
+                  Selections.
+                </p>
+              </div>
+            )}
             <BookingWizardInformation
               data={info}
               validate={Boolean(issue)}
@@ -504,8 +549,8 @@ export function BookingWizard({
         {step === 1 && (
           <div className="wizard-count">
             <p>
-              Count each separate start date once. A continuous event can last
-              several days.
+              Add one event day for each date your event starts. Running past
+              midnight still counts as one day.
             </p>
             <div className="wizard-counter">
               <Button
@@ -556,8 +601,8 @@ export function BookingWizard({
             )}
             <div className="wizard-examples">
               <p>
-                <strong>1 event day</strong> Friday evening through Sunday
-                morning, without a break.
+                <strong>1 event day</strong> A reception from 6:00 PM to 1:00
+                AM.
               </p>
               <p>
                 <strong>2 event days</strong> A Friday rehearsal and a separate
@@ -596,7 +641,14 @@ export function BookingWizard({
                   checked={shared}
                   onChange={(event) => toggleShared(event.target.checked)}
                 />
-                Apply to all event days
+                <span>
+                  Apply to all event days
+                  <small>
+                    {shared
+                      ? "Guests, hours and choices are shared. Untick to edit a day."
+                      : "Changes affect only the selected day."}
+                  </small>
+                </span>
               </label>
             )}
             {!shared && days.length > 1 && (
@@ -610,7 +662,10 @@ export function BookingWizard({
                       onClick={() => selectChoiceDay(index)}
                     >
                       Day {index + 1}
-                      <small>{day.date}</small>
+                      <small>
+                        {day.date}
+                        {day.guestCount && ` · ${day.guestCount} guests`}
+                      </small>
                     </Button>
                   ))
                 ) : (
@@ -634,13 +689,42 @@ export function BookingWizard({
               <BookingWizardChoices
                 key={shared ? "shared" : days[choiceDay].id}
                 items={items}
-                choice={currentChoice}
-                guestCount={days[shared ? 0 : choiceDay]?.guestCount}
+                day={currentDay}
+                model={currentModel}
                 onChange={updateChoice}
                 issue={issue}
+                sharedItems={shared && days.length > 1}
+                endTime={
+                  !shared || days.length === 1
+                    ? schedule[currentIndex].endTime
+                    : undefined
+                }
               />
             )}
           </>
+        )}
+        {confirmShared && (
+          <Dialog
+            title="Apply Day 1 choices to all event days?"
+            onClose={() => setConfirmShared(false)}
+            actions={
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => setConfirmShared(false)}
+                >
+                  Cancel
+                </Button>
+                <Button onClick={applyShared}>Apply to all days</Button>
+              </>
+            }
+          >
+            <p>
+              This replaces the guests, hours, package, venue and services on
+              the other days. Their dates, start times and day notes stay as
+              entered.
+            </p>
+          </Dialog>
         )}
         {step === 4 && (
           <div className="wizard-review">
@@ -685,6 +769,9 @@ export function BookingWizard({
             </div>
             {days.map((day, index) => {
               const label = scheduleLabel(schedule[index]);
+              const model = models[index];
+              const { estimate, normalized, pkg } = model;
+              const guests = normalized.guestCount ?? day.guestCount;
 
               return (
                 <article key={day.id}>
@@ -707,10 +794,10 @@ export function BookingWizard({
                         : label}
                     </strong>
                   </p>
-                  {day.guestCount && <p>{day.guestCount} guests</p>}
+                  {guests ? <p>{guests} guests</p> : null}
                   {day.notes && <p>{day.notes}</p>}
                   <div className="wizard-review-heading">
-                    <h4>Package, venue or services</h4>
+                    <h4>Selections and extras</h4>
                     {!readOnly && !pending && (
                       <Button
                         variant="plain"
@@ -721,33 +808,112 @@ export function BookingWizard({
                       />
                     )}
                   </div>
-                  {day.selections.package && (
-                    <p>
-                      <Icon name="box" /> {day.selections.package.name}
-                    </p>
+                  <div className="wizard-price-lines">
+                    {estimate?.lines.map((line) => (
+                      <div
+                        key={line.key}
+                        className="wizard-price-line"
+                        data-extra={line.part !== "base" || undefined}
+                      >
+                        <span>
+                          {line.name}
+                          {line.quantity > 1 &&
+                          (line.part !== "base" || line.source === "service")
+                            ? ` × ${line.quantity}`
+                            : ""}
+                          {line.source === "package" &&
+                            line.part === "base" &&
+                            pkg?.durationMinutes != null && (
+                              <small>
+                                {hoursLabel(pkg.durationMinutes)} included
+                              </small>
+                            )}
+                          {line.source === "venue" &&
+                            line.part === "base" &&
+                            normalized.venueMinutes != null && (
+                              <small>
+                                {hoursLabel(normalized.venueMinutes)} at this
+                                venue
+                              </small>
+                            )}
+                        </span>
+                        <span>
+                          {line.included
+                            ? "Included"
+                            : moneyLabel(line.amountMinor)}
+                        </span>
+                      </div>
+                    ))}
+                    {pkg?.venueId && !normalized.venueId && (
+                      <div className="wizard-price-line">
+                        <span>{model.keptVenue?.name ?? "Package venue"}</span>
+                        <span>Included</span>
+                      </div>
+                    )}
+                    {!estimate?.lines.length && (
+                      <ul className="wizard-review-unpriced">
+                        {[
+                          day.selections.package,
+                          day.selections.venue,
+                          ...day.selections.services,
+                        ].flatMap((entry) =>
+                          entry
+                            ? [
+                                <li key={entry.id}>
+                                  {entry.name} · Price on request
+                                </li>,
+                              ]
+                            : [],
+                        )}
+                      </ul>
+                    )}
+                    {model.services.map(({ entry }) => {
+                      const service = normalized.services.find(
+                        ({ serviceId }) => serviceId === entry.id,
+                      );
+
+                      const details = [
+                        service?.requestedPax != null
+                          ? `${service.requestedPax} guests`
+                          : null,
+                        service?.requestedHours != null
+                          ? hoursLabel(service.requestedHours * 60)
+                          : null,
+                        entry.notes,
+                      ].filter(Boolean);
+
+                      return (
+                        details.length > 0 && (
+                          <p key={entry.id}>
+                            {entry.name} · {details.join(" · ")}
+                          </p>
+                        )
+                      );
+                    })}
+                    <div className="wizard-price-line wizard-day-estimate">
+                      <strong>Day {index + 1} estimate</strong>
+                      <strong>
+                        {moneyLabel(estimate?.totalMinor ?? null)}
+                      </strong>
+                    </div>
+                  </div>
+                  {pkg?.venueId && normalized.venueId && (
+                    <p>{venueChangeMessage}</p>
                   )}
-                  {day.selections.venue && (
-                    <p>
-                      <Icon name="location" /> {day.selections.venue.name}
-                    </p>
-                  )}
-                  {day.selections.services.map((service) => (
-                    <p key={service.id}>
-                      <Icon name="check" /> {service.name}
-                      {service.requestedHours
-                        ? ` · ${service.requestedHours} h`
-                        : ""}
-                      {service.requestedPax
-                        ? ` · ${service.requestedPax} pax`
-                        : ""}
-                    </p>
-                  ))}
                 </article>
               );
             })}
+            <div className="wizard-price-line wizard-grand-estimate">
+              <strong>Estimated total</strong>
+              <strong>
+                {moneyLabel(
+                  Number.isSafeInteger(estimateMinor) ? estimateMinor : null,
+                )}
+              </strong>
+            </div>
             <p>
-              The organizer will check availability and send a quote. Your
-              request doesn’t reserve a date.
+              The organizer will check availability and send a quote with the
+              final price. Your request doesn’t reserve a date.
             </p>
           </div>
         )}
@@ -764,6 +930,18 @@ export function BookingWizard({
             >
               <Icon name="arrow" /> {editingReview ? "Cancel edit" : "Back"}
             </Button>
+          )}
+          {step === 3 && !selectionStatus && (
+            <div className="wizard-estimate" role="status">
+              <small>
+                Estimate{days.length > 1 ? ` for ${days.length} days` : ""}
+              </small>
+              <strong>
+                {moneyLabel(
+                  Number.isSafeInteger(estimateMinor) ? estimateMinor : null,
+                )}
+              </strong>
+            </div>
           )}
           {step === 4 ? (
             reviewIssue ? (

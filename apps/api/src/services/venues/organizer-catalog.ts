@@ -85,7 +85,11 @@ const showcasesQuery = (db: Database, organizerId: string) =>
   db.selectFrom("showcase_records").where("organizer_id", "=", organizerId);
 
 const packageCard = (
-  row: ListingRow & { price: number; contents: unknown },
+  row: ListingRow &
+    Pick<
+      Selectable<DB["packages"]>,
+      "price" | "contents" | "duration_minutes" | "addons" | "venue_id"
+    >,
 ): OrganizerCatalogItem => {
   const contents = packageContentsSchema.safeParse(row.contents);
 
@@ -93,6 +97,9 @@ const packageCard = (
     ...catalogCard(row),
     collection: "packages",
     pricePesos: row.price,
+    durationMinutes: row.duration_minutes,
+    packageAddons: parseAddons(row.addons),
+    packageVenueId: row.venue_id,
     includedServiceIds: (contents.success
       ? contents.data.inclusions
       : []
@@ -164,11 +171,18 @@ const serviceCard = (
 });
 
 const venueCard = (
-  row: ListingRow & Pick<Selectable<DB["venues"]>, "fixed_price_pesos">,
+  row: ListingRow &
+    Pick<
+      Selectable<DB["venues"]>,
+      "fixed_price_pesos" | "included_minutes" | "overtime_rate_minor"
+    >,
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
   collection: "venues",
   pricePesos: row.fixed_price_pesos,
+  includedMinutes: row.included_minutes,
+  overtimeRateMinor:
+    row.overtime_rate_minor === null ? null : Number(row.overtime_rate_minor),
 });
 
 function showcaseCard(
@@ -232,7 +246,15 @@ export async function listOrganizerCatalog(
 ) {
   const [packages, services, venues, showcases] = await Promise.all([
     packagesQuery(db, organizerId)
-      .select([...cardColumns, "price", "max_guests", "contents"])
+      .select([
+        ...cardColumns,
+        "price",
+        "max_guests",
+        "contents",
+        "duration_minutes",
+        "addons",
+        "venue_id",
+      ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
       )
@@ -260,7 +282,14 @@ export async function listOrganizerCatalog(
       .orderBy("id")
       .execute(),
     activeVenues(db, organizerId)
-      .select([...cardColumns, "location", "max_guests", "fixed_price_pesos"])
+      .select([
+        ...cardColumns,
+        "location",
+        "max_guests",
+        "fixed_price_pesos",
+        "included_minutes",
+        "overtime_rate_minor",
+      ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
       )

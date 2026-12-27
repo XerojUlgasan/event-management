@@ -13,6 +13,7 @@ export function ConversationBooking({
     <BookingRequestDialog
       item={null}
       conversationId={conversationId}
+      resume
       onClose={onClose}
       onSubmitted={onSubmitted}
     />
