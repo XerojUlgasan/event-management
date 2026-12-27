@@ -19,6 +19,11 @@ export function quotationLineSignature(items: QuotationItemInput[]) {
       item.serviceId,
       item.description,
       item.fixedPriceMinor,
+      item.part ??
+        (item.packageId || item.venueId || item.serviceId ? "base" : null),
+      item.addonId ?? null,
+      item.quantity ?? 1,
+      item.unitPriceMinor ?? item.fixedPriceMinor,
       item.totalHours,
       item.sortOrder,
     ]),

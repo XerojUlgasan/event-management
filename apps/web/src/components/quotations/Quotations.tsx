@@ -29,6 +29,7 @@ import {
 } from "./QuotationComposer";
 import { QuotationDayRow } from "./QuotationDayRow";
 import { QuoteLine } from "./QuoteLine";
+import { groupedQuotationLines } from "./quotation-lines";
 import "../../styles/quotations/quotations.css";
 import "../../styles/quotations/booking-summary.css";
 
@@ -456,13 +457,16 @@ function Offer({
                   </summary>
                   <div className="quotation-day-lines">
                     {d.setup && <p>{d.setup}</p>}
-                    {d.items.map((item) => (
-                      <QuoteLine
-                        key={item.id}
-                        item={item}
-                        amount={item.amountMinor}
-                      />
-                    ))}
+                    {groupedQuotationLines(d.items).map(
+                      ({ item, indented }) => (
+                        <QuoteLine
+                          key={item.id}
+                          item={item}
+                          amount={item.amountMinor}
+                          indented={indented}
+                        />
+                      ),
+                    )}
                   </div>
                 </details>
               );

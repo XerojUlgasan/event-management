@@ -51,13 +51,15 @@ export const quotationItemPartSchema = z.enum([
   "overtime",
 ]);
 
+const quantityLimit = 100_000_000;
+
 const lineFields = {
   part: quotationItemPartSchema.nullable(),
   addonId: id.nullable(),
   quantity: z
     .number()
     .positive()
-    .lt(100_000_000)
+    .lt(quantityLimit)
     .refine(
       (value) => Number(value.toFixed(4)) === value,
       "Use at most four decimal places",
@@ -74,6 +76,7 @@ export function quotationExtraAmountMatches(
     quantity !== undefined &&
     Number.isSafeInteger(quantity) &&
     quantity > 0 &&
+    quantity < quantityLimit &&
     unitPriceMinor != null &&
     Number.isSafeInteger(unitPriceMinor) &&
     unitPriceMinor >= 0 &&
@@ -211,9 +214,15 @@ export const saveQuotationDraftSchema = z
       )
         ctx.addIssue({
           code: "custom",
-          path: ["items", index, "fixedPriceMinor"],
+          path: [
+            "items",
+            index,
+            item.unitPriceMinor == null ? "unitPriceMinor" : "fixedPriceMinor",
+          ],
           message:
-            "Extra amounts must equal a whole quantity times the unit price",
+            item.unitPriceMinor == null
+              ? `Set a rate for ${item.name}, or remove it.`
+              : "Extra amounts must equal a whole quantity times the unit price",
         });
     }
   });
