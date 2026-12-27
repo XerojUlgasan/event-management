@@ -19,10 +19,12 @@ test("upgrade removes AI and guest artifacts while retaining human data and acce
   const database = `em_ai_removal_${randomUUID().replaceAll("-", "")}`;
   const admin = new Pool({ ...connection, database: process.env.DB_NAME });
   let pool: Pool | undefined;
+
   try {
     await admin.query(`CREATE DATABASE "${database}"`);
     pool = new Pool({ ...connection, database });
     const root = new URL("../prisma/migrations/", import.meta.url);
+
     for (const entry of (await readdir(root, { withFileTypes: true }))
       .filter((e) => e.isDirectory() && e.name < migration)
       .sort((a, b) => a.name.localeCompare(b.name))) {
@@ -30,6 +32,7 @@ test("upgrade removes AI and guest artifacts while retaining human data and acce
         await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
       );
     }
+
     const org = randomUUID(),
       customer = randomUUID(),
       staff = randomUUID(),
@@ -160,6 +163,26 @@ test("upgrade removes AI and guest artifacts while retaining human data and acce
       ).rows.map((r) => r.notification_id),
       [keptNotification],
     );
+
+    const client = await pool.connect();
+
+    try {
+      for (const role of ["anon", "authenticated"] as const) {
+        await client.query(`SET ROLE ${role}`);
+
+        for (const table of ["conversations", "messages", "message_images"]) {
+          await assert.rejects(client.query(`SELECT * FROM ${table}`), {
+            code: "42501",
+          });
+        }
+
+        await client.query("RESET ROLE");
+      }
+    } finally {
+      await client.query("RESET ROLE");
+      client.release();
+    }
+
     for (const [user, expected] of [
       [customer, true],
       [staff, true],
