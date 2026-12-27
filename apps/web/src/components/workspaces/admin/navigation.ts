@@ -9,7 +9,6 @@ export const adminNav: NavKey[] = [
   "Services",
   "Showcases",
   "BusinessInformation",
-  "AI",
 ];
 
 export const adminDemoPages: ReadonlySet<NavKey> = new Set([

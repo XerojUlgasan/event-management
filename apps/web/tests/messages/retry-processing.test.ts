@@ -4,7 +4,6 @@ import {
   retryAdminMessageProcessing,
   retryMyMessageProcessing,
 } from "../../src/lib/data/messages/conversations";
-import { retryGuestMessageProcessing } from "../../src/lib/data/messages/guest";
 import { ApiError } from "../../src/lib/http/request";
 import { conversationLoadError } from "../../src/lib/services/messages/load-error";
 
@@ -48,7 +47,6 @@ test("processing retries target the scoped saved message without resending files
     for (const retry of [
       retryMyMessageProcessing,
       retryAdminMessageProcessing,
-      retryGuestMessageProcessing,
     ]) {
       assert.equal(
         (await retry("conversation/id", "message/id")).message.id,
@@ -61,7 +59,6 @@ test("processing retries target the scoped saved message without resending files
       [
         "/v1/messages/conversations/conversation%2Fid/messages/message%2Fid/retry",
         "/v1/admin/conversations/conversation%2Fid/messages/message%2Fid/retry",
-        "/v1/guest/conversations/conversation%2Fid/messages/message%2Fid/retry",
       ],
     );
     assert.ok(

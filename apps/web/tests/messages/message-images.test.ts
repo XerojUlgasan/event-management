@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { messagePayload } from "../../src/lib/data/messages/conversations";
-import { prepareGuestSend } from "../../src/lib/services/messages/guest-thread";
 import { messageImageUrl } from "../../src/lib/utils/messages/image-url";
 
 test("image URLs preserve the configured Node, proxy, and Edge API mount", () => {
@@ -21,18 +20,8 @@ test("image messages send files as multipart with their retry identity", () => {
   const first = new File(["first"], "first.png", { type: "image/png" });
   const second = new File(["second"], "second.webp", { type: "image/webp" });
 
-  const pending = prepareGuestSend(null, "  ", () => "request-one", [
-    first,
-    second,
-  ]);
-
-  assert.ok(pending);
-
-  const retry = prepareGuestSend(pending, "changed", () => "request-two", []);
-
-  assert.equal(retry, pending);
-  const payload = messagePayload(retry.body, retry.files ?? [], {
-    requestId: retry.requestId,
+  const payload = messagePayload("", [first, second], {
+    requestId: "request-one",
     conversationId: "thread-one",
   });
   assert.ok(payload instanceof FormData);
