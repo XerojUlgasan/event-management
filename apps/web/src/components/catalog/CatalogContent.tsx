@@ -275,7 +275,9 @@ export function PackageDetail({
   const rows: ChecklistItem[] = [];
   const notes: string[] = [];
   const venue = item.details?.venue;
-  const services = (item.services ?? []) as (
+  const services = [...(item.services ?? [])].sort(
+    (a, b) => a.sortOrder - b.sortOrder,
+  ) as (
     | CatalogPackage["services"][number]
     | NonNullable<PackageContent["services"]>[number]
   )[];

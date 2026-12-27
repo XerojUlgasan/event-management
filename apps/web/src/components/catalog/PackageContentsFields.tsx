@@ -38,6 +38,7 @@ export type PackageReferenceOption = {
   includedPax?: number | null;
   includedMinutes?: number | null;
   rateUnit?: "pax" | "hour" | null;
+  basePriceMinor?: number | null;
   extraPaxRateMinor?: number | null;
   extraHourRateMinor?: number | null;
 };
@@ -407,6 +408,16 @@ export function PackageInclusionsFields({
             });
           const error = (field: string) =>
             fieldErrors[`services.${row.serviceId}.${field}`];
+          const guestRate =
+            service?.extraPaxRateMinor ??
+            (service?.pricingMode === "rate" && service.rateUnit === "pax"
+              ? service.basePriceMinor
+              : null);
+          const hourRate =
+            service?.extraHourRateMinor ??
+            (service?.pricingMode === "rate" && service.rateUnit === "hour"
+              ? service.basePriceMinor
+              : null);
           const guests =
             service?.pricingMode === "base_excess"
               ? service.includedPax != null
@@ -467,8 +478,8 @@ export function PackageInclusionsFields({
                             : centavosToPesos(row.extraPaxRateMinor)
                         }
                         placeholder={
-                          service?.extraPaxRateMinor != null
-                            ? String(centavosToPesos(service.extraPaxRateMinor))
+                          guestRate != null
+                            ? String(centavosToPesos(guestRate))
                             : "Price on request"
                         }
                         onChange={(e) =>
@@ -539,10 +550,8 @@ export function PackageInclusionsFields({
                             : centavosToPesos(row.extraHourRateMinor)
                         }
                         placeholder={
-                          service?.extraHourRateMinor != null
-                            ? String(
-                                centavosToPesos(service.extraHourRateMinor),
-                              )
+                          hourRate != null
+                            ? String(centavosToPesos(hourRate))
                             : "Price on request"
                         }
                         onChange={(e) =>
@@ -560,6 +569,27 @@ export function PackageInclusionsFields({
                   )}
                 </>
               )}
+              <RowTools
+                name={service?.name ?? "service"}
+                index={index}
+                count={(content.services ?? []).length}
+                onMove={(to) =>
+                  onChange({
+                    ...content,
+                    services: move(content.services ?? [], index, to).map(
+                      (item, sortOrder) => ({ ...item, sortOrder }),
+                    ),
+                  })
+                }
+                onRemove={() =>
+                  onChange({
+                    ...content,
+                    services: (content.services ?? [])
+                      .filter((item) => item.serviceId !== row.serviceId)
+                      .map((item, sortOrder) => ({ ...item, sortOrder })),
+                  })
+                }
+              />
             </div>
           );
         })}

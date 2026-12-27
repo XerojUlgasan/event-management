@@ -611,6 +611,7 @@ test("package editor permits rate-only services and rejects duplicate add-ons", 
           name: second.name,
           pricingMode: "rate",
           rateUnit: "pax",
+          basePriceMinor: 30000,
         },
       ],
       venues: [],
@@ -631,6 +632,7 @@ test("package editor permits rate-only services and rejects duplicate add-ons", 
   await act(async () => choices[1].click());
   assert.ok(input("Included guests"));
   assert.ok(input("Let customers add guests").checked);
+  assert.equal(input("Extra guest rate").placeholder, "300");
   await change("Included guests", "50");
   await tab("Add-ons");
   await click("Add add-on");
@@ -641,6 +643,32 @@ test("package editor permits rate-only services and rejects duplicate add-ons", 
   );
   await click("Save changes");
   assert.equal(saved, false);
+});
+
+test("package editor reorders services and saves their sort order", async () => {
+  let saved;
+  await render(PackageEditor, {
+    initial: { ...packageItem, gallery: [] },
+    references: { services: [service, second], venues: [] },
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async (value) => {
+      saved = value;
+    },
+  });
+  await tab("Inclusions");
+  const choices = document.querySelectorAll('[aria-label="Services"] input');
+  await act(async () => choices[0].click());
+  await act(async () => choices[1].click());
+  await click("Move Music up");
+  await click("Save changes");
+  assert.deepEqual(
+    saved.services.map(({ serviceId, sortOrder }) => [serviceId, sortOrder]),
+    [
+      [second.id, 0],
+      [service.id, 1],
+    ],
+  );
 });
 
 test("venue limits warn without preventing a package save", async () => {

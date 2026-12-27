@@ -50,27 +50,29 @@ const toContent = (item: AdminPackage): PackageContent => ({
   venueIsOptional: item.venueIsOptional ?? false,
   contents: item.contents ?? { inclusions: [], exclusions: [] },
   addons: item.addons ?? [],
-  services: (item.services ?? []).map(
-    ({
-      serviceId,
-      includedPax,
-      includedMinutes,
-      allowExtraGuests,
-      extraPaxRateMinor,
-      allowExtraHours,
-      extraHourRateMinor,
-      sortOrder,
-    }) => ({
-      serviceId,
-      includedPax,
-      includedMinutes,
-      allowExtraGuests,
-      extraPaxRateMinor,
-      allowExtraHours,
-      extraHourRateMinor,
-      sortOrder,
-    }),
-  ),
+  services: [...(item.services ?? [])]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map(
+      ({
+        serviceId,
+        includedPax,
+        includedMinutes,
+        allowExtraGuests,
+        extraPaxRateMinor,
+        allowExtraHours,
+        extraHourRateMinor,
+        sortOrder,
+      }) => ({
+        serviceId,
+        includedPax,
+        includedMinutes,
+        allowExtraGuests,
+        extraPaxRateMinor,
+        allowExtraHours,
+        extraHourRateMinor,
+        sortOrder,
+      }),
+    ),
 });
 
 /** Resolves picker names so the preview reads like the published package. */
@@ -183,6 +185,7 @@ export function PackageEditor({
                 ? item.pricing.includedMinutes
                 : null,
           rateUnit: item.pricing?.rateUnit ?? item.rateUnit,
+          basePriceMinor: item.pricing?.basePriceMinor,
           extraPaxRateMinor: item.pricing?.extraPaxRateMinor,
           extraHourRateMinor: item.pricing?.extraHourRateMinor,
           collection: item.collection,
@@ -206,6 +209,7 @@ export function PackageEditor({
             imageUrl: service.imageUrl,
             pricingMode: service.pricingMode,
             rateUnit: service.rateUnit,
+            basePriceMinor: service.basePriceMinor,
             extraPaxRateMinor: service.extraPaxRateMinor,
             extraHourRateMinor: service.extraHourRateMinor,
             includedPax:
