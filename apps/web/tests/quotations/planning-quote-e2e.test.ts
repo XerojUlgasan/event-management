@@ -1754,6 +1754,10 @@ for (const storefront of [false, true]) {
 
     // The dashboard preselects a package with 100 included guests.
     const includedGuests = storefront ? 0 : 100;
+    const includedServices = storefront
+      ? []
+      : ["Hiraya Reception Table Florals"];
+
     const setGuests = async (guests: number) => {
       const input = wizard.getByRole("spinbutton", {
         name: storefront ? "Guests" : "Additional guests",
@@ -1766,11 +1770,13 @@ for (const storefront of [false, true]) {
     const services = wizard.getByRole("group", { name: /^Services/ });
 
     const addService = async (index: number) => {
-      const name = services.locator("strong").nth(index);
-      await name.click();
-      await expect(services.getByRole("checkbox").nth(index)).toBeChecked();
+      const choice = services.getByRole("checkbox").nth(index);
+      const label = choice.locator("xpath=ancestor::label[1]");
+      const name = await label.locator("strong").textContent();
+      await label.click();
+      await expect(choice).toBeChecked();
 
-      return (await name.textContent())!;
+      return name!;
     };
 
     try {
@@ -1810,10 +1816,11 @@ for (const storefront of [false, true]) {
 
       if (!storefront)
         await expect(
-          wizard.getByRole("radio", {
-            name: /Hiraya Garden Wedding Reception/,
+          wizard.getByRole("heading", {
+            name: "Hiraya Garden Wedding Reception",
+            exact: true,
           }),
-        ).toBeChecked();
+        ).toBeVisible();
 
       await wizard.getByLabel("Apply to all event days").uncheck();
       await setGuests(45);
@@ -1885,20 +1892,20 @@ for (const storefront of [false, true]) {
           date,
           startsAt,
           guestCount,
-          services.map(({ name }) => name),
+          services.map(({ name }) => name).sort(),
         ]),
       ).toEqual([
         [
           manilaDay(1),
           `${manilaDay(1)}T09:00:00.000Z`,
           includedGuests + 28,
-          [earlierService],
+          [...includedServices, earlierService].sort(),
         ],
         [
           manilaDay(7),
           `${manilaDay(7)}T10:00:00.000Z`,
           includedGuests + 45,
-          [laterService],
+          [...includedServices, laterService].sort(),
         ],
       ]);
 
@@ -2055,6 +2062,8 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
 
     const headers = { "X-Organizer-Id": organizer.id };
     const f = venueFixture;
+    const quoteEventType = `Wedding ${f.suffix}`;
+    const startOnlyEventType = `Anniversary ${f.suffix}`;
     const choices = [{ addonId: f.hourId, quantity: 2 }];
 
     async function openComposer(venue: "own" | "separate", count: number) {
@@ -2062,7 +2071,7 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
         await customer.request.post(customerApi("booking-requests"), {
           data: {
             submissionKey: randomUUID(),
-            eventType: "Wedding",
+            eventType: quoteEventType,
             contactName: `Itemized quote ${f.suffix}`,
             phoneNumber: "09171234567",
             timeZone: "Asia/Manila",
@@ -2116,6 +2125,7 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
       await page
         .getByRole("button", { name: "Event details", exact: true })
         .click();
+
       if (count > 1) {
         await page.getByRole("tab", { name: "Planning", exact: true }).click();
         const planning = page.getByRole("tabpanel", { name: "Planning" });
@@ -2272,7 +2282,10 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
 
     await customer.goto("/app/events");
     await customer
-      .getByRole("button", { name: /View details for Wedding, Oct 24, 2099/ })
+      .getByRole("button", {
+        name: `View details for ${quoteEventType}, Oct 24, 2099`,
+        exact: true,
+      })
       .click();
     const bookingDetails = customer.getByRole("dialog");
     await expect(
@@ -2301,12 +2314,17 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
       await customer.request.post(customerApi("booking-requests"), {
         data: {
           submissionKey: randomUUID(),
-          eventType: "Anniversary",
+          eventType: startOnlyEventType,
           contactName: `Start-only quote ${f.suffix}`,
           phoneNumber: "09171234567",
           timeZone: "Asia/Manila",
           requestedDays: [
-            { date, startsAt: `${date}T02:00:00Z`, guestCount: 40 },
+            {
+              date,
+              startsAt: `${date}T02:00:00Z`,
+              guestCount: 40,
+              services: [{ serviceId: f.serviceId }],
+            },
           ],
         },
       }),
@@ -2314,7 +2332,8 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
     await customer.reload();
     await customer
       .getByRole("button", {
-        name: /View details for Anniversary, Nov 9, 2099/,
+        name: `View details for ${startOnlyEventType}, Nov 9, 2099`,
+        exact: true,
       })
       .click();
     const pendingEnd = bookingDetails.getByText(/End time to be arranged/);
