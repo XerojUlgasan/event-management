@@ -19,8 +19,9 @@ BEGIN
     END;
   END LOOP;
 
-  RAISE EXCEPTION 'Booking tables stayed busy. Run this migration again.'
-    USING ERRCODE = 'lock_not_available';
+  RAISE EXCEPTION 'Booking tables stayed busy. Nothing was changed.'
+    USING ERRCODE = 'lock_not_available',
+      HINT = 'Run "prisma migrate resolve --rolled-back 20261226130000_booking_day_choices", then deploy again.';
 END $$;
 
 CREATE TEMP TABLE unchanged_event_day_decisions ON COMMIT DROP AS

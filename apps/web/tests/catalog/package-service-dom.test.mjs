@@ -1191,4 +1191,13 @@ test("the service Hours control keeps typed decimals in the estimate", async () 
 
   assert.equal(hours.value, "3.1");
   assert.match(document.body.textContent, /₱3,100/);
+
+  await act(async () => hours.focus());
+  await change("Hours", "4.1");
+  await act(async () => hours.blur());
+  await act(async () =>
+    document.querySelector('[aria-label="Decrease Hours"]').click(),
+  );
+
+  assert.equal(hours.value, "3.6");
 });

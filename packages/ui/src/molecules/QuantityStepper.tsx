@@ -31,7 +31,8 @@ export function QuantityStepper({
 
   const fractional = !Number.isInteger(step);
 
-  const clamp = (next: number) => Math.min(max, Math.max(min, next));
+  const clamp = (next: number) =>
+    Math.min(max, Math.max(min, fractional ? Number(next.toFixed(2)) : next));
 
   const set = (next: number) => {
     setDraft(null);
@@ -53,12 +54,7 @@ export function QuantityStepper({
     if (draft === null) return;
 
     const quantity = Number(draft);
-    const next =
-      draft === "" || !Number.isFinite(quantity)
-        ? value
-        : fractional
-          ? Number(quantity.toFixed(2))
-          : quantity;
+    const next = draft === "" || !Number.isFinite(quantity) ? value : quantity;
 
     set(next);
   };
