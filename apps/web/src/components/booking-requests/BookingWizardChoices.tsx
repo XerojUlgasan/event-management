@@ -233,7 +233,7 @@ function ServicePanel({
   model: BookingWizardDay;
   onChange: (entry: InquirySelections["services"][number]) => void;
 }) {
-  const { item, entry, terms } = service;
+  const { item, entry, terms, packageRow } = service;
   const { pkg, estimate, normalized } = model;
   const included = includesService(pkg, item.id);
 
@@ -246,7 +246,7 @@ function ServicePanel({
     (terms.pricingMode === "base_excess" && terms.includedMinutes !== null) ||
     (terms.pricingMode === "rate" && terms.rateUnit === "hour");
   const extraGuests = included && terms.includedPax !== null;
-  const extraHours = terms.pricingMode === "base_excess";
+  const extraHours = included || terms.pricingMode === "base_excess";
   const basePax = terms.includedPax ?? 0;
   const baseHours = (terms.includedMinutes ?? 0) / 60;
   const effectiveGuests = pax ?? (extraGuests ? basePax : null);
@@ -299,7 +299,7 @@ function ServicePanel({
     >
       {(guestField || hourField) && (
         <div className="choice-service-fields">
-          {guestField && (
+          {guestField && (!included || packageRow?.allowExtraGuests) && (
             <FormField
               label={`${extraGuests ? "Additional guests" : "Guests"} for ${item.name}`}
               description={
@@ -343,7 +343,7 @@ function ServicePanel({
               )}
             </FormField>
           )}
-          {hourField && (
+          {hourField && (!included || packageRow?.allowExtraHours) && (
             <FormField
               label={`${extraHours ? "Additional hours" : "Hours"} for ${item.name}`}
               description={
@@ -404,7 +404,7 @@ function ServicePanel({
             <p>
               {item.name} covers {effectiveGuests} of your {dayGuests} guests.
             </p>
-            {moreGuests > 0 && (
+            {moreGuests > 0 && (!included || packageRow?.allowExtraGuests) && (
               <Button
                 variant="secondary"
                 onClick={() =>
