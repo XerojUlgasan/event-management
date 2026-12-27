@@ -122,6 +122,12 @@ export async function getLatestQuotationService({
               type: item.type,
               name: item.name,
               description: item.description,
+              part: item.part,
+              quantity: item.quantity,
+              unitPricePesos:
+                item.unitPriceMinor === null
+                  ? null
+                  : centavosToPesos(item.unitPriceMinor),
               amountPesos: centavosToPesos(item.amountMinor),
             })),
           })),

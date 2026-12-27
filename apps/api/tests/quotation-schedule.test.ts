@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
+  MAX_QUOTATION_ITEMS,
+  quotationInputItemsSchema,
   quotationSchema,
   type QuotationItemInput,
 } from "@event-management/contracts/quotations";
@@ -64,12 +67,52 @@ test("public daily quote rejects obsolete booking-wide event scope", () => {
     updatedAt: timestamp,
     sentAt: timestamp,
     supersededAt: null,
-    items: [{ ...service, amountMinor: 500000 }],
+    items: [
+      {
+        ...service,
+        part: "base",
+        addonId: null,
+        quantity: 1,
+        unitPriceMinor: 500000,
+        amountMinor: 500000,
+      },
+    ],
     totalAmountMinor: 500000,
   };
   assert.equal(quotationSchema.safeParse(quote).success, true);
   assert.equal(
     quotationSchema.safeParse({ ...quote, scope: { days: [] } }).success,
+    false,
+  );
+});
+
+test("extra catalog lines have room beyond the original base item limit", () => {
+  const base = Array.from({ length: MAX_QUOTATION_ITEMS }, () => ({
+    ...service,
+    id: randomUUID(),
+    serviceId: randomUUID(),
+  }));
+
+  const extras = base.flatMap((item) =>
+    ["hours", "guests"].map((part) => ({
+      ...item,
+      id: randomUUID(),
+      part,
+      quantity: 1,
+      unitPriceMinor: 500000,
+      totalHours: null,
+    })),
+  );
+
+  assert.equal(
+    quotationInputItemsSchema.safeParse([...base, ...extras]).success,
+    true,
+  );
+  assert.equal(
+    quotationInputItemsSchema.safeParse([
+      ...base,
+      { ...service, id: randomUUID() },
+    ]).success,
     false,
   );
 });

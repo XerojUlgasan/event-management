@@ -410,6 +410,7 @@ test("booking facts omit private service notes and read each day's saved quotati
       .insertInto("event_days_quotations_items")
       .values({
         quotation_id: quote.id,
+        part: "base",
         item_type: "service",
         service_id: service.id,
         name: "Original music",

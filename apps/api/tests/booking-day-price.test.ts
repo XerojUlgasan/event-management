@@ -264,3 +264,14 @@ test("drops add-ons and venue time when a draft changes listing", () => {
   assert.equal(patch({ venueId: null }).venueMinutes, undefined);
   assert.equal(patch({ guestCount: 60 }).venueMinutes, 420);
 });
+
+test("a quote can select individual lines even when the full estimate exceeds safe money", () => {
+  const input = {
+    ...ana,
+    package: { ...garden, priceMinor: Number.MAX_SAFE_INTEGER },
+  };
+  assert.throws(() => priceBookingDay(input), /Booking day total is too large/);
+  const quote = priceBookingDay(input, { linesOnly: true });
+  assert.equal(quote.lines[0]?.amountMinor, Number.MAX_SAFE_INTEGER);
+  assert.equal(quote.lines[1]?.amountMinor, 975_000);
+});
