@@ -1,9 +1,4 @@
-import {
-  reviewForComposition,
-  reviewForSend,
-} from "../../lib/services/messages/booking-review";
 import { observedInquiryCustomerMessageId } from "../../lib/services/messages/observed-inquiry-message";
-import { latestSuggestedReplyMessage } from "../../lib/services/messages/suggested-replies";
 import { navigateWorkspace } from "../../lib/navigation/workspace-navigation";
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
 import {
@@ -52,8 +47,6 @@ import {
 } from "./MessagesLayout";
 import { MessageAttachments, MessageImages } from "./MessageImages";
 import { SharedCatalogCard } from "./SharedCatalogCard";
-import { SuggestedReplies } from "./SuggestedReplies";
-import { MessageProcessing } from "./MessageProcessing";
 import { initialsFromName } from "../../lib/utils/formatting/name";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import {
@@ -113,7 +106,6 @@ export function MessagesWorkspace({
   failedMessageIds = [],
   failedMessageErrors = {},
   onRetryMessage,
-  onRetryProcessing,
   onBack,
   conversationOpen,
   listEmpty,
@@ -132,7 +124,6 @@ export function MessagesWorkspace({
   olderError = "",
   onLoadOlder,
   historyNotice = "",
-  localAiReplyPending = false,
   localImageFiles,
   requestedQuotationId,
   onBookingSubmitted,
@@ -171,13 +162,6 @@ export function MessagesWorkspace({
   failedMessageIds?: string[];
   failedMessageErrors?: Record<string, string>;
   onRetryMessage?: (id: string) => void;
-  onRetryProcessing?: (id: string) => Promise<void>;
-  onToggleAi?: (
-    conversationId: string,
-    aiEnabled: boolean,
-    expectedAiVersion: number,
-  ) => void;
-  pendingAiToggle?: boolean;
   onBack: () => void;
   conversationOpen: boolean;
   listEmpty: { title: string; body: string };
@@ -196,7 +180,6 @@ export function MessagesWorkspace({
   olderError?: string;
   onLoadOlder?: () => void;
   historyNotice?: string;
-  localAiReplyPending?: boolean;
   localImageFiles?: ReadonlyMap<string, File[]>;
 }) {
   const { notify, notifyError } = useNotifications();
@@ -227,21 +210,10 @@ export function MessagesWorkspace({
       : newChatDraftKey
     : activeId;
   const draft = draftKey === null ? "" : (drafts[draftKey] ?? "");
-  const reviewPins = useRef<Record<string, string | null | undefined>>({});
-  const respondedToSuggestion = useRef<Record<string, string>>({});
 
   const setDraft = (value: string) => {
     if (draftKey === null) return;
 
-    if (viewerRole === "customer" && activeId)
-      reviewPins.current[activeId] = reviewForComposition(
-        draft,
-        value,
-        reviewPins.current[activeId],
-        messages,
-      );
-
-    setSendError("");
     setDrafts((previous) => ({ ...previous, [draftKey]: value }));
   };
 
@@ -281,27 +253,17 @@ export function MessagesWorkspace({
     conversations.find((item) => item.id === activeId) ??
     null;
 
-  const aiReplyPending =
-    !!activeId &&
-    !!active?.aiEnabled &&
-    (localAiReplyPending || !!active.aiReplyPending);
   const isTeam = viewerRole === "customer";
   const detailsOpen =
     context?.conversationId === active?.id && context?.view === "details";
   const composerDisabled = newConversation
     ? showOrganizerPicker || !onSendNewConversation
     : !activeId || (!isTeam && sending) || sendDisabled;
-  const suggestedMessage =
-    isTeam && active && !composerDisabled && !aiReplyPending
-      ? latestSuggestedReplyMessage(messages)
-      : undefined;
   const activeName = isTeam
     ? conversationHost(active)
     : (active?.customerName ?? "Messages");
   const activeDetail =
-    active?.organizerId &&
-    !active.bookingRequestId &&
-    !active.isOrganizerAssistant
+    active?.organizerId && !active.bookingRequestId
       ? "Storefront chat"
       : isTeam
         ? active?.eventType ||
@@ -379,7 +341,7 @@ export function MessagesWorkspace({
 
     previousFirst.current = first;
     previousActive.current = activeId;
-  }, [messages, activeId, aiReplyPending]);
+  }, [messages, activeId]);
 
   useEffect(() => {
     if (!loadingOlder) olderScroll.current = null;
@@ -507,9 +469,9 @@ export function MessagesWorkspace({
     );
   }, [newConversation]);
 
-  async function send(suggestion?: { messageId: string; body: string }) {
-    const body = suggestion?.body ?? draft.trim();
-    const sentFiles = suggestion ? [] : files;
+  async function send() {
+    const body = draft.trim();
+    const sentFiles = files;
 
     if (newConversation && onSendNewConversation) {
       if (composerDisabled || (!body && !sentFiles.length) || newChatBusy)
@@ -543,28 +505,12 @@ export function MessagesWorkspace({
     )
       return;
 
-    if (
-      suggestion &&
-      (suggestion.messageId !== suggestedMessage?.id ||
-        respondedToSuggestion.current[activeId] === suggestion.messageId ||
-        !suggestedMessage.replies.includes(body))
-    )
-      return;
-
     const request = generation.current();
     const conversationId = activeId;
     const sentDraft = draft;
     const previous = sendKeys.current[conversationId];
-    const reviewMessageId =
-      isTeam && !suggestion
-        ? reviewForSend(
-            reviewPins.current[conversationId],
-            sentFiles.length > 0,
-          )
-        : undefined;
 
     const sameAttempt =
-      !suggestion &&
       previous &&
       previous.body === body &&
       previous.files.length === sentFiles.length &&
@@ -582,20 +528,13 @@ export function MessagesWorkspace({
     };
     const { requestId } = attempt;
 
-    if (!suggestion) sendKeys.current[conversationId] = attempt;
+    sendKeys.current[conversationId] = attempt;
 
     if (isTeam) {
-      if (suggestedMessage)
-        respondedToSuggestion.current[conversationId] = suggestedMessage.id;
-
-      if (!suggestion) {
-        setDrafts((previous) => ({ ...previous, [conversationId]: "" }));
-        delete reviewPins.current[conversationId];
-        setFileDrafts((previous) => ({ ...previous, [conversationId]: [] }));
-        delete sendKeys.current[conversationId];
-      }
-
-      void onSend(body, sentFiles, requestId, reviewMessageId);
+      setDrafts((previous) => ({ ...previous, [conversationId]: "" }));
+      setFileDrafts((previous) => ({ ...previous, [conversationId]: [] }));
+      delete sendKeys.current[conversationId];
+      void onSend(body, sentFiles, requestId);
       composer.current?.focus();
 
       return;
@@ -662,7 +601,6 @@ export function MessagesWorkspace({
           ? conversation.eventType ||
             ((!conversation.organizerId || !conversation.bookingRequestId) &&
               host) ||
-            (conversation.isOrganizerAssistant && conversation.organizerName) ||
             "General questions"
           : conversation.customerName;
         const conversationAvatar = initialsFromName(
@@ -1008,15 +946,6 @@ export function MessagesWorkspace({
                         localImageFiles?.get(message.id),
                     }}
                   />
-                  <MessageProcessing
-                    message={message}
-                    onRetry={
-                      viewerRole === "admin" ||
-                      message.senderRole === "customer"
-                        ? onRetryProcessing
-                        : undefined
-                    }
-                  />
                   {failedMessageIds.includes(message.id) && (
                     <div className="message-delivery-error" role="alert">
                       {failedMessageErrors[message.id] ||
@@ -1032,21 +961,10 @@ export function MessagesWorkspace({
                     </div>
                   )}
                   <small className="message-meta">
-                    {!mine &&
-                      `${message.senderName} · `}
+                    {!mine && `${message.senderName} · `}
                     {enPhTimeFormatter.format(new Date(message.createdAt))}
                   </small>
                 </div>
-                {suggestedMessage?.id === message.id &&
-                  activeId &&
-                  respondedToSuggestion.current[activeId] !== message.id && (
-                    <SuggestedReplies
-                      replies={suggestedMessage.replies}
-                      onSelect={(body) =>
-                        void send({ messageId: message.id, body })
-                      }
-                    />
-                  )}
               </Fragment>
             );
           })}

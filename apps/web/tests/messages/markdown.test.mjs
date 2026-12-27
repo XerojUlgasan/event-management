@@ -12,7 +12,6 @@ let server,
   cacheDir,
   ui,
   MessagesWorkspace,
-  MessageProcessing,
   MessageImages,
   CustomerEventTimeline,
   SharedCatalogCard;
@@ -56,9 +55,6 @@ before(async () => {
   ));
   ({ SharedCatalogCard } = await server.ssrLoadModule(
     "/src/components/messages/SharedCatalogCard.tsx",
-  ));
-  ({ MessageProcessing } = await server.ssrLoadModule(
-    "/src/components/messages/MessageProcessing.tsx",
   ));
   ({ MessageImages } = await server.ssrLoadModule(
     "/src/components/messages/MessageImages.tsx",
@@ -160,61 +156,18 @@ const message = (id, senderRole, body, quotationId = null) => ({
   readAt: null,
 });
 
-test("pending processing phases stay hidden while authorized failure retry remains", () => {
-  const render = (status, canRetry = false) =>
-    renderToStaticMarkup(
-      createElement(MessageProcessing, {
-        message: {
-          ...message("image", "customer", ""),
-          processing: { status, canRetry, errorCode: null },
-        },
-        onRetry: async () => {},
-      }),
-    );
+test("human image renders without AI interpretation", () => {
+  const html = renderToStaticMarkup(
+    createElement(MessageImages, {
+      message: {
+        ...message("image", "customer", ""),
+        images: [{ id: "photo", interpretation: null, url: "/human-photo" }],
+      },
+    }),
+  );
 
-  for (const status of ["queued", "interpreting", "replying"])
-    assert.equal(render(status), "");
-
-  assert.match(render("failed", true), /message was saved.*Retry processing/);
-  assert.doesNotMatch(render("failed"), /Retry processing/);
-  assert.equal(render("completed"), "");
-  assert.equal(render("suppressed"), "");
-});
-
-test("images load only after interpretation; pending and failed originals remain hidden", () => {
-  const render = (status) =>
-    renderToStaticMarkup(
-      createElement(MessageImages, {
-        message: {
-          ...message("image", "customer", ""),
-          processing: {
-            status,
-            canRetry: status === "failed",
-            errorCode: null,
-          },
-          images: [
-            { id: "pending", interpretation: null, url: "/secret-pending" },
-            {
-              id: "ready",
-              interpretation: { summary: "A photo" },
-              url: "/safe-image",
-            },
-          ],
-        },
-      }),
-    );
-
-  for (const status of ["queued", "interpreting", "replying"]) {
-    const html = render(status);
-    assert.match(html, /Image attachment/);
-    assert.doesNotMatch(html, /secret-pending/);
-    assert.match(html, /safe-image/);
-  }
-
-  const failed = render("failed");
-  assert.match(failed, /Image unavailable/);
-  assert.doesNotMatch(failed, /secret-pending/);
-  assert.match(failed, /safe-image/);
+  assert.match(html, /human-photo/);
+  assert.match(html, /View image 1/);
 });
 
 const messages = [
@@ -238,7 +191,7 @@ const conversation = {
 };
 
 for (const viewerRole of ["customer", "admin"]) {
-  test(`${viewerRole} sees processing retry only for permitted message sources`, () => {
+  test(`${viewerRole} does not see AI processing controls`, () => {
     const failed = (id, role) => ({
       ...message(id, role, `${role} image`),
       processing: {
@@ -264,7 +217,6 @@ for (const viewerRole of ["customer", "admin"]) {
           loading: false,
           error: null,
           async onSend() {},
-          async onRetryProcessing() {},
           conversationOpen: true,
           listEmpty: { title: "Empty", body: "No conversations" },
           threadEmpty: { title: "Empty", body: "No messages" },
@@ -272,11 +224,9 @@ for (const viewerRole of ["customer", "admin"]) {
       ),
     );
 
-    assert.equal(
-      (html.match(/Retry processing/g) ?? []).length,
-      viewerRole === "admin" ? 2 : 1,
-    );
-    assert.equal((html.match(/Your message was saved/g) ?? []).length, 2);
+    assert.doesNotMatch(html, /Retry processing|Your message was saved/);
+    assert.match(html, /customer image/);
+    assert.match(html, /admin image/);
   });
 }
 

@@ -216,21 +216,6 @@
   padding: 8px var(--message-gutter);
   flex-wrap: wrap;
 }
-.messages-workspace
-  .message-handoff
-  :is(.ui-info-disclosure-hint, .ui-info-disclosure-panel) {
-  width: min(360px, calc(100vw - 56px));
-  overflow-wrap: anywhere;
-}
-.message-handoff-details p {
-  margin: 2px 0 10px;
-  white-space: pre-wrap;
-}
-.message-handoff-summary-label {
-  margin-top: 8px;
-  color: var(--text-muted);
-  font-weight: 600;
-}
 .messages-workspace .message-thread-title {
   flex: 1 1 8rem;
 }
@@ -305,11 +290,6 @@
   border-radius: 50%;
   color: var(--text-primary);
   background: var(--surface-base);
-}
-.messages-workspace .message-handoff[data-pending="true"] .button {
-  color: var(--status-warning-text);
-  border-color: var(--status-warning-border);
-  background: var(--status-warning-surface);
 }
 .message-event-context {
   display: flex;
@@ -756,14 +736,6 @@
   .messages-workspace .message-head-actions {
     width: auto;
     margin-left: auto;
-  }
-  .messages-workspace .message-handoff .ui-info-disclosure {
-    position: static;
-  }
-  .messages-workspace
-    .message-handoff
-    :is(.ui-info-disclosure-hint, .ui-info-disclosure-panel) {
-    right: var(--message-gutter);
   }
   .messages-workspace .message-booking-action {
     width: var(--message-touch-size);
