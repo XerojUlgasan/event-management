@@ -61,6 +61,7 @@ test("day correction retains identity and distinct selections for review", () =>
     inquiryInput: null,
     days: edited.requestedDays!.map((entry) => ({
       ...entry,
+      guestCount: entry.guestCount ?? null,
       endsAt: null,
       venueId: null,
       venueMinutes: null,

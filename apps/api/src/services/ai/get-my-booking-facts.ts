@@ -202,9 +202,13 @@ export async function getBookingDetailsService({
                   venueIncludedMinutes,
                   venueExcessMinutes,
                   packageName,
-                  packageAddons: packageAddons.map(({ label, unit, quantity }) => ({
-                    label, unit, quantity,
-                  })),
+                  packageAddons: packageAddons.map(
+                    ({ label, unit, quantity }) => ({
+                      label,
+                      unit,
+                      quantity,
+                    }),
+                  ),
                   agreedQuotation: agreed
                     ? {
                         version: agreed.version,

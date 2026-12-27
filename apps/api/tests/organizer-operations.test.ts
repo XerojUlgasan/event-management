@@ -943,6 +943,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
       organizer_id: studio.id,
       name: "Cove reception",
       slug: "cove-reception",
+      duration_minutes: 180,
       max_guests: 25,
       price: 15000,
       published_at: new Date(),
@@ -1014,7 +1015,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
   const { bookingRequest: original } = await call(customerPath, 200, customer);
   const { bookingRequest: internal } = await call(desk, 200, admin);
   const dayId = original.eventDays[0].id;
-  assert.equal(original.eventDays[0].guestCount, 22);
+  assert.equal(original.eventDays[0].guestCount, 25);
   assert.equal(original.inquiryDetails.notes, input.notes);
   assert.equal(original.inquiryDetails.budget, input.budget);
   assert.equal(original.eventDays[0].packageId, pkg.id);
@@ -2372,11 +2373,33 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
       booking_request_id: booking.id,
     })
     .execute();
+  const [includedVenue, separateVenue] = await db
+    .insertInto("venues")
+    .values([
+      {
+        organizer_id: organizer.id,
+        name: "Daily included venue",
+        slug: `included-${randomUUID()}`,
+      },
+      {
+        organizer_id: organizer.id,
+        name: "Daily separate venue",
+        slug: `separate-${randomUUID()}`,
+      },
+    ])
+    .returning("id")
+    .execute();
+  assert.ok(includedVenue && separateVenue);
   const pkg = await db
     .insertInto("packages")
     .values({
       organizer_id: organizer.id,
       name: "Daily package",
+      duration_minutes: 180,
+      addons: JSON.stringify([
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 10000 },
+      ]),
+      venue_id: includedVenue.id,
       slug: `daily-${randomUUID()}`,
       max_guests: 100,
       price: 1000,
@@ -2408,10 +2431,25 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
       .values({
         event_day_id: day.id,
         package_id: pkg.id,
+        addon_quantities: JSON.stringify([{ addonId: "hour", quantity: 2 }]),
         added_by: "customer",
         notes: null,
       })
       .execute();
+
+  await db
+    .insertInto("event_days_venue")
+    .values({
+      event_day_id: days[1]!.id,
+      excess_minutes: 120,
+      venue_id: separateVenue.id,
+      added_by: "customer",
+    })
+    .execute();
+  const venueBreakdown = [
+    { name: "Daily included venue", count: 1 },
+    { name: "Daily separate venue", count: 1 },
+  ];
 
   const overview = "/organizer-operations/overview?period=day&category=";
   await call(overview + "bookings", 401);
@@ -2448,7 +2486,10 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
       1,
     );
     assert.equal(summary.latest[0]?.id, booking.id);
-    assert.deepEqual(summary.breakdown, [{ name: "Packages", count: 2 }]);
+    assert.deepEqual(summary.breakdown, [
+      { name: "Packages", count: 2 },
+      { name: "Venues", count: 2 },
+    ]);
   }
 
   for (const period of ["day", "week", "month", "year"]) {
@@ -2462,8 +2503,11 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
       );
       assert.equal(
         result.values.reduce((a, b) => a + b, 0),
-        category === "packages" ? 2 : 0,
+        category === "packages" || category === "venues" ? 2 : 0,
       );
+
+      if (category === "venues")
+        assert.deepEqual(result.breakdown, venueBreakdown);
 
       if (category === "packages") {
         assert.deepEqual(result.breakdown, [
@@ -2645,8 +2689,18 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
   );
   await db
     .updateTable("packages")
-    .set({ name: "Renamed package" })
+    .set({ name: "Renamed package", addons: "[]", duration_minutes: 240 })
     .where("id", "=", pkg.id)
+    .execute();
+  await db
+    .updateTable("venues")
+    .set({ name: "Renamed venue" })
+    .where("id", "=", includedVenue.id)
+    .execute();
+  await db
+    .updateTable("venues")
+    .set({ name: "Renamed separate venue" })
+    .where("id", "=", separateVenue.id)
     .execute();
   const workflow = await call(workflowPath, 200, manager);
 
@@ -2655,6 +2709,20 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
   );
 
   assert.equal(confirmedDay.packageName, "Daily package");
+  assert.equal(confirmedDay.packageVenueName, "Daily included venue");
+  assert.equal(confirmedDay.venueId, null);
+  assert.equal(confirmedDay.packageIncludedMinutes, 180);
+  assert.equal(confirmedDay.packageAddons[0].quantity, 2);
+  assert.equal(
+    workflow.days.find((day: { id: string }) => day.id === days[1]!.id)
+      .venueExcessMinutes,
+    120,
+  );
+  assert.deepEqual(
+    overviewSchema.parse(await call(overview + "venues", 200, manager))
+      .breakdown,
+    venueBreakdown,
+  );
   const overviewBooking = overviewSchema.parse(
     await call(overview + "bookings", 200, manager),
   ).latest[0]!;

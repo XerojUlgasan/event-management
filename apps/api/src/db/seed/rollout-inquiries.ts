@@ -145,6 +145,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         updated_at: at,
       })
       .execute();
+
     if (catalog.venue.id !== pkg.venue_id)
       await db
         .insertInto("event_days_venue")
@@ -473,8 +474,10 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     .set({ status: "scheduled", updated_at: confirmedAt })
     .where("id", "=", eventDayId)
     .execute();
+
   const confirmedDay = (await listBookingEventDaysData(db, [id]))
-    .get(id)?.find(({ id }) => id === eventDayId);
+    .get(id)
+    ?.find(({ id }) => id === eventDayId);
 
   if (!confirmedDay) throw new Error("Seeded event day is missing");
 

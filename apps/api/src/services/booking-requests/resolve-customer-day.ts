@@ -14,8 +14,12 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
   requested: Day,
   catalog: Awaited<ReturnType<typeof readBookingDayCatalog>>,
 ) {
-  const pkg = requested.packageId ? catalog.packages.get(requested.packageId) : undefined;
-  const venue = requested.venueId ? catalog.venues.get(requested.venueId) : undefined;
+  const pkg = requested.packageId
+    ? catalog.packages.get(requested.packageId)
+    : undefined;
+  const venue = requested.venueId
+    ? catalog.venues.get(requested.venueId)
+    : undefined;
   const unavailable = [];
   const services = [];
 
@@ -28,33 +32,48 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
     const service = catalog.services.get(serviceId);
 
     if (!service) unavailable.push(serviceId);
-    else services.push({
-      id: service.id,
-      pricingMode: service.pricing_mode,
-      rateUnit: serviceRateUnitSchema.safeParse(service.rate_unit).data,
-      includedPax: service.included_pax,
-      maximumPax: service.maximum_pax,
-    });
+    else
+      services.push({
+        id: service.id,
+        pricingMode: service.pricing_mode,
+        rateUnit: serviceRateUnitSchema.safeParse(service.rate_unit).data,
+        includedPax: service.included_pax,
+        maximumPax: service.maximum_pax,
+      });
   }
 
   const addons = packageAddonsSchema.safeParse(pkg?.addons).data ?? [];
   const contents = packageContentsSchema.safeParse(pkg?.contents).data;
-  const addonError = requested.packageId && !pkg
-    ? null
-    : packageAddonsError(requested.packageAddons ?? [], addons);
+  const addonError =
+    requested.packageId && !pkg
+      ? null
+      : packageAddonsError(requested.packageAddons ?? [], addons);
+
   const day = normalizeCustomerDay(requested, {
-    package: pkg ? {
-      includedGuests: pkg.max_guests,
-      durationMinutes: pkg.duration_minutes,
-      addons,
-      venueId: pkg.venue_id,
-      includedServiceIds: contents?.inclusions.flatMap((item) =>
-        item.type === "service" ? [item.service_id] : [],
-      ) ?? [],
-    } : null,
-    venue: venue ? { id: venue.id, includedMinutes: venue.included_minutes } : null,
+    package: pkg
+      ? {
+          includedGuests: pkg.max_guests,
+          durationMinutes: pkg.duration_minutes,
+          addons,
+          venueId: pkg.venue_id,
+          includedServiceIds:
+            contents?.inclusions.flatMap((item) =>
+              item.type === "service" ? [item.service_id] : [],
+            ) ?? [],
+        }
+      : null,
+    venue: venue
+      ? { id: venue.id, includedMinutes: venue.included_minutes }
+      : null,
     services,
   });
 
-  return { day, pkg, addons, venue: day.venueId ? venue : undefined, unavailable, addonError };
+  return {
+    day,
+    pkg,
+    addons,
+    venue: day.venueId ? venue : undefined,
+    unavailable,
+    addonError,
+  };
 }

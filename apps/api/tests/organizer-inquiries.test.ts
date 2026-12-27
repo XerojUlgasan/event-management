@@ -1795,6 +1795,12 @@ test("organizers can quote and revise package-free storefront inquiries within t
     totalHours: null,
   });
 
+  assert.equal(day.endsAt, null);
+  await changeDayWorkflow(call, {
+    kind: "save_day",
+    eventDayId: day.id,
+    day: { ...eventDayPlan(day), endsAt: "2099-07-11T05:00:00Z" },
+  });
   const basis = await currentQuoteInput(call, day.id);
   const venueFee = fee("Venue fee", 250000, 1);
   const draftInput = {
@@ -2057,7 +2063,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   );
   const serviceId = service.rows[0].id;
   const pkg = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price, contents, thumbnail_media_id, published_at) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $3::jsonb, $2, now()) returning id",
+    "insert into packages (organizer_id, name, slug, max_guests, price, duration_minutes, contents, thumbnail_media_id, published_at) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, 180, $3::jsonb, $2, now()) returning id",
     [
       betaId,
       cover.id,
@@ -4404,9 +4410,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
   const invalidTimes = await request(path, buyer, {
     ...input,
     submissionKey: timeKey,
-    requestedDays: [
-      { ...input.requestedDays[0], endsAt: "2099-08-02T20:00:00+08:00" },
-    ],
+    requestedDays: [{ ...input.requestedDays[0], startsAt: null }],
   });
   assert.equal(invalidTimes.status, 400, await invalidTimes.clone().text());
   assert.equal(
@@ -4469,7 +4473,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
       },
       {
         date: "2099-08-02",
-        guest_count: 25,
+        guest_count: 50,
         package_id: alphaPackageId,
         service_id: alphaServiceId,
         hours: "3",
@@ -4481,7 +4485,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
     rows.rows[1].starts_at.toISOString(),
     "2099-08-02T12:30:00.000Z",
   );
-  assert.equal(rows.rows[1].ends_at.toISOString(), "2099-08-03T23:15:00.000Z");
+  assert.equal(rows.rows[1].ends_at, null);
 });
 
 test("submission evidence fixes source across retries and scopes inquiry-only access", async () => {

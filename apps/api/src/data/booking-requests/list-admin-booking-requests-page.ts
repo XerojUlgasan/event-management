@@ -5,7 +5,10 @@ import type {
 import { managedBookingScope } from "../organizers/admin-organizer-access.js";
 import { selectSubmittedBookings } from "./select-submitted-bookings.js";
 import { hasBookingSubmissionSource } from "./submission-source.js";
-import { effectiveVenueId, effectiveVenueJoins } from "./effective-day-venue.js";
+import {
+  effectiveVenueId,
+  effectiveVenueJoins,
+} from "./effective-day-venue.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";

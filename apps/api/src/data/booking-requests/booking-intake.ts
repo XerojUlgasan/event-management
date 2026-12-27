@@ -71,14 +71,17 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       notes: day.notes,
       venueId: day.venue_id,
       packageId: day.package_id,
-      packageAddons: packageAddonChoicesSchema.parse(day.addon_quantities ?? []),
-      venueMinutes: !day.venue_id || day.included_minutes === null
-        ? null
-        : day.package_id
-          ? day.included_minutes + (day.excess_minutes ?? 0)
-          : day.starts_at && day.ends_at
-            ? (day.ends_at.getTime() - day.starts_at.getTime()) / 60_000
-            : null,
+      packageAddons: packageAddonChoicesSchema.parse(
+        day.addon_quantities ?? [],
+      ),
+      venueMinutes:
+        !day.venue_id || day.included_minutes === null
+          ? null
+          : day.package_id
+            ? day.included_minutes + (day.excess_minutes ?? 0)
+            : day.starts_at && day.ends_at
+              ? (day.ends_at.getTime() - day.starts_at.getTime()) / 60_000
+              : null,
       services: services
         .filter((service) => service.event_day_id === day.id)
         .map((service) => ({
@@ -231,7 +234,8 @@ export async function writeBookingIntakeData(
 
     if (day.venueId) {
       const excess_minutes = venueExcessMinutes(
-        day.venueMinutes, venues.get(day.venueId)?.included_minutes ?? null,
+        day.venueMinutes,
+        venues.get(day.venueId)?.included_minutes ?? null,
       );
 
       await trx
@@ -243,7 +247,9 @@ export async function writeBookingIntakeData(
           notes: null,
           excess_minutes,
         })
-        .onConflict((oc) => oc.column("event_day_id").doUpdateSet({ excess_minutes }))
+        .onConflict((oc) =>
+          oc.column("event_day_id").doUpdateSet({ excess_minutes }),
+        )
         .execute();
     }
 
@@ -259,7 +265,9 @@ export async function writeBookingIntakeData(
           notes: null,
           addon_quantities,
         })
-        .onConflict((oc) => oc.column("event_day_id").doUpdateSet({ addon_quantities }))
+        .onConflict((oc) =>
+          oc.column("event_day_id").doUpdateSet({ addon_quantities }),
+        )
         .execute();
     }
 

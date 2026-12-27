@@ -238,8 +238,13 @@ async function savePlan(
   )
     return dayError("Choose an available package from this organizer", 404);
 
-  const venueId = isSeparateVenue(day.venueId, pkg ? { venueId: pkg.venue_id } : null)
-    ? day.venueId : null;
+  const venueId = isSeparateVenue(
+    day.venueId,
+    pkg ? { venueId: pkg.venue_id } : null,
+  )
+    ? day.venueId
+    : null;
+
   const venue = venues.find(({ id }) => id === venueId);
 
   if (
@@ -264,26 +269,39 @@ async function savePlan(
         .where("event_day_id", "=", previous.id)
         .executeTakeFirst()
     : undefined;
-  const oldPackageAddons = packageAddonChoicesSchema.parse(oldPackage?.addon_quantities ?? []);
-  const packageAddons = day.packageAddons ??
-    (day.packageId === oldPackage?.package_id ? oldPackageAddons : []);
-  const addonError = day.packageAddons && packageAddonsError(
-    day.packageAddons,
-    packageAddonsSchema.safeParse(pkg?.addons).data ?? [],
+  const oldPackageAddons = packageAddonChoicesSchema.parse(
+    oldPackage?.addon_quantities ?? [],
   );
+  const packageAddons =
+    day.packageAddons ??
+    (day.packageId === oldPackage?.package_id ? oldPackageAddons : []);
+  const addonError =
+    day.packageAddons &&
+    packageAddonsError(
+      day.packageAddons,
+      packageAddonsSchema.safeParse(pkg?.addons).data ?? [],
+    );
 
   if (addonError) return dayError(addonError, 400);
 
   const oldVenueExcess = oldVenue?.excess_minutes ?? 0;
-  const venueExcess = !venueId ? 0
+  const venueExcess = !venueId
+    ? 0
     : day.venueMinutes === undefined && venueId === oldVenue?.venue_id
       ? oldVenueExcess
       : venueExcessMinutes(day.venueMinutes, venue?.included_minutes ?? null);
+
   const orderAddons = (items: typeof packageAddons) =>
     [...items].sort((a, b) => a.addonId.localeCompare(b.addonId));
-  const addonsChanged = !isDeepStrictEqual(orderAddons(oldPackageAddons), orderAddons(packageAddons));
-  const packageChanged = day.packageId !== (oldPackage?.package_id ?? null) || addonsChanged;
-  const venueChanged = venueId !== (oldVenue?.venue_id ?? null) || venueExcess !== oldVenueExcess;
+
+  const addonsChanged = !isDeepStrictEqual(
+    orderAddons(oldPackageAddons),
+    orderAddons(packageAddons),
+  );
+  const packageChanged =
+    day.packageId !== (oldPackage?.package_id ?? null) || addonsChanged;
+  const venueChanged =
+    venueId !== (oldVenue?.venue_id ?? null) || venueExcess !== oldVenueExcess;
 
   const oldPlan = previous && {
     date: previous.date,
@@ -304,7 +322,13 @@ async function savePlan(
     services: sorted(selectedServices),
   };
 
-  if (!moving && !packageChanged && !venueChanged && oldPlan && isDeepStrictEqual(oldPlan, nextPlan))
+  if (
+    !moving &&
+    !packageChanged &&
+    !venueChanged &&
+    oldPlan &&
+    isDeepStrictEqual(oldPlan, nextPlan)
+  )
     return { unchanged: true as const };
 
   for (const selected of selectedServices) {
@@ -337,8 +361,11 @@ async function savePlan(
   }
 
   if (moving) {
-    const error = !inquiryPlanningScope({ ...day, venueId, services: selectedServices })
-      .available
+    const error = !inquiryPlanningScope({
+      ...day,
+      venueId,
+      services: selectedServices,
+    }).available
       ? noInquiryPlanning
       : requestedDayReadinessError(day, state.bookingTimeZone);
 
@@ -394,13 +421,16 @@ async function savePlan(
         event_day_id: row.id,
         venue_id: venueId,
         excess_minutes: venueExcess,
-        added_by: venueId === oldVenue?.venue_id ? oldVenue.added_by : "organizer",
+        added_by:
+          venueId === oldVenue?.venue_id ? oldVenue.added_by : "organizer",
         notes: venueId === oldVenue?.venue_id ? oldVenue.notes : null,
       })
-      .onConflict((oc) => oc.column("event_day_id").doUpdateSet({
-        excess_minutes: venueExcess,
-        updated_at: sql<Date>`clock_timestamp()`,
-      }))
+      .onConflict((oc) =>
+        oc.column("event_day_id").doUpdateSet({
+          excess_minutes: venueExcess,
+          updated_at: sql<Date>`clock_timestamp()`,
+        }),
+      )
       .execute();
 
   if (!moving && oldPackage && oldPackage.package_id !== day.packageId)
@@ -417,13 +447,19 @@ async function savePlan(
         event_day_id: row.id,
         package_id: day.packageId,
         addon_quantities,
-        added_by: day.packageId === oldPackage?.package_id ? oldPackage.added_by : "organizer",
-        notes: day.packageId === oldPackage?.package_id ? oldPackage.notes : null,
+        added_by:
+          day.packageId === oldPackage?.package_id
+            ? oldPackage.added_by
+            : "organizer",
+        notes:
+          day.packageId === oldPackage?.package_id ? oldPackage.notes : null,
       })
-      .onConflict((oc) => oc.column("event_day_id").doUpdateSet({
-        addon_quantities,
-        updated_at: sql<Date>`clock_timestamp()`,
-      }))
+      .onConflict((oc) =>
+        oc.column("event_day_id").doUpdateSet({
+          addon_quantities,
+          updated_at: sql<Date>`clock_timestamp()`,
+        }),
+      )
       .execute();
   }
 
@@ -475,18 +511,31 @@ async function savePlan(
   }
 
   if (previous && !moving) {
-    const venueSnapshot = (id: string | null, excessMinutes: number): JsonObject => {
+    const venueSnapshot = (
+      id: string | null,
+      excessMinutes: number,
+    ): JsonObject => {
       const v = venues.find((item) => item.id === id);
 
       return v
-        ? { id: v.id, name: v.name, fixedPricePesos: v.fixed_price_pesos, excessMinutes }
+        ? {
+            id: v.id,
+            name: v.name,
+            fixedPricePesos: v.fixed_price_pesos,
+            excessMinutes,
+          }
         : {};
     };
 
-    const packageSnapshot = (id: string | null, addons: typeof packageAddons): JsonObject => {
+    const packageSnapshot = (
+      id: string | null,
+      addons: typeof packageAddons,
+    ): JsonObject => {
       const p = packages.find((item) => item.id === id);
 
-      return p ? { id: p.id, name: p.name, pricePesos: p.price, packageAddons: addons } : {};
+      return p
+        ? { id: p.id, name: p.name, pricePesos: p.price, packageAddons: addons }
+        : {};
     };
 
     const serviceSnapshot = (
@@ -522,7 +571,10 @@ async function savePlan(
     const changes: Parameters<typeof recordDayQuotationReviews>[1]["changes"] =
       [];
 
-    if (previous.venueId !== venueId || previous.venueExcessMinutes !== venueExcess)
+    if (
+      previous.venueId !== venueId ||
+      previous.venueExcessMinutes !== venueExcess
+    )
       changes.push({
         type: "venue",
         previous: venueSnapshot(previous.venueId, previous.venueExcessMinutes),

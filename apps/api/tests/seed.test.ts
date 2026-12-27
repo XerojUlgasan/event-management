@@ -692,7 +692,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       {
         bookings: 11,
         days: 13,
-        venues: 13,
+        venues: 0,
         packages: 13,
         services: 26,
         history: 17,
@@ -867,12 +867,13 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       SELECT b.event_day_id FROM inquiry_event_briefs b
       JOIN event_days_package p ON p.event_day_id = b.event_day_id
       JOIN packages pkg ON pkg.id = p.package_id
-      JOIN event_days_venue v ON v.event_day_id = b.event_day_id
-      JOIN venues venue ON venue.id = v.venue_id
+      JOIN venues venue ON venue.id = pkg.venue_id
       JOIN event_days_services s ON s.event_day_id = b.event_day_id
       JOIN services service ON service.id = s.service_id
       WHERE b.rule_snapshot->'selections' @> jsonb_build_object(
-        'packageName', pkg.name, 'packageMaxGuests', pkg.max_guests, 'venueName', venue.name)
+        'packageName', pkg.name, 'packageMaxGuests', pkg.max_guests,
+        'packageVenueName', venue.name, 'packageVenueId', venue.id, 'venueName', null,
+        'venueIsSeparate', false, 'venueExcessMinutes', 0, 'packageAddons', '[]'::jsonb)
       GROUP BY b.event_day_id, b.rule_snapshot
       HAVING jsonb_array_length(b.rule_snapshot->'selections'->'services') = count(*)
         AND b.rule_snapshot->'selections'->'services' @> jsonb_agg(jsonb_build_object(

@@ -215,6 +215,7 @@ async function venue(
       slug: randomUUID(),
       name,
       fixed_price_pesos: price,
+      included_minutes: 480,
       published_at: new Date(),
     })
     .returning("id")
@@ -2289,11 +2290,13 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
         id: garden!.id,
         name: "Garden",
         fixedPricePesos: 15000,
+        excessMinutes: 0,
       },
       current_snapshot: {
         id: ballroom!.id,
         name: "Ballroom",
         fixedPricePesos: 25000,
+        excessMinutes: 0,
       },
       status: "pending",
     },

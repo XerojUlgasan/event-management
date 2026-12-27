@@ -480,6 +480,35 @@ test("nothing is requested while an email setting is missing", async () => {
 
 test("each notification rebuilds its approved email with the right sender and link", async () => {
   const f = await fixture();
+  const venue = await db
+    .insertInto("venues")
+    .values({
+      name: "Package Pavilion",
+      slug: randomUUID(),
+      organizer_id: f.organizerId,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      name: "Venue package",
+      slug: randomUUID(),
+      organizer_id: f.organizerId,
+      venue_id: venue.id,
+      price: 20000,
+      max_guests: 120,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("event_days_package")
+    .values({
+      event_day_id: f.day,
+      package_id: pkg.id,
+      added_by: "customer",
+    })
+    .execute();
   const history = await db
     .insertInto("booking_request_status_history")
     .values({
@@ -556,7 +585,7 @@ test("each notification rebuilds its approved email with the right sender and li
       },
       "New date for your Wedding: February 13, 2027",
       customerLink,
-      /Saturday, February 13, 2027[\s\S]*Saturday, February 6, 2027/,
+      /Saturday, February 13, 2027[\s\S]*Package Pavilion[\s\S]*Saturday, February 6, 2027/,
     ],
     [
       {

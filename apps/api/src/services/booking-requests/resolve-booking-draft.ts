@@ -36,7 +36,8 @@ export async function resolveBookingDraft(
   const { organizer } = catalog;
 
   for (const requested of fields.requestedDays ?? []) {
-    const { day, pkg, addons, venue, unavailable, addonError } = resolveCustomerDay(requested, catalog);
+    const { day, pkg, addons, venue, unavailable, addonError } =
+      resolveCustomerDay(requested, catalog);
 
     for (const id of unavailable) unavailableListingIds.add(id);
 
@@ -45,10 +46,12 @@ export async function resolveBookingDraft(
       invalidChoices.add(addonError);
     }
 
-    const invalidTime = fields.timeZone && submittedDayTimesError(
-      [{ ...day, endsAt: day.startsAt ? day.endsAt : requested.endsAt }],
-      fields.timeZone,
-    );
+    const invalidTime =
+      fields.timeZone &&
+      submittedDayTimesError(
+        [{ ...day, endsAt: day.startsAt ? day.endsAt : requested.endsAt }],
+        fields.timeZone,
+      );
 
     if (invalidTime) {
       missingFields.add("requestedDays");
@@ -59,9 +62,7 @@ export async function resolveBookingDraft(
 
     if (!hasAtLeastOneSelection(day)) {
       missingFields.add("selections");
-      warnings.push(
-        "Each event day needs a package, venue, or service.",
-      );
+      warnings.push("Each event day needs a package, venue, or service.");
     }
 
     for (const service of day.services ?? []) {

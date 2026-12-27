@@ -50,18 +50,22 @@ const confirmedDayCatalogSchema = bookingEventDaySchema.pick({
 
 const confirmedSelectionsSchema = z.object({
   selections: confirmedDayCatalogSchema.partial().extend({
-    services: z.array(confirmedServiceSchema.partial().required({
-      serviceId: true,
-      name: true,
-      included: true,
-    })),
+    services: z.array(
+      confirmedServiceSchema.partial().required({
+        serviceId: true,
+        name: true,
+        included: true,
+      }),
+    ),
   }),
 });
 
 export function confirmedBookingDaySelections(day: BookingEventDay) {
   return {
     ...confirmedDayCatalogSchema.parse(day),
-    services: day.services.map((service) => confirmedServiceSchema.parse(service)),
+    services: day.services.map((service) =>
+      confirmedServiceSchema.parse(service),
+    ),
   };
 }
 
@@ -159,19 +163,26 @@ export async function listBookingEventDaysData(
 
   for (const row of days) {
     const snapshot = confirmedSelectionsSchema.safeParse(row.rule_snapshot);
-    const { services: frozenServices = [], ...frozenCatalog } =
-      snapshot.data?.selections ?? {};
+    const { services: frozenServices = [], ...frozenCatalog } = snapshot.data
+      ?.selections ?? { services: [] };
+
     const confirmedServices = new Map(
       frozenServices.map((service) => [service.serviceId, service]),
     );
 
-    const venueId = isSeparateVenue(row.venue_id, { venueId: row.package_venue_id })
-      ? row.venue_id : null;
+    const venueId = isSeparateVenue(row.venue_id, {
+      venueId: row.package_venue_id,
+    })
+      ? row.venue_id
+      : null;
     const venueIdWasFrozen = frozenCatalog.venueId !== undefined;
-    const oldPackageVenueName = !venueIdWasFrozen && row.venue_id && !venueId
-      ? frozenCatalog.venueName : undefined;
+    const oldPackageVenueName =
+      !venueIdWasFrozen && row.venue_id && !venueId
+        ? frozenCatalog.venueName
+        : undefined;
     const addons = packageAddonsSchema.safeParse(row.addons).data ?? [];
     const choices = packageAddonChoicesSchema.parse(row.addon_quantities ?? []);
+
     const packageAddons = choices.flatMap(({ addonId, quantity }) => {
       const addon = addons.find(({ id }) => id === addonId);
 
@@ -206,8 +217,10 @@ export async function listBookingEventDaysData(
       venueMaxGuests: venueId ? row.venue_max_guests : null,
       venueIncludedMinutes: venueId ? row.venue_included_minutes : null,
       venueExcessMinutes: venueId ? row.venue_excess_minutes : 0,
-      venueOvertimeRateMinor: venueId && row.venue_overtime_rate_minor !== null
-        ? Number(row.venue_overtime_rate_minor) : null,
+      venueOvertimeRateMinor:
+        venueId && row.venue_overtime_rate_minor !== null
+          ? Number(row.venue_overtime_rate_minor)
+          : null,
       packageId: row.package_id,
       packageName: row.package_name,
       packageMaxGuests: row.package_max_guests,

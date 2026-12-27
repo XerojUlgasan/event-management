@@ -314,7 +314,7 @@ test("overnight times persist on the selected day without changing its sibling",
   );
 });
 
-test("moving an event day copies requested_pax to the replacement selections", async () => {
+test("moving an event day copies service pax, package add-ons and venue excess", async () => {
   const inquiry = await booking(["2099-08-01"]);
   await accept(inquiry.id);
 
@@ -359,6 +359,32 @@ test("moving an event day copies requested_pax to the replacement selections", a
     })
     .execute();
 
+  const venue = await db
+    .insertInto("venues")
+    .values({
+      name: "Move venue",
+      slug: `move-venue-${randomUUID()}`,
+      included_minutes: 300,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("event_days_package")
+    .set({
+      addon_quantities: JSON.stringify([{ addonId: "hour", quantity: 2 }]),
+    })
+    .where("event_day_id", "=", day.id)
+    .execute();
+  await db
+    .insertInto("event_days_venue")
+    .values({
+      event_day_id: day.id,
+      venue_id: venue.id,
+      added_by: "customer",
+      excess_minutes: 120,
+    })
+    .execute();
+
   const moved = await read(
     await call(`/admin/event-days/${day.id}/move`, "POST", {
       day: "2099-08-03",
@@ -379,6 +405,18 @@ test("moving an event day copies requested_pax to the replacement selections", a
   assert.equal(copied.rows.length, 1);
   assert.equal(Number(copied.rows[0].hours), 3);
   assert.equal(copied.rows[0].requested_pax, 42);
+
+  const choices = await pool.query(
+    `select dp.addon_quantities, dv.excess_minutes from event_days_package dp
+     join event_days_venue dv using (event_day_id) where dp.event_day_id = $1`,
+    [replacement.id],
+  );
+  assert.deepEqual(choices.rows, [
+    {
+      addon_quantities: [{ addonId: "hour", quantity: 2 }],
+      excess_minutes: 120,
+    },
+  ]);
 
   const source = await pool.query(
     "select status from event_days where id = $1",

@@ -47,8 +47,14 @@ export async function readBookingDayCatalog(
 
   const packageQuery = publishedPackages(trx, organizerId)
     .select([
-      "id", "name", "price", "max_guests", "duration_minutes", "addons",
-      "venue_id", "contents",
+      "id",
+      "name",
+      "price",
+      "max_guests",
+      "duration_minutes",
+      "addons",
+      "venue_id",
+      "contents",
     ])
     .select(utcTimestampSql("updated_at").as("revision"))
     .where("id", "in", packageIds)

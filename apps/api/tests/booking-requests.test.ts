@@ -134,6 +134,7 @@ test("manual requests enforce roles, daily package availability, ownership and s
     .values({
       name: "Garden",
       slug: "garden",
+      duration_minutes: 37 * 60,
       max_guests: 100,
       price: 150_000,
     })
@@ -197,9 +198,7 @@ test("manual requests enforce roles, daily package availability, ownership and s
       ],
     },
     {
-      requestedDays: [
-        { ...input.requestedDays[0], endsAt: "2099-01-02T19:00:00+08:00" },
-      ],
+      requestedDays: [{ ...input.requestedDays[0], startsAt: null }],
     },
     { packageId: pkg.id },
   ])
@@ -2152,7 +2151,7 @@ test("manual submission retains separate daily attendance and retries once", asy
     .values({
       name: "Daily attendance package",
       slug: "daily-attendance-package",
-      max_guests: 100,
+      max_guests: 25,
       price: 150_000,
     })
     .returning("id")
@@ -2294,3 +2293,255 @@ for (const status of ["cancelled", "declined"] as const) {
     );
   });
 }
+
+test("customer day choices derive Manila end times and survive API and database read-back", async () => {
+  const [includedVenue, separateVenue] = await db
+    .insertInto("venues")
+    .values([
+      {
+        name: "Package Hall",
+        slug: "choices-package-hall",
+        published_at: new Date(),
+        max_guests: 90,
+      },
+      {
+        name: "Separate Hall",
+        slug: "choices-separate-hall",
+        published_at: new Date(),
+        included_minutes: 300,
+        max_guests: 100,
+        overtime_rate_minor: "125000",
+      },
+    ])
+    .returningAll()
+    .execute();
+  assert.ok(includedVenue && separateVenue);
+  const service = await db
+    .insertInto("services")
+    .values({
+      name: "Dessert Bar",
+      slug: "choices-dessert-bar",
+      description: "Dessert service",
+      pricing_mode: "base_excess",
+      base_price_minor: "100000",
+      included_pax: 50,
+      extra_pax_rate_minor: "1000",
+      maximum_pax: 120,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const hour = {
+    id: "hour",
+    label: "Additional hour",
+    unit: "hour",
+    priceMinor: 200000,
+  };
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      name: "Five-hour package",
+      slug: "choices-five-hours",
+      max_guests: 50,
+      duration_minutes: 300,
+      price: 10000,
+      venue_id: includedVenue.id,
+      addons: JSON.stringify([
+        hour,
+        { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 10000 },
+      ]),
+      contents: JSON.stringify({
+        inclusions: [{ type: "service", service_id: service.id }],
+        exclusions: [],
+      }),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const day = {
+    date: "2099-07-18",
+    startsAt: "2099-07-18T14:00:00+08:00",
+    endsAt: "2099-07-18T13:00:00+08:00",
+    guestCount: 65,
+    packageId: pkg.id,
+    packageAddons: [{ addonId: hour.id, quantity: 2 }],
+    venueId: separateVenue.id,
+    venueMinutes: 420,
+    services: [{ serviceId: service.id, requestedPax: 60 }],
+  };
+  const input = {
+    submissionKey: randomUUID(),
+    eventType: "Wedding",
+    timeZone: "Asia/Manila",
+    contactName: "Customer",
+    phoneNumber: "09123456789",
+    requestedDays: [
+      day,
+      {
+        ...day,
+        date: "2099-07-19",
+        startsAt: "2099-07-19T22:00:00+08:00",
+        venueId: includedVenue.id,
+        services: [{ serviceId: service.id }],
+      },
+      {
+        date: "2099-07-21",
+        startsAt: "2099-07-21T14:00:00+08:00",
+        services: [{ serviceId: service.id }],
+      },
+    ],
+  };
+
+  for (const packageAddons of [
+    [{ addonId: "unknown", quantity: 2 }],
+    [{ addonId: "guest", quantity: 15 }],
+    [{ addonId: hour.id, quantity: 1.5 }],
+  ]) {
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          ...input,
+          requestedDays: [{ ...day, packageAddons }],
+        },
+        customerCookie,
+      ),
+      400,
+    );
+  }
+
+  assert.equal(
+    (
+      await pool.query(
+        "select id from booking_requests where submission_key = $1",
+        [input.submissionKey],
+      )
+    ).rowCount,
+    0,
+  );
+
+  const { bookingRequest } = await read(
+    await call("/booking-requests", "POST", input, customerCookie),
+    201,
+  );
+  const { bookingRequest: reopened } = await read(
+    await call(
+      `/booking-requests/${bookingRequest.id}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  const [first, overnight, servicesOnly] = reopened.eventDays;
+  assert.equal(first.guestCount, 65);
+  assert.equal(first.endsAt, "2099-07-18T13:00:00.000Z");
+  assert.deepEqual(first.packageAddons, [{ ...hour, quantity: 2 }]);
+  assert.equal(first.packageVenueId, includedVenue.id);
+  assert.equal(first.packageVenueMaxGuests, 90);
+  assert.equal(first.venueId, separateVenue.id);
+  assert.equal(first.venueIsSeparate, true);
+  assert.equal(first.venueExcessMinutes, 120);
+  assert.equal(first.services[0].requestedPax, 60);
+  assert.equal(first.services[0].includedPax, 50);
+  assert.equal(overnight.endsAt, "2099-07-19T21:00:00.000Z");
+  assert.equal(overnight.endDate, "2099-07-20");
+  assert.equal(overnight.venueId, null);
+  assert.equal(overnight.venueExcessMinutes, 0);
+  assert.equal(overnight.services[0].requestedPax, null);
+  assert.equal(servicesOnly.endsAt, null);
+  const ownBooking = (
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          ...input,
+          submissionKey: randomUUID(),
+          requestedDays: [{ ...day, venueId: includedVenue.id }],
+        },
+        customerCookie,
+      ),
+      201,
+    )
+  ).bookingRequest;
+  const separateBooking = (
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          ...input,
+          submissionKey: randomUUID(),
+          requestedDays: [day],
+        },
+        customerCookie,
+      ),
+      201,
+    )
+  ).bookingRequest;
+
+  for (const [venueId, expectedIds] of [
+    [includedVenue.id, [reopened.id, ownBooking.id]],
+    [separateVenue.id, [reopened.id, separateBooking.id]],
+  ] as const) {
+    const page = await read(
+      await call(
+        `/booking-requests/mine?venueId=${venueId}&includeFilterOptions=true`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    );
+
+    const ids = page.bookingRequests.map(({ id }: { id: string }) => id);
+
+    assert.equal(ids.length, 2);
+    assert.deepEqual(new Set(ids), new Set(expectedIds));
+    assert.equal(
+      page.filterOptions.venues.filter(
+        ({ id }: { id: string }) => id === venueId,
+      ).length,
+      1,
+    );
+  }
+
+  const saved = await pool.query(
+    `select d.guest_count, d.ends_at, dp.addon_quantities, dv.excess_minutes, ds.requested_pax
+     from event_days d
+     left join event_days_package dp on dp.event_day_id=d.id
+     left join event_days_venue dv on dv.event_day_id=d.id
+     join event_days_services ds on ds.event_day_id=d.id
+     where d.booking_request_id=$1 order by d.event_date`,
+    [reopened.id],
+  );
+  assert.deepEqual(
+    saved.rows.map((row) => ({
+      ...row,
+      ends_at: row.ends_at?.toISOString() ?? null,
+    })),
+    [
+      {
+        guest_count: 65,
+        ends_at: first.endsAt,
+        addon_quantities: day.packageAddons,
+        excess_minutes: 120,
+        requested_pax: 60,
+      },
+      {
+        guest_count: 65,
+        ends_at: overnight.endsAt,
+        addon_quantities: day.packageAddons,
+        excess_minutes: null,
+        requested_pax: null,
+      },
+      {
+        guest_count: null,
+        ends_at: null,
+        addon_quantities: null,
+        excess_minutes: null,
+        requested_pax: null,
+      },
+    ],
+  );
+});

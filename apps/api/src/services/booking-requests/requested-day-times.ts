@@ -111,7 +111,8 @@ export function submittedDayTimesError(
   timeZone: string,
 ) {
   for (const { date, startsAt, endsAt } of days) {
-    if (!startsAt && endsAt) return "Start is required when an end time is provided";
+    if (!startsAt && endsAt)
+      return "Start is required when an end time is provided";
 
     const invalid = requestedDayTimesError(
       date,

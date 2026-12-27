@@ -1594,3 +1594,87 @@ test("editing a selected private package outdates the quote and preserves the no
   assert.equal(await storedQuotationStatus(quote.id), "outdated");
   assert.equal((await workflow(bookingId)).dayDecisions[0].confirmedAt, null);
 });
+
+test("saved add-on and venue time changes invalidate day confirmation and create quotation reviews", async () => {
+  const { bookingId, friday } = await fixture();
+  const venue = (
+    await pool.query(
+      "insert into venues (organizer_id, name, slug, included_minutes, fixed_price_pesos, published_at) values ($1, 'Review venue', 'choices-review', 300, 1000, now()) returning id",
+      [testOrganizerId],
+    )
+  ).rows[0].id;
+  const pkg = (
+    await pool.query(
+      "insert into packages (organizer_id, name, slug, max_guests, price, addons) values ($1, 'Review package', 'choices-review', 50, 1000, $2) returning id",
+      [
+        testOrganizerId,
+        JSON.stringify([
+          { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 100000 },
+        ]),
+      ],
+    )
+  ).rows[0].id;
+  const plan: EventDayPlan = {
+    date: "2099-01-01",
+    startsAt: "2099-01-01T08:00:00Z",
+    endsAt: "2099-01-01T10:00:00Z",
+    guestCount: 65,
+    packageId: pkg,
+    venueId: venue,
+    setup: null,
+    notes: null,
+  };
+  const addOns = [{ addonId: "hour", quantity: 2 }];
+  const save = { kind: "save_day", eventDayId: friday, day: plan } as const;
+  const confirmDay = { kind: "confirm_day", eventDayId: friday } as const;
+  const incomplete = await changeDay(bookingId, {
+    ...save,
+    day: { ...plan, endsAt: null },
+  });
+  assert.equal(incomplete.days[0].endsAt, null);
+  assert.match(incomplete.dayDecisions[0].blockedReason, /end time/);
+  await changeDay(bookingId, confirmDay, 409);
+  await changeDay(bookingId, {
+    ...save,
+    day: { ...plan, packageAddons: addOns, venueMinutes: 420 },
+  });
+  const quote = await deliver(bookingId);
+  const unchanged = await changeDay(bookingId, save);
+  assert.ok(unchanged.dayDecisions[0].confirmedAt);
+  assert.equal(unchanged.days[0].packageAddons[0].quantity, 2);
+  assert.equal(unchanged.days[0].venueExcessMinutes, 120);
+  assert.equal(unchanged.days[0].endsAt, "2099-01-01T10:00:00.000Z");
+  const changedAddOns = await changeDay(bookingId, {
+    ...save,
+    day: { ...plan, packageAddons: [{ addonId: "hour", quantity: 3 }] },
+  });
+  assert.equal(changedAddOns.dayDecisions[0].confirmedAt, null);
+  assert.equal(changedAddOns.days[0].packageAddons[0].quantity, 3);
+  assert.equal(changedAddOns.days[0].venueExcessMinutes, 120);
+  await changeDay(bookingId, confirmDay);
+  const changedVenue = await changeDay(bookingId, {
+    ...save,
+    day: { ...plan, venueMinutes: 480 },
+  });
+  assert.equal(changedVenue.dayDecisions[0].confirmedAt, null);
+  assert.equal(changedVenue.days[0].packageAddons[0].quantity, 3);
+  assert.equal(changedVenue.days[0].venueExcessMinutes, 180);
+
+  const { rows: reviews } = await pool.query(
+    `select change_type,
+        previous_snapshot->'packageAddons' as previous_addons, current_snapshot->'packageAddons' as current_addons,
+        previous_snapshot->'excessMinutes' as previous_excess, current_snapshot->'excessMinutes' as current_excess
+     from event_days_quotation_reviews where quotation_id=$1 order by change_type`,
+    [quote.days.find(({ eventDayId }) => eventDayId === friday)!.id],
+  );
+
+  const byType = new Map(reviews.map((review) => [review.change_type, review]));
+
+  assert.equal(byType.size, 2);
+  assert.deepEqual(byType.get("package").previous_addons, addOns);
+  assert.deepEqual(byType.get("package").current_addons, [
+    { addonId: "hour", quantity: 3 },
+  ]);
+  assert.equal(byType.get("venue").previous_excess, 120);
+  assert.equal(byType.get("venue").current_excess, 180);
+});

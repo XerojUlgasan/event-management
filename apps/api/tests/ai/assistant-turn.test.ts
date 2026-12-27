@@ -1005,7 +1005,7 @@ test("native tools collect, review and submit the same draft once", async () => 
     .executeTakeFirstOrThrow();
   assert.equal(row.event_type, "Birthday");
   assert.equal(row.id, initial.id);
-  assert.equal((await bookingDay(db, row.id)).guest_count, 90);
+  assert.equal((await bookingDay(db, row.id)).guest_count, 100);
   assert.equal(row.submitted_at, null);
   assert.match(review.assistantMessage?.body ?? "", /Private package marker/u);
   assert.match(review.assistantMessage?.body ?? "", /Acoustic duo · 3 hours/u);
@@ -2608,6 +2608,9 @@ test("status follow-up gets only the latest change and audits it without the rea
       guestCount: i ? 40 : 75,
       setup: null,
       venueName: null,
+      venueIncludedMinutes: null,
+      venueExcessMinutes: 0,
+      packageAddons: [],
       packageName: i ? null : "Private package marker",
       services: [],
     })),
@@ -3189,6 +3192,9 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       setup: null,
       packageName: "Private package marker",
       venueName: null,
+      venueIncludedMinutes: null,
+      venueExcessMinutes: 0,
+      packageAddons: [],
       services: [],
     },
     {
@@ -3202,6 +3208,9 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       setup: null,
       packageName: null,
       venueName: null,
+      venueIncludedMinutes: null,
+      venueExcessMinutes: 0,
+      packageAddons: [],
       services: [],
     },
   ];

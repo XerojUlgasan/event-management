@@ -6,7 +6,10 @@ import {
 } from "@event-management/contracts/organizer-overview";
 import type { DB } from "../../db/types.js";
 import { bookingMilestone } from "../booking-requests/booking-request-response.js";
-import { effectiveVenueId, effectiveVenueJoins } from "../../data/booking-requests/effective-day-venue.js";
+import {
+  effectiveVenueId,
+  effectiveVenueJoins,
+} from "../../data/booking-requests/effective-day-venue.js";
 
 const catalog = {
   packages: {

@@ -212,16 +212,25 @@ export async function createBookingRequestInTransaction(
     return error("Choose a day on the current draft", 400);
 
   const catalog = await readBookingDayCatalog(
-    trx, organizerId, input.requestedDays, true,
+    trx,
+    organizerId,
+    input.requestedDays,
+    true,
   );
   const days = [];
 
   for (const requested of input.requestedDays) {
-    const { day, unavailable, addonError } = resolveCustomerDay(requested, catalog);
+    const { day, unavailable, addonError } = resolveCustomerDay(
+      requested,
+      catalog,
+    );
 
     if (unavailable[0])
       return {
-        ...error("A selected listing is no longer available. Choose another listing.", 409),
+        ...error(
+          "A selected listing is no longer available. Choose another listing.",
+          409,
+        ),
         code: "listing_unavailable" as const,
         resourceId: unavailable[0],
       };

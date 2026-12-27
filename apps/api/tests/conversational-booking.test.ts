@@ -913,7 +913,7 @@ test("an unavailable package choice preserves the old choice and saves unrelated
   assert.equal(
     (await readBookingDraftData(db, conversation.id))?.fields.requestedDays?.[0]
       .guestCount,
-    75,
+    100,
   );
   const edit = await beginTurn(
     conversation.id,
@@ -1742,4 +1742,130 @@ test("guest claim retains day identities and requires a new signed-in review", a
     "submitted",
   );
   assert.equal((await linkedBooking(chat.id)).id, draft.id);
+});
+
+test("assistant and form save identical choices and linked form promotion removes the separate venue", async () => {
+  const [included, separate] = await db
+    .insertInto("venues")
+    .values([
+      {
+        name: "Included Hall",
+        slug: "draft-included-hall",
+        published_at: new Date(),
+        included_minutes: 300,
+      },
+      {
+        name: "Separate Hall",
+        slug: "draft-separate-hall",
+        published_at: new Date(),
+        included_minutes: 300,
+      },
+    ])
+    .returning("id")
+    .execute();
+  assert.ok(included && separate);
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      name: "Draft package",
+      slug: "draft-day-choices",
+      max_guests: 50,
+      duration_minutes: 300,
+      venue_id: included.id,
+      price: 2000,
+      addons: JSON.stringify([
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 10000 },
+      ]),
+      contents: JSON.stringify({
+        inclusions: [{ type: "service", service_id: duo }],
+        exclusions: [],
+      }),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const day = {
+    date: "2099-07-11",
+    startsAt: "2099-07-11T14:00:00+08:00",
+    endsAt: "2099-07-11T16:00:00+08:00",
+    guestCount: 65,
+    packageId: pkg.id,
+    packageAddons: [{ addonId: "hour", quantity: 2 }],
+    venueId: separate.id,
+    venueMinutes: 420,
+    services: [{ serviceId: duo, requestedPax: 60 }],
+  };
+  const patch = { ...fields, upsertDays: [day] };
+  const { customer, conversation, draft, summary } = await reviewedDraft(patch);
+  assert.match(summary.body, /Extra hour × 2/);
+  assert.match(summary.body, /420 min/);
+  const approval = await beginTurn(conversation.id, customer.id, "Yes, submit");
+  assert.equal((await confirm(approval, summary.id)).status, "submitted");
+  const fromChat = (
+    await read(await call(`/booking-requests/${draft.id}`, customer), 200)
+  ).bookingRequest.eventDays[0];
+  const formInput = {
+    ...form,
+    submissionKey: randomUUID(),
+    requestedDays: [day],
+  };
+  const fromForm = (
+    await read(await call("/booking-requests", customer, formInput), 201)
+  ).bookingRequest.eventDays[0];
+  const { id: _chatId, updatedAt: _chatTime, ...chatChoices } = fromChat;
+  const { id: _formId, updatedAt: _formTime, ...formChoices } = fromForm;
+  assert.deepEqual(chatChoices, formChoices);
+  assert.equal(fromChat.endsAt, "2099-07-11T13:00:00.000Z");
+  assert.equal(fromChat.venueExcessMinutes, 120);
+
+  const pending = await reviewedDraft(patch);
+  const scope = await beginTurn(
+    pending.conversation.id,
+    pending.customer.id,
+    "Update my venue time and add one more hour",
+  );
+  const before = await readBookingDraftData(db, pending.conversation.id);
+  const dayId = before?.fields.requestedDays?.[0]?.eventDayId;
+  assert.ok(dayId);
+  await saveDraft(scope, {
+    upsertDays: [
+      {
+        eventDayId: dayId,
+        venueMinutes: 480,
+        packageAddons: [{ addonId: "hour", quantity: 3 }],
+      },
+    ],
+  });
+  const stored = await db
+    .selectFrom("event_days_package as dp")
+    .innerJoin("event_days_venue as dv", "dv.event_day_id", "dp.event_day_id")
+    .select(["dp.addon_quantities", "dv.excess_minutes"])
+    .where("dp.event_day_id", "=", dayId)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(stored, {
+    addon_quantities: [{ addonId: "hour", quantity: 3 }],
+    excess_minutes: 180,
+  });
+  const replaced = (
+    await read(
+      await call("/booking-requests", pending.customer, {
+        ...formInput,
+        submissionKey: randomUUID(),
+        conversationId: pending.conversation.id,
+        requestedDays: [{ ...day, eventDayId: dayId, venueId: included.id }],
+      }),
+      201,
+    )
+  ).bookingRequest;
+  assert.equal(replaced.id, pending.draft.id);
+  assert.equal(replaced.eventDays[0].venueId, null);
+  assert.equal(replaced.eventDays[0].venueExcessMinutes, 0);
+  assert.equal(replaced.eventDays[0].packageVenueId, included.id);
+  assert.equal(
+    await db
+      .selectFrom("event_days_venue")
+      .select("event_day_id")
+      .where("event_day_id", "=", dayId)
+      .executeTakeFirst(),
+    undefined,
+  );
 });
