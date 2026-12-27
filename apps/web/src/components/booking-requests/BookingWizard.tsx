@@ -867,7 +867,7 @@ export function BookingWizard({
                         )}
                       </ul>
                     )}
-                    {model.services.map(({ entry, terms }) => {
+                    {model.services.map(({ entry }) => {
                       const service = normalized.services.find(
                         ({ serviceId }) => serviceId === entry.id,
                       );
