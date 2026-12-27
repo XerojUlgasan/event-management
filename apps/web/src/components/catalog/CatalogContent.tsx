@@ -450,11 +450,9 @@ export function PackageDetail({
                         image={
                           row.imageUrl ? catalogMediaSrc(row.imageUrl) : null
                         }
-                        eyebrow={
-                          <>{oldPrice && <del>{oldPrice}</del>} Included</>
-                        }
                         metadata={
                           <>
+                            <p>{oldPrice && <del>{oldPrice}</del>} Included</p>
                             {terms.includedPax != null && (
                               <p>
                                 {standalone.includedPax != null &&

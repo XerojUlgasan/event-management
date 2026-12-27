@@ -185,12 +185,22 @@
 
 .catalog-package-cards {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: 1rem;
 }
 .catalog-package-cards .ui-listing-card-main {
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
   gap: 1rem;
-  padding: 1rem;
+  padding: 0;
+}
+.catalog-package-cards .ui-listing-card-media {
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+}
+.catalog-package-cards .ui-listing-card-body {
+  padding: 0 1rem 1rem;
 }
 .catalog-package-cards .ui-listing-card-meta {
   display: grid;
