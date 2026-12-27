@@ -35,7 +35,7 @@ Safely remove `react-grid-layout`, the drag-and-drop catalog editor, the widget 
 - `packages/ui/src/styles.css` — `.ui-catalog-canvas` block (line 1458)
 - `apps/web/src/styles/quotations/quotations.css` — remove `.ui-catalog-canvas` selector on line 163
 - `apps/api/src/utils/catalog-canvas.ts` — once `canvasServiceIds`, `canvasMediaIds`, and `storedCanvasWidget` have zero callers (extract `catalogMediaUrl` if still used)
-- `apps/api/src/services/catalog-canvas/read-catalog-sections.ts` — once `load-catalog-knowledge-source.ts` and all page/API readers migrate
+- `apps/api/src/services/catalog-canvas/read-catalog-sections.ts` — once all page/API readers migrate
 - `packages/contracts/src/catalog-canvas.ts` — **only after extracting non-canvas exports below**
 - Canvas-only tests: `apps/web/tests/catalog/canvas-validation.test.ts` (and canvas-only assertions inside `catalog-ssr.test.mjs`, `package-service-dom.test.mjs`, and `apps/api/tests/*` once replaced by Checkpoint A/B checks)
 

@@ -74,7 +74,7 @@ export function hasAtLeastOneSelection(day: {
 }
 ```
 
-Share one contract validator between `BookingWizardChoices.tsx`, `manual-booking-days.ts`, organizer day editors, chat draft resolution, and server submission so rules never drift across customer/organizer/AI entry points.
+Share one contract validator between `BookingWizardChoices.tsx`, `manual-booking-days.ts`, organizer day editors, and server submission so rules never drift across customer and organizer entry points.
 
 ## Testing Strategy
 
