@@ -40,7 +40,7 @@
     "test:messages": "tsx --test tests/messages.test.ts tests/chat-images.test.ts tests/image-message-jobs-migration.test.ts tests/conversation-activity-migration.test.ts",
     "test:notifications": "tsx --test tests/notifications.test.ts tests/notification-emails.test.ts",
     "test:booking-day-price": "tsx --test tests/booking-day-price.test.ts",
-    "test:booking-requests": "tsx --test tests/booking-requests.test.ts tests/booking-request-service-offers-migration.test.ts",
+    "test:booking-requests": "tsx --test tests/booking-requests.test.ts tests/booking-request-service-offers-migration.test.ts tests/booking-request-drafts-migration.test.ts",
     "test:event-days": "tsx --test tests/event-days.test.ts",
     "test:catalog-staff-removal": "tsx --test tests/catalog-staff-removal-migration.test.ts",
     "test:checklist-removal": "tsx --test tests/checklist-removal-migration.test.ts",
