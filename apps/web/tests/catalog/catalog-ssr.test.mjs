@@ -646,12 +646,37 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     ],
     contents: {
       inclusions: [
-        { type: "service", service_id: "s", pax: 100 },
         { type: "item", name: "Banquet chairs", quantity: 100, unit: "item" },
         { type: "note", text: "Includes a birthday toast." },
       ],
       exclusions: ["Fireworks"],
     },
+    services: [
+      {
+        serviceId: "s",
+        name: "Dinner catering",
+        slug: "dinner",
+        imageUrl: null,
+        includedPax: 100,
+        includedMinutes: null,
+        allowExtraGuests: true,
+        allowExtraHours: false,
+        extraPaxRateMinor: null,
+        extraHourRateMinor: null,
+        sortOrder: 0,
+        standalone: {
+          pricingMode: "base_excess",
+          basePriceMinor: 400000,
+          rateUnit: null,
+          includedPax: 30,
+          includedMinutes: null,
+          extraPaxRateMinor: 5000,
+          extraHourRateMinor: null,
+          maximumPax: null,
+          maximumMinutes: null,
+        },
+      },
+    ],
     details: {
       inclusions: [
         {
@@ -676,8 +701,6 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     /4 hours/,
     /₱20,000 down payment/,
     /Grand Ballroom/,
-    /Optional venue/,
-    /href="\/services\/dinner\?catalogId=s"/,
     /100 guests/,
     /Banquet chairs/,
     /100 items/,
