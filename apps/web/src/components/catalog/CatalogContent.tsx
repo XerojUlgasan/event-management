@@ -767,6 +767,7 @@ export function ServiceDetail({
                       value={hours}
                       min={minHours}
                       max={maxHours}
+                      step={0.5}
                       onChange={setHourCount}
                     />
                   </PriceSummaryRow>

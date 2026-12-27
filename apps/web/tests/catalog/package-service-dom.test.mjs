@@ -591,7 +591,7 @@ test("service estimate adds guest and hour charges", async () => {
 
   for (let i = 0; i < 10; i++) await click("Increase Guests");
 
-  for (let i = 0; i < 2; i++) await click("Increase Hours");
+  for (let i = 0; i < 4; i++) await click("Increase Hours");
 
   assert.match(document.body.textContent, /₱18,000/);
   assert.match(document.body.textContent, /10 extra guests/);
@@ -1105,3 +1105,26 @@ for (const [name, fields] of [
     );
   });
 }
+
+test("the service Hours control keeps a typed half hour in the estimate", async () => {
+  const { ServiceDetail } = await server.ssrLoadModule(
+    "/src/components/catalog/CatalogContent.tsx",
+  );
+  await render(ServiceDetail, {
+    preview: true,
+    item: {
+      ...service,
+      pricingMode: "rate",
+      rateUnit: "hour",
+      basePriceMinor: 100000,
+    },
+  });
+
+  const hours = input("Hours");
+  await act(async () => hours.focus());
+  await change("Hours", "3.5");
+  await act(async () => hours.blur());
+
+  assert.equal(hours.value, "3.5");
+  assert.match(document.body.textContent, /₱3,500/);
+});

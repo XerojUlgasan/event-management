@@ -103,6 +103,19 @@ test("package-free draft restores each day's identity and details", () => {
   delete incompleteService.fields.days[0].services[0].notes;
   storage.set(key, JSON.stringify(incompleteService));
   assert.equal(readBookingDraft(), null);
+  const brokenWizard = JSON.parse(value);
+  brokenWizard.wizard.days[0].selections.services.unshift(null, {
+    name: "Missing ID",
+  });
+  brokenWizard.wizard.days[0].selections.packageAddons.unshift({ quantity: 1 });
+  storage.set(key, JSON.stringify(brokenWizard));
+  assert.equal(readBookingDraft(), null);
+  delete brokenWizard.fields.attemptCustomerId;
+  storage.set(key, JSON.stringify(brokenWizard));
+  assert.deepEqual(
+    readBookingDraft()?.wizard?.days[0].selections,
+    draft.wizard.days[0].selections,
+  );
   saveBookingDraft(draft);
   clearBookingDraft();
   assert.equal(readBookingDraft(), null);

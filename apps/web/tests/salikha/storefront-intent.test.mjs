@@ -810,3 +810,174 @@ test("ordinary hero and estimate actions open a single shared inquiry", async ()
   await click("Close booking request");
   assert.equal(browser.location.search, "");
 });
+
+function olderPackageInquiry(applyToAll) {
+  return {
+    applyToAll,
+    fields: {
+      eventType: "Wedding",
+      contactName: "Test Customer",
+      phoneNumber: "09171234567",
+      budget: "",
+      details: "Keep this contact note.",
+      timeZone: "Asia/Manila",
+    },
+    days: ["2099-06-12", "2099-06-13"].map((date) => ({
+      ...service.newInquiryDay(),
+      date,
+      startsAt: `${date}T14:00:00+08:00`,
+      schedule: { startDate: date, startTime: "14:00" },
+      guestCount: "70",
+      notes: `Keep notes for ${date}.`,
+      selections: {
+        package: { id: listing.id, name: listing.name },
+        packageAddons: [{ addonId: "album", quantity: 2 }],
+        chooseVenue: true,
+        venue: { id: venue.id, name: venue.name },
+        venueHours: "7",
+        services: [
+          { id: serviceItem.id, name: serviceItem.name, requestedPax: "65" },
+          { id: secondService.id, name: secondService.name },
+        ],
+      },
+    })),
+  };
+}
+
+for (const applyToAll of [true, false]) {
+  test(`package estimate replaces older choices with sharing ${applyToAll}`, async () => {
+    const previous = olderPackageInquiry(applyToAll);
+    const packageAddons = [
+      { addonId: "extra-hour", quantity: 2 },
+      { addonId: "album", quantity: 1 },
+    ];
+    service.saveStorefrontInquiryDraft(context, previous);
+
+    await mount(false, listing, undefined, {
+      estimateChoices: {
+        collection: "packages",
+        guestCount: 65,
+        packageAddons,
+      },
+    });
+    await click("Inquire with this estimate");
+
+    const saved = service.readStorefrontInquiryDraft(context).draft;
+    const [first, second] = saved.days;
+    const cleanChoices = {
+      package: { id: listing.id, name: listing.name },
+      packageAddons,
+      services: [],
+    };
+    assert.deepEqual(first.selections, cleanChoices);
+    assert.equal(first.guestCount, "65");
+    assert.deepEqual(saved.fields, previous.fields);
+    assert.deepEqual(
+      saved.days.map(({ date, startsAt, notes, schedule }) => ({
+        date,
+        startsAt,
+        notes,
+        schedule,
+      })),
+      previous.days.map(({ date, startsAt, notes, schedule }) => ({
+        date,
+        startsAt,
+        notes,
+        schedule,
+      })),
+    );
+
+    if (applyToAll) {
+      assert.deepEqual(second.selections, {
+        ...cleanChoices,
+        packageAddons: [packageAddons[0]],
+      });
+      assert.equal(second.guestCount, "65");
+    } else {
+      assert.deepEqual(second, previous.days[1]);
+    }
+
+    assert.match(
+      document.querySelector(".wizard-kept-estimate")?.textContent ?? "",
+      /replaced your earlier choices/i,
+    );
+  });
+}
+
+test("ordinary package CTA switches the shared days like the wizard picker", async () => {
+  const previous = olderPackageInquiry(true);
+  const oldPackage = { ...listing, includedServiceIds: [serviceItem.id] };
+  const nextPackage = {
+    ...replacement,
+    maxGuests: 100,
+  };
+  service.saveStorefrontInquiryDraft(context, previous);
+  await mount(false, nextPackage, undefined, {
+    items: [oldPackage, nextPackage, venue, serviceItem, secondService],
+  });
+  await click("Inquire about this package");
+  const saved = service.readStorefrontInquiryDraft(context).draft;
+
+  assert.equal(saved.applyToAll, true);
+  assert.deepEqual(
+    saved.days.map(({ selections }) => selections.package?.id),
+    [nextPackage.id, nextPackage.id],
+  );
+
+  for (const day of saved.days) {
+    assert.equal(day.guestCount, "120");
+    assert.equal(day.selections.venue, undefined);
+    assert.equal(day.selections.venueHours, undefined);
+    assert.equal(day.selections.packageAddons?.length ?? 0, 0);
+    assert.deepEqual(day.selections.services, [
+      { id: secondService.id, name: secondService.name },
+    ]);
+  }
+});
+
+test("a removed package add-on can be cleared from Selections before Review", async () => {
+  const draft = olderPackageInquiry(true);
+  draft.days = [draft.days[0]];
+  const choice = draft.days[0].selections;
+  choice.packageAddons = [
+    { addonId: "removed-addon", quantity: 1 },
+    { addonId: "album", quantity: 2 },
+  ];
+  service.saveStorefrontInquiryDraft(context, draft);
+  await mount(true);
+  await click("Continue");
+  await click("Continue");
+  await click("Continue");
+
+  assert.match(document.body.textContent, /No longer available/);
+  await click("Remove unavailable add-on");
+  await click("Review request");
+  const review = document.querySelector(".wizard-review");
+  assert.match(review?.textContent ?? "", /Photo album × 2/);
+  assert.deepEqual(
+    service.readStorefrontInquiryDraft(context).draft.days[0].selections
+      .packageAddons,
+    [{ addonId: "album", quantity: 2 }],
+  );
+});
+
+test("storefront draft drops broken nested choices and keeps valid ones", () => {
+  const draft = olderPackageInquiry(true);
+  draft.days[0].selections.services.unshift(null, { name: "Missing ID" });
+  draft.days[0].selections.packageAddons.unshift({ quantity: 1 });
+  draft.days[0].selections.venue = { name: "Missing ID" };
+  service.saveStorefrontInquiryDraft(context, draft);
+  const saved = service.readStorefrontInquiryDraft(context)?.draft;
+
+  assert.deepEqual(saved?.fields, draft.fields);
+  assert.deepEqual(
+    saved.days[0].selections.services,
+    draft.days[0].selections.services.slice(2),
+  );
+  assert.deepEqual(saved.days[0].selections.packageAddons, [
+    { addonId: "album", quantity: 2 },
+  ]);
+  assert.equal(saved.days[0].selections.venue, undefined);
+  assert.equal(saved.days[0].selections.venueHours, undefined);
+  assert.deepEqual(saved.days[1], draft.days[1]);
+});

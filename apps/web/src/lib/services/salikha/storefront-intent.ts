@@ -1,6 +1,7 @@
 import type { PackageAddonChoice } from "@event-management/contracts/booking-day-choices";
 import {
   isValidPhoneNumber,
+  packageAddonChoiceSchema,
   packageAddonChoicesSchema,
 } from "@event-management/contracts/booking-draft";
 import {
@@ -12,6 +13,7 @@ import {
   MAX_SPECIAL_REQUESTS_LENGTH,
   MAX_VENUE_MINUTES,
 } from "@event-management/contracts/limits/booking-requests";
+import { MAX_PACKAGE_ADDONS } from "@event-management/contracts/limits/catalog";
 import {
   catalogCollections,
   type OrganizerCatalogCollection as StorefrontCollection,
@@ -94,6 +96,7 @@ export type InquiryDraft = {
   /** Keeps retries of older frozen requests on their original payload format. */
   dayChoiceVersion?: 2;
   fromEstimate?: true;
+  replacedChoices?: true;
   attempt?: { submissionKey: string; customerId: string };
   rejection?: string;
 };
@@ -241,7 +244,12 @@ export function applyStorefrontEstimate(
     (estimate.collection === "services" ? estimate.requestedPax : undefined);
   const next: InquiryDay = {
     ...day,
-    guestCount: guestCount === undefined ? day.guestCount : String(guestCount),
+    guestCount:
+      estimate.collection === "packages"
+        ? ((guestCount ?? listing.maxGuests)?.toString() ?? "")
+        : guestCount === undefined
+          ? day.guestCount
+          : String(guestCount),
     endsAt: undefined,
     selections: selectInquiryListing(day.selections, listing),
   };
@@ -249,7 +257,8 @@ export function applyStorefrontEstimate(
   switch (estimate.collection) {
     case "packages":
       next.selections = {
-        ...next.selections,
+        package: { id: listing.id, name: listing.name },
+        services: [],
         packageAddons: (estimate.packageAddons ?? []).filter(
           ({ addonId }) =>
             !listing.packageAddons ||
@@ -533,18 +542,113 @@ export function inquiryPayload(
   };
 }
 
-export function hasStoredDayChoices(selections: InquirySelections | undefined) {
-  return Boolean(
-    selections &&
-    Array.isArray(selections.services) &&
-    selections.services.length <= MAX_BOOKING_ADDON_SERVICES &&
-    (selections.packageAddons === undefined ||
-      packageAddonChoicesSchema.safeParse(selections.packageAddons).success) &&
-    (selections.venueHours === undefined ||
-      typeof selections.venueHours === "string") &&
-    (selections.chooseVenue === undefined ||
-      typeof selections.chooseVenue === "boolean"),
+function validStoredSelection(
+  item?: InquirySelection & {
+    requestedHours?: unknown;
+    requestedPax?: unknown;
+    notes?: unknown;
+    custom?: unknown;
+  },
+) {
+  return (
+    typeof item?.id === "string" &&
+    item.id.trim().length > 0 &&
+    typeof item.name === "string" &&
+    item.custom === undefined &&
+    [item.requestedHours, item.requestedPax, item.notes].every(
+      (value) => value === undefined || typeof value === "string",
+    )
   );
+}
+
+function readStoredDayChoices(value: InquirySelections) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+
+  const choices = { ...value };
+  const serviceIds = new Set<string>();
+  choices.services = (Array.isArray(value.services) ? value.services : [])
+    .filter((item) => {
+      if (!validStoredSelection(item) || serviceIds.has(item.id)) return false;
+
+      serviceIds.add(item.id);
+
+      return true;
+    })
+    .slice(0, MAX_BOOKING_ADDON_SERVICES);
+
+  if (!validStoredSelection(choices.package)) delete choices.package;
+
+  if (choices.venue !== undefined && !validStoredSelection(choices.venue)) {
+    delete choices.venue;
+    delete choices.venueHours;
+    delete choices.chooseVenue;
+  }
+
+  if (typeof choices.venueHours !== "string") delete choices.venueHours;
+
+  if (typeof choices.chooseVenue !== "boolean") delete choices.chooseVenue;
+
+  if (Array.isArray(choices.packageAddons)) {
+    const addonIds = new Set<string>();
+    choices.packageAddons = choices.packageAddons
+      .filter((item) => {
+        if (
+          !packageAddonChoiceSchema.safeParse(item).success ||
+          addonIds.has(item.addonId)
+        )
+          return false;
+
+        addonIds.add(item.addonId);
+
+        return true;
+      })
+      .slice(0, MAX_PACKAGE_ADDONS);
+  } else {
+    delete choices.packageAddons;
+  }
+
+  return choices;
+}
+
+export function hasStoredInquiryFields(fields?: InquiryFields) {
+  return (
+    fields &&
+    Object.keys(inquiryFieldLimits).every(
+      (field) => typeof fields[field as keyof InquiryFields] === "string",
+    ) &&
+    typeof fields.timeZone === "string"
+  );
+}
+
+export function readStoredInquiryDay(
+  day: InquiryDay,
+  frozen: boolean,
+): InquiryDay | null {
+  if (
+    !day ||
+    typeof day.id !== "string" ||
+    !day.id ||
+    typeof day.date !== "string" ||
+    typeof day.guestCount !== "string" ||
+    typeof day.notes !== "string" ||
+    (day.startsAt !== undefined && typeof day.startsAt !== "string") ||
+    (day.endsAt !== undefined && typeof day.endsAt !== "string") ||
+    (day.schedule &&
+      (typeof day.schedule.startDate !== "string" ||
+        typeof day.schedule.startTime !== "string"))
+  )
+    return null;
+
+  const selections = readStoredDayChoices(day.selections);
+
+  // A retried submission must keep the original payload for its submission key.
+  if (
+    !selections ||
+    (frozen && JSON.stringify(selections) !== JSON.stringify(day.selections))
+  )
+    return null;
+
+  return { ...day, selections };
 }
 
 export function saveStorefrontInquiryDraft(
@@ -580,11 +684,7 @@ function readStoredDraft(
     key !== storageKey(context) ||
     (context.estimateChoices !== undefined &&
       !validEstimateChoices(context.estimateChoices)) ||
-    !draft?.fields ||
-    !Object.keys(inquiryFieldLimits).every(
-      (field) => typeof draft.fields[field] === "string",
-    ) ||
-    typeof draft.fields.timeZone !== "string" ||
+    !hasStoredInquiryFields(draft?.fields) ||
     !Array.isArray(draft.days) ||
     !draft.days.length ||
     draft.days.length > maxInquiryDates
@@ -592,54 +692,22 @@ function readStoredDraft(
     return null;
 
   const ids = new Set<string>();
+  const days: InquiryDay[] = [];
 
-  for (const day of draft.days) {
+  for (const rawDay of draft.days as InquiryDay[]) {
+    const day = readStoredInquiryDay(rawDay, Boolean(draft.attempt));
+
     if (
       !day ||
-      typeof day.id !== "string" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
         day.id,
       ) ||
-      ids.has(day.id) ||
-      typeof day.date !== "string" ||
-      typeof day.guestCount !== "string" ||
-      typeof day.notes !== "string" ||
-      (day.startsAt !== undefined && typeof day.startsAt !== "string") ||
-      (day.endsAt !== undefined && typeof day.endsAt !== "string") ||
-      (day.schedule &&
-        !["startDate", "startTime"].every(
-          (key) => typeof day.schedule[key] === "string",
-        )) ||
-      !hasStoredDayChoices(day.selections)
+      ids.has(day.id)
     )
       return null;
 
     ids.add(day.id);
-
-    if (
-      day.selections.services.some(
-        (item: unknown) => !item || typeof item !== "object",
-      )
-    )
-      return null;
-
-    for (const item of [
-      day.selections.package,
-      day.selections.venue,
-      ...day.selections.services,
-    ])
-      if (
-        item &&
-        (typeof item.id !== "string" ||
-          typeof item.name !== "string" ||
-          item.custom !== undefined ||
-          (item.requestedHours !== undefined &&
-            typeof item.requestedHours !== "string") ||
-          (item.requestedPax !== undefined &&
-            typeof item.requestedPax !== "string") ||
-          (item.notes !== undefined && typeof item.notes !== "string"))
-      )
-        return null;
+    days.push(day);
   }
 
   if (
@@ -649,7 +717,7 @@ function readStoredDraft(
   )
     return null;
 
-  return saved;
+  return { context, draft: { ...draft, days } };
 }
 
 export function readStorefrontInquiryDraft(
