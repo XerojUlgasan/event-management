@@ -303,3 +303,14 @@ test("a service capped at its base with no extra rate stays readable but can't b
     [["extraHourRateMinor"]],
   );
 });
+
+test("a quote can select individual lines even when the full estimate exceeds safe money", () => {
+  const input = {
+    ...ana,
+    package: { ...garden, priceMinor: Number.MAX_SAFE_INTEGER },
+  };
+  assert.throws(() => priceBookingDay(input), /Booking day total is too large/);
+  const quote = priceBookingDay(input, { linesOnly: true });
+  assert.equal(quote.lines[0]?.amountMinor, Number.MAX_SAFE_INTEGER);
+  assert.equal(quote.lines[1]?.amountMinor, 975_000);
+});

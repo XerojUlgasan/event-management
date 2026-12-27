@@ -91,7 +91,17 @@ const toMinor = (value: bigint) =>
   value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : null;
 
 /** The one price calculation behind the catalog, booking form and quote. */
-export function priceBookingDay(input: BookingDayPriceInput): BookingDayPrice {
+export function priceBookingDay(input: BookingDayPriceInput): BookingDayPrice;
+
+export function priceBookingDay(
+  input: BookingDayPriceInput,
+  options: { linesOnly: true },
+): Omit<BookingDayPrice, "totalMinor">;
+
+export function priceBookingDay(
+  input: BookingDayPriceInput,
+  options?: { linesOnly: true },
+) {
   const lines: BookingDayPriceLine[] = [];
   const problems: BookingDayPriceProblem[] = [];
   const pkg = input.package;
@@ -303,16 +313,19 @@ export function priceBookingDay(input: BookingDayPriceInput): BookingDayPrice {
       });
   }
 
+  const result = {
+    lines,
+    complete: lines.every(({ amountMinor }) => amountMinor !== null),
+    problems,
+  };
+
+  if (options?.linesOnly) return result;
+
   const total = toMinor(
     lines.reduce((sum, { amountMinor }) => sum + BigInt(amountMinor ?? 0), 0n),
   );
 
   if (total === null) throw new RangeError("Booking day total is too large");
 
-  return {
-    lines,
-    totalMinor: total,
-    complete: lines.every(({ amountMinor }) => amountMinor !== null),
-    problems,
-  };
+  return { ...result, totalMinor: total };
 }

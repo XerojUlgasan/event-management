@@ -187,10 +187,12 @@ async function historicalDraft(
     .values([
       {
         quotation_id: quote.id,
+        part: "base",
         item_type: "package",
         package_id: pkg.id,
         name: pkg.name,
         fixed_price_minor: pkg.amount,
+        unit_price_minor: pkg.amount,
         sort_order: 0,
       },
       ...(discount
@@ -200,6 +202,7 @@ async function historicalDraft(
               item_type: "discount" as const,
               name: discount.name,
               fixed_price_minor: discount.amount,
+              unit_price_minor: discount.amount,
               sort_order: 1,
             },
           ]
@@ -614,6 +617,10 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     name: pkgLine.name,
     description: null,
     fixedPriceMinor: price,
+    part: "base",
+    addonId: null,
+    quantity: 1,
+    unitPriceMinor: price,
     totalHours: null,
     sortOrder: 0,
     amountMinor: price,
@@ -673,6 +680,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
         {
           ...packageItem(replaced.lineIds[1]!, deduction.amount),
           type: "discount",
+          part: null,
           packageId: null,
           name: deduction.name,
           sortOrder: 1,
@@ -943,6 +951,9 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
       organizer_id: studio.id,
       name: "Cove reception",
       slug: "cove-reception",
+      addons: JSON.stringify([
+        { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 10000 },
+      ]),
       duration_minutes: 180,
       max_guests: 25,
       price: 15000,
@@ -1207,7 +1218,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     (await call(sendPath, 200, admin, revision)).quotation,
   );
   assert.equal(revised.previousQuotationId, first.id);
-  assert.equal(revised.totalAmountMinor, 1_980_000);
+  assert.equal(revised.totalAmountMinor, 2_030_000);
   assert.equal(
     revised.days[0]?.items.find(({ type }) => type === "service")?.totalHours,
     4,

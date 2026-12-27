@@ -187,13 +187,20 @@ export async function matchesBookingPlan(
         ? JSON.parse(section.day_snapshot)
         : section.day_snapshot;
 
-    if (
-      !basis ||
-      basis.scopeRevision !== snapshot.scopeRevision ||
-      (!confirming && basis.pricingRevision !== snapshot.pricingRevision) ||
-      (await hasPendingQuotationReviews(db, section.id))
-    )
+    if (!basis || (await hasPendingQuotationReviews(db, section.id)))
       return false;
+
+    const current =
+      basis.scopeRevision === snapshot.scopeRevision &&
+      (confirming || basis.pricingRevision === snapshot.pricingRevision);
+    const legacy =
+      snapshot.linePricingVersion === undefined &&
+      basis.legacyScopeRevision === snapshot.scopeRevision &&
+      (confirming ||
+        (basis.legacyPricingRevision !== undefined &&
+          basis.legacyPricingRevision === snapshot.pricingRevision));
+
+    if (!current && !legacy) return false;
   }
 
   return true;

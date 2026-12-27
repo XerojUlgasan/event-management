@@ -1,5 +1,13 @@
 # Spec: Quotations, Dual-Limit Pricing & History Preservation (`quotations`) — V1
 
+## Quote line pricing
+
+Ticket #212 uses `priceBookingDay` for each day's quote defaults. A catalog listing can yield a base line and separate guest, hour, item, or overtime lines. Each quote line stores `part`, `addonId`, `quantity`, `unitPriceMinor`, and `fixedPriceMinor` (the line amount). Extra amounts use a whole quantity multiplied by the rate. Hourly service bases preserve the calculator's centavo rounding and store quantity to four decimal places. The extra lines can be edited or removed independently for each day.
+
+The package's own venue and included service bases add no lines. A separate venue without an overtime rate returns `unpricedVenueExcessMinutes` in preparation so the organizer can see the excess time. Delivery freezes the stored line fields. The migration backfills existing quotes with their original line amounts and a quantity of one. An unchanged selection on a moved day carries the agreed lines, including quotes that previously bundled extras into one line.
+
+The sections below record the earlier pricing implementation.
+
 > **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
 
 ## Objective

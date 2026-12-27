@@ -1,6 +1,11 @@
 import { z } from "zod";
+import { MAX_BOOKING_ADDON_SERVICES } from "./limits/booking-requests.js";
+import { MAX_PACKAGE_ADDONS } from "./limits/catalog.js";
 
 export const MAX_QUOTATION_ITEMS = 100;
+// Two excess charges per service, plus package add-ons, package guests and venue overtime.
+const MAX_QUOTATION_EXTRA_LINES =
+  2 * MAX_BOOKING_ADDON_SERVICES + MAX_PACKAGE_ADDONS + 2;
 export const MAX_QUOTATION_DESCRIPTION_LENGTH = 4000;
 export const MAX_QUOTATION_REASON_LENGTH = 1000;
 export const MAX_QUOTATION_AMOUNT_MINOR = Number.MAX_SAFE_INTEGER;
@@ -37,6 +42,45 @@ export const quotationItemTypeSchema = z.enum([
   "fee",
   "discount",
 ]);
+
+export const quotationItemPartSchema = z.enum([
+  "base",
+  "guests",
+  "hours",
+  "item",
+  "overtime",
+]);
+
+const lineFields = {
+  part: quotationItemPartSchema.nullable(),
+  addonId: id.nullable(),
+  quantity: z
+    .number()
+    .positive()
+    .lt(100_000_000)
+    .refine(
+      (value) => Number(value.toFixed(4)) === value,
+      "Use at most four decimal places",
+    ),
+  unitPriceMinor: amount.nullable(),
+};
+
+export function quotationExtraAmountMatches(
+  quantity: number | undefined,
+  unitPriceMinor: number | null | undefined,
+  fixedPriceMinor: number | null,
+) {
+  return (
+    quantity !== undefined &&
+    Number.isSafeInteger(quantity) &&
+    quantity > 0 &&
+    unitPriceMinor != null &&
+    Number.isSafeInteger(unitPriceMinor) &&
+    unitPriceMinor >= 0 &&
+    fixedPriceMinor !== null &&
+    BigInt(quantity) * BigInt(unitPriceMinor) === BigInt(fixedPriceMinor)
+  );
+}
 
 export const quotationChangeTypeSchema = z.enum([
   "venue",
@@ -89,6 +133,10 @@ const itemReferences = [
 
 const itemFields = {
   id,
+  part: lineFields.part.optional(),
+  addonId: lineFields.addonId.optional(),
+  quantity: lineFields.quantity.optional(),
+  unitPriceMinor: lineFields.unitPriceMinor.optional(),
   name: z.string().trim().min(1).max(MAX_QUOTATION_DESCRIPTION_LENGTH),
   description: z
     .string()
@@ -111,7 +159,13 @@ export const quotationItemInputSchema = z.discriminatedUnion("type", [
 
 export const quotationInputItemsSchema = z
   .array(quotationItemInputSchema)
-  .max(MAX_QUOTATION_ITEMS)
+  .max(MAX_QUOTATION_ITEMS + MAX_QUOTATION_EXTRA_LINES)
+  .refine(
+    (items) =>
+      items.filter(({ part }) => !part || part === "base").length <=
+      MAX_QUOTATION_ITEMS,
+    `Use at most ${MAX_QUOTATION_ITEMS} base lines, fees and discounts`,
+  )
   .refine(
     (items) => new Set(items.map((item) => item.id)).size === items.length,
     "Item IDs must be unique",
@@ -139,10 +193,30 @@ const draftFields = {
 };
 
 // Saving a draft never resolves pending reviews.
-export const saveQuotationDraftSchema = z.strictObject({
-  ...draftFields,
-  reviewed: z.boolean(),
-});
+export const saveQuotationDraftSchema = z
+  .strictObject({
+    ...draftFields,
+    reviewed: z.boolean(),
+  })
+  .superRefine(({ items }, ctx) => {
+    for (const [index, item] of items.entries()) {
+      if (
+        item.part &&
+        item.part !== "base" &&
+        !quotationExtraAmountMatches(
+          item.quantity,
+          item.unitPriceMinor,
+          item.fixedPriceMinor,
+        )
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", index, "fixedPriceMinor"],
+          message:
+            "Extra amounts must equal a whole quantity times the unit price",
+        });
+    }
+  });
 
 const expiryDays = z
   .union([
@@ -236,6 +310,7 @@ export const quotationPreparationSchema = z
     blockers: z.array(z.string()),
     // Total the customer already accepted for a scheduled day.
     agreedAmountMinor: amount.nullable(),
+    unpricedVenueExcessMinutes: z.int().nonnegative(),
     draft: quotationDraftSchema.nullable(),
     items: z.array(quotationEstimateItemSchema),
   })
@@ -246,6 +321,7 @@ export const quotationPreparationSchema = z
 
 const sentItemFields = {
   ...itemFields,
+  ...lineFields,
   fixedPriceMinor: amount,
   amountMinor: amount,
 };

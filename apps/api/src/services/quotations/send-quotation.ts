@@ -205,6 +205,10 @@ export async function sendQuotationService(
           i.name,
           i.description,
           i.fixedPriceMinor,
+          i.part,
+          i.addonId,
+          i.quantity,
+          i.unitPriceMinor,
           i.totalHours,
           i.sortOrder,
         ];

@@ -323,6 +323,7 @@ export interface EventDaysQuotations {
 }
 
 export interface EventDaysQuotationsItems {
+  addon_id: string | null;
   created_at: Generated<Timestamp>;
   description: string | null;
   fixed_price_minor: Int8;
@@ -330,10 +331,13 @@ export interface EventDaysQuotationsItems {
   item_type: QuotationItemType;
   name: string;
   package_id: string | null;
+  part: string | null;
+  quantity: Generated<Numeric>;
   quotation_id: string;
   service_id: string | null;
   sort_order: number;
   total_hours: Numeric | null;
+  unit_price_minor: Int8 | null;
   updated_at: Generated<Timestamp>;
   venue_id: string | null;
 }

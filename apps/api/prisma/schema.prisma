@@ -742,6 +742,10 @@ model EventDayQuotationItem {
   name String
   description String?
   fixedPriceMinor BigInt @map("fixed_price_minor")
+  part String?
+  addonId String? @map("addon_id") @db.Uuid
+  quantity Decimal @default(1) @db.Decimal(12, 4)
+  unitPriceMinor BigInt? @map("unit_price_minor")
   totalHours Decimal? @map("total_hours") @db.Decimal
   sortOrder Int @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
