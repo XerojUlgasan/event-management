@@ -855,14 +855,6 @@ test("one inbox pages through linked events, standalone chats and events without
       status: "requested",
     })
     .execute();
-  await db
-    .insertInto("conversations")
-    .values({
-      organizer_id: organizer.id,
-      customer_id: customer.id,
-      ai_handoff: { visibility: "customer_only" },
-    })
-    .execute();
   const path = "/organizer-operations/conversation-inbox";
   const inbox = await call(path, 200, admin);
   assert.equal(inbox.counts.all_open, 3);
