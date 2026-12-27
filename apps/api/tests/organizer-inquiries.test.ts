@@ -1814,7 +1814,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
     }),
   ).days[0]!;
   const basis = await currentQuoteInput(call, day.id);
-  const venueFee = fee("Venue fee", 250000, 1);
+  const venueFee = fee("Venue fee", 250000, basis.items.length);
   const draftInput = {
     ...basis,
     reviewed: true,
