@@ -171,7 +171,7 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification against 
 ## Boundaries
 
 - **Always:** Keep existing IDs, slugs, RLS policies, media FKs, and custom/private package fields intact. Use integer centavos for every `*_minor` column. Validate same-organizer `service_id` entries on every `package_services` write. Run `pnpm db:validate && pnpm db:generate && pnpm db:check` after schema changes.
-- **Ask first:** Dropping legacy columns (`services.hourly_rate_pesos`, `services.fixed_price_pesos`, `services.included_hours`, or `canvas`), enabling `pricing_mode = 'rate'`, or changing `packages.price` / `venues.fixed_price_pesos` from whole pesos to centavos.
+- **Ask first:** Dropping legacy columns (`services.hourly_rate_pesos`, `services.fixed_price_pesos`, `services.included_hours`, or `canvas`), or changing `packages.price` / `venues.fixed_price_pesos` from whole pesos to centavos.
 - **Never:** Modify already-applied migrations, bypass RLS or organizer scoping, allow cross-organizer service/venue links in `packages`, or silently coerce `rate` mode rows into `fixed`/`base_excess`.
 
 ## Success Criteria

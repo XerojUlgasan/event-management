@@ -65,10 +65,17 @@ export async function validateIncludedServices(
     };
     const problem = validatePackageServiceTerms(terms, row)[0];
     if (problem) {
-      const field = /minutes|hours/i.test(problem)
-        ? "includedMinutes"
-        : "includedPax";
-      return error(`services.${index}.${field}: ${problem}`, 400);
+      const field = /extra.*hour/i.test(problem)
+        ? "extraHourRateMinor"
+        : /extra.*guest/i.test(problem)
+          ? "extraPaxRateMinor"
+          : /minutes|hours/i.test(problem)
+            ? "includedMinutes"
+            : "includedPax";
+      return {
+        ...error(problem, 400),
+        fieldErrors: { [`services.${row.serviceId}.${field}`]: problem },
+      };
     }
   }
   return null;

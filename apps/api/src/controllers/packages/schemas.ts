@@ -140,4 +140,7 @@ export const publicSchema = z.object({
 
 export const adminSchema = publicSchema;
 
-export const errorSchema = z.object({ error: z.string() });
+export const errorSchema = z.object({
+  error: z.string(),
+  fieldErrors: z.record(z.string(), z.string()).optional(),
+});
