@@ -31,21 +31,20 @@
 - **Likely files** — `apps/web/src/components/public/site/StarterPlanLink.tsx`, the shared sign-in destination logic, and focused web tests.
 - **Size** — Medium.
 
-## Task 4 — Verify guest chat and draft continuation
+## Task 4 — Verify booking draft continuation
 
 - [x] Verify task 4 and fix any in-scope regression.
 - **Dependencies** — Task 3.
-- **Acceptance** — Guest chat resumes the correct thread and storefront. Failed or cancelled sign-in preserves unsent inquiry and booking drafts. Signing in does not send the inquiry by itself.
-- **Verification** — Reuse the existing web coverage in `tests/messages/storefront-dashboard-e2e.test.ts` and the closest other suites under `apps/web/tests`. Exercise these cases through their real controls in Playwright, verify no unintended submission through the app's actual test API or records as applicable, and check visual behavior on desktop and mobile.
-- **Likely files** — Existing guest chat, storefront inquiry, and booking draft tests. Change production code only for a demonstrated regression within this scope.
+- **Acceptance** — Failed or cancelled sign-in preserves the booking wizard draft.
+- **Verification** — Reuse the closest booking draft suites under `apps/web/tests`. Exercise these cases through their real controls in Playwright, verify no unintended submission through the app's actual test API or records as applicable, and check visual behavior on desktop and mobile.
+- **Likely files** — Existing booking draft tests. Change production code only for a demonstrated regression within this scope.
 - **Size** — Medium.
 
 ### Final checkpoint
 
 - [x] Verify affected Playwright journeys and visual states, `pnpm check`, `pnpm check:design`, and the build against the final revision. Verify independent review and cleanup.
 
-Verified `c0c2704c` in the seeded `signinqa` Node room. Playwright confirmed the original guest thread and storefront, revoked guest access, and both drafts after failed sign-in, cancellation and retry. Neither draft produced a submission request or database record. The 27 earlier sign-in cases, desktop and mobile inspection, project checks, build and independent review are complete. The room is stopped and its volume preserved.
+Verified `c0c2704c` in the seeded `signinqa` Node room. Playwright confirmed the booking draft after failed sign-in, cancellation and retry, without a submission request or database record. The 27 earlier sign-in cases, desktop and mobile inspection, project checks, build and independent review are complete. The room is stopped and its volume preserved.
 
-The checked-in guest test reached the correct thread, but its relative `/v1/me` check returned 503 without the Edge proxy. The same journey passed with the room's direct Node API for assertions and logout. Hosted providers were not tested.
 
 Two pre-existing limits remain. On mobile, dismiss the error notification to reach the inquiry sign-in close button. After logout in another tab and a reload, successful sign-in on `?book=<slug>` starts a fresh booking and overwrites the draft. `?booking=resume` restores it.

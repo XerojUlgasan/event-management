@@ -12,7 +12,6 @@ If an event day is declined, cancelled, moved, or postponed, a sent quotation co
 
 Use the pencil on a confirmed day to request a new date or cancellation. The day stays booked while the organizer reviews the request. Open the three-dot menu to see the pending request. Each day can have one pending request at a time.
 
-When booking through the assistant, check the review before giving permission to submit. If you correct a detail, check the revised review first.
 
 ## Organizers
 
