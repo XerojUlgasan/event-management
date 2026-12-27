@@ -1796,11 +1796,13 @@ test("organizers can quote and revise package-free storefront inquiries within t
   });
 
   assert.equal(day.endsAt, null);
-  await changeDayWorkflow(call, {
-    kind: "save_day",
-    eventDayId: day.id,
-    day: { ...eventDayPlan(day), endsAt: "2099-07-11T05:00:00Z" },
-  });
+  const timedDay = inquiryWorkflowSchema.parse(
+    await changeDayWorkflow(call, {
+      kind: "save_day",
+      eventDayId: day.id,
+      day: { ...eventDayPlan(day), endsAt: "2099-07-11T05:00:00Z" },
+    }),
+  ).days[0]!;
   const basis = await currentQuoteInput(call, day.id);
   const venueFee = fee("Venue fee", 250000, 1);
   const draftInput = {
@@ -1886,7 +1888,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   await changeDayWorkflow(call, {
     kind: "save_day",
     eventDayId: day.id,
-    day: { ...eventDayPlan(day), guestCount: 120 },
+    day: { ...eventDayPlan(timedDay), guestCount: 120 },
   });
   const next = await currentQuoteInput(
     call,
