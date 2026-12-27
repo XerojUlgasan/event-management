@@ -1,3 +1,5 @@
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceKnowledgeLine } from "./package-service-knowledge.js";
 import {
   publicCatalogUrl,
   type OrganizerCatalogScope,
@@ -12,10 +14,7 @@ import { z } from "@hono/zod-openapi";
 import type { Kysely } from "kysely";
 import { HTTPException } from "hono/http-exception";
 import type { DB } from "../../db/types.js";
-import {
-  getPublicCatalogItemData,
-  listPublicServiceNamesData,
-} from "../../data/ai/get-public-catalog-item.js";
+import { getPublicCatalogItemData } from "../../data/ai/get-public-catalog-item.js";
 import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
 import { catalogKnowledgeDigest } from "./catalog-knowledge-hash.js";
 
@@ -83,15 +82,7 @@ export async function getPublicCatalogItemService({
           ? contents.data
           : { inclusions: [], exclusions: [] };
 
-        const serviceIds = parsed.inclusions.flatMap((inclusion) =>
-          inclusion.type === "service" ? [inclusion.service_id] : [],
-        );
-
-        const serviceNames = await listPublicServiceNamesData(
-          trx,
-          serviceIds,
-          organizerCatalog?.id,
-        );
+        const packageServices = await loadPackageServices(trx, [item.id]);
         const downPayment = minorPesos(item.default_down_payment_minor);
 
         const addons = packageAddonsSchema.safeParse(item.addons).data ?? [];
@@ -128,26 +119,13 @@ export async function getPublicCatalogItemService({
         );
 
         const inclusions = parsed.inclusions.map((inclusion) => {
-          if (inclusion.type === "service") {
-            const service = serviceNames.get(
-              inclusion.service_id.toLowerCase(),
-            );
-
-            return [
-              service
-                ? `Included service: ${service.name}`
-                : `Included service ID: ${inclusion.service_id} (details unavailable)`,
-              `pax: ${service?.includedPax ?? "not specified"}`,
-              `minutes: ${service?.includedMinutes ?? "not specified"}`,
-            ].join(" — ");
-          }
-
           if (inclusion.type === "item")
             return `Included item: ${inclusion.name} — ${inclusion.quantity} ${inclusion.unit}`;
 
           return `Note: ${inclusion.text}`;
         });
 
+        inclusions.unshift(...packageServices.map(packageServiceKnowledgeLine));
         if (inclusions.length) lines.push("Included:", ...inclusions);
         else lines.push("Included: none listed");
 

@@ -1,4 +1,4 @@
-import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
+import { loadPackageServices } from "../packages/load-package-services.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -42,57 +42,17 @@ export async function loadKnowledgeSourcesData(
 
   const serviceIds = services.map((s) => s.id);
 
-  const contentServiceIds = new Set<string>();
-  const venueIds = new Set<string>();
-
-  for (const record of packages) {
-    const contents = packageContentsSchema.safeParse(record.contents);
-
-    if (contents.success)
-      for (const inclusion of contents.data.inclusions)
-        if (inclusion.type === "service")
-          contentServiceIds.add(inclusion.service_id.toLowerCase());
-
-    if (record.venue_id) venueIds.add(record.venue_id);
-  }
-
-  const [contentServices, venues] = await Promise.all([
-    contentServiceIds.size
-      ? db
-          .selectFrom("services")
-          .select([
-            "id",
-            "name",
-            "pricing_mode",
-            "included_pax",
-            "included_minutes",
-          ])
-          .where("id", "in", [...contentServiceIds])
-          .execute()
-      : Promise.resolve([]),
-    venueIds.size
-      ? db
-          .selectFrom("venues")
-          .select(["id", "name"])
-          .where("id", "in", [...venueIds])
-          .execute()
-      : Promise.resolve([]),
-  ]);
-
-  const serviceNames = new Map(
-    contentServices.map((row) => [row.id.toLowerCase(), row.name]),
+  const packageServices = await loadPackageServices(db, packageIds);
+  const venueIds = new Set(
+    packages.flatMap((record) => (record.venue_id ? [record.venue_id] : [])),
   );
-
-  const serviceBases = new Map(
-    contentServices.map((row) => [
-      row.id.toLowerCase(),
-      {
-        pax: row.pricing_mode === "base_excess" ? row.included_pax : null,
-        minutes:
-          row.pricing_mode === "base_excess" ? row.included_minutes : null,
-      },
-    ]),
-  );
+  const venues = venueIds.size
+    ? await db
+        .selectFrom("venues")
+        .select(["id", "name"])
+        .where("id", "in", [...venueIds])
+        .execute()
+    : [];
 
   const venueNames = new Map(venues.map((row) => [row.id, row.name]));
 
@@ -154,8 +114,7 @@ export async function loadKnowledgeSourcesData(
     services,
     assetMap,
     rowsByOwner,
-    serviceNames,
-    serviceBases,
+    packageServices,
     venueNames,
   };
 }

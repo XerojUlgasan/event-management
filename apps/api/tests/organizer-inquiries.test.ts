@@ -489,19 +489,18 @@ test("unpublished organizers stay out of public discovery and inquiries, includi
     );
   }
 
-  await pool.query("update packages set contents = $2::jsonb where id = $1", [
-    alphaPackageId,
-    JSON.stringify({
-      inclusions: [{ type: "service", service_id: service.rows[0].id }],
-      exclusions: [],
-    }),
-  ]);
+  await assert.rejects(
+    pool.query(
+      "insert into package_services (organizer_id, package_id, service_id) values ($1,$2,$3)",
+      [alphaId, alphaPackageId, service.rows[0].id],
+    ),
+  );
   const linked = await request(`/packages/${alphaPackageId}`);
   assert.equal(linked.status, 200);
-  const [inclusion] = (await linked.json()).details.inclusions;
-  assert.deepEqual(
-    [inclusion.name, inclusion.slug, inclusion.imageUrl],
-    [null, null, null],
+  assert.ok(
+    !(await linked.json()).services.some(
+      (item: { serviceId: string }) => item.serviceId === service.rows[0].id,
+    ),
   );
 
   await pool.query(
@@ -2080,10 +2079,14 @@ test("mixed storefront quotations preserve package inclusions and can replace an
       betaId,
       cover.id,
       JSON.stringify({
-        inclusions: [{ type: "service", service_id: serviceId }],
+        inclusions: [],
         exclusions: [],
       }),
     ],
+  );
+  await pool.query(
+    "insert into package_services (organizer_id,package_id,service_id) values ($1,$2,$3)",
+    [betaId, pkg.rows[0].id, serviceId],
   );
   const venue = await pool.query(
     "insert into venues (organizer_id, name, slug, fixed_price_pesos, published_at) values ($1, 'Social hall', 'quote-social-hall', 1000, now()) returning id",

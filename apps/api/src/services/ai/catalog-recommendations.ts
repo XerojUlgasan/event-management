@@ -10,15 +10,12 @@ import {
 import { pesosToCentavos } from "@event-management/contracts/money";
 import type { Kysely } from "kysely";
 import { z } from "zod";
-import {
-  getPublicCatalogItemData,
-  listPublicServiceNamesData,
-} from "../../data/ai/get-public-catalog-item.js";
+import { getPublicCatalogItemData } from "../../data/ai/get-public-catalog-item.js";
 import { listTurnCatalogLookupsData } from "../../data/ai/list-turn-catalog-lookups.js";
 import type { Database } from "../../data/catalog/catalog-types.js";
 import type { DB } from "../../db/types.js";
 import { catalogReference } from "../../utils/catalog-reference.js";
-import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
 
 const listingType = z.enum(["package", "service"]);
 
@@ -83,39 +80,13 @@ async function readRecommendation(
       maximumMinutes: listing.maximum_minutes,
     };
 
-  const contents = packageContentsSchema.safeParse(listing.contents);
-  const parsed = contents.success
-    ? contents.data
-    : { inclusions: [], exclusions: [] };
-
-  const serviceIds = parsed.inclusions.flatMap((inclusion) =>
-    inclusion.type === "service" ? [inclusion.service_id] : [],
-  );
-
-  const serviceNames = await listPublicServiceNamesData(
-    db,
-    serviceIds,
-    organizerCatalog?.id,
-  );
-
-  const inclusions = parsed.inclusions
-    .flatMap((inclusion) => {
-      if (inclusion.type !== "service") return [];
-
-      const service = serviceNames.get(inclusion.service_id.toLowerCase());
-
-      return service
-        ? [
-            {
-              name: service.name,
-              serviceId: inclusion.service_id,
-              pax: service.includedPax,
-              minutes: service.includedMinutes,
-            },
-          ]
-        : [];
-    })
-    .slice(0, 6);
+  const rows = await loadPackageServices(db, [listing.id]);
+  const inclusions = rows.slice(0, 6).map((row) => ({
+    name: row.name,
+    serviceId: row.service_id,
+    pax: row.included_pax,
+    minutes: row.included_minutes,
+  }));
 
   return {
     ...reference,

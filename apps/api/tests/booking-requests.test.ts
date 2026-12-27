@@ -1640,6 +1640,10 @@ test("manual daily service selections validate and persist atomically", async ()
       name: "Daily package",
       max_guests: 50,
       price: 1000,
+      contents: JSON.stringify({
+        inclusions: [],
+        exclusions: [],
+      }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();

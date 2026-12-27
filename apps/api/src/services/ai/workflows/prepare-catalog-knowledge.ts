@@ -1,3 +1,5 @@
+import { packageServiceKnowledgeLine } from "../package-service-knowledge.js";
+import type { loadPackageServices } from "../../../data/packages/load-package-services.js";
 import {
   packageAddonsSchema,
   packageContentsSchema,
@@ -57,6 +59,7 @@ export type PrepareCatalogKnowledgeInput =
         string,
         { pax: number | null; minutes: number | null }
       >;
+      packageServices?: Awaited<ReturnType<typeof loadPackageServices>>;
       venueNames?: ReadonlyMap<string, string>;
     }
   | {
@@ -94,26 +97,7 @@ function inclusionLines(
   const lines: string[] = [];
 
   for (const inclusion of contents.inclusions) {
-    if (inclusion.type === "service") {
-      const base = serviceBases?.get(inclusion.service_id.toLowerCase());
-      const name = serviceNames
-        ?.get(inclusion.service_id.toLowerCase())
-        ?.trim()
-        .replace(/\s+/g, " ");
-
-      lines.push(
-        [
-          name
-            ? `Included service: ${name.replace(
-                /[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/g,
-                "\\$&",
-              )}`
-            : `Included service ID: ${inclusion.service_id}`,
-          `pax: ${base?.pax ?? "not specified"}`,
-          `minutes: ${base?.minutes ?? "not specified"}`,
-        ].join(" — "),
-      );
-    } else if (inclusion.type === "item") {
+    if (inclusion.type === "item") {
       lines.push(
         `Included item: ${inclusion.name} — ${inclusion.quantity} ${inclusion.unit}`,
       );
@@ -157,11 +141,10 @@ function packageOverview(
       : []),
   ];
 
-  const inclusions = inclusionLines(
-    contents,
-    input.serviceNames,
-    input.serviceBases,
-  );
+  const inclusions = [
+    ...(input.packageServices ?? []).map(packageServiceKnowledgeLine),
+    ...inclusionLines(contents, input.serviceNames, input.serviceBases),
+  ];
 
   if (inclusions.length) lines.push("Included:", ...inclusions);
 

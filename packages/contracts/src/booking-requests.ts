@@ -47,6 +47,10 @@ export const bookingDayServiceSchema = z.object({
   // The service's own base and limits, from its service page.
   includedPax: count.nullable(),
   includedMinutes: count.nullable(),
+  allowExtraGuests: z.boolean(),
+  allowExtraHours: z.boolean(),
+  extraPaxRateMinor: z.number().int().nonnegative().nullable(),
+  extraHourRateMinor: z.number().int().nonnegative().nullable(),
   maximumPax: count.nullable(),
   maximumMinutes: count.nullable(),
 });
