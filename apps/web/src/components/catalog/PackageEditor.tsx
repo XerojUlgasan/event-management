@@ -50,6 +50,27 @@ const toContent = (item: AdminPackage): PackageContent => ({
   venueIsOptional: item.venueIsOptional ?? false,
   contents: item.contents ?? { inclusions: [], exclusions: [] },
   addons: item.addons ?? [],
+  services: (item.services ?? []).map(
+    ({
+      serviceId,
+      includedPax,
+      includedMinutes,
+      allowExtraGuests,
+      extraPaxRateMinor,
+      allowExtraHours,
+      extraHourRateMinor,
+      sortOrder,
+    }) => ({
+      serviceId,
+      includedPax,
+      includedMinutes,
+      allowExtraGuests,
+      extraPaxRateMinor,
+      allowExtraHours,
+      extraHourRateMinor,
+      sortOrder,
+    }),
+  ),
 });
 
 /** Resolves picker names so the preview reads like the published package. */
@@ -60,25 +81,7 @@ const previewDetails = (
   const venue = references?.venues.find(({ id }) => id === content.venueId);
 
   return {
-    inclusions: (content.contents?.inclusions ?? []).map((inclusion) =>
-      inclusion.type === "service"
-        ? {
-            type: "service" as const,
-            serviceId: inclusion.service_id,
-            name:
-              references?.services.find(({ id }) => id === inclusion.service_id)
-                ?.name ?? null,
-            slug: null,
-            imageUrl: null,
-            pax:
-              references?.services.find(({ id }) => id === inclusion.service_id)
-                ?.includedPax ?? undefined,
-            minutes:
-              references?.services.find(({ id }) => id === inclusion.service_id)
-                ?.includedMinutes ?? undefined,
-          }
-        : inclusion,
-    ),
+    inclusions: content.contents?.inclusions ?? [],
     venue: venue
       ? {
           id: venue.id,
@@ -175,6 +178,9 @@ export function PackageEditor({
             item.pricing?.pricingMode === "base_excess"
               ? item.pricing.includedMinutes
               : null,
+          rateUnit: item.pricing?.rateUnit ?? item.rateUnit,
+          extraPaxRateMinor: item.pricing?.extraPaxRateMinor,
+          extraHourRateMinor: item.pricing?.extraHourRateMinor,
           collection: item.collection,
         }));
 
@@ -195,6 +201,9 @@ export function PackageEditor({
             name: service.name,
             imageUrl: service.imageUrl,
             pricingMode: service.pricingMode,
+            rateUnit: service.rateUnit,
+            extraPaxRateMinor: service.extraPaxRateMinor,
+            extraHourRateMinor: service.extraHourRateMinor,
             includedPax:
               service.pricingMode === "base_excess"
                 ? service.includedPax
