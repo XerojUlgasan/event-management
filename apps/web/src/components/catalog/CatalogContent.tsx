@@ -1,5 +1,4 @@
 import {
-  Button,
   CatalogHeadline,
   ChecklistRows,
   DetailRows,

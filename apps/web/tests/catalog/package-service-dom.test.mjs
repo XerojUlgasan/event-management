@@ -782,7 +782,7 @@ test("per-pax rate service saves its rate unit, minimum pax and availability", a
 });
 
 test("included values only constrain maximums for base-plus-excess pricing", async () => {
-  const { serviceTerms, validateServiceTerms } = await server.ssrLoadModule(
+  const { validateServiceTerms } = await server.ssrLoadModule(
     "/src/lib/utils/catalog/service-terms.ts",
   );
   const hidden = {
