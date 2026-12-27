@@ -194,6 +194,7 @@ before(async () => {
 beforeEach(async () => {
   await unmount();
   browser.sessionStorage.clear();
+  browser.history.replaceState(null, "", "/");
   profile = null;
   sendCode = undefined;
   resourceId = undefined;
@@ -698,4 +699,93 @@ test("a package estimate keeps hourly extras on new days and item extras on Day 
     document.querySelectorAll(".wizard-price-line[data-extra]").length,
     5,
   );
+});
+
+test("marketplace handoffs validate the listing, collection and quantities", () => {
+  const choices = {
+    collection: "packages",
+    guestCount: 65,
+    packageAddons: [{ addonId: "extra-hour", quantity: 2 }],
+  };
+  const url = new URL(
+    service.catalogInquiryHref(listing, choices),
+    "http://localhost",
+  );
+  const raw = url.searchParams.get("estimate");
+
+  assert.deepEqual(service.readCatalogEstimate(raw, listing), choices);
+  assert.equal(service.readCatalogEstimate(raw, replacement), undefined);
+  assert.equal(service.readCatalogEstimate("{", listing), undefined);
+  assert.equal(
+    service.readCatalogEstimate(
+      JSON.stringify({
+        listingId: listing.id,
+        choices: { ...choices, guestCount: -5 },
+      }),
+      listing,
+    ),
+    undefined,
+  );
+  assert.equal(
+    service.readCatalogEstimate(
+      JSON.stringify({
+        listingId: listing.id,
+        choices: {
+          ...choices,
+          packageAddons: [{ addonId: "album", quantity: 2.5 }],
+        },
+      }),
+      listing,
+    ),
+    undefined,
+  );
+
+  const day = service.newInquiryDay();
+  const selected = service.applyStorefrontEstimate(day, listing, {
+    ...choices,
+    packageAddons: [
+      { addonId: "extra-guest", quantity: 15 },
+      { addonId: "unavailable", quantity: 1 },
+    ],
+  });
+  assert.deepEqual(selected.selections.packageAddons, []);
+});
+
+test("ordinary hero and estimate actions open a single shared inquiry", async () => {
+  const estimateChoices = {
+    collection: "packages",
+    guestCount: 65,
+    packageAddons: [{ addonId: "extra-hour", quantity: 2 }],
+  };
+
+  const renderActions = (hero, estimate) =>
+    createElement("div", null, hero, estimate);
+
+  await mount(false, listing, undefined, { estimateChoices, renderActions });
+  await click("Inquire about this package");
+  assert.equal(
+    service.readStorefrontInquiryDraft(context).draft.fromEstimate,
+    undefined,
+  );
+  await click("Close booking request");
+
+  await click("Inquire with this estimate");
+  assert.equal(document.querySelectorAll(".booking-wizard[open]").length, 1);
+  assert.equal(browser.location.search, "?inquiry=resume");
+  assert.equal(
+    service.readStorefrontInquiryDraft(context).draft.days[0].guestCount,
+    "65",
+  );
+
+  await mount(true, listing, undefined, {
+    estimateChoices: { ...estimateChoices, guestCount: 80 },
+    renderActions,
+  });
+  assert.equal(
+    service.readStorefrontInquiryDraft(context).draft.days[0].guestCount,
+    "65",
+  );
+  assert.equal(document.querySelectorAll(".booking-wizard[open]").length, 1);
+  await click("Close booking request");
+  assert.equal(browser.location.search, "");
 });

@@ -146,12 +146,95 @@ export function selectInquiryListing(
   return { ...selections, services: [...selections.services, item] };
 }
 
+function validEstimateChoices(
+  value: unknown,
+): value is StorefrontEstimateChoices {
+  if (!value || typeof value !== "object" || !("collection" in value))
+    return false;
+
+  const validQuantity = (quantity: unknown, maximum: number, whole = true) =>
+    quantity === undefined ||
+    (typeof quantity === "number" &&
+      Number.isFinite(quantity) &&
+      quantity > 0 &&
+      quantity <= maximum &&
+      (!whole || Number.isInteger(quantity)));
+
+  if (
+    "guestCount" in value &&
+    !validQuantity(value.guestCount, maxInquiryGuests)
+  )
+    return false;
+
+  switch (value.collection) {
+    case "packages":
+      return (
+        !("packageAddons" in value) ||
+        value.packageAddons === undefined ||
+        packageAddonChoicesSchema.safeParse(value.packageAddons).success
+      );
+    case "services":
+      return (
+        (!("requestedPax" in value) ||
+          validQuantity(value.requestedPax, maxInquiryGuests)) &&
+        (!("requestedHours" in value) ||
+          validQuantity(value.requestedHours, MAX_BOOKING_ADDON_HOURS, false))
+      );
+    case "venues":
+      return (
+        !("venueMinutes" in value) ||
+        validQuantity(value.venueMinutes, MAX_VENUE_MINUTES)
+      );
+    default:
+      return false;
+  }
+}
+
+export function readCatalogEstimate(
+  raw: string | null,
+  listing: Pick<StorefrontListing, "collection" | "id">,
+): StorefrontEstimateChoices | undefined {
+  if (!raw || raw.length > 10_000) return;
+
+  try {
+    const data = JSON.parse(raw);
+
+    if (
+      data?.listingId === listing.id &&
+      validEstimateChoices(data.choices) &&
+      data.choices.collection === listing.collection
+    )
+      return data.choices;
+  } catch {
+    // Invalid or stale handoffs open the ordinary inquiry.
+  }
+}
+
+export function catalogInquiryHref(
+  listing: { id: string; slug: string },
+  choices?: StorefrontEstimateChoices,
+) {
+  const params = new URLSearchParams({
+    catalogId: listing.id,
+    inquiry: "start",
+  });
+
+  if (choices)
+    params.set("estimate", JSON.stringify({ listingId: listing.id, choices }));
+
+  return `/packages/${encodeURIComponent(listing.slug)}?${params}`;
+}
+
 export function applyStorefrontEstimate(
   day: InquiryDay,
   listing: StorefrontListing,
   estimate: StorefrontEstimateChoices,
 ): InquiryDay {
-  if (listing.collection !== estimate.collection) return day;
+  if (
+    !validEstimateChoices(estimate) ||
+    listing.collection !== estimate.collection
+  )
+    return day;
 
   const guestCount =
     estimate.guestCount ??
@@ -167,8 +250,12 @@ export function applyStorefrontEstimate(
     case "packages":
       next.selections = {
         ...next.selections,
-        packageAddons: packageAddonChoicesSchema.parse(
-          estimate.packageAddons ?? [],
+        packageAddons: (estimate.packageAddons ?? []).filter(
+          ({ addonId }) =>
+            !listing.packageAddons ||
+            listing.packageAddons.some(
+              ({ id, unit }) => id === addonId && unit !== "guest",
+            ),
         ),
       };
       break;
@@ -491,6 +578,8 @@ function readStoredDraft(
     typeof context.organizerName !== "string" ||
     !validSlug(context.organizerSlug) ||
     key !== storageKey(context) ||
+    (context.estimateChoices !== undefined &&
+      !validEstimateChoices(context.estimateChoices)) ||
     !draft?.fields ||
     !Object.keys(inquiryFieldLimits).every(
       (field) => typeof draft.fields[field] === "string",

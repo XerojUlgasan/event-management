@@ -10,7 +10,12 @@ const slug = Astro.params.slug ?? "";
 
 const catalogId = Astro.url.searchParams.get("catalogId") ?? undefined;
 
-const autoOpen = Astro.url.searchParams.get("inquiry") === "start";
+const inquiryAction = Astro.url.searchParams.get("inquiry");
+const autoOpen = inquiryAction === "start";
+const resume = inquiryAction === "resume";
+const catalogEstimate = autoOpen
+  ? Astro.url.searchParams.get("estimate")
+  : null;
 
 let item: PublicPackage | null = null;
 let unavailable = false;
@@ -44,5 +49,14 @@ const description = item?.description || "This package is not available.";
   {!unavailable && !item && (
     <p class="catalog-status">This package is not available.</p>
   )}
-  {item && <PublicPackageDetail {item} {inquiry} {autoOpen} client:load />}
+  {item && (
+    <PublicPackageDetail
+      {item}
+      {inquiry}
+      {autoOpen}
+      {resume}
+      {catalogEstimate}
+      client:load
+    />
+  )}
 </PublicCatalogDetailLayout>

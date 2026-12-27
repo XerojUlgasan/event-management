@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import {
   ActionLink,
   Brand,
@@ -136,7 +137,23 @@ function OrganizerStorefrontContent({
       </section>
     );
   } else if (listing && listing.collection !== "showcases") {
-    const detail = { organizerName: organizer.name, bookingAction: inquiry };
+    const detail: Pick<
+      ComponentProps<typeof PackageDetail>,
+      "organizerName" | "bookingAction"
+    > = {
+      organizerName: organizer.name,
+      bookingAction: (estimateChoices, renderActions) => (
+        <StorefrontInquiry
+          organizer={organizer}
+          listing={listing}
+          items={items}
+          resume={resume}
+          estimateChoices={estimateChoices}
+          renderActions={renderActions}
+        />
+      ),
+    };
+
     content = (
       <div className="catalog-detail-storefront">
         <CatalogReferenceBase.Provider value={base}>

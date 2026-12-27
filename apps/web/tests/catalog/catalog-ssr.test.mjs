@@ -700,7 +700,14 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
   assert.match(
     render(content.PackageDetail, {
       item,
-      bookingAction: createElement("a", { href: "/book" }, "Book now"),
+      bookingAction: (choices, renderActions) => {
+        assert.equal(choices.collection, "packages");
+
+        return renderActions(
+          createElement("a", { href: "/book" }, "Book now"),
+          createElement("button", null, "Inquire with this estimate"),
+        );
+      },
     }),
     /Inquire with this estimate/,
   );

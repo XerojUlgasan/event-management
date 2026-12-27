@@ -92,6 +92,9 @@
   flex-wrap: wrap;
   gap: 4px;
 }
+.choice-panel-actions .button {
+  min-height: 44px;
+}
 .choice-quantity {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(82px, auto);

@@ -111,7 +111,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
         basePriceMinor: 100000,
         includedPax,
         maximumPax,
-        extraPaxRateMinor: 5000,
+        extraPaxRateMinor: 10000,
       });
 
     const booth = await addService("Photo booth", 50, 160);
@@ -122,14 +122,14 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       maxGuests: 50,
       durationMinutes: 300,
       venueId: packageVenue.id,
-      price: { kind: "fixed", currency: "PHP", amountMinor: 3000000 },
+      price: { kind: "fixed", currency: "PHP", amountMinor: 14800000 },
       contents: {
         inclusions: [{ type: "service", service_id: booth.id }],
         exclusions: [],
       },
       addons: [
-        { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 20000 },
-        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 120000 },
+        { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65000 },
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 300000 },
         { id: "album", label: "Photo album", unit: "item", priceMinor: 150000 },
       ],
     });
@@ -293,7 +293,38 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
   await openPackageWizard(
     page,
     `/o/${slug}/packages/${reception.slug}`,
-    "Inquire with this estimate",
+    "Inquire about this package",
+  );
+  await expect(page.locator(".wizard-kept-estimate")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close booking request" }).click();
+
+  const estimateCard = page.locator(".catalog-detail-aside");
+
+  for (const [label, count] of [
+    ["Extra guest", "15"],
+    ["Extra hour", "2"],
+  ]) {
+    const input = estimateCard.getByRole("spinbutton", {
+      name: label,
+      exact: true,
+    });
+    await input.fill(count);
+    await input.press("Tab");
+  }
+
+  await expect(
+    estimateCard.getByText("₱163,750", { exact: true }),
+  ).toBeVisible();
+  await estimateCard
+    .getByRole("button", { name: "Inquire with this estimate" })
+    .click();
+  await expect(page.locator(".wizard-kept-estimate")).toContainText(
+    "65 guests",
+  );
+  await expect(page).toHaveURL(/inquiry=resume/);
+  await page.reload();
+  await expect(page.locator(".wizard-kept-estimate")).toContainText(
+    "65 guests",
   );
   await enterDetails(page, "Use the garden entrance");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -310,8 +341,14 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
       .locator(".booking-wizard")
       .getByRole("heading", { name: reception.name }),
   ).toBeVisible();
-  await quantity(page, "Additional guests", "15");
-  await quantity(page, "Additional hours", "2");
+  await expect(
+    page.getByRole("spinbutton", { name: "Additional guests", exact: true }),
+  ).toHaveValue("15");
+  await expect(
+    page.getByRole("spinbutton", { name: "Additional hours", exact: true }),
+  ).toHaveValue("2");
+  await expect(page.getByText(/7 hours total/)).toBeVisible();
+  await expect(page.locator(".wizard-estimate")).toContainText("₱163,750");
   await quantity(page, "Photo album", "1");
   await expect(page.getByText("65 guests total")).toBeVisible();
   await expect(page.getByText(/holds up to 50|package capacity/i)).toHaveCount(
@@ -385,14 +422,14 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
   await expect(review.getByText(/10:00 PM.*5:00 AM/)).toBeVisible();
   await expect(review.getByText(/Photo album/)).toHaveCount(1);
   await expect(review.getByText("Estimated total")).toBeVisible();
-  await expect(review.getByText("₱84,800")).toBeVisible();
+  await expect(review.getByText("₱342,000")).toBeVisible();
 
   await review.getByRole("button", { name: "Sign in to continue" }).click();
   const api = await login(page, fixtures.customerEmails[0]!);
   const me = await page.request.get(new URL("me", api).href);
   expect(me.ok()).toBe(true);
   expect((await me.json()).role).toBe("customer");
-  await expect(review.getByText("₱84,800")).toBeVisible();
+  await expect(review.getByText("₱342,000")).toBeVisible();
 
   const { booking, payload } = await submitInquiry(page, api);
   expect(booking.eventDays).toHaveLength(2);
