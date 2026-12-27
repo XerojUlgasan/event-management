@@ -277,19 +277,3 @@ test("confirmation uses a small day-scoped body in both runtime path formats", (
     );
   }
 });
-
-test("only logged-in message retry routes remain", async () => {
-  const retry =
-    await import("../src/controllers/messages/retry-message-processing.js");
-
-  assert.equal(
-    retry.retryCustomerMessageRoute.path,
-    "/messages/conversations/{id}/messages/{messageId}/retry",
-  );
-  assert.equal(
-    retry.retryAdminMessageRoute.path,
-    "/admin/conversations/{id}/messages/{messageId}/retry",
-  );
-  assert.equal("retryGuestMessageRoute" in retry, false);
-  assert.equal("retryGuestMessageRouteHandler" in retry, false);
-});

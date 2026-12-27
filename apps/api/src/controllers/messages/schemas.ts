@@ -16,14 +16,7 @@ export const messageBodySchema = z.object({
     ),
 });
 
-export const customerMessageBodySchema = messageBodySchema
-  .extend({ reviewMessageId: z.string().uuid().optional() })
-  .refine(
-    (input) =>
-      !input.reviewMessageId ||
-      Boolean(input.conversationId && input.requestId),
-    "A conversation ID and request ID are required for a review reply",
-  );
+export const customerMessageBodySchema = messageBodySchema;
 
 export const messageSchema = chatMessageSchema;
 
@@ -31,8 +24,6 @@ export const conversationSchema = z.object({
   organizerId: z.string().uuid().nullable(),
   organizerSlug: z.string().nullable(),
   organizerName: z.string().nullable(),
-  isOrganizerAssistant: z.boolean(),
-  textOnly: z.boolean(),
   id: z.string().uuid(),
   customerId: z.string().uuid().nullable(),
   customerName: z.string(),
@@ -42,10 +33,6 @@ export const conversationSchema = z.object({
   eventPreferredDate: z.string().nullable(),
   eventStartsAt: z.string().nullable(),
   eventEndsAt: z.string().nullable(),
-  aiEnabled: z.boolean(),
-  aiVersion: z.number().int().nonnegative(),
-  aiReplyPending: z.boolean(),
-  aiHandoff: aiHandoffSchema.nullable().optional(),
   lastMessage: messageSchema.nullable(),
   unreadCount: z.number().int().nonnegative(),
   updatedAt: z.string(),
@@ -86,18 +73,13 @@ export const conversationAiSchema = z.object({
   aiVersion: z.number().int().nonnegative(),
 });
 
-export const adminMessageResultSchema = messageResultSchema.extend(
-  conversationAiSchema.shape,
-);
+export const adminMessageResultSchema = messageResultSchema;
 
 export const updateConversationAiSchema = z.object({
   aiEnabled: z.boolean(),
   expectedAiVersion: z.number().int().nonnegative(),
 });
 
-export const customerMessageResultSchema = messageResultSchema.extend({
-  assistantMessage: messageSchema.nullable(),
-  assistantError: z.string().nullable(),
-});
+export const customerMessageResultSchema = messageResultSchema;
 
 export const errorSchema = z.object({ error: z.string() });

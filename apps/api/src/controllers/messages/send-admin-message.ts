@@ -62,14 +62,9 @@ export const sendAdminMessageRouteHandler: AppRouteHandler<
     return c.json(
       {
         message: result.message,
-        aiEnabled: result.aiEnabled,
-        aiVersion: result.aiVersion,
-        aiHandoff: result.aiHandoff,
       },
       201,
     );
 
-  return result.kind === "expired"
-    ? jsonError(c, "Guest conversation expired", 409)
-    : jsonError(c, "Conversation not found", 404);
+  return jsonError(c, "Conversation not found", 404);
 };
