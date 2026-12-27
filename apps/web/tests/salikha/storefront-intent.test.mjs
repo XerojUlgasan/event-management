@@ -751,6 +751,27 @@ test("marketplace handoffs validate the listing, collection and quantities", () 
   assert.deepEqual(selected.selections.packageAddons, []);
 });
 
+test("malformed persisted estimate quantities cannot restore into an inquiry", () => {
+  service.saveStorefrontInquiryDraft(
+    {
+      ...context,
+      estimateChoices: { collection: "venues", venueMinutes: "420" },
+    },
+    {
+      fields: {
+        eventType: "",
+        contactName: "",
+        phoneNumber: "",
+        budget: "",
+        details: "",
+        timeZone: "Asia/Manila",
+      },
+      days: [service.newInquiryDay()],
+    },
+  );
+  assert.equal(service.readStorefrontInquiryDraft(context), null);
+});
+
 test("ordinary hero and estimate actions open a single shared inquiry", async () => {
   const estimateChoices = {
     collection: "packages",

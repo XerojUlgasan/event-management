@@ -587,3 +587,63 @@ test("dashboard package link opens the shared booking wizard", async ({
     await page.request.post(new URL("auth/logout", api).href);
   }
 });
+
+test("marketplace service and storefront venue estimates carry their own quantities", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(60_000);
+  const { dessert, alternate } = await catalogFixture(browser, baseURL!);
+
+  for (const { path, field, value, wizardField, wizardValue, total } of [
+    {
+      path: `/services/${dessert.slug}?catalogId=${dessert.id}`,
+      field: "Guests",
+      value: "110",
+      wizardField: `Guests for ${dessert.name}`,
+      wizardValue: "110",
+      total: "₱2,000",
+    },
+    {
+      path: `/o/${slug}/venues/${alternate.slug}`,
+      field: "Extra hours",
+      value: "2",
+      wizardField: "Hours at this venue",
+      wizardValue: "7",
+      total: "₱12,000",
+    },
+  ]) {
+    const context = await browser.newContext({ baseURL });
+
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.goto(path);
+      const trigger = page.getByRole("button", {
+        name: "Inquire with this estimate",
+      });
+      await expect(
+        trigger.locator("xpath=ancestor::astro-island"),
+      ).not.toHaveAttribute("ssr", "");
+      const card = page.locator(".catalog-detail-aside");
+      const fieldInput = card.getByRole("spinbutton", {
+        name: field,
+        exact: true,
+      });
+      await fieldInput.fill(value);
+      await fieldInput.press("Tab");
+      await expect(card.getByText(total, { exact: true })).toBeVisible();
+      await trigger.click();
+      await enterDetails(page);
+      await page.getByRole("button", { name: "Continue" }).click();
+      await scheduleDay(page, "Tomorrow");
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(page.getByLabel(wizardField, { exact: true })).toHaveValue(
+        wizardValue,
+      );
+      await expect(page.locator(".wizard-estimate")).toContainText(total);
+    } finally {
+      await context.close();
+    }
+  }
+});

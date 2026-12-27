@@ -95,6 +95,11 @@
 .choice-panel-actions .button {
   min-height: 44px;
 }
+.choice-panel-actions .button-link {
+  padding-inline: 8px;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .choice-quantity {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(82px, auto);

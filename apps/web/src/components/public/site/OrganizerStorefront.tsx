@@ -333,6 +333,7 @@ function OrganizerStorefrontContent({
 }
 
 const venueContent = (listing: OrganizerCatalogDetail) => ({
+  id: listing.id,
   name: listing.name,
   description: listing.description,
   location: listing.location,

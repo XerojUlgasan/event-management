@@ -557,7 +557,7 @@ export function BookingWizardChoices({
                 >
                   {changePackage ? "Cancel change" : "Change"}
                 </Button>
-                <Button variant="ghost" onClick={() => pickPackage(null)}>
+                <Button variant="link" onClick={() => pickPackage(null)}>
                   Remove package
                 </Button>
               </>
@@ -715,7 +715,7 @@ export function BookingWizardChoices({
             price={organizerListingPrice(venueItem) ?? "Price on request"}
             actions={
               <Button
-                variant="ghost"
+                variant="link"
                 onClick={() =>
                   update({
                     chooseVenue: false,
