@@ -252,11 +252,13 @@ test("a booking review keeps customer language and renders verified details", as
     ],
   };
   for (const preset of Object.values(bookingReviewPresets)) {
+    const warning = preset.capacityWarning.split(".")[0];
     const review = bookingReviewBody(fields, resolved, false, preset);
     assert.match(review, /65/u);
     assert.ok(
-      !review.includes(preset.capacityWarning.replace("[[capacity]]", "50")),
+      review.includes(preset.packageCapacity.replace("[[capacity]]", "50")),
     );
+    assert.ok(!review.includes(warning.replace("[[capacity]]", "50")));
 
     const venueReview = bookingReviewBody(
       fields,
@@ -267,11 +269,7 @@ test("a booking review keeps customer language and renders verified details", as
       false,
       preset,
     );
-    assert.ok(
-      venueReview.includes(
-        preset.capacityWarning.replace("[[capacity]]", "60"),
-      ),
-    );
+    assert.ok(venueReview.includes(warning.replace("[[capacity]]", "60")));
   }
   const body = bookingReviewBody(fields, resolved, false, copy.copy);
   assert.match(body, /\*\*Teléfono\*\* · 09123456789/u);
