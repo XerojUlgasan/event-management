@@ -61,6 +61,14 @@ import {
 import { assertCursorMoved } from "../../../lib/services/messages/older-page";
 import { latestSuggestedReplyMessage } from "../../../lib/services/messages/suggested-replies";
 
+async function currentProfile() {
+  try {
+    return await getMe();
+  } catch (cause) {
+    if (!(cause instanceof ApiError && cause.status === 401)) throw cause;
+  }
+}
+
 export default function PublicChat({
   organizerSlug,
   organizerId,
@@ -73,6 +81,7 @@ export default function PublicChat({
   resumeOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [canOpen, setCanOpen] = useState(!resumeOnly);
   const [signInHref, setSignInHref] = useState<string | null>(null);
   const [thread, setThread] = useState<GuestThread | null>(null);
   const [loading, setLoading] = useState(false);
@@ -123,6 +132,33 @@ export default function PublicChat({
   const opening = useRef(false);
   const revision = useRef(0);
 
+  useEffect(() => {
+    if (!resumeOnly) return;
+
+    let active = true;
+
+    // Offer the chat only to visitors who already started one here.
+    const findExistingChat = async () => {
+      const profile = await currentProfile();
+
+      if (!profile)
+        await openStorefrontGuestChat(organizerSlug, undefined, true);
+      else if (canUseCustomerWorkspace(profile))
+        await getMyStorefrontConversation(organizerSlug, true);
+      else return;
+
+      if (active) setCanOpen(true);
+    };
+
+    void findExistingChat().catch(() => {
+      // No chat was found, or it could not be checked. Keep the button hidden.
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [organizerSlug, resumeOnly]);
+
   const openChat = async () => {
     setOpen(true);
     scrollOnOpen.current = true;
@@ -135,13 +171,7 @@ export default function PublicChat({
     setExpired(false);
 
     try {
-      let profile;
-
-      try {
-        profile = await getMe();
-      } catch (cause) {
-        if (!(cause instanceof ApiError && cause.status === 401)) throw cause;
-      }
+      const profile = await currentProfile();
 
       if (profile && !canUseCustomerWorkspace(profile)) {
         setThread(null);
@@ -642,14 +672,16 @@ export default function PublicChat({
 
   return (
     <>
-      <Button
-        variant="plain"
-        className="amac-text-link public-chat-trigger"
-        aria-expanded={open}
-        onClick={() => void openChat()}
-      >
-        {resumeOnly ? "Open an existing chat" : "Chat with us"}
-      </Button>
+      {canOpen && (
+        <Button
+          variant="plain"
+          className="amac-text-link public-chat-trigger"
+          aria-expanded={open}
+          onClick={() => void openChat()}
+        >
+          {resumeOnly ? "Open an existing chat" : "Chat with us"}
+        </Button>
+      )}
       {open && (
         <section
           className="chat-panel public-chat-panel"

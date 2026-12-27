@@ -84,6 +84,11 @@ async function hydrate(page: Page) {
   await expect(page.locator("astro-island[ssr]")).toHaveCount(0);
 }
 
+/** The unavailable page checks for a chat before offering to open it. */
+function existingChatLookup(page: Page, pathname: string) {
+  return page.waitForResponse((r) => new URL(r.url()).pathname === pathname);
+}
+
 async function login(page: Page) {
   await page.goto("/login");
   await page.getByLabel("Email address").fill(ownerEmail);
@@ -124,17 +129,27 @@ test("published listing closes and reopens", async ({ page }) => {
   expiry(true);
   await page.reload();
   await expect(page.getByText("Expiry QA Package")).toHaveCount(0);
+
+  const chats = () =>
+    sql(
+      `select count(*) from conversations where organizer_id='${organizerId}'`,
+    );
+
+  const before = chats();
+  const lookup = existingChatLookup(page, "/v1/guest/conversation");
   await page.goto(`/o/${slug}`);
   await hydrate(page);
   await expect(
     page.getByRole("heading", { name: "Storefront unavailable" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Open an existing chat" }).click();
+  expect((await lookup).status()).toBe(404);
   await expect(
-    page
-      .getByText("No existing conversation is available for this storefront.")
-      .first(),
+    page.getByRole("link", { name: "Find an organizer" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open an existing chat" }),
+  ).toHaveCount(0);
+  expect(chats()).toBe(before);
   await capture(page, "unavailable-desktop.png");
   await page.setViewportSize({ width: 390, height: 844 });
   await capture(page, "unavailable-mobile.png");
@@ -1012,6 +1027,23 @@ test("customer retains booking photos and started chat after expiry", async ({
           .getByText("This organizer isn't accepting new messages right now.")
           .first(),
       ).toBeVisible();
+      const unstarted = await stranger.request.post(
+        "/v1/messages/conversations",
+        { data: { organizerSlug: slug } },
+      );
+      expect(unstarted.status()).toBe(201);
+      expiry(true);
+      const noChat = existingChatLookup(stranger, "/v1/messages/conversation");
+      await stranger.goto(`/o/${slug}`);
+      expect((await noChat).status()).toBe(404);
+      await expect(
+        stranger.getByRole("button", { name: "Open an existing chat" }),
+      ).toHaveCount(0);
+      await buyer.goto("/o/dapithapon-coastal-events");
+      await buyer
+        .getByRole("button", { name: "Open an existing chat" })
+        .click();
+      await buyer.waitForURL((url) => url.pathname.startsWith("/app/messages"));
       await buyer.goto(`/app/messages?conversation=${conversationId}`);
       const composer = buyer.getByRole("textbox", { name: "Write a message" });
       await composer.fill("Customer after expiry");
