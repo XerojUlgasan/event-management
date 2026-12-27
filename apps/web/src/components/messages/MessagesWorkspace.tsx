@@ -58,7 +58,6 @@ import { SharedCatalogCard } from "./SharedCatalogCard";
 import { CatalogBrowseActions } from "./CatalogBrowseActions";
 import { SuggestedReplies } from "./SuggestedReplies";
 import { MessageProcessing } from "./MessageProcessing";
-import { useAgentProfile } from "./use-agent-profile";
 import { initialsFromName } from "../../lib/utils/formatting/name";
 import { useRequestGeneration } from "../../lib/pagination/use-request-generation";
 import {
@@ -294,11 +293,6 @@ export function MessagesWorkspace({
     conversations.find((item) => item.id === activeId) ??
     null;
 
-  const agentProfile = useAgentProfile(
-    !!active?.organizerId &&
-      !!active.bookingRequestId &&
-      !active.isOrganizerAssistant,
-  );
   const assistantLabel = !active?.organizerId
     ? "SALIKHA · AI assistant"
     : active?.organizerId &&
@@ -307,7 +301,7 @@ export function MessagesWorkspace({
       ? conversationHost(active)
       : active?.isOrganizerAssistant
         ? "AI assistant"
-        : agentProfile.senderLabel;
+        : "AI assistant";
 
   const aiReplyPending =
     !!activeId &&

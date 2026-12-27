@@ -7,7 +7,6 @@ export type DemoConversation = {
 
 type Sample = {
   conversations: DemoConversation[];
-  ai: string;
 };
 
 export const operationSamples: Record<string, Sample> = {
@@ -25,7 +24,6 @@ export const operationSamples: Record<string, Sample> = {
         message: "We are looking for an intimate setup for 50 guests.",
       },
     ],
-    ai: "The Garden Reception includes seasonal florals and dinner for up to 80 guests starting at ₱85,000. Would you like to share your event date?",
   },
   "luna-events": {
     conversations: [
@@ -40,11 +38,9 @@ export const operationSamples: Record<string, Sample> = {
         message: "Can you tell me more about lighting for our party?",
       },
     ],
-    ai: "The Coastal Weekend includes a seaside ceremony and sunset dinner starting at ₱78,000. What date are you considering?",
   },
 };
 
 export const emptyOperationSample: Sample = {
   conversations: [],
-  ai: "There are no sample catalog listings for this business yet.",
 };
