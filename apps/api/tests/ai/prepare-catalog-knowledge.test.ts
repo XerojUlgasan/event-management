@@ -83,7 +83,7 @@ test("package overview uses peso units, capacity, and structured fields", () => 
   assert.equal(overview?.chunkKey, "text");
   const text = overview?.contentMarkdown ?? "";
   assert.match(text, /Price: PHP 12500 per package\./);
-  assert.match(text, /Capacity: up to 80 guests\./);
+  assert.match(text, /Included guests: 80\./);
   assert.match(text, /Event type: Debut/);
   assert.match(text, /Duration: 360 minutes\./);
   assert.match(text, /Default down payment: PHP 5000\./);

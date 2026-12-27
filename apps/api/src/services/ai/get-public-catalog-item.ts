@@ -93,7 +93,7 @@ export async function getPublicCatalogItemService({
 
         lines.push(
           `Price: PHP ${item.price} per package`,
-          `Capacity: ${item.max_guests} guests`,
+          `Included guests: ${item.max_guests}`,
           ...(item.event_type ? [`Event type: ${item.event_type}`] : []),
           ...(item.duration_minutes !== null
             ? [`Duration: ${item.duration_minutes} minutes`]

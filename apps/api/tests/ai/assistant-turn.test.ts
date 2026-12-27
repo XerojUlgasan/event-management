@@ -4313,7 +4313,7 @@ async function detailPackage() {
   return row.id;
 }
 
-test("catalog tool identifies package guest capacity as a maximum", async () => {
+test("catalog tool identifies the guests included in a package", async () => {
   const marker = randomUUID();
   await db
     .insertInto("packages")
@@ -4339,9 +4339,9 @@ test("catalog tool identifies package guest capacity as a maximum", async () => 
   );
   assert.equal(result.assistantError, null);
   const toolOutput = JSON.stringify(model.doGenerateCalls[1].prompt);
-  assert.match(toolOutput, /maximumGuestCapacity/);
+  assert.match(toolOutput, /includedGuests/);
   assert.match(toolOutput, /123/);
-  assert.doesNotMatch(toolOutput, /minimumGuestCapacity/);
+  assert.doesNotMatch(toolOutput, /maximumGuestCapacity/);
 });
 
 test("catalog detail reaches the model as Markdown and links its audit record to the reply", async () => {
@@ -4373,7 +4373,7 @@ test("catalog detail reaches the model as Markdown and links its audit record to
   assert.match(part.output.value, /^# Detail fixture/);
   assert.match(part.output.value, /detail-source-marker/);
   assert.match(part.output.value, /PHP 1250 per package/);
-  assert.match(part.output.value, /Maximum guest capacity: 80 guests/);
+  assert.match(part.output.value, /Included guests: 80/);
   const record = await db
     .selectFrom("ai_tool_calls")
     .selectAll()
@@ -4383,10 +4383,7 @@ test("catalog detail reaches the model as Markdown and links its audit record to
   assert.equal(record.status, "succeeded");
   assert.equal(record.assistant_message_id, result.assistantMessage.id);
   assert.deepEqual(record.output, {
-    markdown: part.output.value.replace(
-      "Maximum guest capacity: 80 guests",
-      "Capacity: 80 guests",
-    ),
+    markdown: part.output.value,
     nextCursor: null,
   });
 });
