@@ -605,7 +605,7 @@ test("service pricing mode changes protect existing package terms", async () => 
   assert.equal(changed.pricingMode, "fixed");
 });
 
-test("AC-04: changing a service rate refreshes every including package", async () => {
+test("AC-04: changing a service rate preserves package-specific terms", async () => {
   const serviceInput = {
     name: `Rate refresh ${randomUUID()}`,
     description: "Coverage",
@@ -637,10 +637,6 @@ test("AC-04: changing a service rate refreshes every including package", async (
   ]);
   const unrelated = await create(`Refresh unrelated ${randomUUID()}`, []);
   const ids = [first.id, second.id, unrelated.id];
-  await pool.query(
-    "delete from background_jobs where type = 'embed_package' and payload->>'packageId' = any($1::text[])",
-    [ids],
-  );
   await read(
     await call(
       `/admin/services/${service.id}`,
@@ -653,14 +649,6 @@ test("AC-04: changing a service rate refreshes every including package", async (
       adminCookie,
     ),
     200,
-  );
-  const jobs = await pool.query(
-    "select payload->>'packageId' as id from background_jobs where type = 'embed_package' and status = 'pending' and payload->>'packageId' = any($1::text[]) order by 1",
-    [ids],
-  );
-  assert.deepEqual(
-    jobs.rows.map((job) => job.id).sort(),
-    [first.id, second.id].sort(),
   );
   const rows = await pool.query(
     "select package_id, extra_pax_rate_minor from package_services where package_id = any($1::uuid[]) order by package_id",
@@ -800,7 +788,7 @@ test("AC-03 AC-09: service edits preserve package terms and cannot lower a maxim
   assert.match(rejected.error, new RegExp(pkg.name));
 });
 
-test("package terms-only update refreshes catalog knowledge and queues embeddings", async () => {
+test("package terms-only update persists changed terms", async () => {
   const service = await createService({
     name: `Knowledge ${randomUUID()}`,
     description: "Coverage",
@@ -827,14 +815,6 @@ test("package terms-only update refreshes catalog knowledge and queues embedding
     ),
     201,
   );
-  const beforeKnowledge = await pool.query(
-    "select content_markdown from catalog_knowledge where package_id = $1 and chunk_key = 'text'",
-    [pkg.id],
-  );
-  await pool.query(
-    "delete from background_jobs where type = 'embed_package' and payload->>'packageId' = $1",
-    [pkg.id],
-  );
   await read(
     await call(
       `/admin/packages/${pkg.id}`,
@@ -849,19 +829,8 @@ test("package terms-only update refreshes catalog knowledge and queues embedding
     ),
     200,
   );
-  const jobs = await pool.query(
-    "select id from background_jobs where type = 'embed_package' and payload->>'packageId' = $1 and status = 'pending'",
-    [pkg.id],
-  );
-  assert.equal(jobs.rowCount, 1);
-  const knowledge = await pool.query(
-    "select content_markdown from catalog_knowledge where package_id = $1 and chunk_key = 'text'",
-    [pkg.id],
-  );
-  assert.notEqual(
-    knowledge.rows[0].content_markdown,
-    beforeKnowledge.rows[0].content_markdown,
-  );
+  const saved = await read(await call(`/packages/${pkg.id}`), 200);
+  assert.equal(saved.services[0].includedPax, 60);
 });
 
 test("services save directly, validate complete content, and enforce permissions", async () => {
@@ -2083,10 +2052,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   assert.equal(detail.services[0].includedPax, 100);
   assert.equal(detail.services[0].includedMinutes, 240);
 
-  await pool.query(
-    "delete from background_jobs where type = 'embed_package' and payload->>'packageId' = $1",
-    [pkg.id],
-  );
   await read(
     await call(
       `/admin/services/${service.id}`,
@@ -2110,27 +2075,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   const refreshedDetail = await read(await call(`/packages/${pkg.id}`), 200);
   assert.equal(refreshedDetail.services[0].includedPax, 100);
   assert.equal(refreshedDetail.services[0].includedMinutes, 240);
-  const queued = await pool.query(
-    "select id from background_jobs where type = 'embed_package' and payload->>'packageId' = $1 and status = 'pending'",
-    [pkg.id],
-  );
-  assert.equal(queued.rowCount, 1);
-  const { syncCatalogKnowledge } =
-    await import("../src/services/ai/workflows/sync-catalog-knowledge.js");
-  await db
-    .transaction()
-    .execute((trx) =>
-      syncCatalogKnowledge(trx, { kind: "package", id: pkg.id }),
-    );
-  const knowledge = await pool.query(
-    "select content_markdown from catalog_knowledge where package_id = $1 and chunk_key = 'text'",
-    [pkg.id],
-  );
-  assert.match(
-    knowledge.rows[0].content_markdown,
-    /Included service: .* — guests: 100 — minutes: 240 — extra guest: PHP 150 — extra hour: PHP 200/,
-  );
-
   const packageRow = (
     await pool.query(
       `select duration_minutes, default_down_payment_minor, venue_id,

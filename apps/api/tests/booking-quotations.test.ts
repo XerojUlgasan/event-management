@@ -1542,27 +1542,6 @@ for (const scenario of [
         scenario === "service swap" ? 75000 : undefined,
       );
 
-      const {
-        rows: [conversation],
-      } = await pool.query(
-        "select id from conversations where booking_request_id=$1",
-        [bookingId],
-      );
-      const { getBookingDetailsService } =
-        await import("../src/services/ai/get-my-booking-facts.js");
-      const facts = await getBookingDetailsService({
-        db,
-        customerId,
-        conversationId: conversation.id,
-      });
-      assert.equal(facts.status, "found");
-      assert.deepEqual(
-        facts.bookingRequest.eventDays.find(
-          ({ status }) => status === "scheduled",
-        )?.agreedQuotation,
-        { version: 1, amountPesos: original.totalAmountMinor / 100 },
-      );
-
       const quote = await deliver(bookingId);
       assert.equal(quote.version, 2);
       assert.equal(quote.canRespond, true);

@@ -97,7 +97,15 @@ export async function scheduleEdgeWorkers(client: Client, functionUrl: URL) {
     }
 
     await client.query(
-      "delete from vault.secrets where name = 'clemora_catalog_index_worker'",
+      "delete from vault.secrets where name = any($1::text[])",
+      [
+        [
+          "clemora_catalog_index_worker",
+          "clemora_catalog_index_worker_signing",
+          "clemora_image_message_worker_signing",
+          "clemora_supporting_document_worker_signing",
+        ],
+      ],
     );
     await client.query("commit");
   } catch (cause) {

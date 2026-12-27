@@ -10,8 +10,6 @@ import {
 import { sql } from "kysely";
 import { Pool } from "pg";
 import { matchRouteFamily } from "../src/edge/match-route.js";
-import { startToolCallData } from "../src/data/ai/start-tool-call.js";
-import { requestHumanHandoffData } from "../src/data/messages/request-human-handoff.js";
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
@@ -417,9 +415,9 @@ test("Node and Edge paginate an account's own notifications and keep exact order
       sourceIds.map((id, index) => ({
         id,
         recipient_user_id: customer.id,
-        type: "human_review_requested",
+        type: "booking_request_created",
         source_event_id: id,
-        payload: { conversationId: id },
+        payload: { bookingRequestId: id },
         created_at:
           index < 22
             ? "2026-11-21T01:00:00.123456Z"
@@ -716,103 +714,12 @@ test("booking quotation notifications correlate historical versions and exclude 
   );
 });
 
-test("successful customer and guest handoffs notify admins once and stale execution adds nothing", async () => {
-  const admin = await account("admin");
-  const customer = await account("customer");
-
-  for (const guest of [false, true]) {
-    const guestIdentityId = guest
-      ? (
-          await db
-            .insertInto("guest_chat_identities")
-            .values({
-              token_hash: hashSessionToken(randomUUID()),
-            })
-            .returning("id")
-            .executeTakeFirstOrThrow()
-        ).id
-      : undefined;
-    const customerId = guest ? null : customer.id;
-    const { id: conversationId } = await db
-      .insertInto("conversations")
-      .values({
-        organizer_id: testOrganizerId,
-        customer_id: customerId,
-        guest_identity_id: guestIdentityId,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    const { id: customerMessageId } = await db
-      .insertInto("messages")
-      .values({
-        conversation_id: conversationId,
-        sender_id: customerId,
-        sender_role: "customer",
-        guest_origin: guest,
-        body: "Private inquiry",
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    async function handoff(aiVersion: number) {
-      const turnId = randomUUID();
-      const handoff = {
-        reason: "customer_requested",
-        summary: "Private request",
-        pending: true,
-      } as const;
-      const { id: callId } = await startToolCallData(db, {
-        turnId,
-        toolCallId: "test",
-        customerMessageId,
-        toolName: "requestHumanHandoff",
-        input: handoff,
-      });
-
-      return requestHumanHandoffData({
-        db,
-        scope: {
-          conversationId,
-          customerId,
-          guestIdentityId,
-          customerMessageId,
-          aiVersion,
-        },
-        handoff,
-        callId,
-        turnId,
-      });
-    }
-
-    const before = await notifications(admin);
-    await assert.rejects(handoff(99), /no longer active/);
-    assert.deepEqual(await notifications(admin), before);
-    const reply = await handoff(0);
-    assert.equal((await handoff(0)).id, reply.id);
-    const after = await notifications(admin);
-    assert.equal(after.unreadCount, before.unreadCount + 1);
-    assert.equal(after.notifications[0].type, "human_review_requested");
-    assert.deepEqual(after.notifications[0].payload, {
-      conversationId,
-      organizerId: testOrganizerId,
-    });
-    const row = await db
-      .selectFrom("notifications")
-      .select("source_event_id")
-      .where("id", "=", after.notifications[0].id)
-      .executeTakeFirstOrThrow();
-    assert.equal(row.source_event_id, customerMessageId);
-  }
-
-  assert.equal((await notifications(customer)).unreadCount, 0);
-});
-
 test("rolled-back writes leave no notification and replay preserves its read state", async () => {
   const admin = await account("admin");
   const sourceEventId = randomUUID();
   const content = {
-    type: "human_review_requested",
-    payload: { conversationId: randomUUID() },
+    type: "booking_request_created",
+    payload: { bookingRequestId: randomUUID() },
   } as const;
 
   const write = () =>
