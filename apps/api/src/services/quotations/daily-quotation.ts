@@ -307,7 +307,9 @@ export async function dailyBasis(
   const venue = await venueQuery.executeTakeFirst();
   const services = await serviceQuery.execute();
   const packageServices = await loadPackageServices(db, pkg ? [pkg.id] : []);
-  const packageServiceById = new Map(packageServices.map((row) => [row.service_id, row]));
+  const packageServiceById = new Map(
+    packageServices.map((row) => [row.service_id, row]),
+  );
 
   const packageAddons = packageAddonChoicesSchema
     .parse(pkg?.addon_quantities ?? [])
@@ -337,45 +339,57 @@ export async function dailyBasis(
 
   const pricedServices = services.map((service): PricedService => {
     const row = packageServiceById.get(service.id);
-    const terms = row ? resolvePackageServiceTerms({
+    const terms = row
+      ? resolvePackageServiceTerms(
+          {
+            pricingMode: service.pricing_mode,
+            basePriceMinor: minor(service.base_price_minor) ?? 0,
+            rateUnit: service.rate_unit as ServiceRateUnit | null,
+            includedPax: service.included_pax,
+            includedMinutes: service.included_minutes,
+            extraPaxRateMinor: minor(service.extra_pax_rate_minor),
+            extraHourRateMinor: minor(service.extra_hour_rate_minor),
+            minimumPax: service.minimum_pax,
+            maximumPax: service.maximum_pax,
+            maximumMinutes: service.maximum_minutes,
+          },
+          {
+            serviceId: row.service_id,
+            includedPax: row.included_pax,
+            includedMinutes: row.included_minutes,
+            allowExtraGuests: row.allow_extra_guests,
+            extraPaxRateMinor: minor(row.extra_pax_rate_minor),
+            allowExtraHours: row.allow_extra_hours,
+            extraHourRateMinor: minor(row.extra_hour_rate_minor),
+            sortOrder: row.sort_order,
+          },
+        )
+      : null;
+    return {
+      id: service.id,
+      name: service.name,
       pricingMode: service.pricing_mode,
-      basePriceMinor: minor(service.base_price_minor) ?? 0,
+      basePriceMinor: minor(service.base_price_minor),
       rateUnit: service.rate_unit as ServiceRateUnit | null,
-      includedPax: service.included_pax,
-      includedMinutes: service.included_minutes,
-      extraPaxRateMinor: minor(service.extra_pax_rate_minor),
-      extraHourRateMinor: minor(service.extra_hour_rate_minor),
+      includedPax: terms ? terms.includedPax : service.included_pax,
+      includedMinutes: terms ? terms.includedMinutes : service.included_minutes,
+      extraPaxRateMinor: terms
+        ? terms.extraPaxRateMinor
+        : minor(service.extra_pax_rate_minor),
+      extraHourRateMinor: terms
+        ? terms.extraHourRateMinor
+        : minor(service.extra_hour_rate_minor),
       minimumPax: service.minimum_pax,
       maximumPax: service.maximum_pax,
       maximumMinutes: service.maximum_minutes,
-    }, {
-      serviceId: row.service_id,
-      includedPax: row.included_pax,
-      includedMinutes: row.included_minutes,
-      allowExtraGuests: row.allow_extra_guests,
-      extraPaxRateMinor: minor(row.extra_pax_rate_minor),
-      allowExtraHours: row.allow_extra_hours,
-      extraHourRateMinor: minor(row.extra_hour_rate_minor),
-      sortOrder: row.sort_order,
-    }) : null;
-    return {
-    id: service.id,
-    name: service.name,
-    pricingMode: service.pricing_mode,
-    basePriceMinor: minor(service.base_price_minor),
-    rateUnit: service.rate_unit as ServiceRateUnit | null,
-    includedPax: terms ? terms.includedPax : service.included_pax,
-    includedMinutes: terms ? terms.includedMinutes : service.included_minutes,
-    extraPaxRateMinor: terms ? terms.extraPaxRateMinor : minor(service.extra_pax_rate_minor),
-    extraHourRateMinor: terms ? terms.extraHourRateMinor : minor(service.extra_hour_rate_minor),
-    minimumPax: service.minimum_pax,
-    maximumPax: service.maximum_pax,
-    maximumMinutes: service.maximum_minutes,
-    ...(terms ? { packageTerms: terms } : {}),
-    requestedPax: service.requested_pax,
-    requestedHours:
-      service.requested_hours === null ? null : Number(service.requested_hours),
-  }; });
+      ...(terms ? { packageTerms: terms } : {}),
+      requestedPax: service.requested_pax,
+      requestedHours:
+        service.requested_hours === null
+          ? null
+          : Number(service.requested_hours),
+    };
+  });
 
   const price = priceBookingDay(
     {
