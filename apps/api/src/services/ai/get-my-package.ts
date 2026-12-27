@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { packageDto } from "../packages/package-response.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceKnowledge } from "./package-service-knowledge.js";
 import {
   BookingFactAccessDenied,
   getOwnedBookingPlan,
@@ -72,11 +74,11 @@ export async function getMyPackageService({
         if (!day) throw new ProposalAccessDenied();
 
         const pkg = await packageDto(trx, row, { resolveReferences: true });
-
-        const bases = new Map(
-          pkg.details?.inclusions.flatMap((item) =>
-            item.type === "service" ? [[item.serviceId, item] as const] : [],
-          ),
+        const resolved = new Map(
+          (await loadPackageServices(trx, [row.id])).map((service) => [
+            service.service_id,
+            packageServiceKnowledge(service),
+          ]),
         );
 
         proposals.push({
@@ -88,20 +90,11 @@ export async function getMyPackageService({
             maxGuests: day.packageMaxGuests ?? pkg.maxGuests,
             price: pkg.price,
             updatedAt: pkg.updatedAt,
-            contents: {
-              ...pkg.contents,
-              inclusions: pkg.contents.inclusions.map((item) => {
-                if (item.type !== "service") return item;
-
-                const base = bases.get(item.service_id);
-
-                return {
-                  ...item,
-                  ...(base?.pax != null ? { pax: base.pax } : {}),
-                  ...(base?.minutes != null ? { minutes: base.minutes } : {}),
-                };
-              }),
-            },
+            contents: pkg.contents,
+            services: pkg.services.map((service) => ({
+              ...service,
+              ...resolved.get(service.serviceId),
+            })),
           },
         });
       }
