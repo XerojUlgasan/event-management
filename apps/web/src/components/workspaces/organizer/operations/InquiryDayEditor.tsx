@@ -74,6 +74,14 @@ function savedAddonQuantities(day?: Day) {
   );
 }
 
+function formatVenueHours(minutes: number) {
+  return Number((minutes / 60).toFixed(4));
+}
+
+function venueMinutesFromHours(hours: string) {
+  return hours === "" ? null : Math.round(Number(hours) * 60);
+}
+
 function readTime(
   date: string,
   time: string | null,
@@ -138,7 +146,7 @@ export function InquiryDayEditor({
   );
 
   const [addonsEdited, setAddonsEdited] = useState(false);
-  const [venueMinutesInput, setVenueMinutesInput] = useState<string>();
+  const [venueHoursInput, setVenueHoursInput] = useState<string>();
   const [loadingSelection, setLoadingSelection] = useState(false);
   const [services, setServices] = useState<Service[]>(day?.services ?? []);
   const [privatePackage, setPrivatePackage] = useState<CatalogPackage | null>(
@@ -278,14 +286,14 @@ export function InquiryDayEditor({
   const venueMinutes = separateVenue
     ? separateVenueMinutes(
         venue,
-        venueMinutesInput === undefined
+        venueHoursInput === undefined
           ? savedVenueMinutes
-          : venueMinutesInput === ""
-            ? null
-            : Number(venueMinutesInput),
+          : venueMinutesFromHours(venueHoursInput),
         null,
       )
     : null;
+
+  const plannedMinutes = selectedPackage.id ? packageMinutes : venueMinutes;
 
   const serviceError = (service: Service) =>
     requestedServiceLimitError(
@@ -442,7 +450,7 @@ export function InquiryDayEditor({
       venueId: separateVenue ? venue.id : null,
       ...(addonsEdited && { packageAddons }),
       ...(separateVenue &&
-        (venueMinutesInput !== undefined || venue.id !== day?.venueId) && {
+        (venueHoursInput !== undefined || venue.id !== day?.venueId) && {
           venueMinutes,
         }),
       packageId: selectedPackage.id,
@@ -500,10 +508,24 @@ export function InquiryDayEditor({
     linkedVenue: typeof packageVenue = null,
   ) {
     if (next.id !== selectedPackage.id) {
-      setAddonQuantities(
-        next.id === day?.packageId ? savedAddonQuantities(day) : {},
-      );
+      const quantities =
+        next.id === day?.packageId ? savedAddonQuantities(day) : {};
+
+      setAddonQuantities(quantities);
       setAddonsEdited(false);
+      setDerivedEnd(
+        start,
+        packageEventMinutes(
+          {
+            durationMinutes: next.durationMinutes ?? null,
+            addons: next.addons ?? [],
+          },
+          Object.entries(quantities).map(([addonId, quantity]) => ({
+            addonId,
+            quantity,
+          })),
+        ),
+      );
     }
 
     setLoadedPackage(next);
@@ -578,6 +600,14 @@ export function InquiryDayEditor({
                   setSelectedPackage({ id: null, name: "" });
                   setAddonQuantities({});
                   setAddonsEdited(false);
+                  setDerivedEnd(
+                    start,
+                    separateVenueMinutes(
+                      venue,
+                      venueMinutes ?? savedVenueMinutes,
+                      null,
+                    ),
+                  );
                 } else {
                   setVenue({
                     id: null,
@@ -585,7 +615,7 @@ export function InquiryDayEditor({
                     includedMinutes: null,
                     maxGuests: null,
                   });
-                  setVenueMinutesInput(undefined);
+                  setVenueHoursInput(undefined);
                 }
               }}
             />
@@ -646,26 +676,47 @@ export function InquiryDayEditor({
             )}
             {separateVenue && venue.includedMinutes !== null && (
               <FormField
-                label="Total venue time (minutes)"
-                description={`${venue.includedMinutes} min included + ${venueExcessMinutes(venueMinutes, venue.includedMinutes)} min overtime`}
+                label="Total venue time"
+                description={`${formatVenueHours(venue.includedMinutes)} hr included + ${formatVenueHours(venueExcessMinutes(venueMinutes, venue.includedMinutes))} hr overtime`}
               >
                 {(field) => (
                   <Input
                     {...field}
                     type="number"
-                    min="1"
-                    max={MAX_VENUE_MINUTES}
-                    name="venueMinutes"
-                    value={venueMinutesInput ?? venueMinutes ?? ""}
-                    onChange={(event) =>
-                      setVenueMinutesInput(event.target.value)
+                    min={1 / 60}
+                    max={MAX_VENUE_MINUTES / 60}
+                    step="any"
+                    name="venueHours"
+                    value={
+                      venueHoursInput ??
+                      (venueMinutes === null
+                        ? ""
+                        : formatVenueHours(venueMinutes))
                     }
+                    onChange={(event) => {
+                      const input = event.currentTarget;
+                      setVenueHoursInput(input.value);
+
+                      if (!selectedPackage.id && input.validity.valid) {
+                        setDerivedEnd(
+                          start,
+                          separateVenueMinutes(
+                            venue,
+                            venueMinutesFromHours(input.value),
+                            null,
+                          ),
+                        );
+                      }
+                    }}
                   />
                 )}
               </FormField>
             )}
             {venueCapacity != null && Number(guests) > venueCapacity && (
-              <p role="status">
+              <p
+                role="status"
+                className="planning-decision planning-decision-warning"
+              >
                 Venue capacity is {venueCapacity} guests. You can still save
                 this day.
               </p>
@@ -792,7 +843,7 @@ export function InquiryDayEditor({
                       value={start}
                       onChange={(event) => {
                         setStart(event.target.value);
-                        setDerivedEnd(event.target.value, packageMinutes);
+                        setDerivedEnd(event.target.value, plannedMinutes);
                       }}
                     />
                   )}
@@ -874,7 +925,7 @@ export function InquiryDayEditor({
                 ) : (
                   <FormField
                     label="Additional guests"
-                    description={`${guests || includedGuests} guests · ${includedGuests} included`}
+                    description={`${guests ? `${guests} guests` : "Not set"} · ${includedGuests} included`}
                   >
                     {(field) => (
                       <Input
@@ -883,10 +934,18 @@ export function InquiryDayEditor({
                         name="additionalGuests"
                         min="0"
                         max={2147483647 - includedGuests}
-                        value={additionalGuests(Number(guests), includedGuests)}
+                        value={
+                          guests
+                            ? additionalGuests(Number(guests), includedGuests)
+                            : ""
+                        }
                         onChange={(event) =>
                           setGuests(
-                            String(includedGuests + Number(event.target.value)),
+                            event.target.value === ""
+                              ? ""
+                              : String(
+                                  includedGuests + event.target.valueAsNumber,
+                                ),
                           )
                         }
                       />
@@ -1051,7 +1110,7 @@ export function InquiryDayEditor({
                             includedMinutes: null,
                             maxGuests: null,
                           });
-                          setVenueMinutesInput(undefined);
+                          setVenueHoursInput(undefined);
                         }
 
                         return;
@@ -1075,7 +1134,11 @@ export function InquiryDayEditor({
                           ...next,
                           includedMinutes: next.includedMinutes ?? null,
                         });
-                        setVenueMinutesInput(undefined);
+                        setVenueHoursInput(undefined);
+
+                        if (!selectedPackage.id) {
+                          setDerivedEnd(start, next.includedMinutes ?? null);
+                        }
                       }
                     });
                   },

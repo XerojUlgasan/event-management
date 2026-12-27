@@ -104,6 +104,17 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         return Response.json({ items: [item], nextCursor: null });
       }
 
+      if (request.pathname.includes("/organizer-catalog/packages/")) {
+        return Response.json({
+          id: request.pathname.split("/").at(-1),
+          name: "Garden package",
+          durationMinutes: 360,
+          maxGuests: 80,
+          addons: [],
+          venueId: null,
+        });
+      }
+
       if (request.pathname.includes("/organizer-catalog/services/")) {
         return Response.json({
           id: request.pathname.split("/").at(-1),
@@ -420,17 +431,20 @@ test("Planning saves only the edited day and preserves its booking choices", asy
 
     await renderSecond("day-two", second);
     assert.equal(host.querySelector('[name="additionalGuests"]').value, "15");
-    assert.equal(host.querySelector('[name="venueMinutes"]').value, "180");
+    assert.equal(host.querySelector('[name="venueHours"]').value, "3");
     await setTime("additionalGuests", "20");
     assert.match(host.textContent, /70 guests.*Venue capacity is 66 guests/);
+    assert.ok(host.querySelector('[role="status"].planning-decision-warning'));
     await setTime("start", "13:00");
     assert.equal(host.querySelector('[name="end"]').value, "18:00");
     await setTime("addon-hour", "2");
     assert.equal(host.querySelector('[name="end"]').value, "19:00");
     await setTime("end", "20:00");
     assert.equal(host.querySelector('[name="addon-hour"]').value, "2");
-    assert.equal(host.querySelector('[name="venueMinutes"]').value, "180");
-    await setTime("venueMinutes", "240");
+    assert.equal(host.querySelector('[name="venueHours"]').value, "3");
+    await setTime("venueHours", "7.5");
+    assert.match(host.textContent, /2 hr included \+ 5.5 hr overtime/);
+    assert.equal(host.querySelector('[name="end"]').value, "20:00");
 
     const hours = ".planning-service-quantity input:first-of-type";
     const pax = ".planning-service-quantity label:nth-child(2) input";
@@ -450,7 +464,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     assert.equal(saved.day.guestCount, 70);
     assert.equal(first.guestCount, 65);
     assert.equal(saved.day.endsAt, "2099-03-02T12:00:00.000Z");
-    assert.equal(saved.day.venueMinutes, 240);
+    assert.equal(saved.day.venueMinutes, 450);
     assert.deepEqual(saved.day.packageAddons, [
       { addonId: "hour", quantity: 2 },
       { addonId: "item", quantity: 2 },
@@ -460,7 +474,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       ...second,
       endsAt: saved.day.endsAt,
       guestCount: saved.day.guestCount,
-      venueExcessMinutes: 120,
+      venueExcessMinutes: 330,
       packageAddons: second.packageAddons.map((addon) =>
         addon.id === "hour" ? { ...addon, quantity: 2 } : addon,
       ),
@@ -468,7 +482,46 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     assert.equal(host.querySelector('[name="additionalGuests"]').value, "20");
     assert.equal(host.querySelector('[name="addon-hour"]').value, "2");
     assert.equal(host.querySelector('[name="end"]').value, "20:00");
-    assert.equal(host.querySelector('[name="venueMinutes"]').value, "240");
+    assert.equal(host.querySelector('[name="venueHours"]').value, "7.5");
+
+    await renderSecond("replace-package", second);
+    await act(async () =>
+      host
+        .querySelector('[aria-label="Replace package Private package"]')
+        .click(),
+    );
+    await act(async () => button("Garden package").click());
+    assert.equal(host.querySelector('[name="end"]').value, "18:00");
+    await submit();
+    assert.equal(saved.day.packageId, "a2cdd394-c206-447d-a49d-1ef340e906fc");
+    assert.equal(saved.day.endsAt, "2099-03-02T10:00:00.000Z");
+
+    await renderSecond("venue-only", {
+      ...second,
+      packageId: null,
+      packageName: null,
+      packageMaxGuests: null,
+      packageIncludedMinutes: null,
+      packageAddons: [],
+    });
+    await setTime("start", "13:00");
+    assert.equal(host.querySelector('[name="end"]').value, "16:00");
+    await setTime("venueHours", "7.5");
+    assert.equal(host.querySelector('[name="end"]').value, "20:30");
+    await setTime("end", "21:00");
+    await submit();
+    assert.equal(saved.day.endsAt, "2099-03-02T13:00:00.000Z");
+    assert.equal(saved.day.venueMinutes, 450);
+
+    await renderSecond("guest-count-unset", { ...second, guestCount: null });
+    assert.match(host.textContent, /Not set · 50 included/);
+    assert.equal(host.querySelector('[name="additionalGuests"]').value, "");
+    await setTime("end", "18:00");
+    await submit();
+    assert.equal(saved.day.guestCount, null);
+    await setTime("additionalGuests", "0");
+    await submit();
+    assert.equal(saved.day.guestCount, 50);
   } finally {
     if (root) await act(async () => root.unmount());
 
