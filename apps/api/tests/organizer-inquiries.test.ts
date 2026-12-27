@@ -3472,6 +3472,89 @@ test("photo-only customer reply reopens a closed inquiry and stays private", asy
   }
 });
 
+async function readChatResponse(
+  pending: Response | Promise<Response>,
+  status = 200,
+) {
+  const response = await pending;
+  assert.equal(response.status, status, await response.clone().text());
+
+  return response.json();
+}
+
+function organizerChat(
+  path: string,
+  cookie: string,
+  organizerId = alphaId,
+  body?: unknown,
+) {
+  const headers = new Headers({ cookie, "X-Organizer-Id": organizerId });
+
+  if (body) headers.set("content-type", "application/json");
+
+  return app.request(`/v1/organizer-operations${path}`, {
+    headers,
+    method: body ? "POST" : "GET",
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function organizerInbox(cookie: string, organizerId = alphaId) {
+  return organizerConversationInboxSchema.parse(
+    await readChatResponse(
+      organizerChat("/conversation-inbox?limit=50", cookie, organizerId),
+    ),
+  ).items;
+}
+
+async function assertRealtimeAccess(
+  cookie: string,
+  conversationId: string,
+  allowed: boolean,
+) {
+  const {
+    rows: [session],
+  } = await pool.query(
+    "select id, user_id from sessions where token_hash = $1",
+    [hashSessionToken(cookie.slice("em_session=".length))],
+  );
+  const claims = {
+    role: "authenticated",
+    sub: session.user_id,
+    clemora_scope: "conversation_messages",
+    clemora_session_id: session.id,
+    conversation_id: conversationId,
+  };
+  const result = await readChatResponse(
+    request("/auth/realtime-token", cookie, { conversationId }),
+    allowed ? 200 : 404,
+  );
+
+  if (allowed) {
+    const { payload } = await jwtVerify(
+      result.token,
+      new TextEncoder().encode(realtimeTestKey),
+      { algorithms: ["HS256"], audience: "authenticated" },
+    );
+    assert.deepEqual(
+      Object.fromEntries(Object.keys(claims).map((key) => [key, payload[key]])),
+      claims,
+    );
+  }
+
+  const policy = await db.transaction().execute(async (trx) => {
+    await sql`select set_config('request.jwt.claims', ${JSON.stringify(claims)}, true)`.execute(
+      trx,
+    );
+
+    return sql<{ allowed: boolean }>`
+      select clemora_realtime_access.can_receive_conversation(${`conversation:${conversationId}`}) as allowed
+    `.execute(trx);
+  });
+
+  assert.equal(policy.rows[0]?.allowed, allowed);
+}
+
 test("signed-in storefront chats resume per customer and organizer and open the manager inbox on the first committed message", async () => {
   const customer = await session("Direct-chat-customer");
   const inquiryMember = await session(
