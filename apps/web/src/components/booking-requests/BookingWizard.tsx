@@ -35,10 +35,8 @@ import {
   scheduleLabel,
   type Day,
 } from "./BookingWizardSchedule";
-import {
-  BookingWizardChoices,
-  bookingChoiceError,
-} from "./BookingWizardChoices";
+import { BookingWizardChoices } from "./BookingWizardChoices";
+import { bookingWizardDay, moneyLabel } from "./booking-wizard-day";
 import "../../styles/booking-requests/booking-wizard.css";
 
 const timeZone = "Asia/Manila";
@@ -137,7 +135,18 @@ export function BookingWizard({
   const next = useRef<HTMLButtonElement>(null);
   const title = useId();
   const days = draft.days;
-  const schedule = days.map(scheduleOf);
+  const models = days.map((day) => bookingWizardDay(day, items));
+  const schedule = days.map((day, index) =>
+    scheduleOf(
+      readOnly
+        ? day
+        : { ...day, endsAt: models[index].normalized.endsAt ?? undefined },
+    ),
+  );
+  const estimateMinor = models.reduce(
+    (sum, { estimate }) => sum + (estimate?.totalMinor ?? 0),
+    0,
+  );
   const firstChoice = days[0].selections;
 
   const shared =
@@ -146,7 +155,9 @@ export function BookingWizard({
       (day) => JSON.stringify(day.selections) === JSON.stringify(firstChoice),
     );
 
-  const currentChoice = shared ? firstChoice : days[choiceDay].selections;
+  const currentIndex = shared ? 0 : choiceDay;
+  const currentDay = days[currentIndex];
+  const currentModel = models[currentIndex];
   const { fields } = draft;
   const presetEvent = ["Birthday", "Wedding", "Corporate"].includes(
     fields.eventType,
@@ -210,13 +221,25 @@ export function BookingWizard({
     setFocusVersion((version) => version + 1);
   }
   function saveDays(nextDays: InquiryDay[]) {
-    onChange({ ...draft, fields: { ...fields, timeZone }, days: nextDays });
+    onChange({
+      ...draft,
+      dayChoiceVersion: 2,
+      fields: { ...fields, timeZone },
+      days: nextDays,
+    });
   }
-  function updateChoice(choice: InquirySelections) {
+  function updateChoice(choice: InquiryDay) {
     setIssue("");
     saveDays(
       days.map((day, index) =>
-        shared || index === choiceDay ? { ...day, selections: choice } : day,
+        shared || index === choiceDay
+          ? {
+              ...day,
+              guestCount: choice.guestCount,
+              selections: choice.selections,
+              endsAt: undefined,
+            }
+          : day,
       ),
     );
   }
@@ -228,7 +251,7 @@ export function BookingWizard({
     const choices = days.map((day, index) => ({
       ...day,
       selections: value
-        ? currentChoice
+        ? currentDay.selections
         : (individualChoices?.[index] ?? firstChoice),
     }));
 
@@ -301,20 +324,14 @@ export function BookingWizard({
 
       setChoiceDay(0);
 
-      const allSelected = days.every(
-        (day) => !bookingChoiceError(day.selections, items, day.guestCount),
-      );
+      const allSelected = models.every(({ error }) => !error);
 
       go(editingReview && allSelected ? 4 : 3);
 
       return;
     }
 
-    const invalid = bookingChoiceError(
-      currentChoice,
-      items,
-      days[shared ? 0 : choiceDay]?.guestCount,
-    );
+    const invalid = currentModel.error;
 
     if (invalid) return fail(invalid);
 
@@ -325,9 +342,7 @@ export function BookingWizard({
     }
 
     if (!shared) {
-      const missing = days.findIndex((day) =>
-        bookingChoiceError(day.selections, items, day.guestCount),
-      );
+      const missing = models.findIndex(({ error }) => Boolean(error));
 
       if (missing >= 0) {
         selectChoiceDay(missing);
@@ -337,10 +352,23 @@ export function BookingWizard({
     }
 
     saveDays(
-      days.map((day) => ({
-        ...day,
-        selections: shared ? firstChoice : day.selections,
-      })),
+      days.map((day, index) => {
+        const { normalized, serviceEntries } = models[index];
+        return {
+          ...day,
+          guestCount: normalized.guestCount?.toString() ?? "",
+          endsAt: normalized.endsAt ?? undefined,
+          selections: {
+            ...day.selections,
+            venue: normalized.venueId ? day.selections.venue : undefined,
+            venueHours:
+              normalized.venueMinutes === null
+                ? undefined
+                : day.selections.venueHours,
+            services: serviceEntries,
+          },
+        };
+      }),
     );
     go(4);
   }
@@ -384,9 +412,7 @@ export function BookingWizard({
 
   const reviewChoiceDay =
     step === 4 && !readOnly
-      ? days.findIndex((day) =>
-          bookingChoiceError(day.selections, items, day.guestCount),
-        )
+      ? models.findIndex(({ error }) => Boolean(error))
       : -1;
 
   const reviewIssue =
@@ -411,11 +437,7 @@ export function BookingWizard({
   const nextDay =
     !shared &&
     ((!editingReview && choiceDay < days.length - 1) ||
-      days.some(
-        (day, index) =>
-          index !== choiceDay &&
-          bookingChoiceError(day.selections, items, day.guestCount),
-      ));
+      models.some(({ error }, index) => index !== choiceDay && error));
 
   return createPortal(
     <NativeDialog
@@ -632,8 +654,8 @@ export function BookingWizard({
               <BookingWizardChoices
                 key={shared ? "shared" : days[choiceDay].id}
                 items={items}
-                choice={currentChoice}
-                guestCount={days[shared ? 0 : choiceDay]?.guestCount}
+                day={currentDay}
+                model={currentModel}
                 onChange={updateChoice}
                 issue={issue}
               />
@@ -762,6 +784,18 @@ export function BookingWizard({
             >
               <Icon name="arrow" /> {editingReview ? "Cancel edit" : "Back"}
             </Button>
+          )}
+          {step === 3 && !selectionStatus && (
+            <div className="wizard-estimate" role="status">
+              <small>
+                Estimate{days.length > 1 ? ` for ${days.length} days` : ""}
+              </small>
+              <strong>
+                {moneyLabel(
+                  Number.isSafeInteger(estimateMinor) ? estimateMinor : null,
+                )}
+              </strong>
+            </div>
           )}
           {step === 4 ? (
             reviewIssue ? (

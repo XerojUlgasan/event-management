@@ -80,3 +80,106 @@
 .choice-group > .ui-search-field {
   margin-bottom: 12px;
 }
+.choice-group {
+  display: grid;
+  gap: 12px;
+}
+.choice-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-panel);
+  background: var(--surface-base);
+  min-width: 0;
+}
+.choice-panel-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+.choice-panel-heading p,
+.choice-section-note,
+.choice-quantity small,
+.choice-venue-mode small {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.choice-panel-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-panel);
+}
+.choice-panel-actions {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.choice-quantity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(82px, auto);
+  align-items: center;
+  gap: 6px 10px;
+  padding-block: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+.choice-quantity small,
+.choice-venue-mode small {
+  display: block;
+  margin-top: 3px;
+}
+.choice-amount {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.choice-venue-mode {
+  display: grid;
+  gap: 8px;
+}
+.choice-venue-mode label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-panel);
+}
+.choice-venue-mode input {
+  width: 18px;
+  height: 18px;
+}
+.choice-warning,
+.choice-coverage {
+  padding: 10px 12px;
+  border-radius: var(--radius-panel);
+  background: var(--surface-subtle);
+  font-size: 14px;
+}
+.choice-warning {
+  color: var(--status-warning-text);
+  background: var(--status-warning-surface);
+}
+.choice-coverage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 520px) {
+  .choice-quantity {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .choice-quantity > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .choice-panel-heading > strong {
+    grid-column: 2;
+  }
+}

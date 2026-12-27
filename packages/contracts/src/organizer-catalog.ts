@@ -48,6 +48,17 @@ export const organizerCatalogItemSchema = z.object({
   /** Package and venue price. Services use `pricing`. */
   pricePesos: z.number().int().nullable(),
   includedServiceIds: z.array(z.guid()).optional(),
+  durationMinutes: z.number().int().positive().nullable().optional(),
+  packageAddons: packageAddonsSchema.optional(),
+  packageVenueId: z.guid().nullable().optional(),
+  includedMinutes: z.number().int().positive().nullable().optional(),
+  overtimeRateMinor: z
+    .number()
+    .int()
+    .min(0)
+    .max(Number.MAX_SAFE_INTEGER)
+    .nullable()
+    .optional(),
   pricingMode: z.enum(["fixed", "base_excess", "rate"]).nullable().optional(),
   rateUnit: serviceRateUnitSchema.nullable().optional(),
   minimumPax: z.number().int().positive().nullable().optional(),

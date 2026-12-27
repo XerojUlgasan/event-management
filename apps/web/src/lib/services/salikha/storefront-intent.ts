@@ -1,3 +1,4 @@
+import type { PackageAddonChoice } from "@event-management/contracts/booking-day-choices";
 import { isValidPhoneNumber } from "@event-management/contracts/booking-draft";
 import {
   MAX_BOOKING_ADDON_HOURS,
@@ -49,6 +50,9 @@ export type InquirySelection = { id: string; name: string };
 
 export type InquirySelections = {
   package?: InquirySelection;
+  packageAddons?: PackageAddonChoice[];
+  chooseVenue?: boolean;
+  venueHours?: string;
   venue?: InquirySelection;
   services: (InquirySelection & {
     requestedHours?: string;
@@ -75,6 +79,8 @@ export type InquiryDraft = {
   fields: InquiryFields;
   days: InquiryDay[];
   applyToAll?: boolean;
+  /** Keeps retries of older frozen requests on their original payload format. */
+  dayChoiceVersion?: 2;
   attempt?: { submissionKey: string; customerId: string };
   rejection?: string;
 };
@@ -309,7 +315,7 @@ export function inquirySelectionErrors(selections: InquirySelections) {
 }
 
 export function inquiryPayload(
-  { fields, days }: InquiryDraft,
+  { fields, days, dayChoiceVersion }: InquiryDraft,
   attempt: NonNullable<InquiryDraft["attempt"]>,
 ): OrganizerInquiryInput {
   return {
@@ -331,9 +337,16 @@ export function inquiryPayload(
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         packageId: selections.package?.id ?? null,
         venueId: selections.venue?.id ?? null,
+        ...(selections.packageAddons
+          ? { packageAddons: selections.packageAddons }
+          : {}),
+        ...(selections.venueHours && selections.venue
+          ? { venueMinutes: Math.round(Number(selections.venueHours) * 60) }
+          : {}),
         services: selections.services.map(
           ({ id: serviceId, requestedHours, requestedPax, notes }) => {
-            const pax = requestedPax || guestCount;
+            const pax =
+              requestedPax || (dayChoiceVersion === 2 ? "" : guestCount);
 
             return {
               serviceId,

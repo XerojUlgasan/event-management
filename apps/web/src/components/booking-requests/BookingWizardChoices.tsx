@@ -1,405 +1,807 @@
-import { useId, useState } from "react";
-import { Button, FormField, Input, SearchField } from "@event-management/ui";
+import { useId, useState, type ReactNode } from "react";
+import {
+  Button,
+  FormField,
+  Icon,
+  Input,
+  QuantityStepper,
+  SearchField,
+  type IconName,
+} from "@event-management/ui";
+import {
+  additionalGuests,
+  chargesPerGuest,
+  includesService,
+  isSeparateVenue,
+  type PackageAddonChoice,
+} from "@event-management/contracts/booking-day-choices";
+import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
+  MAX_PACKAGE_ADDON_QUANTITY,
   MAX_SPECIAL_REQUESTS_LENGTH,
+  MAX_VENUE_MINUTES,
 } from "@event-management/contracts/limits/booking-requests";
-import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
-import type { InquirySelections } from "../../lib/services/salikha/storefront-intent";
 import {
-  organizerListingPrice,
-  serviceListingLabels,
-} from "../../lib/utils/catalog/organizer-catalog";
+  maxInquiryGuests,
+  type InquiryCollection,
+  type InquiryDay,
+  type InquirySelection,
+  type InquirySelections,
+} from "../../lib/services/salikha/storefront-intent";
+import { organizerListingPrice } from "../../lib/utils/catalog/organizer-catalog";
 import { CatalogChoiceGrid } from "../catalog/CatalogChoiceGrid";
 import { BookingNoteField } from "./BookingNoteField";
+import {
+  findListing,
+  hoursLabel,
+  moneyLabel,
+  packageTerms,
+  venueChangeMessage,
+  type BookingWizardDay,
+} from "./booking-wizard-day";
 import "../../styles/booking-requests/booking-wizard-choices.css";
 
-const find = (
-  items: readonly StorefrontListing[],
-  collection: string,
-  id?: string,
-) => items.find((item) => item.collection === collection && item.id === id);
+const groupIcons = {
+  packages: "box",
+  venues: "location",
+  services: "spark",
+} satisfies Record<InquiryCollection, IconName>;
 
-const EMPTY_SELECTION_ERROR = "Choose a package, venue, or service.";
+const listingChoice = ({ id, name }: StorefrontListing): InquirySelection => ({
+  id,
+  name,
+});
 
-const validHours = (value: string) => {
-  const hours = Number(value);
+function ListingPicker({
+  items,
+  collection,
+  picked,
+  onSelect,
+  limit,
+}: {
+  items: readonly StorefrontListing[];
+  collection: InquiryCollection;
+  picked: readonly InquirySelection[];
+  onSelect: (item: StorefrontListing, checked: boolean) => void;
+  limit?: boolean;
+}) {
+  const id = useId();
+  const [search, setSearch] = useState("");
+  const selected = (item: StorefrontListing) =>
+    picked.some((entry) => entry.id === item.id);
+  const matches = items.filter(
+    (item) =>
+      selected(item) ||
+      [item.name, item.description, item.location].some((value) =>
+        value?.toLowerCase().includes(search.trim().toLowerCase()),
+      ),
+  );
+
+  if (!items.length)
+    return <p className="choice-hint">No {collection} listed yet.</p>;
 
   return (
-    Number.isFinite(hours) && hours > 0 && hours <= MAX_BOOKING_ADDON_HOURS
+    <>
+      {items.length > 4 && (
+        <SearchField
+          aria-label={`Search ${collection}`}
+          type="search"
+          placeholder={`Search ${collection}`}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      )}
+      {matches.length ? (
+        <CatalogChoiceGrid
+          type={collection === "services" ? "checkbox" : "radio"}
+          name={id}
+          choices={matches.map((item) => {
+            const price = organizerListingPrice(item) ?? "Price on request";
+            const terms =
+              collection === "packages" && item.maxGuests != null
+                ? `${item.maxGuests} guests included`
+                : collection === "venues" && item.maxGuests != null
+                  ? `Up to ${item.maxGuests} guests`
+                  : item.location;
+            return {
+              ...listingChoice(item),
+              icon: groupIcons[collection],
+              imageUrl: item.imageUrl,
+              subline: [price, terms].filter(Boolean).join(" · "),
+              selected: selected(item),
+              disabled: limit && !selected(item),
+            };
+          })}
+          onSelect={(itemId, checked) => {
+            const item = findListing(matches, collection, itemId);
+            if (item) onSelect(item, checked);
+          }}
+        />
+      ) : (
+        <p role="status">No {collection} match your search.</p>
+      )}
+    </>
   );
-};
+}
 
-const validPax = (value: string) => {
-  const pax = Number(value);
+function SelectionPanel({
+  name,
+  description,
+  icon,
+  price,
+  actions,
+  children,
+}: {
+  name: string;
+  description?: string;
+  icon: IconName;
+  price: string;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="choice-panel">
+      <div className="choice-panel-heading">
+        <span className="choice-panel-icon">
+          <Icon name={icon} size={22} />
+        </span>
+        <div>
+          <h4>{name}</h4>
+          {description && <p>{description}</p>}
+        </div>
+        <strong>{price}</strong>
+        {actions && <div className="choice-panel-actions">{actions}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
 
-  return Number.isInteger(pax) && pax >= 1 && pax <= 2147483647;
-};
-
-export function bookingChoiceError(
-  choice: InquirySelections,
-  items: readonly StorefrontListing[],
-  guestCount?: string,
-): string {
-  if (choice.package && !find(items, "packages", choice.package.id))
-    return "Choose an available package.";
-
-  if (choice.venue && !find(items, "venues", choice.venue.id))
-    return "Choose an available venue.";
-
-  if (!choice.package && !choice.venue && !choice.services.length)
-    return EMPTY_SELECTION_ERROR;
-
+function CapacityWarning({
+  venue,
+  guests,
+}: {
+  venue?: StorefrontListing;
+  guests: number | null;
+}) {
   if (
-    choice.services.length > MAX_BOOKING_ADDON_SERVICES ||
-    new Set(choice.services.map((s) => s.id.toLowerCase())).size !==
-      choice.services.length ||
-    choice.services.some((s) => !find(items, "services", s.id))
+    !venue ||
+    venue.maxGuests == null ||
+    guests == null ||
+    guests <= venue.maxGuests
   )
-    return "Choose valid, unique services.";
+    return null;
 
-  for (const service of choice.services) {
-    const item = find(items, "services", service.id);
+  return (
+    <p className="choice-warning" role="status">
+      {venue.name} holds up to {venue.maxGuests} guests and you have {guests}.
+      You can still send your request, and the organizer will help you sort it
+      out.
+    </p>
+  );
+}
 
-    if (service.requestedHours && !validHours(service.requestedHours))
-      return `Enter valid hours for ${service.name}.`;
+function ChoiceQuantity({
+  label,
+  description,
+  value,
+  max,
+  amount,
+  onChange,
+}: {
+  label: string;
+  description?: string;
+  value: number;
+  max?: number;
+  amount?: number | null;
+  onChange: (quantity: number) => void;
+}) {
+  return (
+    <div className="choice-quantity">
+      <div>
+        <strong>{label}</strong>
+        {description && <small>{description}</small>}
+      </div>
+      <QuantityStepper
+        label={label}
+        value={value}
+        max={max}
+        onChange={onChange}
+      />
+      <span className="choice-amount">
+        {amount === undefined ? "—" : moneyLabel(amount)}
+      </span>
+    </div>
+  );
+}
 
-    if (service.requestedPax && !validPax(service.requestedPax))
-      return `Enter valid pax for ${service.name}.`;
+function ServicePanel({
+  service,
+  model,
+  onChange,
+}: {
+  service: BookingWizardDay["services"][number];
+  model: BookingWizardDay;
+  onChange: (entry: InquirySelections["services"][number]) => void;
+}) {
+  const { item, entry, terms } = service;
+  const { pkg, estimate, normalized } = model;
+  const included = includesService(pkg, item.id);
+  const pax = normalized.services.find(
+    ({ serviceId }) => serviceId === item.id,
+  )?.requestedPax;
+  const guestField = chargesPerGuest(terms);
+  const hourField =
+    (terms.pricingMode === "base_excess" && terms.includedMinutes !== null) ||
+    (terms.pricingMode === "rate" && terms.rateUnit === "hour");
+  const extraGuests = included && terms.includedPax !== null;
+  const extraHours = terms.pricingMode === "base_excess";
+  const basePax = terms.includedPax ?? 0;
+  const baseHours = (terms.includedMinutes ?? 0) / 60;
+  const effectiveGuests = pax ?? (extraGuests ? basePax : null);
+  const dayGuests = normalized.guestCount;
+  const moreGuests =
+    effectiveGuests != null && dayGuests != null
+      ? Math.min(dayGuests, terms.maximumPax ?? dayGuests) - effectiveGuests
+      : 0;
+  const guestError =
+    entry.requestedPax &&
+    (!/^\d+$/.test(entry.requestedPax) ||
+      Number(entry.requestedPax) < (extraGuests ? basePax : 1) ||
+      Number(entry.requestedPax) > (terms.maximumPax ?? maxInquiryGuests))
+      ? `Enter ${extraGuests ? "additional " : ""}guests within ${item.name}’s limit of ${terms.maximumPax ?? maxInquiryGuests} total guests.`
+      : undefined;
+  const hourError = entry.requestedHours
+    ? (requestedServiceLimitError(terms, {
+        requestedHours: Number(entry.requestedHours),
+      }) ??
+      (Number(entry.requestedHours) < (extraHours ? baseHours : 0) ||
+      Number(entry.requestedHours) > MAX_BOOKING_ADDON_HOURS
+        ? "Enter valid hours for this service."
+        : undefined))
+    : undefined;
+  const price = estimate?.lines.find(
+    ({ source, sourceId, part }) =>
+      source === "service" && sourceId === item.id && part === "base",
+  );
+  const base = [
+    guestField && !extraGuests && terms.includedPax != null
+      ? `${terms.includedPax} guests included`
+      : "",
+    guestField && extraGuests ? `${basePax} guests included` : "",
+    extraHours && terms.includedMinutes != null
+      ? `${hoursLabel(terms.includedMinutes)} included`
+      : "",
+    terms.pricingMode === "fixed" && !included ? "Fixed price" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
-    const effectivePax = service.requestedPax
-      ? Number(service.requestedPax)
-      : guestCount
-        ? Number(guestCount)
-        : null;
-
-    const limit = requestedServiceLimitError(
-      item
-        ? {
-            maximumPax: item.maximumPax ?? null,
-            maximumMinutes: item.maximumMinutes ?? null,
-          }
-        : null,
-      {
-        requestedHours: service.requestedHours
-          ? Number(service.requestedHours)
-          : null,
-        requestedPax: effectivePax,
-      },
-    );
-
-    if (limit) return `${service.name}: ${limit}`;
-
-    if (
-      service.notes?.includes("\0") ||
-      (service.notes?.trim().length ?? 0) > MAX_SPECIAL_REQUESTS_LENGTH
-    )
-      return `Check the notes for ${service.name}.`;
-  }
-
-  return "";
+  return (
+    <SelectionPanel
+      name={item.name}
+      icon="spark"
+      description={base}
+      price={included ? "Included" : moneyLabel(price?.amountMinor ?? null)}
+    >
+      {(guestField || hourField) && (
+        <div className="choice-service-fields">
+          {guestField && (
+            <FormField
+              label={`${extraGuests ? "Additional guests" : "Guests"} for ${item.name}`}
+              description={
+                terms.extraPaxRateMinor != null
+                  ? `${moneyLabel(terms.extraPaxRateMinor)} per additional guest`
+                  : undefined
+              }
+              error={guestError || undefined}
+            >
+              {(field) => (
+                <Input
+                  {...field}
+                  type="number"
+                  step={1}
+                  min={extraGuests ? 0 : 1}
+                  max={
+                    terms.maximumPax == null
+                      ? maxInquiryGuests
+                      : terms.maximumPax - (extraGuests ? basePax : 0)
+                  }
+                  value={
+                    extraGuests
+                      ? entry.requestedPax
+                        ? String(Number(entry.requestedPax) - basePax)
+                        : "0"
+                      : (entry.requestedPax ?? pax ?? "")
+                  }
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    onChange({
+                      ...entry,
+                      requestedPax:
+                        extraGuests && value
+                          ? Number(value) === 0
+                            ? undefined
+                            : String(basePax + Number(value))
+                          : value || undefined,
+                    });
+                  }}
+                />
+              )}
+            </FormField>
+          )}
+          {hourField && (
+            <FormField
+              label={`${extraHours ? "Additional hours" : "Hours"} for ${item.name}`}
+              description={
+                terms.extraHourRateMinor != null
+                  ? `${moneyLabel(terms.extraHourRateMinor)} per additional hour`
+                  : undefined
+              }
+              error={hourError}
+            >
+              {(field) => (
+                <Input
+                  {...field}
+                  type="number"
+                  step="any"
+                  min={0}
+                  max={
+                    terms.maximumMinutes == null
+                      ? MAX_BOOKING_ADDON_HOURS
+                      : terms.maximumMinutes / 60 - (extraHours ? baseHours : 0)
+                  }
+                  value={
+                    extraHours
+                      ? entry.requestedHours
+                        ? String(
+                            Number(
+                              (
+                                Number(entry.requestedHours) - baseHours
+                              ).toFixed(6),
+                            ),
+                          )
+                        : "0"
+                      : (entry.requestedHours ?? "")
+                  }
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    onChange({
+                      ...entry,
+                      requestedHours:
+                        extraHours && value
+                          ? Number(value) === 0
+                            ? undefined
+                            : String(baseHours + Number(value))
+                          : value || undefined,
+                    });
+                  }}
+                />
+              )}
+            </FormField>
+          )}
+        </div>
+      )}
+      {guestField &&
+        !guestError &&
+        effectiveGuests != null &&
+        dayGuests != null &&
+        effectiveGuests < dayGuests && (
+          <div className="choice-coverage">
+            <p>
+              {item.name} covers {effectiveGuests} of your {dayGuests} guests.
+            </p>
+            {moreGuests > 0 && (
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  onChange({
+                    ...entry,
+                    requestedPax: String(effectiveGuests + moreGuests),
+                  })
+                }
+              >
+                Add {moreGuests} more
+              </Button>
+            )}
+          </div>
+        )}
+      <BookingNoteField
+        label={`Notes for ${item.name} (optional)`}
+        subject={item.name}
+        maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+        placeholder="Add a note for this service…"
+        value={entry.notes ?? ""}
+        onChange={(notes) => onChange({ ...entry, notes })}
+      />
+    </SelectionPanel>
+  );
 }
 
 export function BookingWizardChoices({
   items,
-  choice,
-  guestCount,
+  day,
+  model,
   onChange,
   issue,
+  sharedItems,
 }: {
   items: readonly StorefrontListing[];
-  choice: InquirySelections;
-  guestCount?: string;
-  onChange: (choice: InquirySelections) => void;
+  day: InquiryDay;
+  model: BookingWizardDay;
+  onChange: (day: InquiryDay) => void;
   issue: string;
+  sharedItems?: boolean;
 }) {
-  const id = useId();
-  const included =
-    find(items, "packages", choice.package?.id)?.includedServiceIds ?? [];
-  const [search, setSearch] = useState({
-    packages: "",
-    venues: "",
-    services: "",
-  });
-  const error = issue ? bookingChoiceError(choice, items, guestCount) : "";
+  const venueMode = useId();
+  const [changePackage, setChangePackage] = useState(false);
+  const choice = day.selections;
+  const { pkg, packageItem, venueItem, keptVenue, normalized, estimate } =
+    model;
+  const separate = Boolean(normalized.venueId);
+  const chooseSeparate = separate || choice.chooseVenue;
+  const actualVenue = separate ? venueItem : keptVenue;
+  const available = (collection: InquiryCollection) =>
+    items.filter((item) => item.collection === collection);
 
-  const isIncluded = (serviceId: string) =>
-    included.includes(serviceId.toLowerCase());
+  function update(
+    changes: Partial<InquirySelections>,
+    guestCount = day.guestCount,
+  ) {
+    onChange({ ...day, guestCount, selections: { ...choice, ...changes } });
+  }
 
-  const update = (
-    serviceId: string,
-    changes: Partial<InquirySelections["services"][number]>,
-  ) =>
-    onChange({
-      ...choice,
-      services: choice.services.map((s) =>
-        s.id === serviceId ? { ...s, ...changes } : s,
-      ),
+  function pickPackage(item: StorefrontListing | null) {
+    setChangePackage(false);
+    if (item?.id === choice.package?.id) return;
+
+    const nextPackage = item ? packageTerms(item) : null;
+    const newGuests = nextPackage
+      ? pkg
+        ? Math.min(
+            maxInquiryGuests,
+            nextPackage.includedGuests +
+              additionalGuests(normalized.guestCount, pkg.includedGuests),
+          )
+        : Math.max(nextPackage.includedGuests, normalized.guestCount ?? 0)
+      : normalized.guestCount;
+
+    update(
+      {
+        package: item ? listingChoice(item) : undefined,
+        packageAddons: undefined,
+        services: choice.services.filter(
+          ({ id }) =>
+            !includesService(pkg, id) && !includesService(nextPackage, id),
+        ),
+        ...(item
+          ? { chooseVenue: false, venue: undefined, venueHours: undefined }
+          : { chooseVenue: false }),
+      },
+      newGuests == null ? "" : String(newGuests),
+    );
+  }
+
+  function setAddon(addonId: string, quantity: number) {
+    const addons: PackageAddonChoice[] = (choice.packageAddons ?? []).filter(
+      (addon) => addon.addonId !== addonId,
+    );
+    if (quantity) addons.push({ addonId, quantity });
+    update({ packageAddons: addons });
+  }
+
+  function updateService(entry: InquirySelections["services"][number]) {
+    update({
+      services: [...choice.services.filter(({ id }) => id !== entry.id), entry],
     });
+  }
 
   return (
     <div className="choice-editor">
-      {error === EMPTY_SELECTION_ERROR && (
-        <p className="choice-error" role="alert">
-          {error}
+      {issue && (
+        <p className="choice-error" role="alert" tabIndex={-1}>
+          {issue}
         </p>
       )}
-      {(["packages", "venues", "services"] as const).map((collection) => {
-        const label =
-          collection === "packages"
-            ? "Package"
-            : collection === "venues"
-              ? "Venue"
-              : "Services";
-
-        const available = items.filter(
-          (item) => item.collection === collection,
-        );
-
-        const matches = (item: StorefrontListing) =>
-          [item.name, item.description, item.location].some((value) =>
-            value
-              ?.toLowerCase()
-              .includes(search[collection].trim().toLowerCase()),
-          );
-
-        const results = available.filter(
-          (item) =>
-            matches(item) ||
-            item.id === choice.package?.id ||
-            item.id === choice.venue?.id ||
-            choice.services.some((service) => service.id === item.id),
-        );
-
-        const selectedServices = available.flatMap((item) => {
-          const entry = choice.services.find((s) => s.id === item.id);
-
-          return entry ? [{ item, entry }] : [];
-        });
-
-        const groupError =
-          collection === "packages"
-            ? error === "Choose an available package."
-            : collection === "venues"
-              ? error === "Choose an available venue."
-              : error === "Choose valid, unique services.";
-
-        return (
-          <fieldset className="choice-group" key={collection}>
-            <legend>
-              {label} <span>Optional</span>
-            </legend>
-            {available.length > 0 && (
-              <SearchField
-                aria-label={`Search ${collection}`}
-                type="search"
-                placeholder={`Search ${collection}`}
-                value={search[collection]}
-                onChange={(event) =>
-                  setSearch({ ...search, [collection]: event.target.value })
-                }
-              />
-            )}
-            {collection === "services" &&
-              choice.services
-                .filter((service) => !find(items, "services", service.id))
-                .map((service) => (
-                  <p key={service.id}>
-                    {service.name} is unavailable.{" "}
-                    <Button
-                      variant="link"
-                      onClick={() =>
-                        onChange({
-                          ...choice,
-                          services: choice.services.filter(
-                            (entry) => entry.id !== service.id,
-                          ),
-                        })
-                      }
-                    >
-                      Remove {service.name}
-                    </Button>
-                  </p>
-                ))}
-            {!available.length ? (
-              <p role="status">
-                No {collection} listed yet. Contact the organizer to add one.
-              </p>
-            ) : !results.length ? (
-              <p role="status">No {collection} match your search.</p>
-            ) : (
-              <CatalogChoiceGrid
-                type={collection === "services" ? "checkbox" : "radio"}
-                name={`${id}-${collection}`}
-                invalid={groupError}
-                describedBy={
-                  groupError ? `${id}-${collection}-error` : undefined
-                }
-                choices={results.map((item) => {
-                  const selected =
-                    collection === "packages"
-                      ? choice.package?.id === item.id
-                      : collection === "venues"
-                        ? choice.venue?.id === item.id
-                        : choice.services.some((s) => s.id === item.id);
-
-                  const terms =
-                    collection === "services"
-                      ? serviceListingLabels(item)
-                      : null;
-                  const price =
-                    collection === "services" && isIncluded(item.id)
-                      ? "Included in selected package"
-                      : terms
-                        ? [terms.price, terms.excess]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : (organizerListingPrice(item) ?? "Price on request");
-
-                  return {
-                    id: item.id,
-                    name: item.name,
-                    imageUrl: item.imageUrl,
-                    icon:
-                      collection === "packages"
-                        ? "box"
-                        : collection === "venues"
-                          ? "location"
-                          : "spark",
-                    subline: [item.location, price].filter(Boolean).join(" · "),
-                    selected,
-                    disabled:
-                      collection === "services" &&
-                      !selected &&
-                      choice.services.length >= MAX_BOOKING_ADDON_SERVICES,
-                  };
-                })}
-                onSelect={(itemId, checked) => {
-                  const item = find(items, collection, itemId)!;
-                  const selection = { id: item.id, name: item.name };
-
-                  if (collection === "packages")
-                    onChange({ ...choice, package: selection });
-                  else if (collection === "venues")
-                    onChange({ ...choice, venue: selection });
-                  else
-                    onChange({
-                      ...choice,
-                      services: checked
-                        ? [...choice.services, selection]
-                        : choice.services.filter((s) => s.id !== itemId),
-                    });
-                }}
-              />
-            )}
-            {collection === "services" &&
-              choice.services.length >= MAX_BOOKING_ADDON_SERVICES && (
-                <p role="status">
-                  Remove a service before adding another. You can request up to{" "}
-                  {MAX_BOOKING_ADDON_SERVICES}.
-                </p>
+      <fieldset className="choice-group">
+        <legend>
+          Package <span>Optional</span>
+        </legend>
+        {(!packageItem || changePackage) && (
+          <ListingPicker
+            items={available("packages")}
+            collection="packages"
+            picked={choice.package ? [choice.package] : []}
+            onSelect={(item) => pickPackage(item)}
+          />
+        )}
+        {packageItem && pkg ? (
+          <SelectionPanel
+            name={packageItem.name}
+            icon="box"
+            description={`${pkg.includedGuests} guests included${pkg.durationMinutes ? ` · ${hoursLabel(pkg.durationMinutes)} included` : ""}`}
+            price={organizerListingPrice(packageItem) ?? "Price on request"}
+            actions={
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => setChangePackage(!changePackage)}
+                >
+                  {changePackage ? "Cancel change" : "Change"}
+                </Button>
+                <Button variant="plain" onClick={() => pickPackage(null)}>
+                  Remove package
+                </Button>
+              </>
+            }
+          >
+            <ChoiceQuantity
+              label="Additional guests"
+              description={`${normalized.guestCount ?? pkg.includedGuests} guests total`}
+              value={additionalGuests(
+                normalized.guestCount,
+                pkg.includedGuests,
               )}
-            {selectedServices.length > 0 && collection === "services" && (
-              <div className="choice-selected">
-                <h3>Selected services</h3>
-                {selectedServices.map(({ item, entry }) => (
-                  <div className="choice-selected-service" key={item.id}>
-                    <h4>{item.name}</h4>
-                    <BookingNoteField
-                      subject={item.name}
-                      name={`notes-${item.id}`}
-                      label={`Notes for ${item.name} (optional)`}
-                      error={
-                        error === `Check the notes for ${entry.name}.`
-                          ? error
-                          : undefined
-                      }
-                      maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-                      value={entry.notes ?? ""}
-                      onChange={(notes) => update(item.id, { notes })}
-                    />
-                    <div className="choice-service-fields">
-                      <FormField
-                        label={`Hours for ${item.name} (optional)`}
-                        description="Enter hours, decimals allowed. Leave blank if unsure."
-                        error={
-                          error === `Enter valid hours for ${entry.name}.`
-                            ? error
-                            : error?.startsWith(`${entry.name}: `) &&
-                                error.includes("duration")
-                              ? error
-                              : undefined
-                        }
-                      >
-                        {(props) => (
-                          <Input
-                            {...props}
-                            type="number"
-                            min={0}
-                            max={MAX_BOOKING_ADDON_HOURS}
-                            step="any"
-                            value={entry.requestedHours ?? ""}
-                            onChange={(event) =>
-                              update(item.id, {
-                                requestedHours: event.target.value,
-                              })
-                            }
-                          />
-                        )}
-                      </FormField>
-                      <FormField
-                        label={`Guests for ${item.name} (optional)`}
-                        description="Defaults to the day's guest count."
-                        error={
-                          error === `Enter valid pax for ${entry.name}.`
-                            ? error
-                            : error?.startsWith(`${entry.name}: `) &&
-                                error.includes("pax")
-                              ? error
-                              : undefined
-                        }
-                      >
-                        {(props) => (
-                          <Input
-                            {...props}
-                            type="number"
-                            min={1}
-                            max={2147483647}
-                            step={1}
-                            value={entry.requestedPax || guestCount || ""}
-                            onChange={(event) =>
-                              update(item.id, {
-                                requestedPax: event.target.value,
-                              })
-                            }
-                          />
-                        )}
-                      </FormField>
-                      {isIncluded(item.id) && (
-                        <p>
-                          The organizer will confirm any extra hours and
-                          charges.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              max={maxInquiryGuests - pkg.includedGuests}
+              amount={
+                estimate?.lines.find(
+                  ({ source, part }) =>
+                    source === "package" && part === "guests",
+                )?.amountMinor
+              }
+              onChange={(quantity) =>
+                update({}, String(pkg.includedGuests + quantity))
+              }
+            />
+            {pkg.addons
+              .filter(({ unit }) => unit !== "guest")
+              .map((addon) => (
+                <ChoiceQuantity
+                  key={addon.id}
+                  label={
+                    addon.unit === "hour" ? "Additional hours" : addon.label
+                  }
+                  description={`${moneyLabel(addon.priceMinor)}${addon.priceMinor == null ? "" : addon.unit === "hour" ? " per hour" : " each"}${sharedItems && addon.unit === "item" ? " · Added to Day 1 only" : ""}`}
+                  value={
+                    choice.packageAddons?.find(
+                      ({ addonId }) => addonId === addon.id,
+                    )?.quantity ?? 0
+                  }
+                  max={MAX_PACKAGE_ADDON_QUANTITY}
+                  amount={
+                    estimate?.lines.find(({ addonId }) => addonId === addon.id)
+                      ?.amountMinor
+                  }
+                  onChange={(quantity) => setAddon(addon.id, quantity)}
+                />
+              ))}
+            <p className="choice-hint">
+              These extras cover the package
+              {pkg.venueId ? " and its venue" : ""}. Each service has its own
+              guests and hours.
+            </p>
+          </SelectionPanel>
+        ) : (
+          <>
+            {choice.package && (
+              <Button variant="plain" onClick={() => pickPackage(null)}>
+                Remove unavailable package
+              </Button>
             )}
-            {groupError && (
-              <p
-                id={`${id}-${collection}-error`}
-                className="choice-error"
-                role="alert"
+            <FormField label="Guests">
+              {(field) => (
+                <Input
+                  {...field}
+                  type="number"
+                  step={1}
+                  min={1}
+                  max={maxInquiryGuests}
+                  value={day.guestCount}
+                  onChange={(event) => update({}, event.currentTarget.value)}
+                />
+              )}
+            </FormField>
+          </>
+        )}
+      </fieldset>
+      <fieldset className="choice-group">
+        <legend>
+          Venue <span>Optional</span>
+        </legend>
+        {pkg?.venueId && (
+          <div className="choice-venue-mode">
+            <label>
+              <Input
+                type="radio"
+                variant="plain"
+                name={venueMode}
+                checked={!chooseSeparate}
+                onChange={() =>
+                  update({
+                    chooseVenue: false,
+                    venue: undefined,
+                    venueHours: undefined,
+                  })
+                }
+              />
+              <span>
+                Use the package’s venue
+                <small>
+                  {keptVenue?.name ?? "Included venue"} · Included in your
+                  package
+                </small>
+              </span>
+            </label>
+            <label>
+              <Input
+                type="radio"
+                variant="plain"
+                name={venueMode}
+                checked={Boolean(chooseSeparate)}
+                onChange={() => update({ chooseVenue: true })}
+              />
+              <span>
+                Choose my own venue
+                <small>Charged separately, with its own hours.</small>
+              </span>
+            </label>
+          </div>
+        )}
+        {(!pkg?.venueId || chooseSeparate) && (
+          <ListingPicker
+            items={available("venues")}
+            collection="venues"
+            picked={choice.venue ? [choice.venue] : []}
+            onSelect={(item) => {
+              const own = isSeparateVenue(item.id, pkg);
+              update({
+                chooseVenue: own,
+                venue: own ? listingChoice(item) : undefined,
+                venueHours: undefined,
+              });
+            }}
+          />
+        )}
+        {separate && venueItem && (
+          <SelectionPanel
+            name={venueItem.name}
+            icon="location"
+            description={
+              venueItem.includedMinutes != null
+                ? `${hoursLabel(venueItem.includedMinutes)} included`
+                : undefined
+            }
+            price={organizerListingPrice(venueItem) ?? "Price on request"}
+            actions={
+              <Button
+                variant="plain"
+                onClick={() =>
+                  update({
+                    chooseVenue: false,
+                    venue: undefined,
+                    venueHours: undefined,
+                  })
+                }
               >
-                {error}
-              </p>
+                Remove venue
+              </Button>
+            }
+          >
+            {venueItem.includedMinutes != null && (
+              <FormField
+                label="Hours at this venue"
+                description={
+                  estimate?.lines.some(({ part }) => part === "overtime")
+                    ? `Overtime · ${moneyLabel(estimate.lines.find(({ part }) => part === "overtime")?.amountMinor ?? null)}`
+                    : pkg && choice.venueHours === undefined
+                      ? "Filled in from your event hours."
+                      : undefined
+                }
+              >
+                {(field) => (
+                  <Input
+                    {...field}
+                    type="number"
+                    step="any"
+                    min={1 / 60}
+                    max={MAX_VENUE_MINUTES / 60}
+                    value={
+                      choice.venueHours ??
+                      (normalized.venueMinutes == null
+                        ? ""
+                        : normalized.venueMinutes / 60)
+                    }
+                    onChange={(event) =>
+                      update({ venueHours: event.currentTarget.value })
+                    }
+                  />
+                )}
+              </FormField>
             )}
-          </fieldset>
-        );
-      })}
+            {pkg?.venueId && (
+              <p className="choice-hint">{venueChangeMessage}</p>
+            )}
+          </SelectionPanel>
+        )}
+        {choice.venue && !venueItem && separate && (
+          <Button
+            variant="plain"
+            onClick={() =>
+              update({
+                chooseVenue: false,
+                venue: undefined,
+                venueHours: undefined,
+              })
+            }
+          >
+            Remove unavailable venue
+          </Button>
+        )}
+        <CapacityWarning venue={actualVenue} guests={normalized.guestCount} />
+      </fieldset>
+      <fieldset className="choice-group">
+        <legend>
+          Services <span>Optional</span>
+        </legend>
+        {model.services.some(({ item }) => includesService(pkg, item.id)) && (
+          <p className="choice-section-note">Included in your package</p>
+        )}
+        {model.services
+          .filter(({ item }) => includesService(pkg, item.id))
+          .map((service) => (
+            <ServicePanel
+              key={service.item.id}
+              service={service}
+              model={model}
+              onChange={updateService}
+            />
+          ))}
+        <ListingPicker
+          items={available("services").filter(
+            ({ id }) => !includesService(pkg, id),
+          )}
+          collection="services"
+          picked={choice.services}
+          limit={model.serviceEntries.length >= MAX_BOOKING_ADDON_SERVICES}
+          onSelect={(item, checked) => {
+            if (checked) updateService(listingChoice(item));
+            else
+              update({
+                services: choice.services.filter(({ id }) => id !== item.id),
+              });
+          }}
+        />
+        {model.services
+          .filter(({ item }) => !includesService(pkg, item.id))
+          .map((service) => (
+            <ServicePanel
+              key={service.item.id}
+              service={service}
+              model={model}
+              onChange={updateService}
+            />
+          ))}
+        {choice.services
+          .filter(({ id }) => !findListing(items, "services", id))
+          .map((service) => (
+            <Button
+              key={service.id}
+              variant="plain"
+              onClick={() =>
+                update({
+                  services: choice.services.filter(
+                    ({ id }) => id !== service.id,
+                  ),
+                })
+              }
+            >
+              Remove unavailable {service.name}
+            </Button>
+          ))}
+      </fieldset>
     </div>
   );
 }

@@ -289,3 +289,16 @@
     transition: none !important;
   }
 }
+.wizard-estimate {
+  margin-inline-start: auto;
+  text-align: end;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.wizard-estimate small {
+  display: block;
+  color: var(--text-muted);
+}
+.wizard-actions .wizard-estimate + button {
+  margin-inline-start: 0;
+}
