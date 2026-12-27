@@ -27,6 +27,7 @@ export async function getPublicCatalogItemData(
         "packages.venue_id",
         "packages.venue_is_optional",
         "packages.contents",
+        "packages.addons",
         "venue.name as venue_name",
       ])
       .where("packages.id", "=", input.id)

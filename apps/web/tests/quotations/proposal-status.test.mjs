@@ -1035,22 +1035,25 @@ test("manual request requires distinct dates and submits each selected day", asy
   const { saveBookingDraft } = await server.ssrLoadModule(
     "/src/lib/services/booking-requests/booking-draft.ts",
   );
-  saveBookingDraft({
-    item: null,
-    fields: {
-      ...fields,
-      days: days.map((day) => ({
-        key: day.id,
-        date: day.date,
-        guestCount: "25",
-        notes: "",
-        package: null,
-        venue: null,
-        services: [],
-      })),
+  saveBookingDraft(
+    {
+      item: null,
+      fields: {
+        ...fields,
+        days: days.map((day) => ({
+          key: day.id,
+          date: day.date,
+          guestCount: "25",
+          notes: "",
+          package: null,
+          venue: null,
+          services: [],
+        })),
+      },
+      wizard: { fields, days },
     },
-    wizard: { fields, days },
-  });
+    "manual",
+  );
   await render(BookingRequestDialog, {
     item: null,
     conversationId: "manual",

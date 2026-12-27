@@ -65,7 +65,7 @@ test("a booking review keeps customer language and renders verified details", as
     guestCount: "Número de invitados",
     location: "Lugar preferido",
     package: "Paquete",
-    packageCapacity: "hasta [[capacity]] invitados",
+    packageCapacity: "[[capacity]] invitados incluidos",
     noPackage: "Sin paquete seleccionado",
     budget: "Presupuesto",
     specialRequests: "Peticiones especiales",
@@ -75,7 +75,7 @@ test("a booking review keeps customer language and renders verified details", as
     servicePax: "[[pax]] personas",
     included: "Incluido en el paquete",
     capacityWarning:
-      "El número de invitados supera la capacidad de [[capacity]]. AMAC revisará el caso.",
+      "El número de invitados supera la capacidad del lugar de [[capacity]]. AMAC revisará el caso.",
     signIn: "Inicia sesión para revisar la solicitud antes de enviarla.",
     confirmation: "¿Quieres que envíe la solicitud a AMAC para que la revise?",
     corrections: "Dime si quieres cambiar algún detalle.",
@@ -184,82 +184,103 @@ test("a booking review keeps customer language and renders verified details", as
     clearTimeout(timer);
   }
 
-  const body = bookingReviewBody(
-    {
-      eventType: "Birthday *with karaoke*",
-      requestedDays: [
-        {
-          eventDayId: "7b25fd7a-2d17-4f7d-8cff-909a537dd592",
-          date: "2030-07-22",
-          guestCount: 120,
+  const fields = {
+    eventType: "Birthday *with karaoke*",
+    requestedDays: [
+      {
+        eventDayId: "7b25fd7a-2d17-4f7d-8cff-909a537dd592",
+        date: "2030-07-22",
+        guestCount: 65,
+      },
+    ],
+    timeZone: "Asia/Manila",
+    contactName: "Rosa Rivera",
+    phoneNumber: "09123456789",
+    budget: "₱100,000 for everything",
+  };
+  const resolved: Parameters<typeof bookingReviewBody>[1] = {
+    organizer: undefined,
+    normalizedDays: [],
+    venues: new Map(),
+    invalidChoices: [],
+    catalogFingerprint: "fixture",
+    warnings: [],
+    missingFields: [],
+    unavailableListingIds: [],
+    createInput: null,
+    inquiryInput: null,
+    days: [
+      {
+        eventDayId: "7b25fd7a-2d17-4f7d-8cff-909a537dd592",
+        date: "2030-07-22",
+        guestCount: 65,
+        endsAt: null,
+        venueId: null,
+        venueMinutes: null,
+        packageAddons: [],
+        services: [],
+        selectedPackage: {
+          id: "package",
+          name: "Garden Party",
+          price: 70000,
+          maxGuests: 50,
+          addons: [],
+          revision: "revision",
         },
-      ],
-      timeZone: "Asia/Manila",
-      contactName: "Rosa Rivera",
-      phoneNumber: "09123456789",
-      budget: "₱100,000 for everything",
-    },
-    {
-      organizer: undefined,
-      normalizedDays: [],
-      venues: new Map(),
-      invalidChoices: [],
-      catalogFingerprint: "fixture",
-      warnings: [],
-      missingFields: [],
-      unavailableListingIds: [],
-      createInput: null,
-      inquiryInput: null,
-      days: [
-        {
-          eventDayId: "7b25fd7a-2d17-4f7d-8cff-909a537dd592",
-          date: "2030-07-22",
-          guestCount: 120,
-          endsAt: null,
-          venueId: null,
-          venueMinutes: null,
-          packageAddons: [],
-          services: [],
-          selectedPackage: {
-            id: "package",
-            name: "Garden Party",
-            price: 70000,
-            maxGuests: 100,
-            addons: [],
+        selectedVenue: null,
+        venueCapacity: null,
+        selectedServices: [
+          {
+            serviceId: "7b25fd7a-2d17-4f7d-8cff-909a537dd593",
+            name: "bilingual host",
+            requestedHours: 2,
+            notes: "Spanish and Cebuano",
             revision: "revision",
-          },
-          selectedVenue: null,
-          selectedServices: [
-            {
-              serviceId: "7b25fd7a-2d17-4f7d-8cff-909a537dd593",
-              name: "bilingual host",
-              requestedHours: 2,
-              notes: "Spanish and Cebuano",
-              revision: "revision",
-              catalogPricing: {
-                pricingMode: "fixed",
-                basePriceMinor: "100000",
-                rateUnit: null,
-                minimumPax: null,
-                includedPax: null,
-                includedMinutes: null,
-                extraPaxRateMinor: null,
-                extraHourRateMinor: null,
-              },
+            catalogPricing: {
+              pricingMode: "fixed",
+              basePriceMinor: "100000",
+              rateUnit: null,
+              minimumPax: null,
+              includedPax: null,
+              includedMinutes: null,
+              extraPaxRateMinor: null,
+              extraHourRateMinor: null,
             },
-          ],
-        },
-      ],
-    },
-    false,
-    copy.copy,
-  );
+          },
+        ],
+      },
+    ],
+  };
+
+  for (const preset of Object.values(bookingReviewPresets)) {
+    const warning = preset.capacityWarning.split(".")[0];
+    const review = bookingReviewBody(fields, resolved, false, preset);
+    assert.match(review, /65/u);
+    assert.ok(
+      review.includes(preset.packageCapacity.replace("[[capacity]]", "50")),
+    );
+    assert.ok(!review.includes(warning.replace("[[capacity]]", "50")));
+
+    const venueReview = bookingReviewBody(
+      fields,
+      {
+        ...resolved,
+        days: resolved.days.map((day) => ({ ...day, venueCapacity: 60 })),
+      },
+      false,
+      preset,
+    );
+
+    assert.ok(venueReview.includes(warning.replace("[[capacity]]", "60")));
+  }
+
+  const body = bookingReviewBody(fields, resolved, false, copy.copy);
   assert.match(body, /\*\*Teléfono\*\* · 09123456789/u);
   assert.match(body, /Birthday \\\*with karaoke\\\*/u);
   assert.match(body, /2030\\-07\\-22/u);
   assert.match(body, /Garden Party/u);
   assert.match(body, /bilingual host · 2 horas · Spanish and Cebuano/u);
-  assert.match(body, /supera la capacidad de 100/u);
+  assert.doesNotMatch(body, /supera la capacidad/u);
   assert.match(body, /₱100,000 for everything/u);
   assert.match(
     body,

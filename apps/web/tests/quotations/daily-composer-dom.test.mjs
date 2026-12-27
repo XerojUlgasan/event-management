@@ -802,3 +802,75 @@ test("an existing discount above charges is focused before either draft is writt
   assert.equal(posts("/draft").length, 0);
   assert.equal(posts("/send").length, 0);
 });
+
+test("an unpriced extra can be edited, removed and restored on its own day", async () => {
+  const extra = {
+    ...item,
+    id: "hours-day-2",
+    part: "hours",
+    name: "DJ: additional hours",
+    quantity: 2,
+    unitPriceMinor: null,
+    fixedPriceMinor: null,
+    totalHours: null,
+    sortOrder: 1,
+  };
+  const first = preparation("day-1");
+  first.items[0].item = {
+    ...first.items[0].item,
+    part: "base",
+    quantity: 1.5,
+    totalHours: null,
+    unitPriceMinor: 50000,
+    fixedPriceMinor: 75000,
+  };
+  first.items[0].amountMinor = 75000;
+  const second = preparation("day-2");
+  const message = "DJ: additional hours is missing an excess rate";
+  second.items.push({ item: extra, amountMinor: null, blockers: [message] });
+  second.blockers = [message];
+  second.unpricedVenueExcessMinutes = 90;
+  await render({ preparations: { "day-1": first, "day-2": second } });
+  assert.match(container.textContent, /1\.5 hr × ₱500/);
+
+  const tabs = container.querySelector(".bq-tabs");
+  const dayButtons = [...tabs.querySelectorAll("button")];
+  await act(async () => dayButtons[1].click());
+  assert.match(container.textContent, /1 hr 30 min extra/);
+  assert.match(container.textContent, /2 hr × Rate needed/);
+  assert.equal(button("Send quotation").disabled, false);
+
+  await click("Remove DJ: additional hours");
+  assert.ok(
+    !container.querySelector('[aria-label="Remove DJ: additional hours"]'),
+  );
+  assert.equal(document.activeElement?.textContent.trim(), "Undo");
+  await click("Undo");
+  await click("Remove DJ: additional hours");
+  await click("Add back DJ: additional hours");
+  await click("Edit DJ: additional hours");
+  const dialog = document.querySelector("dialog");
+  await change("Quantity", "3", dialog);
+  await change("Rate (₱)", "650", dialog);
+  await act(async () =>
+    dialog.querySelector("form").dispatchEvent(
+      new window.Event("submit", {
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  assert.match(container.textContent, /3 hr × ₱650/);
+  assert.match(container.textContent, /₱1,950/);
+  await click("Save draft");
+
+  const saved = posts("/draft").map(({ body }) => JSON.parse(body));
+
+  assert.ok(!saved[0].items.some(({ part }) => part === "hours"));
+
+  const line = saved[1].items.find(({ part }) => part === "hours");
+
+  assert.equal(line.quantity, 3);
+  assert.equal(line.unitPriceMinor, 65000);
+  assert.equal(line.fixedPriceMinor, 195000);
+});

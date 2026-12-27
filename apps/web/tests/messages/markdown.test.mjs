@@ -642,7 +642,7 @@ test("catalog recommendation cards keep historical options and terms in order", 
   assert.match(html, /href="\/services\/live-music\?catalogId=service-id"/);
   assert.match(html, /target="_blank"/);
   assert.match(html, /₱12,500 total/);
-  assert.match(html, /Up to 80 guests/);
+  assert.match(html, /80 guests included/);
   assert.match(html, /₱5,000 for 3 hours/);
   assert.match(html, /₱1,200 \/ additional hour/);
   assert.match(html, /opens in a new tab/);

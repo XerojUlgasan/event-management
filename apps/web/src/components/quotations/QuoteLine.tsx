@@ -4,6 +4,8 @@ import { Icon } from "@event-management/ui";
 import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
 import { formatQuotationMoney } from "../../lib/utils/formatting/money";
 
+import { quotationLineRate } from "./quotation-lines";
+
 const symbols = {
   ...catalogPlaceholderIcons,
   fee: "clipboard",
@@ -14,23 +16,30 @@ export function QuoteLine({
   item,
   amount,
   children,
+  indented = false,
 }: {
   item: QuotationItemInput;
   amount: number | null;
   children?: ReactNode;
+  indented?: boolean;
 }) {
+  const rate = quotationLineRate(item);
+
   return (
-    <div className="bq-line">
-      <span className="bq-tile">
-        <Icon name={symbols[item.type]} size={19} />
-      </span>
+    <div className={indented ? "bq-line bq-line-extra" : "bq-line"}>
+      {!indented && (
+        <span className="bq-tile">
+          <Icon name={symbols[item.type]} size={19} />
+        </span>
+      )}
       <div>
         <b>{item.name}</b>
-        <small>
-          {item.type[0].toUpperCase() + item.type.slice(1)}
-          {item.totalHours ? " · " + item.totalHours + " hours" : ""}
-          {item.description ? " · " + item.description : ""}
-        </small>
+        {rate ? (
+          <span className="bq-line-rate">{rate}</span>
+        ) : item.totalHours ? (
+          <small>{item.totalHours} hours</small>
+        ) : null}
+        {item.description && <small>{item.description}</small>}
       </div>
       <strong>
         {amount === null

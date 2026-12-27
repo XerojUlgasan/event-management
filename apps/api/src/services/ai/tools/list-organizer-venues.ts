@@ -57,7 +57,14 @@ export function createListOrganizerVenuesTool(
         const query = input.query;
 
         const rows = await activeVenues(db, organizer.id)
-          .select(["id", "name", "slug", "location", "max_guests"])
+          .select([
+            "id",
+            "name",
+            "slug",
+            "location",
+            "max_guests",
+            "included_minutes",
+          ])
           .where("published_at", "is not", null)
           .where((eb) =>
             eb.exists(
@@ -83,13 +90,16 @@ export function createListOrganizerVenuesTool(
 
         await context.assertActive();
         abortSignal?.throwIfAborted();
-        venues = rows.map(({ id, name, slug, location, max_guests }) => ({
-          id,
-          name,
-          location,
-          maxGuests: max_guests,
-          url: `/o/${encodeURIComponent(organizer.slug)}/venues/${encodeURIComponent(slug)}`,
-        }));
+        venues = rows.map(
+          ({ id, name, slug, location, max_guests, included_minutes }) => ({
+            id,
+            name,
+            location,
+            maxGuests: max_guests,
+            includedMinutes: included_minutes,
+            url: `/o/${encodeURIComponent(organizer.slug)}/venues/${encodeURIComponent(slug)}`,
+          }),
+        );
 
         if (
           context.consumeResultCharacters &&
