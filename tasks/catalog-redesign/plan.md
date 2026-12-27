@@ -10,7 +10,7 @@ Task list: [tasks/catalog-redesign/todo.md](todo.md)
 
 ## Overview
 
-Replace the drag-and-drop catalog (canvas widgets + `react-grid-layout`) with structured catalog tables, organized editor/public pages, a corrected booking wizard (at-least-1-of-3 selection, per-service pax + duration), dual-limit `base_excess` pricing in quotations, updated AI search/knowledge indexing, and a gated final cleanup. Work proceeds module-by-module in the dependency order fixed by the capability map: `catalog-data` → (`catalog-pages`, `booking-intake`, `catalog-search`) → `quotations` → `canvas-cleanup`.
+Replace the drag-and-drop catalog (canvas widgets + `react-grid-layout`) with structured catalog tables, organized editor/public pages, a corrected booking wizard (at-least-1-of-3 selection, per-service pax + duration), dual-limit `base_excess` pricing in quotations, and a gated final cleanup. Work proceeds module-by-module in the dependency order fixed by the capability map: `catalog-data` → (`catalog-pages`, `booking-intake`, `catalog-search`) → `quotations` → `canvas-cleanup`.
 
 ## Architecture Decisions
 
@@ -47,7 +47,7 @@ Replace the drag-and-drop catalog (canvas widgets + `react-grid-layout`) with st
 
 ### Phase 4: Search & indexing (`catalog-search`)
 
-- [ ] Task 8: Picker filter + AI search contracts + knowledge source/hash + booking facts (`requested_pax`)
+- [ ] Task 8: Picker filter
 
 ### Phase 5: Quotations (`quotations`)
 
@@ -55,7 +55,7 @@ Replace the drag-and-drop catalog (canvas widgets + `react-grid-layout`) with st
 
 ### Checkpoint B — Flows, Quotes & Search
 
-- [ ] Grouped suites pass: `test:booking-requests`, `test:conversational-booking`, `test:independent-event-days-api`, `test:day-change-requests`, `test:booking`, `test:quotations`, `test:booking-quotations`, `test:proposal-status`, `test:catalog-knowledge`, `test:organizer-assistant`
+- [ ] Grouped suites pass: `test:booking-requests`, `test:conversational-booking`, `test:independent-event-days-api`, `test:day-change-requests`, `test:booking`, `test:quotations`, `test:booking-quotations`, `test:proposal-status`
 - [ ] One Playwright (`--workers=1`) journey: package-only / venue-only / services-only / combined bookings, shorter-than-included duration, hard-cap rejection, no double-charge on included service, private package hidden, stale-draft detection, immutable old quote
 - [ ] Visual QA (Computer Use / Browser Use) on changed organizer + public pages, desktop and mobile
 - [ ] Human review before Phase 6
@@ -93,4 +93,4 @@ Carried from `spec/capability-map.md` — resolve before the affected task, not 
 3. Wizard defaults: prefill `requestedPax`/`requestedHours` from day values? Decimal hours allowed? (affects Task 6)
 4. Venue overtime in V1 quotes: auto-calculate or reference-only? Breakdown in `day_snapshot` JSONB vs new columns? (affects Task 9)
 5. Custom/private package editing: reuse Package Studio with private badge? (affects Task 5)
-6. Per-spec extras: `packages.venue_id` delete behavior, `services.category` constraint style (Task 1); AI `pricingType` enum transition, venue knowledge indexing (Task 8); unmigrated canvas-only media + `canvas` column drops (Tasks 10–11)
+6. Per-spec extras: `packages.venue_id` delete behavior, `services.category` constraint style (Task 1); unmigrated canvas-only media + `canvas` column drops (Tasks 10–11)
