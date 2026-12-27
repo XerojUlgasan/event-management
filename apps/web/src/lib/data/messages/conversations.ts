@@ -172,24 +172,13 @@ export const sendAdminMessage = (
   body: string,
   requestId: string,
   images: File[] = [],
+  answeredCustomerMessageId?: string,
 ) =>
   request<{
     message: ChatMessage;
   }>(
     `/admin/conversations/${encodeURIComponent(id)}/messages`,
-    messagePayload(body, images, { requestId }),
-  );
-
-export const retryMyMessageProcessing = (id: string, messageId: string) =>
-  request<{ message: ChatMessage }>(
-    `/messages/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/retry`,
-    {},
-  );
-
-export const retryAdminMessageProcessing = (id: string, messageId: string) =>
-  request<{ message: ChatMessage }>(
-    `/admin/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/retry`,
-    {},
+    messagePayload(body, images, { requestId, answeredCustomerMessageId }),
   );
 
 export const getRealtimeToken = (conversationId: string) =>
