@@ -60,21 +60,6 @@ export async function updateServiceService(
           400,
         );
 
-      const packages = await listActiveServicePackageReferencesData(
-        trx,
-        current.organizer_id,
-        id,
-      );
-      if (
-        current.pricing_mode !== "rate" &&
-        pricing.data.pricingMode === "rate" &&
-        packages.length
-      )
-        return error(
-          `This service is included in: ${packages.map((pkg) => pkg.name).join(", ")}`,
-          409,
-        );
-
       const allPackageTerms = await trx
         .selectFrom("package_services as ps")
         .innerJoin("packages as p", "p.id", "ps.package_id")
@@ -82,6 +67,15 @@ export async function updateServiceService(
         .where("ps.organizer_id", "=", current.organizer_id)
         .where("ps.service_id", "=", id)
         .execute();
+      if (
+        current.pricing_mode !== "rate" &&
+        pricing.data.pricingMode === "rate" &&
+        allPackageTerms.length
+      )
+        return error(
+          `This service is included in: ${allPackageTerms.map((pkg) => pkg.name).join(", ")}`,
+          409,
+        );
       const exceeding = allPackageTerms.filter(
         (pkg) =>
           (pricing.data.maximumPax !== null &&
