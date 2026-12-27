@@ -68,8 +68,6 @@ export type InquiryDay = {
   schedule?: {
     startDate: string;
     startTime: string;
-    endDate: string;
-    endTime: string;
   };
 };
 
@@ -327,7 +325,8 @@ export function inquiryPayload(
     requestedDays: days.map(
       ({ date, startsAt, endsAt, guestCount, notes, selections }) => ({
         date,
-        ...(startsAt && endsAt ? { startsAt, endsAt } : {}),
+        ...(startsAt ? { startsAt } : {}),
+        ...(startsAt && endsAt ? { endsAt } : {}),
         guestCount: guestCount ? Number(guestCount) : null,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         packageId: selections.package?.id ?? null,
@@ -409,7 +408,7 @@ function readStoredDraft(
       (day.startsAt !== undefined && typeof day.startsAt !== "string") ||
       (day.endsAt !== undefined && typeof day.endsAt !== "string") ||
       (day.schedule &&
-        !["startDate", "startTime", "endDate", "endTime"].every(
+        !["startDate", "startTime"].every(
           (key) => typeof day.schedule[key] === "string",
         )) ||
       !day.selections ||

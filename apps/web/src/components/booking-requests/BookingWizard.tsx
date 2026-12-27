@@ -72,28 +72,26 @@ function scheduleOf(day: InquiryDay): Day {
   const end = localParts(day.endsAt);
 
   return {
-    startDate: start.date || day.date,
-    startTime: start.time,
-    endDate: end.date || day.date,
+    endDate: end.date,
     endTime: end.time,
-    ...day.schedule,
-    guestCount: day.guestCount,
+    startDate: day.schedule?.startDate ?? (start.date || day.date),
+    startTime: day.schedule?.startTime ?? start.time,
     notes: day.notes,
   };
 }
 
 function applySchedule(day: InquiryDay, value: Day): InquiryDay {
-  const { startDate, startTime, endDate, endTime, guestCount, notes } = value;
-  const complete = startDate && startTime && endDate && endTime;
+  const { startDate, startTime, notes } = value;
+  const startsAt =
+    startDate && startTime ? `${startDate}T${startTime}:00+08:00` : undefined;
 
   return {
     ...day,
     date: startDate,
-    guestCount,
     notes,
-    schedule: { startDate, startTime, endDate, endTime },
-    startsAt: complete ? `${startDate}T${startTime}:00+08:00` : undefined,
-    endsAt: complete ? `${endDate}T${endTime}:00+08:00` : undefined,
+    schedule: { startDate, startTime },
+    startsAt,
+    endsAt: startsAt === day.startsAt ? day.endsAt : undefined,
   };
 }
 
@@ -504,8 +502,8 @@ export function BookingWizard({
         {step === 1 && (
           <div className="wizard-count">
             <p>
-              Count each separate start date once. A continuous event can last
-              several days.
+              Add one event day for each date your event starts. Running past
+              midnight still counts as one day.
             </p>
             <div className="wizard-counter">
               <Button
@@ -556,8 +554,8 @@ export function BookingWizard({
             )}
             <div className="wizard-examples">
               <p>
-                <strong>1 event day</strong> Friday evening through Sunday
-                morning, without a break.
+                <strong>1 event day</strong> A reception from 6:00 PM to 1:00
+                AM.
               </p>
               <p>
                 <strong>2 event days</strong> A Friday rehearsal and a separate
