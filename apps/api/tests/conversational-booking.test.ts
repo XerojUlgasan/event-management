@@ -27,6 +27,7 @@ import {
   updateBookingDraftData,
 } from "../src/data/messages/booking-draft-update.js";
 import { submitReviewedBookingRequestService } from "../src/services/booking-requests/submit-reviewed-booking-request.js";
+import { createBookingDraftTools } from "../src/services/ai/tools/booking-draft.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 
@@ -1753,12 +1754,14 @@ test("assistant and form save identical choices and linked form promotion remove
         slug: "draft-included-hall",
         published_at: new Date(),
         included_minutes: 300,
+        max_guests: 60,
       },
       {
         name: "Separate Hall",
         slug: "draft-separate-hall",
         published_at: new Date(),
         included_minutes: 300,
+        max_guests: 75,
       },
     ])
     .returning("id")
@@ -1775,6 +1778,7 @@ test("assistant and form save identical choices and linked form promotion remove
       price: 2000,
       addons: JSON.stringify([
         { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 10000 },
+        { id: "album", label: "Photo album", unit: "item", priceMinor: 15000 },
       ]),
       contents: JSON.stringify({
         inclusions: [{ type: "service", service_id: duo }],
@@ -1786,39 +1790,90 @@ test("assistant and form save identical choices and linked form promotion remove
   const day = {
     date: "2099-07-11",
     startsAt: "2099-07-11T14:00:00+08:00",
-    endsAt: "2099-07-11T16:00:00+08:00",
     guestCount: 65,
     packageId: pkg.id,
-    packageAddons: [{ addonId: "hour", quantity: 2 }],
+    packageAddons: [
+      { addonId: "hour", quantity: 2 },
+      { addonId: "album", quantity: 1 },
+    ],
     venueId: separate.id,
     venueMinutes: 420,
     services: [{ serviceId: duo, requestedPax: 60 }],
   };
-  const patch = { ...fields, upsertDays: [day] };
-  const { customer, conversation, draft, summary } = await reviewedDraft(patch);
+  const overnight = {
+    ...day,
+    date: "2099-07-12",
+    startsAt: "2099-07-12T22:00:00+08:00",
+    packageAddons: [{ addonId: "hour", quantity: 2 }],
+    venueId: included.id,
+    venueMinutes: null,
+  };
+  const noDuration = {
+    date: "2099-07-13",
+    startsAt: "2099-07-13T14:00:00+08:00",
+    services: day.services,
+  };
+  const requestedDays = [day, overnight, noDuration];
+  const patch = { ...fields, upsertDays: requestedDays };
+  const customer = await session("customer");
+  const conversation = await thread(customer.id);
+  const scope = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Review my request.",
+  );
+  const turnId = randomUUID();
+  const { updateBookingDraft } = createBookingDraftTools({
+    db,
+    turnId,
+    customerMessageId: scope.customerMessageId,
+    organizerId: testOrganizerId,
+    draftScope: scope,
+    assertActive: async () => {},
+    onPersistenceFailure: () => assert.fail("Draft tracking should succeed"),
+  });
+  const update = await updateBookingDraft.execute!(patch, {
+    toolCallId: randomUUID(),
+    messages: [],
+    context: {},
+  });
+  assert.ok("status" in update);
+  assert.equal(update.status, "updated");
+  assert.ok("nextMissingField" in update);
+  assert.equal(update.nextMissingField, null);
+  const draft = await linkedBooking(conversation.id);
+  const summary = await review(scope, turnId);
   assert.match(summary.body, /Extra hour × 2/);
+  assert.match(summary.body, /Photo album × 1/);
   assert.match(summary.body, /420 min/);
+  assert.match(summary.body, /venue’s listed capacity of 60/);
+  assert.doesNotMatch(summary.body, /capacity of (50|75)/);
   const approval = await beginTurn(conversation.id, customer.id, "Yes, submit");
   assert.equal((await confirm(approval, summary.id)).status, "submitted");
   const fromChat = (
     await read(await call(`/booking-requests/${draft.id}`, customer), 200)
-  ).bookingRequest.eventDays[0];
-  const formInput = {
-    ...form,
-    submissionKey: randomUUID(),
-    requestedDays: [day],
-  };
+  ).bookingRequest.eventDays;
+  const formInput = { ...form, submissionKey: randomUUID(), requestedDays };
   const fromForm = (
     await read(await call("/booking-requests", customer, formInput), 201)
-  ).bookingRequest.eventDays[0];
-  const { id: _chatId, updatedAt: _chatTime, ...chatChoices } = fromChat;
-  const { id: _formId, updatedAt: _formTime, ...formChoices } = fromForm;
-  assert.deepEqual(chatChoices, formChoices);
-  assert.equal(fromChat.endsAt, "2099-07-11T13:00:00.000Z");
-  assert.equal(fromChat.venueExcessMinutes, 120);
+  ).bookingRequest.eventDays;
+  const choices = ({
+    id: _id,
+    updatedAt: _updatedAt,
+    ...values
+  }: Record<string, unknown>) => values;
+
+  assert.deepEqual(fromChat.map(choices), fromForm.map(choices));
+  assert.equal(fromChat[0].guestCount, 65);
+  assert.equal(fromChat[0].endsAt, "2099-07-11T13:00:00.000Z");
+  assert.equal(fromChat[0].venueExcessMinutes, 120);
+  assert.equal(fromChat[1].endsAt, "2099-07-12T21:00:00.000Z");
+  assert.equal(fromChat[1].endDate, "2099-07-13");
+  assert.equal(fromChat[1].venueId, null);
+  assert.equal(fromChat[2].endsAt, null);
 
   const pending = await reviewedDraft(patch);
-  const scope = await beginTurn(
+  const correction = await beginTurn(
     pending.conversation.id,
     pending.customer.id,
     "Update my venue time and add one more hour",
@@ -1826,7 +1881,7 @@ test("assistant and form save identical choices and linked form promotion remove
   const before = await readBookingDraftData(db, pending.conversation.id);
   const dayId = before?.fields.requestedDays?.[0]?.eventDayId;
   assert.ok(dayId);
-  await saveDraft(scope, {
+  await saveDraft(correction, {
     upsertDays: [
       {
         eventDayId: dayId,

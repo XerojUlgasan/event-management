@@ -4304,6 +4304,15 @@ async function detailPackage() {
       name: `Detail fixture ${marker}`,
       slug: `detail-${marker}`,
       description: "detail-source-marker",
+      addons: JSON.stringify([
+        {
+          id: "extra-hour",
+          label: "Extra hour",
+          unit: "hour",
+          priceMinor: 10000,
+        },
+        { id: "album", label: "Photo album", unit: "item", priceMinor: 15000 },
+      ]),
       price: 1250,
       max_guests: 80,
     })
@@ -4374,6 +4383,14 @@ test("catalog detail reaches the model as Markdown and links its audit record to
   assert.match(part.output.value, /detail-source-marker/);
   assert.match(part.output.value, /PHP 1250 per package/);
   assert.match(part.output.value, /Included guests: 80/);
+  assert.match(
+    part.output.value,
+    /Extra hour — ID: "extra-hour" — PHP 100 per hour/,
+  );
+  assert.match(
+    part.output.value,
+    /Photo album — ID: "album" — PHP 150 per item/,
+  );
   const record = await db
     .selectFrom("ai_tool_calls")
     .selectAll()

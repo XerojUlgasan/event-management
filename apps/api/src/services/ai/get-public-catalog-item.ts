@@ -3,7 +3,10 @@ import {
   type OrganizerCatalogScope,
 } from "./organizer-catalog-scope.js";
 import { MAX_CURSOR_LENGTH } from "@event-management/contracts/pagination";
-import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
+import {
+  packageAddonsSchema,
+  packageContentsSchema,
+} from "@event-management/contracts/catalog-service-terms";
 import { centavosToPesos } from "@event-management/contracts/money";
 import { z } from "@hono/zod-openapi";
 import type { Kysely } from "kysely";
@@ -91,6 +94,8 @@ export async function getPublicCatalogItemService({
         );
         const downPayment = minorPesos(item.default_down_payment_minor);
 
+        const addons = packageAddonsSchema.safeParse(item.addons).data ?? [];
+
         lines.push(
           `Price: PHP ${item.price} per package`,
           `Included guests: ${item.max_guests}`,
@@ -109,6 +114,16 @@ export async function getPublicCatalogItemService({
               ]
             : []),
           "",
+          ...(addons.length
+            ? [
+                "## Package add-ons",
+                ...addons.map(
+                  ({ id, label, unit, priceMinor }) =>
+                    `- ${label} — ID: ${JSON.stringify(id)} — PHP ${centavosToPesos(priceMinor)} per ${unit}`,
+                ),
+                "",
+              ]
+            : []),
           "## Contents",
         );
 
