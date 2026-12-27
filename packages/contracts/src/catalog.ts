@@ -4,6 +4,7 @@ import type {
   PackageAddon,
   PackageContents,
   PackageInclusionUnit,
+  PackageServiceCard,
   PackageServiceRow,
   ServiceCategory,
   ServicePricingTerms,
@@ -136,12 +137,7 @@ export type CatalogPackage = PackageContent & {
   venueIsOptional: boolean;
   /** Ordered inclusions and exclusions. */
   contents: PackageContents;
-  services: (PackageServiceRow & {
-    name: string;
-    slug: string;
-    imageUrl: string | null;
-    standalone: ServicePricingTerms;
-  })[];
+  services: PackageServiceCard[];
   /** Resolved inclusion names and linked venue for public rendering. */
   details?: PackageDetails;
   /** Ordered gallery images. `imageUrl` remains the cover. */

@@ -341,7 +341,9 @@ export async function saveCustomPackageService(
       const serviceRowsChanged =
         requestedServices !== undefined &&
         !isDeepStrictEqual(
-          existingServices.map(({ name, slug, imageUrl, ...row }) => row),
+          existingServices.map(
+            ({ name, slug, imageUrl, standalone, ...row }) => row,
+          ),
           requestedServices,
         );
       if (requestedServices && (create || serviceRowsChanged))

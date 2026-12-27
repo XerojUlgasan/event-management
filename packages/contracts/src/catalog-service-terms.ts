@@ -486,6 +486,14 @@ export const packageServiceRowSchema = z
 
 export type PackageServiceRow = z.infer<typeof packageServiceRowSchema>;
 
+export const packageServiceCardSchema = packageServiceRowSchema.extend({
+  name: z.string(),
+  slug: z.string(),
+  imageUrl: z.string().nullable(),
+  standalone: servicePricingTermsSchema,
+});
+export type PackageServiceCard = z.infer<typeof packageServiceCardSchema>;
+
 export function resolvePackageServiceTerms(
   service: ServicePricingTerms,
   row: PackageServiceRow,

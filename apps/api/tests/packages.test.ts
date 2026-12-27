@@ -576,7 +576,7 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
     includedPax: 50,
     includedMinutes: null,
     allowExtraGuests: true,
-    extraPaxRateMinor: null,
+    extraPaxRateMinor: null as number | null,
     allowExtraHours: false,
     extraHourRateMinor: null,
     sortOrder: 0,
@@ -3875,6 +3875,18 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
   assert.equal(history.length, 2);
   assert.equal(history[0].before.name, original.name);
   assert.equal(history[0].after.name, "Changed");
+  for (const snapshot of [history[0].before, history[0].after]) {
+    assert.equal(snapshot.services[0].serviceId, privateIncludedService.id);
+    assert.equal(
+      snapshot.services[0].includedPax,
+      content.services[0].includedPax,
+    );
+    assert.equal(
+      snapshot.services[0].allowExtraGuests,
+      content.services[0].allowExtraGuests,
+    );
+    assert.equal("standalone" in snapshot.services[0], false);
+  }
   assert.equal(
     (await read(await call(`/packages/${original.id}`), 200)).name,
     original.name,

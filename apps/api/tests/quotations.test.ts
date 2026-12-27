@@ -2101,7 +2101,75 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
       (sum, { amountMinor }) => sum + (amountMinor ?? 0),
       0,
     );
-  assert.equal(await total(), 15_945_000);
+  const estimate = priceBookingDay({
+    guestCount: 65,
+    package: {
+      id: packageId,
+      name: "Example package",
+      priceMinor: 14_800_000,
+      includedGuests: 50,
+      venueId: null,
+      includedServiceIds: [boothId, cateringId],
+      addons: [
+        {
+          id: "guest",
+          label: "Extra guest",
+          unit: "guest",
+          priceMinor: 65_000,
+        },
+      ],
+    },
+    packageAddons: [],
+    venue: null,
+    services: [
+      {
+        id: boothId,
+        name: "Photo booth",
+        pricingMode: "base_excess",
+        basePriceMinor: 400_000,
+        includedPax: 30,
+        includedMinutes: 120,
+        extraPaxRateMinor: 5_000,
+        extraHourRateMinor: 150_000,
+        maximumPax: null,
+        maximumMinutes: null,
+        requestedPax: 60,
+        requestedHours: 4,
+        packageTerms: {
+          includedPax: 50,
+          includedMinutes: 180,
+          allowExtraGuests: true,
+          allowExtraHours: true,
+          extraPaxRateMinor: 5_000,
+          extraHourRateMinor: 120_000,
+        },
+      },
+      {
+        id: cateringId,
+        name: "Catering",
+        pricingMode: "base_excess",
+        basePriceMinor: 2_500_000,
+        includedPax: 50,
+        includedMinutes: null,
+        extraPaxRateMinor: 50_000,
+        extraHourRateMinor: null,
+        maximumPax: null,
+        maximumMinutes: null,
+        requestedPax: 50,
+        packageTerms: {
+          includedPax: 50,
+          includedMinutes: null,
+          allowExtraGuests: true,
+          allowExtraHours: false,
+          extraPaxRateMinor: 50_000,
+          extraHourRateMinor: null,
+        },
+      },
+    ],
+  });
+  const firstQuoteTotal = await total();
+  assert.equal(estimate.totalMinor, 15_945_000);
+  assert.equal(firstQuoteTotal, estimate.totalMinor);
   await pool.query(
     "update event_days_services set requested_pax=65 where event_day_id=$1 and service_id=$2",
     [friday, cateringId],

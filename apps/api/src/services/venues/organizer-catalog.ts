@@ -1,3 +1,4 @@
+import { packageServiceCard } from "../packages/package-service-card.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import {
@@ -240,38 +241,9 @@ function packageServiceCards(
   rows: Awaited<ReturnType<typeof loadPackageServices>>,
 ): NonNullable<OrganizerCatalogItem["packageServices"]> {
   return rows.flatMap((row) => {
-    const standalone = servicePricingTerms({
-      ...row,
-      included_pax: row.service_included_pax,
-      included_minutes: row.service_included_minutes,
-      extra_pax_rate_minor: row.service_extra_pax_rate_minor,
-      extra_hour_rate_minor: row.service_extra_hour_rate_minor,
-    });
-    if (!standalone) return [];
-    return [
-      {
-        serviceId: row.service_id,
-        includedPax: row.included_pax,
-        includedMinutes: row.included_minutes,
-        allowExtraGuests: row.allow_extra_guests,
-        extraPaxRateMinor:
-          row.extra_pax_rate_minor === null
-            ? null
-            : Number(row.extra_pax_rate_minor),
-        allowExtraHours: row.allow_extra_hours,
-        extraHourRateMinor:
-          row.extra_hour_rate_minor === null
-            ? null
-            : Number(row.extra_hour_rate_minor),
-        sortOrder: row.sort_order,
-        name: row.name,
-        slug: row.slug,
-        imageUrl: row.thumbnail_media_id
-          ? `/v1/catalog-media/${row.thumbnail_media_id}`
-          : null,
-        standalone,
-      },
-    ];
+    const card = packageServiceCard(row);
+    const parsed = servicePricingTermsSchema.safeParse(card.standalone);
+    return parsed.success ? [{ ...card, standalone: parsed.data }] : [];
   });
 }
 
