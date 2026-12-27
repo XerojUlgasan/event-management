@@ -1778,9 +1778,19 @@ test("organizers can quote and revise package-free storefront inquiries within t
     (await call(preparePath, 200)).preparation,
   );
   assert.equal(preparation.eventDayId, day.id);
-  assert.equal(preparation.items.length, 1);
-  assert.equal(preparation.items[0]?.amountMinor, 450000);
-  assert.equal(preparation.items[0]?.item.serviceId, service.id);
+  // One included hour plus two additional hours at the service's own rate.
+  assert.deepEqual(
+    preparation.items.map(({ item, amountMinor }) => [
+      item.serviceId,
+      item.part,
+      item.quantity,
+      amountMinor,
+    ]),
+    [
+      [service.id, "base", 1, 150000],
+      [service.id, "hours", 2, 300000],
+    ],
+  );
 
   const fee = (name: string, amountMinor: number, sortOrder: number) => ({
     id: randomUUID(),
@@ -1866,7 +1876,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   assert.equal(original.totalAmountMinor, 700000);
   assert.deepEqual(
     originalDay.items.map(({ type }) => type),
-    ["service", "fee"],
+    ["service", "service", "fee"],
   );
   const { app: edge } = await import("../src/edge/server.js");
   const replay = await expectDeskResponse(
@@ -2915,6 +2925,8 @@ test("inbox attention follows the last observed customer message across staff ro
     eventDayId: day.id,
     day: {
       ...eventDayPlan(day),
+      // This package has no per-guest price, so keep to its included guests.
+      guestCount: day.packageMaxGuests,
       venueId: venue.id,
       startsAt: `${day.date}T02:00:00Z`,
       endsAt: `${day.date}T05:00:00Z`,
