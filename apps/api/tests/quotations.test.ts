@@ -1979,3 +1979,66 @@ test("ticket 212 prepares independent day extras from the shared estimate and fr
   assert.equal(customer.totalAmountMinor, sent.totalAmountMinor);
   assert.equal(organizer.amountMinor, customer.totalAmountMinor);
 });
+
+test("a missing extra rate explains how to save the draft", async () => {
+  const { bookingId, friday } = await fixture();
+  const pkg = randomUUID();
+  await pool.query(
+    "insert into packages (id,organizer_id,name,slug,max_guests,price) values ($1,$2,'Missing guest rate',$1::uuid::text,50,148000)",
+    [pkg, testOrganizerId],
+  );
+  await pool.query("update event_days set guest_count=65 where id=$1", [
+    friday,
+  ]);
+  await pool.query(
+    "insert into event_days_package (event_day_id,package_id,added_by) values ($1,$2,'customer')",
+    [friday, pkg],
+  );
+
+  const input = draftInput(await prepare(bookingId, friday));
+  const path = `${prefix(bookingId)}/draft`;
+  const missing = await read(await call(path, "POST", input), 400);
+  assert.equal(
+    missing.error,
+    "Set a rate for Additional guests, or remove it.",
+  );
+
+  const priced = input.items.map((item) =>
+    item.part === "guests"
+      ? { ...item, unitPriceMinor: 65000, fixedPriceMinor: 975000 }
+      : item,
+  );
+
+  const invalid = priced.map((item) =>
+    item.part === "guests" ? { ...item, fixedPriceMinor: 1 } : item,
+  );
+
+  const mismatch = await read(
+    await call(path, "POST", { ...input, items: invalid }),
+    400,
+  );
+  assert.equal(
+    mismatch.error,
+    "Extra amounts must equal a whole quantity times the unit price",
+  );
+
+  const { draft } = await read(
+    await call(path, "POST", { ...input, items: priced }),
+    200,
+  );
+  assert.equal(
+    draft.items.find(({ part }: { part: string }) => part === "guests")
+      ?.fixedPriceMinor,
+    975000,
+  );
+  await read(
+    await call(path, "POST", {
+      ...input,
+      expectedDraftRevision: draft.revision,
+      items: draft.items.filter(
+        ({ part }: { part: string }) => part !== "guests",
+      ),
+    }),
+    200,
+  );
+});
