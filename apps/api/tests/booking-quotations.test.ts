@@ -523,6 +523,139 @@ async function preparation(bookingId: string, eventDayId: string) {
   );
 }
 
+test("included service drafts and day edits use the complete package-pinned service version", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+  const service = await insertServiceFixture(db, {
+    slug: `included-sound-${randomUUID()}`,
+    name: "Hourly sound",
+    description: "Sound for the booked event",
+    pricing_mode: "rate",
+    rate_unit: "hour",
+    base_price_minor: 14000,
+    maximum_minutes: 240,
+  });
+  const pkg = await insertPackageFixture(db, {
+    slug: `included-sound-package-${randomUUID()}`,
+    name: "Sound package",
+    price: 1000,
+    max_guests: 100,
+  });
+
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_minutes: 120,
+    allow_extra_hours: true,
+  });
+  const newerVersionId = await reviseServiceFixture(db, service.id, {
+    name: "Fixed base sound",
+    pricing_mode: "base_excess",
+    rate_unit: null,
+    base_price_minor: 90000,
+    included_minutes: 60,
+    extra_hour_rate_minor: 33000,
+    maximum_minutes: 120,
+  });
+
+  await db.deleteFrom("event_days_services").where("event_day_id", "=", friday).execute();
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg.id,
+    added_by: "customer",
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: friday,
+    service_id: service.id,
+    added_by: "customer",
+    requested_hours: 3,
+  });
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday)!;
+
+  assert.equal(day.services[0]?.serviceVersionId, newerVersionId);
+  assert.equal(day.services[0]?.maximumMinutes, 240);
+  const basis = await preparation(bookingId, friday);
+
+  const items = basis.items.map(({ item }) => item);
+
+  const extra = items.find((item) => item.serviceId === service.id);
+
+  assert.ok(extra);
+  assert.equal(extra.part, "hours");
+  assert.equal(extra.fixedPriceMinor, 14000);
+
+  await read(await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+    eventDayId: friday,
+    expectedScopeRevision: basis.expectedScopeRevision,
+    expectedPricingRevision: basis.expectedPricingRevision,
+    expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
+    expectedDraftRevision: null,
+    currentOffer: basis.currentOffer,
+    items,
+    terms: null,
+    revisionReason: null,
+    reviewed: false,
+  }), 200);
+  const { rows } = await pool.query(
+    `select i.service_version_id, q.day_snapshot->'servicePricing'->$3 as breakdown
+       from event_days_quotations q join event_days_quotations_items i on i.quotation_id=q.id
+       where q.event_day_id=$1 and i.service_id=$2`,
+    [friday, service.id, `service:${service.id}`],
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].service_version_id, service.version_id);
+  assert.equal(rows[0].breakdown.pricingMode, "rate");
+  assert.equal(rows[0].breakdown.rateUnit, "hour");
+  assert.equal(rows[0].breakdown.basePriceMinor, 14000);
+  assert.equal(rows[0].breakdown.extraHourRateMinor, 14000);
+
+  const plan = {
+    date: day.date,
+    startsAt: day.startsAt,
+    endsAt: day.endsAt,
+    guestCount: day.guestCount,
+    setup: day.setup,
+    notes: "Use the package's sound service hours",
+    packageId: day.packageId,
+    venueId: day.venueId,
+    services: [{ serviceId: service.id, requestedHours: 3 }],
+  };
+  await changeDay(bookingId, { kind: "save_day", eventDayId: friday, day: plan });
+  const error = await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: { ...plan, services: [{ serviceId: service.id, requestedHours: 5 }] },
+  }, 400);
+  assert.match(error.error, /maximum of 240 minutes/);
+
+  const sent = await deliver(bookingId);
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: {
+      ...plan,
+      packageId: null,
+      services: [{ serviceId: service.id, requestedHours: 2 }],
+    },
+  });
+  const review = await db
+    .selectFrom("event_days_quotation_reviews as r")
+    .innerJoin("event_days_quotations as q", "q.id", "r.quotation_id")
+    .select(["r.previous_snapshot", "r.current_snapshot"])
+    .where("q.booking_quotation_id", "=", sent.id)
+    .where("q.event_day_id", "=", friday)
+    .where("r.change_type", "=", "service")
+    .executeTakeFirstOrThrow();
+  const { previous_snapshot: before, current_snapshot: after } = review;
+
+  assert.ok(before && typeof before === "object" && !Array.isArray(before));
+  assert.ok(after && typeof after === "object" && !Array.isArray(after));
+  assert.deepEqual([before.name, before.pricingMode, before.basePriceMinor], ["Hourly sound", "rate", 14000]);
+  assert.deepEqual([after.name, after.pricingMode, after.basePriceMinor], ["Fixed base sound", "base_excess", 90000]);
+});
+
 test("catalog edits leave quote prices pinned until an organizer updates one selection", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const addonId = randomUUID();

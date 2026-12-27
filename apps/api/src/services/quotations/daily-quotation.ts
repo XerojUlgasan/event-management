@@ -301,12 +301,22 @@ export async function dailyBasis(
     .selectFrom("event_days_services as sel")
     .innerJoin("services as s", "s.id", "sel.service_id")
     .innerJoin("service_versions as sv", "sv.id", "sel.service_version_id")
-    .selectAll("sv")
     .select([
-      "s.id as id",
+      "s.id",
       "s.archived_at",
-      "s.updated_at",
       "sel.service_version_id",
+      "sv.name",
+      "sv.description",
+      "sv.pricing_mode",
+      "sv.base_price_minor",
+      "sv.rate_unit",
+      "sv.included_pax",
+      "sv.included_minutes",
+      "sv.extra_pax_rate_minor",
+      "sv.extra_hour_rate_minor",
+      "sv.minimum_pax",
+      "sv.maximum_pax",
+      "sv.maximum_minutes",
     ])
     .select([
       "sel.requested_hours",
@@ -336,6 +346,30 @@ export async function dailyBasis(
     packageServices.map((row) => [row.service_id, row]),
   );
 
+  // Included pricing follows the package pin. Requested hours and guests stay on the day.
+  const serviceVersions = services.map((selection) => {
+    const included = packageServiceById.get(selection.id);
+
+    if (!included) return selection;
+
+    return {
+      ...selection,
+      service_version_id: included.service_version_id,
+      name: included.name,
+      description: included.description,
+      pricing_mode: included.pricing_mode,
+      base_price_minor: included.base_price_minor,
+      rate_unit: included.rate_unit,
+      included_pax: included.service_included_pax,
+      included_minutes: included.service_included_minutes,
+      extra_pax_rate_minor: included.service_extra_pax_rate_minor,
+      extra_hour_rate_minor: included.service_extra_hour_rate_minor,
+      minimum_pax: included.minimum_pax,
+      maximum_pax: included.maximum_pax,
+      maximum_minutes: included.maximum_minutes,
+    };
+  });
+
   const packageAddons = packageAddonChoicesSchema
     .parse(pkg?.addon_quantities ?? [])
     .sort((a, b) => a.addonId.localeCompare(b.addonId));
@@ -362,21 +396,21 @@ export async function dailyBasis(
       }
     : null;
 
-  const pricedServices = services.map((service): PricedService => {
+  const pricedServices = serviceVersions.map((service): PricedService => {
     const row = packageServiceById.get(service.id);
     const terms = row
       ? resolvePackageServiceTerms(
           {
-            pricingMode: row.pricing_mode,
-            basePriceMinor: minor(row.base_price_minor) ?? 0,
-            rateUnit: row.rate_unit as ServiceRateUnit | null,
-            includedPax: row.service_included_pax,
-            includedMinutes: row.service_included_minutes,
-            extraPaxRateMinor: minor(row.service_extra_pax_rate_minor),
-            extraHourRateMinor: minor(row.service_extra_hour_rate_minor),
-            minimumPax: row.minimum_pax,
-            maximumPax: row.maximum_pax,
-            maximumMinutes: row.maximum_minutes,
+            pricingMode: service.pricing_mode,
+            basePriceMinor: minor(service.base_price_minor) ?? 0,
+            rateUnit: service.rate_unit as ServiceRateUnit | null,
+            includedPax: service.included_pax,
+            includedMinutes: service.included_minutes,
+            extraPaxRateMinor: minor(service.extra_pax_rate_minor),
+            extraHourRateMinor: minor(service.extra_hour_rate_minor),
+            minimumPax: service.minimum_pax,
+            maximumPax: service.maximum_pax,
+            maximumMinutes: service.maximum_minutes,
           },
           {
             serviceId: row.service_id,
@@ -393,7 +427,7 @@ export async function dailyBasis(
 
     return {
       id: service.id,
-      name: row?.name ?? service.name,
+      name: service.name,
       pricingMode: service.pricing_mode,
       basePriceMinor: minor(service.base_price_minor),
       rateUnit: service.rate_unit as ServiceRateUnit | null,
@@ -405,9 +439,9 @@ export async function dailyBasis(
       extraHourRateMinor: terms
         ? terms.extraHourRateMinor
         : minor(service.extra_hour_rate_minor),
-      minimumPax: row ? row.minimum_pax : service.minimum_pax,
-      maximumPax: row ? row.maximum_pax : service.maximum_pax,
-      maximumMinutes: row ? row.maximum_minutes : service.maximum_minutes,
+      minimumPax: service.minimum_pax,
+      maximumPax: service.maximum_pax,
+      maximumMinutes: service.maximum_minutes,
       ...(terms ? { packageTerms: terms } : {}),
       requestedPax: service.requested_pax,
       requestedHours:
@@ -439,7 +473,7 @@ export async function dailyBasis(
   >([
     ...(pkg ? [[`package:${pkg.id}`, pkg] as const] : []),
     ...(venue ? [[`venue:${venue.id}`, venue] as const] : []),
-    ...services.map((service) => [`service:${service.id}`, service] as const),
+    ...serviceVersions.map((service) => [`service:${service.id}`, service] as const),
   ]);
 
   const selectedServices = new Map(
@@ -649,13 +683,7 @@ export async function dailyBasis(
     venue: venue
       ? new Map([[venue.id, venue.venue_version_id]])
       : new Map<string, string>(),
-    services: new Map(
-      services.map((s) => [
-        s.id,
-        packageServiceById.get(s.id)?.service_version_id ??
-          s.service_version_id,
-      ]),
-    ),
+    services: new Map(serviceVersions.map((s) => [s.id, s.service_version_id])),
   };
 
   const agreedItems =
@@ -753,7 +781,7 @@ export async function dailyBasis(
         venue.fixed_price_pesos,
         venue.archived_at,
       ],
-    services: services
+    services: serviceVersions
       .filter((s) => !frozen.has(`service:${s.id}`))
       .map((s) => [
         s.id,
@@ -905,6 +933,7 @@ export async function dailyBasis(
     pricedPackage,
     pricedServices,
     agreedSnapshot,
+    currentAgreedItems,
     unpricedVenueExcessMinutes,
     unavailablePackageAddonCount: countUnavailablePackageAddons(
       packageAddons,
@@ -1176,12 +1205,12 @@ export async function writeDraft(
         const key = `service:${service.id}`;
         const previous = basis.agreedSnapshot?.servicePricing?.[key];
 
-        const agreedLines = basis.agreed?.items.filter(
+        const agreedLines = basis.currentAgreedItems.filter(
           (item) => item.serviceId === service.id,
         );
 
         const retainsAgreedPrice =
-          agreedLines?.length === lines.length &&
+          agreedLines.length === lines.length &&
           lines.every((item) =>
             agreedLines.some(
               (line) =>

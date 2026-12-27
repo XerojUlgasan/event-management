@@ -18,6 +18,7 @@ export function loadPackageServices(
     .selectAll("ps")
     .select([
       "v.name",
+      "v.description",
       "s.slug",
       "s.thumbnail_media_id",
       "v.pricing_mode",

@@ -286,11 +286,7 @@ async function savePlan(
     packageServices.map((item) => [item.service_id, item]),
   );
 
-  const packageTerms = (service: (typeof services)[number]) => {
-    const item = packageServiceById.get(service.id);
-
-    if (!item) return null;
-
+  const packageTerms = (item: (typeof packageServices)[number]) => {
     const amount = (value: string | null) =>
       value === null ? null : Number(value);
 
@@ -450,35 +446,19 @@ async function savePlan(
   }
 
   for (const selected of selectedServices) {
-    const service = services.find(({ id }) => id === selected.serviceId);
+    const included = packageServiceById.get(selected.serviceId);
 
-    const limit = requestedServiceLimitError(
-      service
-        ? {
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
-          }
-        : null,
-      selected,
-    );
+    const service = included ?? services.find(({ id }) => id === selected.serviceId)!;
 
-    if (limit) return dayError(`${service?.name ?? "Service"}: ${limit}`, 400);
+    const limits = {
+      maximumPax: service.maximum_pax,
+      maximumMinutes: service.maximum_minutes,
+    };
+    const problem = included
+      ? packageServiceRequestProblems(packageTerms(included), limits, selected)[0]
+      : requestedServiceLimitError(limits, selected);
 
-    const terms = service && packageTerms(service);
-
-    if (service && terms) {
-      const problems = packageServiceRequestProblems(
-        terms,
-        {
-          maximumPax: service.maximum_pax,
-          maximumMinutes: service.maximum_minutes,
-        },
-        selected,
-      );
-
-      if (problems.length)
-        return dayError(`${service.name}: ${problems[0]}`, 400);
-    }
+    if (problem) return dayError(`${service.name}: ${problem}`, 400);
   }
 
   if (moving) {
@@ -664,16 +644,29 @@ async function savePlan(
         : {};
     };
 
+    const previousPackageServiceById =
+      previous.packageVersionId === pkg?.version_id
+        ? packageServiceById
+        : new Map(
+            (await loadPackageServices(trx, previous.packageVersionId ? [previous.packageVersionId] : []))
+              .map((service) => [service.service_id, service]),
+          );
+
     const serviceSnapshot = (
       item: (typeof selectedServices)[number] | undefined,
+      includedServices: typeof packageServiceById,
     ): JsonObject => {
-      const s = services.find((entry) => entry.id === item?.serviceId);
+      if (!item) return {};
 
-      const terms = s && packageTerms(s);
+      const included = includedServices.get(item.serviceId);
 
-      return item && s
+      const s = included ?? services.find((entry) => entry.id === item.serviceId);
+
+      const terms = included && packageTerms(included);
+
+      return s
         ? {
-            id: s.id,
+            id: item.serviceId,
             name: s.name,
             pricingMode: s.pricing_mode,
             basePriceMinor: Number(s.base_price_minor),
@@ -758,8 +751,8 @@ async function savePlan(
       if (!isDeepStrictEqual(before, after))
         changes.push({
           type: "service",
-          previous: serviceSnapshot(before),
-          current: serviceSnapshot(after),
+          previous: serviceSnapshot(before, previousPackageServiceById),
+          current: serviceSnapshot(after, packageServiceById),
         });
     }
 
