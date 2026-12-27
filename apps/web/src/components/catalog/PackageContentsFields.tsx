@@ -32,10 +32,15 @@ export type PackageReferenceOption = {
   name: string;
   imageUrl?: string | null;
   location?: string | null;
+  maxGuests?: number | null;
   priceLabel?: string;
   pricingMode?: "fixed" | "base_excess" | "rate" | null;
   includedPax?: number | null;
   includedMinutes?: number | null;
+  rateUnit?: "pax" | "hour" | null;
+  basePriceMinor?: number | null;
+  extraPaxRateMinor?: number | null;
+  extraHourRateMinor?: number | null;
 };
 
 export type PackageReferences = {
@@ -110,11 +115,9 @@ export function RowTools({
 
 function InclusionFields({
   inclusion,
-  references,
   onChange,
 }: {
   inclusion: PackageInclusion;
-  references?: PackageReferences;
   onChange: (next: PackageInclusion) => void;
 }) {
   if (inclusion.type === "note")
@@ -191,38 +194,7 @@ function InclusionFields({
       </>
     );
 
-  return (
-    <>
-      <FormField label="Service" className="full">
-        {(field) => (
-          <Select
-            {...field}
-            value={inclusion.service_id}
-            onChange={(event) =>
-              onChange({ ...inclusion, service_id: event.target.value })
-            }
-          >
-            <option value="" disabled>
-              Choose a service…
-            </option>
-            {(references?.services ?? []).map((service) => (
-              <option
-                key={service.id}
-                value={service.id}
-                disabled={service.pricingMode === "rate"}
-              >
-                {service.name}
-              </option>
-            ))}
-            {inclusion.service_id &&
-              !references?.services.some(
-                (service) => service.id === inclusion.service_id,
-              ) && <option value={inclusion.service_id}>Linked service</option>}
-          </Select>
-        )}
-      </FormField>
-    </>
-  );
+  return null;
 }
 
 /** Above this many options the grid gets a search field. */
@@ -287,14 +259,10 @@ function ReferenceGrid({
             name: option.name,
             imageUrl: option.imageUrl,
             icon,
-            subline:
-              option.pricingMode === "rate"
-                ? "Needs a base price to be included in a package"
-                : [option.location, option.priceLabel]
-                    .filter(Boolean)
-                    .join(" · "),
+            subline: [option.location, option.priceLabel]
+              .filter(Boolean)
+              .join(" · "),
             selected: selected.includes(option.id),
-            disabled: option.pricingMode === "rate",
           })),
         ]}
       />
@@ -306,9 +274,11 @@ export function PackageInclusionsFields({
   content,
   onChange,
   references,
+  fieldErrors = {},
 }: FieldsProps & {
   /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
+  fieldErrors?: Record<string, string>;
 }) {
   const contents = contentsOf(content);
   const { inclusions } = contents;
@@ -318,6 +288,7 @@ export function PackageInclusionsFields({
 
   const venues = references?.venues ?? [];
   const services = references?.services ?? [];
+  const venue = venues.find((item) => item.id === content.venueId);
 
   return (
     <>
@@ -345,6 +316,18 @@ export function PackageInclusionsFields({
             })
           }
         />
+        {venue?.maxGuests != null && content.maxGuests > venue.maxGuests && (
+          <p role="status">
+            Package guests exceed the venue maximum of {venue.maxGuests}.
+          </p>
+        )}
+        {venue?.includedMinutes != null &&
+          content.durationMinutes != null &&
+          content.durationMinutes > venue.includedMinutes && (
+            <p role="status">
+              Package hours exceed the venue’s included hours.
+            </p>
+          )}
         <div className="form-grid">
           {content.venueId && (
             <FormField label="Venue requirement">
@@ -375,24 +358,241 @@ export function PackageInclusionsFields({
             type="checkbox"
             icon="spark"
             options={services}
-            selected={inclusions.flatMap((inclusion) =>
-              inclusion.type === "service" ? [inclusion.service_id] : [],
-            )}
-            onSelect={(serviceId, checked) =>
-              set(
-                checked
-                  ? [...inclusions, { type: "service", service_id: serviceId }]
-                  : inclusions.filter(
-                      (inclusion) =>
-                        inclusion.type !== "service" ||
-                        inclusion.service_id !== serviceId,
-                    ),
-              )
-            }
+            selected={(content.services ?? []).map((row) => row.serviceId)}
+            onSelect={(serviceId, checked) => {
+              const rows = content.services ?? [];
+              const service = services.find(
+                (option) => option.id === serviceId,
+              );
+              const next =
+                checked && service
+                  ? [
+                      ...rows,
+                      {
+                        serviceId,
+                        includedPax: service.includedPax ?? null,
+                        includedMinutes: service.includedMinutes ?? null,
+                        allowExtraGuests:
+                          service.extraPaxRateMinor != null ||
+                          (service.pricingMode === "rate" &&
+                            service.rateUnit === "pax"),
+                        extraPaxRateMinor: null,
+                        allowExtraHours:
+                          service.extraHourRateMinor != null ||
+                          (service.pricingMode === "rate" &&
+                            service.rateUnit === "hour"),
+                        extraHourRateMinor: null,
+                        sortOrder: rows.length,
+                      },
+                    ]
+                  : rows.filter((row) => row.serviceId !== serviceId);
+              onChange({
+                ...content,
+                services: next.map((row, sortOrder) => ({ ...row, sortOrder })),
+              });
+            }}
           />
         ) : (
           <p>No services available to add.</p>
         )}
+        {(content.services ?? []).map((row, index) => {
+          const service = services.find(
+            (option) => option.id === row.serviceId,
+          );
+          const update = (changes: Partial<typeof row>) =>
+            onChange({
+              ...content,
+              services: (content.services ?? []).map((item, i) =>
+                i === index ? { ...item, ...changes } : item,
+              ),
+            });
+          const error = (field: string) =>
+            fieldErrors[`services.${row.serviceId}.${field}`];
+          const guestRate =
+            service?.extraPaxRateMinor ??
+            (service?.pricingMode === "rate" && service.rateUnit === "pax"
+              ? service.basePriceMinor
+              : null);
+          const hourRate =
+            service?.extraHourRateMinor ??
+            (service?.pricingMode === "rate" && service.rateUnit === "hour"
+              ? service.basePriceMinor
+              : null);
+          const guests =
+            service?.pricingMode === "base_excess"
+              ? service.includedPax != null
+              : service?.pricingMode === "rate" && service.rateUnit === "pax";
+          const hours =
+            service?.pricingMode === "base_excess"
+              ? service.includedMinutes != null
+              : service?.pricingMode === "rate" && service.rateUnit === "hour";
+          return (
+            <div className="pes-row" key={row.serviceId}>
+              <h4>{service?.name ?? "Included service"}</h4>
+              {!guests && !hours && <p>Included</p>}
+              {guests && (
+                <>
+                  <label>
+                    Included guests{" "}
+                    <input
+                      type="number"
+                      min="1"
+                      value={row.includedPax ?? ""}
+                      onChange={(e) =>
+                        update({
+                          includedPax: e.target.value
+                            ? Number(e.target.value)
+                            : null,
+                        })
+                      }
+                    />
+                    {error("includedPax") && (
+                      <span role="alert">{error("includedPax")}</span>
+                    )}
+                  </label>
+
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={row.allowExtraGuests}
+                      onChange={(e) =>
+                        update({
+                          allowExtraGuests: e.target.checked,
+                          ...(!e.target.checked
+                            ? { extraPaxRateMinor: null }
+                            : {}),
+                        })
+                      }
+                    />{" "}
+                    Let customers add guests
+                  </label>
+                  {row.allowExtraGuests && (
+                    <label>
+                      Extra guest rate{" "}
+                      <input
+                        type="number"
+                        min="0"
+                        value={
+                          row.extraPaxRateMinor == null
+                            ? ""
+                            : centavosToPesos(row.extraPaxRateMinor)
+                        }
+                        placeholder={
+                          guestRate != null
+                            ? String(centavosToPesos(guestRate))
+                            : "Price on request"
+                        }
+                        onChange={(e) =>
+                          update({
+                            extraPaxRateMinor: e.target.value
+                              ? pesosToCentavos(Number(e.target.value))
+                              : null,
+                          })
+                        }
+                      />
+                      {error("extraPaxRateMinor") && (
+                        <span role="alert">{error("extraPaxRateMinor")}</span>
+                      )}
+                    </label>
+                  )}
+                </>
+              )}
+              {hours && (
+                <>
+                  <label>
+                    Included hours{" "}
+                    <input
+                      type="number"
+                      min="0.5"
+                      step="0.5"
+                      value={
+                        row.includedMinutes == null
+                          ? ""
+                          : row.includedMinutes / 60
+                      }
+                      onChange={(e) =>
+                        update({
+                          includedMinutes: e.target.value
+                            ? Number(e.target.value) * 60
+                            : null,
+                        })
+                      }
+                    />
+                    {error("includedMinutes") && (
+                      <span role="alert">{error("includedMinutes")}</span>
+                    )}
+                  </label>
+
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={row.allowExtraHours}
+                      onChange={(e) =>
+                        update({
+                          allowExtraHours: e.target.checked,
+                          ...(!e.target.checked
+                            ? { extraHourRateMinor: null }
+                            : {}),
+                        })
+                      }
+                    />{" "}
+                    Let customers add hours
+                  </label>
+                  {row.allowExtraHours && (
+                    <label>
+                      Extra hour rate{" "}
+                      <input
+                        type="number"
+                        min="0"
+                        value={
+                          row.extraHourRateMinor == null
+                            ? ""
+                            : centavosToPesos(row.extraHourRateMinor)
+                        }
+                        placeholder={
+                          hourRate != null
+                            ? String(centavosToPesos(hourRate))
+                            : "Price on request"
+                        }
+                        onChange={(e) =>
+                          update({
+                            extraHourRateMinor: e.target.value
+                              ? pesosToCentavos(Number(e.target.value))
+                              : null,
+                          })
+                        }
+                      />
+                      {error("extraHourRateMinor") && (
+                        <span role="alert">{error("extraHourRateMinor")}</span>
+                      )}
+                    </label>
+                  )}
+                </>
+              )}
+              <RowTools
+                name={service?.name ?? "service"}
+                index={index}
+                count={(content.services ?? []).length}
+                onMove={(to) =>
+                  onChange({
+                    ...content,
+                    services: move(content.services ?? [], index, to).map(
+                      (item, sortOrder) => ({ ...item, sortOrder }),
+                    ),
+                  })
+                }
+                onRemove={() =>
+                  onChange({
+                    ...content,
+                    services: (content.services ?? [])
+                      .filter((item) => item.serviceId !== row.serviceId)
+                      .map((item, sortOrder) => ({ ...item, sortOrder })),
+                  })
+                }
+              />
+            </div>
+          );
+        })}
         {inclusions.length > 0 && (
           <ul className="pes-rows">
             {inclusions.map((inclusion, index) => (
@@ -400,7 +600,6 @@ export function PackageInclusionsFields({
                 <div className="form-grid">
                   <InclusionFields
                     inclusion={inclusion}
-                    references={references}
                     onChange={(next) =>
                       set(
                         inclusions.map((item, i) =>

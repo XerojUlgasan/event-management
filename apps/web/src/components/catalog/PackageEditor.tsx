@@ -50,6 +50,29 @@ const toContent = (item: AdminPackage): PackageContent => ({
   venueIsOptional: item.venueIsOptional ?? false,
   contents: item.contents ?? { inclusions: [], exclusions: [] },
   addons: item.addons ?? [],
+  services: [...(item.services ?? [])]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map(
+      ({
+        serviceId,
+        includedPax,
+        includedMinutes,
+        allowExtraGuests,
+        extraPaxRateMinor,
+        allowExtraHours,
+        extraHourRateMinor,
+        sortOrder,
+      }) => ({
+        serviceId,
+        includedPax,
+        includedMinutes,
+        allowExtraGuests,
+        extraPaxRateMinor,
+        allowExtraHours,
+        extraHourRateMinor,
+        sortOrder,
+      }),
+    ),
 });
 
 /** Resolves picker names so the preview reads like the published package. */
@@ -60,25 +83,7 @@ const previewDetails = (
   const venue = references?.venues.find(({ id }) => id === content.venueId);
 
   return {
-    inclusions: (content.contents?.inclusions ?? []).map((inclusion) =>
-      inclusion.type === "service"
-        ? {
-            type: "service" as const,
-            serviceId: inclusion.service_id,
-            name:
-              references?.services.find(({ id }) => id === inclusion.service_id)
-                ?.name ?? null,
-            slug: null,
-            imageUrl: null,
-            pax:
-              references?.services.find(({ id }) => id === inclusion.service_id)
-                ?.includedPax ?? undefined,
-            minutes:
-              references?.services.find(({ id }) => id === inclusion.service_id)
-                ?.includedMinutes ?? undefined,
-          }
-        : inclusion,
-    ),
+    inclusions: content.contents?.inclusions ?? [],
     venue: venue
       ? {
           id: venue.id,
@@ -151,6 +156,7 @@ export function PackageEditor({
   const [tab, setTab] = useState("overview");
   const [loadedReferences, setLoadedReferences] = useState<PackageReferences>();
   const [referenceError, setReferenceError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (references) return;
@@ -166,15 +172,22 @@ export function PackageEditor({
           name: item.name,
           imageUrl: item.imageUrl,
           location: item.location,
+          maxGuests: item.maxGuests,
           pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
           includedPax:
             item.pricing?.pricingMode === "base_excess"
               ? item.pricing.includedPax
               : null,
           includedMinutes:
-            item.pricing?.pricingMode === "base_excess"
-              ? item.pricing.includedMinutes
-              : null,
+            item.collection === "venues"
+              ? item.includedMinutes
+              : item.pricing?.pricingMode === "base_excess"
+                ? item.pricing.includedMinutes
+                : null,
+          rateUnit: item.pricing?.rateUnit ?? item.rateUnit,
+          basePriceMinor: item.pricing?.basePriceMinor,
+          extraPaxRateMinor: item.pricing?.extraPaxRateMinor,
+          extraHourRateMinor: item.pricing?.extraHourRateMinor,
           collection: item.collection,
         }));
 
@@ -195,6 +208,10 @@ export function PackageEditor({
             name: service.name,
             imageUrl: service.imageUrl,
             pricingMode: service.pricingMode,
+            rateUnit: service.rateUnit,
+            basePriceMinor: service.basePriceMinor,
+            extraPaxRateMinor: service.extraPaxRateMinor,
+            extraHourRateMinor: service.extraHourRateMinor,
             includedPax:
               service.pricingMode === "base_excess"
                 ? service.includedPax
@@ -286,26 +303,35 @@ export function PackageEditor({
         };
         const thumbnailId = gallery.mediaId;
 
-        if (saveCustom) {
-          try {
-            await saveCustom(content, thumbnailId);
-          } catch (error) {
-            if (error instanceof ApiError && error.status === 409)
-              gallery.cancelAndCleanup();
+        setFieldErrors({});
+        try {
+          if (saveCustom) {
+            try {
+              await saveCustom(content, thumbnailId);
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 409)
+                gallery.cancelAndCleanup();
 
-            throw error;
+              throw error;
+            }
+          } else if (onSave) {
+            await onSave(content, thumbnailId);
+          } else if (initial)
+            await updatePackage(
+              initial.id,
+              content,
+              initial.updatedAt,
+              thumbnailId,
+              organizerSlug,
+            );
+          else await createPackage(content, thumbnailId, organizerSlug);
+        } catch (error) {
+          if (error instanceof ApiError && error.fieldErrors) {
+            setFieldErrors(error.fieldErrors);
+            setTab("inclusions");
           }
-        } else if (onSave) {
-          await onSave(content, thumbnailId);
-        } else if (initial)
-          await updatePackage(
-            initial.id,
-            content,
-            initial.updatedAt,
-            thumbnailId,
-            organizerSlug,
-          );
-        else await createPackage(content, thumbnailId, organizerSlug);
+          throw error;
+        }
       }}
       renderFields={(content, setContent) => {
         const props = { content, onChange: setContent };
@@ -360,6 +386,7 @@ export function PackageEditor({
                 <PackageInclusionsFields
                   {...props}
                   references={packageReferences}
+                  fieldErrors={fieldErrors}
                 />
               ) : tab === "exclusions" ? (
                 <PackageExclusionsFields {...props} />

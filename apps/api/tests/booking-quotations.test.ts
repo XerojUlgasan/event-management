@@ -2705,6 +2705,25 @@ test("package loader and organizer catalog read included service rows", async ()
       [secondServiceId, serviceId],
     );
     assert.equal(dto.services[1]?.includedMinutes, 180);
+    const service = rows[1]!;
+    assert.deepEqual(dto.services[1]?.standalone, {
+      pricingMode: service.pricing_mode,
+      rateUnit: service.rate_unit,
+      basePriceMinor: Number(service.base_price_minor),
+      includedPax: service.service_included_pax,
+      includedMinutes: service.service_included_minutes,
+      extraPaxRateMinor:
+        service.service_extra_pax_rate_minor === null
+          ? null
+          : Number(service.service_extra_pax_rate_minor),
+      extraHourRateMinor:
+        service.service_extra_hour_rate_minor === null
+          ? null
+          : Number(service.service_extra_hour_rate_minor),
+      maximumPax: service.maximum_pax,
+      maximumMinutes: service.maximum_minutes,
+      minimumPax: service.minimum_pax,
+    });
     assert.deepEqual(
       (await listOrganizerCatalog(db, testOrganizerId, true)).find(
         (row) => row.id === packageId,
