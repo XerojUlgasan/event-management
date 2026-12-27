@@ -12,6 +12,7 @@ import {
   type PackageAddon,
   type ServicePricingMode,
   type ServiceRateUnit,
+  type ResolvedPackageServiceTerms,
 } from "./catalog-service-terms.js";
 
 export type PricedPackage = {
@@ -48,6 +49,7 @@ export type PricedService = {
   /** Totals for the day. Extras are the part above the service's own base. */
   requestedPax?: number | null;
   requestedHours?: number | null;
+  packageTerms?: ResolvedPackageServiceTerms;
 };
 
 export type BookingDayPriceInput = {
@@ -237,6 +239,36 @@ export function priceBookingDay(
         sourceId: service.id,
         message: limit,
       });
+
+    if (included && service.packageTerms) {
+      const terms = service.packageTerms;
+      add({ ...base, quantity: 1, unitRateMinor: 0, included: true });
+      const guests =
+        terms.includedPax === null || pax === null
+          ? 0
+          : Math.max(0, pax - terms.includedPax);
+      const hours =
+        terms.includedMinutes === null || minutes === null
+          ? 0
+          : Math.ceil(Math.max(0, minutes - terms.includedMinutes) / 60);
+      if (guests && terms.allowExtraGuests)
+        add({
+          ...item,
+          part: "guests",
+          name: `${service.name}: additional guests`,
+          quantity: guests,
+          unitRateMinor: terms.extraPaxRateMinor,
+        });
+      if (hours && terms.allowExtraHours)
+        add({
+          ...item,
+          part: "hours",
+          name: `${service.name}: additional hours`,
+          quantity: hours,
+          unitRateMinor: terms.extraHourRateMinor,
+        });
+      continue;
+    }
 
     if (service.pricingMode === "rate") {
       if (included) {

@@ -563,6 +563,19 @@ export interface Packages {
   venue_is_optional: Generated<boolean>;
 }
 
+export interface PackageServices {
+  allow_extra_guests: Generated<boolean>;
+  allow_extra_hours: Generated<boolean>;
+  extra_hour_rate_minor: Int8 | null;
+  extra_pax_rate_minor: Int8 | null;
+  included_minutes: number | null;
+  included_pax: number | null;
+  organizer_id: string;
+  package_id: string;
+  service_id: string;
+  sort_order: Generated<number>;
+}
+
 export interface Services {
   archived_at: Timestamp | null;
   available_quantity: number | null;
@@ -725,6 +738,7 @@ export interface DB {
   organizer_subscription_payments: OrganizerSubscriptionPayments;
   organizer_subscriptions: OrganizerSubscriptions;
   organizers: Organizers;
+  package_services: PackageServices;
   packages: Packages;
   services: Services;
   sessions: Sessions;

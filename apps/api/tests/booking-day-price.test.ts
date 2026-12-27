@@ -353,3 +353,70 @@ test("saving a service requires the included amount beside a configured extra ra
     [["includedPax"], ["includedMinutes"]],
   );
 });
+
+test("package service terms price the issue 213 example and honor disabled extras", () => {
+  const terms = {
+    includedPax: 50,
+    includedMinutes: 180,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+    extraPaxRateMinor: 5_000,
+    extraHourRateMinor: 120_000,
+  };
+  const input = {
+    ...ana,
+    packageAddons: [],
+    services: [
+      { ...booth, requestedPax: 60, requestedHours: 4, packageTerms: terms },
+    ],
+  };
+  assert.equal(priceBookingDay(input).totalMinor, 15_945_000);
+  assert.equal(
+    priceBookingDay({
+      ...input,
+      services: [
+        {
+          ...input.services[0],
+          packageTerms: {
+            ...terms,
+            allowExtraGuests: false,
+            allowExtraHours: false,
+          },
+        },
+      ],
+    }).totalMinor,
+    15_775_000,
+  );
+  assert.equal(
+    priceBookingDay({
+      ...input,
+      services: [{ ...input.services[0], requestedHours: 3.1 }],
+    }).totalMinor,
+    15_945_000,
+  );
+});
+
+test("included rate services charge only for guests beyond the package allowance", () => {
+  const price = priceBookingDay({
+    ...ana,
+    packageAddons: [],
+    services: [
+      {
+        ...booth,
+        pricingMode: "rate",
+        rateUnit: "pax",
+        basePriceMinor: 30_000,
+        requestedPax: 60,
+        packageTerms: {
+          includedPax: 50,
+          includedMinutes: null,
+          allowExtraGuests: true,
+          allowExtraHours: false,
+          extraPaxRateMinor: 30_000,
+          extraHourRateMinor: null,
+        },
+      },
+    ],
+  });
+  assert.equal(price.totalMinor, 16_075_000);
+});

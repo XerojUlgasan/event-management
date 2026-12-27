@@ -470,3 +470,115 @@ export const houseRuleSchema = z
 export const houseRulesSchema = z.array(houseRuleSchema).max(MAX_HOUSE_RULES);
 
 export type HouseRule = z.infer<typeof houseRuleSchema>;
+
+/** Terms stored for one service in one package. Null rates inherit the service rate. */
+export const packageServiceRowSchema = z
+  .object({
+    serviceId: z.string().uuid(),
+    includedPax: optionalPositiveInt,
+    includedMinutes: optionalPositiveInt,
+    allowExtraGuests: z.boolean(),
+    extraPaxRateMinor: optionalMinor,
+    allowExtraHours: z.boolean(),
+    extraHourRateMinor: optionalMinor,
+    sortOrder: z.number().int(),
+  })
+  .strict();
+
+export type PackageServiceRow = z.infer<typeof packageServiceRowSchema>;
+
+export function resolvePackageServiceTerms(
+  service: ServicePricingTerms,
+  row: PackageServiceRow,
+) {
+  return {
+    includedPax: row.includedPax,
+    includedMinutes: row.includedMinutes,
+    allowExtraGuests: row.allowExtraGuests,
+    allowExtraHours: row.allowExtraHours,
+    extraPaxRateMinor:
+      row.extraPaxRateMinor ??
+      service.extraPaxRateMinor ??
+      (service.pricingMode === "rate" && service.rateUnit === "pax"
+        ? service.basePriceMinor
+        : null),
+    extraHourRateMinor:
+      row.extraHourRateMinor ??
+      service.extraHourRateMinor ??
+      (service.pricingMode === "rate" && service.rateUnit === "hour"
+        ? service.basePriceMinor
+        : null),
+  };
+}
+
+export type ResolvedPackageServiceTerms = ReturnType<
+  typeof resolvePackageServiceTerms
+>;
+
+/** Validate package-specific units against the service's chargeable units and limits. */
+export function validatePackageServiceTerms(
+  service: ServicePricingTerms,
+  row: PackageServiceRow,
+): string[] {
+  const guests =
+    service.pricingMode === "rate"
+      ? service.rateUnit === "pax"
+      : service.pricingMode === "base_excess" && service.includedPax !== null;
+  const hours =
+    service.pricingMode === "rate"
+      ? service.rateUnit === "hour"
+      : service.pricingMode === "base_excess" &&
+        service.includedMinutes !== null;
+  const errors: string[] = [];
+  if (guests !== (row.includedPax !== null))
+    errors.push("Included guests must match the service's chargeable units.");
+  if (hours !== (row.includedMinutes !== null))
+    errors.push("Included minutes must match the service's chargeable units.");
+  if (!guests && (row.allowExtraGuests || row.extraPaxRateMinor !== null))
+    errors.push("Extra guests are not supported by this service.");
+  if (!hours && (row.allowExtraHours || row.extraHourRateMinor !== null))
+    errors.push("Extra hours are not supported by this service.");
+  if (!row.allowExtraGuests && row.extraPaxRateMinor !== null)
+    errors.push("An extra guest rate requires extra guests to be enabled.");
+  if (!row.allowExtraHours && row.extraHourRateMinor !== null)
+    errors.push("An extra hour rate requires extra hours to be enabled.");
+  if (
+    row.includedPax !== null &&
+    service.maximumPax !== null &&
+    row.includedPax > service.maximumPax
+  )
+    errors.push("Included guests exceed the service maximum.");
+  if (
+    row.includedMinutes !== null &&
+    service.maximumMinutes !== null &&
+    row.includedMinutes > service.maximumMinutes
+  )
+    errors.push("Included minutes exceed the service maximum.");
+  return errors;
+}
+
+/** Report prohibited or over-limit requests without pricing them. */
+export function packageServiceRequestProblems(
+  terms: ResolvedPackageServiceTerms,
+  limits: Pick<ServicePricingTerms, "maximumPax" | "maximumMinutes">,
+  request: { requestedPax?: number | null; requestedHours?: number | null },
+): string[] {
+  const errors: string[] = [];
+  const limit = requestedServiceLimitError(limits, request);
+  if (limit) errors.push(limit);
+  if (
+    request.requestedPax != null &&
+    terms.includedPax !== null &&
+    request.requestedPax > terms.includedPax &&
+    !terms.allowExtraGuests
+  )
+    errors.push("Extra guests are not available.");
+  if (
+    request.requestedHours != null &&
+    terms.includedMinutes !== null &&
+    request.requestedHours * 60 > terms.includedMinutes &&
+    !terms.allowExtraHours
+  )
+    errors.push("Extra hours are not available.");
+  return errors;
+}
