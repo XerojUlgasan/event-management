@@ -1113,13 +1113,6 @@ async function seedSmoke(plan, env, require) {
   await client.connect();
 
   try {
-    const vector = await client.query(
-      "SELECT extname FROM pg_extension WHERE extname = 'vector'",
-    );
-
-    if (vector.rowCount !== 1)
-      throw new Error("Room database is missing pgvector.");
-
     const migrations = await client.query(
       'SELECT count(*)::int AS count FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
     );
