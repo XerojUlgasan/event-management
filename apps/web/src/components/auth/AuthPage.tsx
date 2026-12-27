@@ -14,7 +14,7 @@ export function AuthPage({
   destinationLabel?: string;
   onBack: () => void;
   brandName: string;
-  workspaceMode?: WorkspaceMode;
+  workspaceMode: WorkspaceMode;
   onWorkspaceChange: (workspace: WorkspaceMode) => void;
 }) {
   const [submitting, setSubmitting] = useState(false);
@@ -70,13 +70,11 @@ export function AuthPage({
             organizerLogin={workspaceMode === "organizer"}
             onSubmittingChange={setSubmitting}
           >
-            {workspaceMode && (
-              <AuthWorkspaceSelector
-                workspace={workspaceMode}
-                disabled={submitting}
-                onChange={onWorkspaceChange}
-              />
-            )}
+            <AuthWorkspaceSelector
+              workspace={workspaceMode}
+              disabled={submitting}
+              onChange={onWorkspaceChange}
+            />
           </AuthForm>
         </div>
       </main>

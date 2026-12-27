@@ -426,6 +426,20 @@ export function loginReturnPath(
   return workspaceReturnPath(profile, next) ?? appHome(profile);
 }
 
+// The side of the Customer/Organizer choice that matches a destination.
+export function loginDestinationWorkspace(
+  destination?: string | null,
+): WorkspaceMode {
+  const url = new URL(destination ?? "", "https://clemora.invalid");
+  const path = normalizePath(url.pathname);
+
+  return path === organizerWorkspacesPath ||
+    path.startsWith(`${organizerWorkspacesPath}/`) ||
+    (path === LOGIN_PATH && isStarterLogin(url.searchParams))
+    ? "organizer"
+    : "customer";
+}
+
 export function loginDestinationLabel(destination: string): string {
   const fallback = "your requested page";
 

@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
 import {
   appHome,
   canUseCustomerWorkspace,
+  loginDestinationWorkspace,
   loginReturnPath,
   workspaceReturnPath,
 } from "../app/routes";
@@ -35,6 +36,7 @@ export function AccountLink({
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
+  const destinationWorkspace = loginDestinationWorkspace(loginDestination);
   const accountHref =
     profile && customerHref && canUseCustomerWorkspace(profile)
       ? customerHref
@@ -72,12 +74,14 @@ export function AccountLink({
       </a>
       {open && (
         <AuthDialog
-          showWorkspaceSelector={
-            !customerHref && loginDestination === undefined
-          }
+          showWorkspaceSelector
+          initialWorkspace={destinationWorkspace}
           onClose={() => setOpen(false)}
           onAuthenticated={(profile, workspace) => {
-            if (loginDestination !== undefined) {
+            if (
+              loginDestination !== undefined &&
+              workspace === destinationWorkspace
+            ) {
               const target =
                 workspaceReturnPath(profile, loginDestination) ??
                 appHome(profile);
@@ -87,8 +91,10 @@ export function AccountLink({
               return;
             }
 
-            if (customerHref && canUseCustomerWorkspace(profile)) {
-              window.location.assign(customerHref);
+            if (customerHref && workspace === "customer") {
+              if (canUseCustomerWorkspace(profile))
+                window.location.assign(customerHref);
+              else setOpen(false);
 
               return;
             }

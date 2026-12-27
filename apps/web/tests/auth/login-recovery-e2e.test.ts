@@ -210,7 +210,82 @@ test("protected Messages login identifies its destination", async ({
   await expect(
     page.getByText("Sign in to continue to Messages."),
   ).toBeVisible();
-  await expect(page.locator(".login-workspace-toggle")).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Customer", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Organizer", exact: true }).click();
+  await expect(page.getByText("Sign in to continue to Messages.")).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Customer", exact: true }).click();
+  await expect(
+    page.getByText("Sign in to continue to Messages."),
+  ).toBeVisible();
+  await login(page, customer(20));
+  await expect(page).toHaveURL("/app/messages");
+});
+
+test("choosing the other workspace leaves the requested page", async ({
+  page,
+}) => {
+  await page.goto("/app/messages");
+  await hydrated(page);
+  await page.getByRole("button", { name: "Organizer", exact: true }).click();
+  await login(page, fixtures.organizerAdminEmails.amac);
+  await expect(page).toHaveURL("/app/organizers");
+});
+
+for (const workspace of ["Customer", "Organizer"] as const) {
+  test(`storefront sign-in dialog opens the ${workspace} side`, async ({
+    page,
+  }) => {
+    await page.goto("/o/styled-by-amac");
+    await hydrated(page);
+    await page.getByRole("link", { name: "Sign in", exact: true }).click();
+
+    const dialog = page.getByRole("dialog");
+
+    await expect(
+      dialog.getByRole("button", { name: "Customer", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", { name: workspace, exact: true }).click();
+    await login(page, fixtures.organizerAdminEmails.amac);
+    await expect(page).toHaveURL(
+      workspace === "Organizer"
+        ? "/app/organizers"
+        : "/app/home?storefront=styled-by-amac",
+    );
+  });
+}
+
+test("organizer setup header preselects Organizer", async ({ page }) => {
+  await page.goto("/organizers/start");
+  await hydrated(page);
+  // The setup dialog opens with the page and has no workspace choice.
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.locator(".login-workspace-toggle")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page
+    .getByRole("banner")
+    .getByRole("link", { name: "Sign in", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Organizer", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("guest chat dialog keeps its single form", async ({ page }) => {
+  await chat(page);
+  await page
+    .getByRole("link", { name: "Sign in to continue your chat", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog").getByLabel("Email address"),
+  ).toBeVisible();
+  await expect(page.locator(".login-workspace-toggle")).toHaveCount(0);
 });
 
 test("plain login retains its workspace switch", async ({ page }) => {

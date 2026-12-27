@@ -145,7 +145,7 @@ test("public sign-in uses the selected workspace destination and preserves store
     await open({
       customerHref: "/app/home?organizer=test",
     });
-    assert.equal(globalThis.accountDialog.showWorkspaceSelector, false);
+    assert.equal(globalThis.accountDialog.showWorkspaceSelector, true);
     assert.equal(
       container.querySelector("a").getAttribute("data-login-destination"),
       "/app/home?organizer=test",
@@ -154,9 +154,12 @@ test("public sign-in uses the selected workspace destination and preserves store
       container.querySelector("a").getAttribute("data-login-dialog"),
       "ready",
     );
-    await authenticate({ role: "customer" });
+    assert.equal(globalThis.accountDialog.initialWorkspace, "customer");
+    await authenticate({ role: "customer" }, "customer");
     assert.equal(assigned, "/app/home?organizer=test");
-    await authenticate({ role: "admin" });
+    await authenticate({ role: "customer" }, "organizer");
+    assert.equal(assigned, "/app/organizers");
+    await authenticate({ role: "admin" }, "customer");
     assert.equal(assigned, undefined);
     assert.equal(container.querySelector("a").textContent, "Sign in");
     globalThis.accountProfile = { role: "customer" };
@@ -179,20 +182,23 @@ test("public sign-in uses the selected workspace destination and preserves store
     await open({
       loginDestination: "/app/organizers?setup=1",
     });
-    assert.equal(globalThis.accountDialog.showWorkspaceSelector, false);
+    assert.equal(globalThis.accountDialog.showWorkspaceSelector, true);
     const loginAnchor = container.querySelector("a");
     assert.equal(
       loginAnchor.getAttribute("data-login-destination"),
       "/app/organizers?setup=1",
     );
     assert.equal(loginAnchor.getAttribute("href"), "/login");
-    await authenticate({ role: "customer" });
+    assert.equal(globalThis.accountDialog.initialWorkspace, "organizer");
+    await authenticate({ role: "customer" }, "organizer");
     assert.equal(assigned, "/app/organizers?setup=1");
+    await authenticate({ role: "customer" }, "customer");
+    assert.equal(assigned, "/app/events");
     await open({
       loginDestination: "/not-a-workspace",
     });
-    assert.equal(globalThis.accountDialog.showWorkspaceSelector, false);
-    await authenticate({ role: "super_admin" });
+    assert.equal(globalThis.accountDialog.showWorkspaceSelector, true);
+    await authenticate({ role: "super_admin" }, "customer");
     assert.equal(assigned, "/app/platform");
   } finally {
     await act(async () => {

@@ -38,6 +38,7 @@ import {
   isSystemAdmin,
   loginReturnPath,
   loginDestinationLabel,
+  loginDestinationWorkspace,
   normalizePath,
 } from "./routes";
 import {
@@ -162,7 +163,7 @@ function Workspace({
   search,
   hash,
   brandName,
-  loginContinuation,
+  loginContinuation: rememberedDestination,
 }: {
   pathname: string;
   search: string;
@@ -172,9 +173,14 @@ function Workspace({
 }) {
   const { status, profile, signOut } = useAuth();
   const path = normalizePath(pathname);
+  const destinationWorkspace = loginDestinationWorkspace(rememberedDestination);
+  const [workspaceMode, setWorkspaceMode] =
+    useState<WorkspaceMode>(destinationWorkspace);
+  // Choosing the other workspace opens its default page instead.
+  const loginContinuation =
+    workspaceMode === destinationWorkspace ? rememberedDestination : null;
   const guestId =
     path === LOGIN_PATH ? guestLoginConversationId(loginContinuation) : null;
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("customer");
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
@@ -278,7 +284,7 @@ function Workspace({
             ? loginDestinationLabel(loginContinuation)
             : undefined
         }
-        workspaceMode={loginContinuation ? undefined : workspaceMode}
+        workspaceMode={workspaceMode}
         onWorkspaceChange={setWorkspaceMode}
         onBack={() => {
           forgetLoginContinuation();

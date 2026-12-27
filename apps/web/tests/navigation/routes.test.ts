@@ -13,6 +13,7 @@ import {
   guestLoginConversationId,
   isStorefrontInquiryLogin,
   loginDestinationLabel,
+  loginDestinationWorkspace,
   loginReturnPath,
   organizerEntryPath,
   organizerLoginHref,
@@ -606,6 +607,27 @@ test("the Starter new tab marker resolves like the Starter dialog", () => {
     "/app/home",
   );
   assert.equal(loginReturnPath(customer, "/login"), "/app/home");
+});
+
+test("a login destination selects its matching workspace", () => {
+  for (const path of [
+    "/app/organizers",
+    "/app/organizers?setup=1",
+    `/app/organizers/${id}/messages`,
+    "/login?starter=1",
+  ])
+    assert.equal(loginDestinationWorkspace(path), "organizer", path);
+
+  for (const path of [
+    undefined,
+    null,
+    "/app/messages",
+    "/app/home?storefront=test-organizer",
+    "/app/platform/organizers",
+    "/app/organizers-guide",
+    "/login?guest=private-id",
+  ])
+    assert.equal(loginDestinationWorkspace(path), "customer", String(path));
 });
 
 test("saved login destinations receive safe labels", () => {
