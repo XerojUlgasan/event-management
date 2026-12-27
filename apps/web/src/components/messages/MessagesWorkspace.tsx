@@ -53,9 +53,7 @@ import {
   messagesNarrowQuery,
 } from "./MessagesLayout";
 import { MessageAttachments, MessageImages } from "./MessageImages";
-import { CatalogRecommendations } from "./CatalogRecommendations";
 import { SharedCatalogCard } from "./SharedCatalogCard";
-import { CatalogBrowseActions } from "./CatalogBrowseActions";
 import { SuggestedReplies } from "./SuggestedReplies";
 import { MessageProcessing } from "./MessageProcessing";
 import { initialsFromName } from "../../lib/utils/formatting/name";
@@ -292,16 +290,6 @@ export function MessagesWorkspace({
     (activeConversation?.id === activeId ? activeConversation : null) ??
     conversations.find((item) => item.id === activeId) ??
     null;
-
-  const assistantLabel = !active?.organizerId
-    ? "SALIKHA · AI assistant"
-    : active?.organizerId &&
-        !active.bookingRequestId &&
-        !active.isOrganizerAssistant
-      ? conversationHost(active)
-      : active?.isOrganizerAssistant
-        ? "AI assistant"
-        : "AI assistant";
 
   const aiReplyPending =
     !!activeId &&
@@ -1123,24 +1111,10 @@ export function MessagesWorkspace({
                   )}
                   <small className="message-meta">
                     {!mine &&
-                      `${message.senderRole === "assistant" ? assistantLabel : message.senderName} · `}
+                      `${message.senderName} · `}
                     {enPhTimeFormatter.format(new Date(message.createdAt))}
                   </small>
                 </div>
-                {message.senderRole === "assistant" && (
-                  <>
-                    <CatalogRecommendations
-                      recommendations={message.catalogRecommendations}
-                    />
-                    {viewerRole === "customer" && (
-                      <CatalogBrowseActions
-                        organizerSlug={active?.organizerSlug}
-                        message={message}
-                        threadRef={thread}
-                      />
-                    )}
-                  </>
-                )}
                 {suggestedMessage?.id === message.id &&
                   activeId &&
                   respondedToSuggestion.current[activeId] !== message.id && (

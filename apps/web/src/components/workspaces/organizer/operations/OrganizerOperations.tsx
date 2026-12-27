@@ -1062,11 +1062,9 @@ function OrganizerThreadContent({
                         !conversation.isOrganizerAssistant
                         ? message.senderName
                         : conversation.customerName
-                      : message.senderRole === "assistant"
-                        ? "AI agent"
-                        : message.senderName ||
-                          conversation.organizerName ||
-                          "Organizer"}
+                      : message.senderName ||
+                        conversation.organizerName ||
+                        "Organizer"}
                   </strong>
                   <time dateTime={message.createdAt}>
                     {formatEnPhDateTime(new Date(message.createdAt))}

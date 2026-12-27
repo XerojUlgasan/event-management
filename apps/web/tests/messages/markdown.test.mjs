@@ -15,8 +15,7 @@ let server,
   MessageProcessing,
   MessageImages,
   CustomerEventTimeline,
-  SharedCatalogCard,
-  CatalogRecommendations;
+  SharedCatalogCard;
 
 const eventDay = {
   id: "event-day",
@@ -57,9 +56,6 @@ before(async () => {
   ));
   ({ SharedCatalogCard } = await server.ssrLoadModule(
     "/src/components/messages/SharedCatalogCard.tsx",
-  ));
-  ({ CatalogRecommendations } = await server.ssrLoadModule(
-    "/src/components/messages/CatalogRecommendations.tsx",
   ));
   ({ MessageProcessing } = await server.ssrLoadModule(
     "/src/components/messages/MessageProcessing.tsx",
@@ -581,76 +577,4 @@ test("customer event cards show public milestones with an ordinary status fallba
   assert.match(render("quote_sent"), /Quote sent/);
   assert.match(render("inquiry_closed"), /Inquiry closed/);
   assert.match(render(null), /Under review/);
-});
-
-test("catalog recommendation cards keep historical options and terms in order", () => {
-  const recommendations = [
-    {
-      type: "package",
-      id: "package-id",
-      slug: "garden-package",
-      name: "Garden Celebration",
-      description: "A relaxed garden event.",
-      imageUrl: null,
-      price: { kind: "fixed", currency: "PHP", amountMinor: 1250000 },
-      maxGuests: 80,
-      inclusions: [
-        { name: "Catering" },
-        { name: "Styling" },
-        { name: "Sound" },
-      ],
-    },
-    {
-      type: "service",
-      id: "service-id",
-      slug: "live-music",
-      name: "Live Music",
-      description: "Acoustic music for your event.",
-      imageUrl: null,
-      pricingMode: "base_excess",
-      basePriceMinor: 500000,
-      includedMinutes: 180,
-      extraHourRateMinor: 120000,
-    },
-  ];
-
-  const historicalRecommendations = [
-    ...recommendations,
-    ...["Ceremony", "Reception", "Anniversary"].map((name) => ({
-      ...recommendations[0],
-      id: `${name.toLowerCase()}-id`,
-      slug: name.toLowerCase(),
-      name,
-    })),
-  ];
-
-  const html = renderToStaticMarkup(
-    createElement(CatalogRecommendations, {
-      recommendations: historicalRecommendations,
-    }),
-  );
-
-  const titles = [
-    ...html.matchAll(/<span class="ui-listing-card-title">([^<]+)<\/span>/g),
-  ].map(([, name]) => name);
-
-  assert.deepEqual(
-    titles,
-    historicalRecommendations.map(({ name }) => name),
-  );
-  assert.match(html, /href="\/packages\/garden-package\?catalogId=package-id"/);
-  assert.match(html, /href="\/services\/live-music\?catalogId=service-id"/);
-  assert.match(html, /target="_blank"/);
-  assert.match(html, /₱12,500 total/);
-  assert.match(html, /80 guests included/);
-  assert.match(html, /₱5,000 for 3 hours/);
-  assert.match(html, /₱1,200 \/ additional hour/);
-  assert.match(html, /opens in a new tab/);
-  assert.doesNotMatch(html, />package<|>service</i);
-  assert.doesNotMatch(html, /Includes Catering|Acoustic music for your event/);
-
-  assert.equal(
-    renderToStaticMarkup(createElement(CatalogRecommendations, {})),
-    "",
-  );
 });
