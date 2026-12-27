@@ -101,10 +101,3 @@
   width: 100px;
   height: 84px;
 }
-
-.messages-workspace .message-thread .message.message-typing,
-.chat-messages .message.message-typing {
-  padding: 0;
-  border: 0;
-  background: var(--transparent);
-}

@@ -52,11 +52,7 @@ export const demoPlans = [
     id: "studio",
     name: "Studio",
     description: "For growing event businesses with a larger catalog and team.",
-    features: [
-      "Everything in Starter",
-      "AI-assisted catalog discovery",
-      "Supporting documents and AI controls",
-    ],
+    features: ["Everything in Starter"],
   },
 ] as const;
 

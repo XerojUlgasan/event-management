@@ -147,8 +147,8 @@ test("message images show their alt text without loading sender-supplied URLs", 
 const message = (id, senderRole, body, quotationId = null) => ({
   id,
   senderRole,
-  senderId: senderRole === "assistant" ? null : senderRole,
-  senderName: senderRole === "assistant" ? "AMAC AI" : senderRole,
+  senderId: senderRole,
+  senderName: senderRole,
   body,
   quotationId,
   eventDayId: quotationId ? "event-day" : null,
@@ -161,7 +161,7 @@ test("human image renders without AI interpretation", () => {
     createElement(MessageImages, {
       message: {
         ...message("image", "customer", ""),
-        images: [{ id: "photo", interpretation: null, url: "/human-photo" }],
+        images: [{ id: "photo", url: "/human-photo" }],
       },
     }),
   );
@@ -172,7 +172,6 @@ test("human image renders without AI interpretation", () => {
 
 const messages = [
   message("customer", "customer", "**Customer text**"),
-  message("assistant", "assistant", "*Assistant text*"),
   message("admin", "admin", "[Admin text](https://example.com)"),
   message("quotation", "admin", "**Quotation notice**", "quotation-version"),
 ];
@@ -183,8 +182,6 @@ const conversation = {
   customerName: "Example customer",
   customerEmail: "example@example.com",
   bookingRequestId: null,
-  aiEnabled: true,
-  aiVersion: 0,
   lastMessage: messages.at(-1),
   unreadCount: 0,
   updatedAt: "2026-11-19T08:00:00.000Z",
@@ -194,11 +191,6 @@ for (const viewerRole of ["customer", "admin"]) {
   test(`${viewerRole} does not see AI processing controls`, () => {
     const failed = (id, role) => ({
       ...message(id, role, `${role} image`),
-      processing: {
-        status: "failed",
-        canRetry: true,
-        errorCode: "vision_unavailable",
-      },
     });
 
     const html = renderToStaticMarkup(
@@ -255,9 +247,8 @@ for (const viewerRole of ["customer", "admin"]) {
     );
 
     assert.match(html, /<strong>Customer text<\/strong>/);
-    assert.match(html, /<em>Assistant text<\/em>/);
     assert.match(html, /<a href="https:\/\/example.com">Admin text<\/a>/);
-    assert.equal((html.match(/ui-markdown-message/g) ?? []).length, 3);
+    assert.equal((html.match(/ui-markdown-message/g) ?? []).length, 2);
     assert.match(html, /message-quotation/);
     assert.match(html, /<p>\*\*Quotation notice\*\*<\/p>/);
     assert.match(html, /View quotation/);

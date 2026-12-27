@@ -32,7 +32,6 @@ import {
 } from "../../lib/services/messages/realtime-event";
 import {
   organizerBookingHref,
-  organizerConversationHref,
   organizerChangeRequestsHref,
   organizerWorkspaceHref,
 } from "../../lib/navigation/salikha-routes";
@@ -118,18 +117,6 @@ function presentation(content: Notification): NotificationPresentation {
           content.payload.conversationId,
           content.payload,
         ),
-      };
-    case "human_review_requested":
-      return {
-        title: "Human review requested",
-        icon: "message",
-        action: "View conversation",
-        path: content.payload.organizerId
-          ? organizerConversationHref(
-              organizerWorkspaceHref(content.payload.organizerId),
-              content.payload.conversationId,
-            )
-          : customerConversationPath(content.payload.conversationId),
       };
     case "event_day_updated": {
       const { change, date, previousDate } = content.payload;

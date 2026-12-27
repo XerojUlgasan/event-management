@@ -22,7 +22,6 @@ const message = (n: number): ChatMessage => ({
   id: `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
   body: `message ${n}`,
   images: [],
-  processing: null,
   quotationId: null,
   senderId: null,
   senderRole: "admin" as const,
@@ -35,7 +34,7 @@ const event = (n: number) => ({
   type: "conversation_message_added",
   delivery: "inline",
   conversationId,
-  message: { ...message(n), replyToMessageId: null },
+  message: message(n),
 });
 
 const thread = (

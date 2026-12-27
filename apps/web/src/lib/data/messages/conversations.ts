@@ -16,7 +16,7 @@ export type ChatMessage = Pick<
   | "createdAt"
   | "readAt"
 > &
-  Partial<Pick<PersistedChatMessage, "images" | "processing">> & {
+  Partial<Pick<PersistedChatMessage, "images">> & {
     pendingFiles?: File[];
   };
 
@@ -115,20 +115,6 @@ export const getMyConversations = (
     conversations: ChatConversation[];
     nextCursor: string | null;
   }>(`/messages/conversations${query.size ? `?${query}` : ""}`);
-};
-
-export const getMyLatestBookingDraft = async () => {
-  const { latestBookingDraft } = await request<{
-    latestBookingDraft: {
-      conversationId: string;
-      eventType: string | null;
-    } | null;
-  }>("/messages/conversations?includeLatestBookingDraft=1&limit=1");
-
-  if (latestBookingDraft === undefined)
-    throw new Error("The booking draft projection is unavailable.");
-
-  return latestBookingDraft;
 };
 
 export const getMyConversationById = (id: string, cursor?: string) =>
