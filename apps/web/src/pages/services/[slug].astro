@@ -11,8 +11,10 @@ const slug = Astro.params.slug ?? "";
 const catalogId = Astro.url.searchParams.get("catalogId") ?? undefined;
 
 const inquiryAction = Astro.url.searchParams.get("inquiry");
+
 const autoOpen = inquiryAction === "start";
 const resume = inquiryAction === "resume";
+
 const catalogEstimate = autoOpen
   ? Astro.url.searchParams.get("estimate")
   : null;
