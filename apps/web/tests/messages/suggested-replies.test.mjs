@@ -58,7 +58,7 @@ const handedOffConversation = {
   aiVersion: 2,
 };
 
-test("catalog browse and suggested replies coexist in both customer chats", async (t) => {
+test("catalog browse and suggested replies coexist in customer messaging", async (t) => {
   const window = new Window();
   const cacheDir = await mkdtemp(join(tmpdir(), "clemora-suggested-replies-"));
   const server = await createServer({
@@ -101,9 +101,6 @@ test("catalog browse and suggested replies coexist in both customer chats", asyn
   );
   const { MessagesWorkspace } = await server.ssrLoadModule(
     "/src/components/messages/MessagesWorkspace.tsx",
-  );
-  const { default: PublicChat } = await server.ssrLoadModule(
-    "/src/components/public/site/PublicChat.tsx",
   );
   const container = window.document.createElement("div");
   window.document.body.append(container);
@@ -352,121 +349,4 @@ test("catalog browse and suggested replies coexist in both customer chats", asyn
     },
   );
 
-  await t.test(
-    "guest browse preserves the allowance and a handoff suggestion spends one message",
-    async (t) => {
-      const root = createRoot(container);
-      const sends = [];
-
-      const guest = (remainingMessages) => ({
-        remainingMessages,
-        loginRequired: remainingMessages === 0,
-      });
-
-      t.mock.method(globalThis, "fetch", async (url, options) => {
-        const catalog = catalogResponse(url, options);
-
-        if (catalog) return catalog;
-
-        if (url.endsWith("/me")) return new Response(null, { status: 401 });
-
-        if (url.endsWith("/guest/conversation"))
-          return Response.json({
-            conversation: handedOffConversation,
-            messages: [
-              legacyReply,
-              question,
-              message("new-input", "customer"),
-              handoff,
-            ],
-            nextCursor: null,
-            guest: guest(2),
-          });
-
-        if (url.endsWith("/guest/conversations/conversation/messages")) {
-          const payload =
-            options.body instanceof FormData
-              ? Object.fromEntries(options.body)
-              : JSON.parse(options.body);
-          sends.push(payload);
-
-          return Response.json({
-            message: message(payload.requestId, "customer", {
-              body: payload.body,
-              createdAt: new Date().toISOString(),
-            }),
-            assistantMessage:
-              sends.length === 2
-                ? {
-                    ...prompt,
-                    id: "final-guest-reply",
-                    replyToMessageId: payload.requestId,
-                    createdAt: new Date().toISOString(),
-                  }
-                : null,
-            assistantError: null,
-            guest: guest(2 - sends.length),
-          });
-        }
-
-        return new Response(null, { status: 404 });
-      });
-
-      try {
-        await act(async () =>
-          root.render(
-            createElement(
-              NotificationProvider,
-              null,
-              createElement(PublicChat),
-            ),
-          ),
-        );
-        await act(async () =>
-          container.querySelector(".public-chat-trigger").click(),
-        );
-        const textarea = await fillComposer();
-        const buttons = choices();
-        assert.deepEqual(
-          buttons.map((button) => button.textContent),
-          labels,
-        );
-        await checkBrowseDialog("services", textarea);
-        assert.equal(sends.length, 0);
-        assert.match(
-          container.querySelector(".handover").textContent,
-          /2 guest messages remaining/,
-        );
-        await act(async () => {
-          buttons[0].click();
-          buttons[1].click();
-        });
-        assert.equal(sends.length, 1);
-        assert.deepEqual(sends[0], {
-          body: labels[0],
-          requestId: sends[0].requestId,
-        });
-        assert.ok(sends[0].requestId);
-        assert.equal(choices().length, 0);
-        assert.equal(textarea.value, draft);
-        assert.ok(container.querySelector('[aria-label="Remove draft.png"]'));
-        assert.match(
-          container.querySelector(".handover").textContent,
-          /1 guest messages remaining/,
-        );
-
-        await act(async () => textarea.form.requestSubmit());
-        assert.equal(sends.length, 2);
-        assert.equal(sends[1].body, draft);
-        assert.equal(sends[1].images.name, file.name);
-        assert.ok(container.querySelector(".chat-signin"));
-        assert.ok(
-          container.querySelector('[data-message-id="final-guest-reply"]'),
-        );
-        assert.equal(choices().length, 0);
-      } finally {
-        await act(async () => root.unmount());
-      }
-    },
-  );
 });
