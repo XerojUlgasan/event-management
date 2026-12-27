@@ -167,17 +167,3 @@ export function bookingCancelledByCustomer(
     button: booking,
   });
 }
-
-export function chatNeedsPerson(i: OrganizerFields) {
-  return organizer(i, {
-    subject: "A customer chat needs your reply",
-    previewText: "The assistant handed this conversation to your team.",
-    status: { label: "Reply needed", tone: "warning" },
-    heading: "A customer is waiting for your team",
-    paragraphs: [
-      `The assistant for ${i.organizerName} handed a conversation to your team. Open it to read the messages and reply.`,
-    ],
-    details: [],
-    button: "Open conversation",
-  });
-}

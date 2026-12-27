@@ -31,7 +31,7 @@ export async function claimJobData(
     // A deployment may shorten retry policy for jobs already pending.
     // Bound cleanup per poll and never claim rows that have exhausted that policy.
     for (const [type, delays] of Object.entries(policies)) {
-      await sql`update background_jobs set status = 'failed', last_error = case when type = 'process_image_message' then 'processing_unavailable' else 'Job attempts exhausted' end,
+      await sql`update background_jobs set status = 'failed', last_error = 'Job attempts exhausted',
         completed_at = clock_timestamp(), updated_at = clock_timestamp()
         where id in (select id from background_jobs where status = 'pending' and type = ${type}
           and available_at <= clock_timestamp() and attempts >= ${delays.length + 1}
@@ -50,18 +50,6 @@ export async function claimJobData(
       updated_at = clock_timestamp()
       where id = (select p.id from background_jobs p where p.status = 'pending'
         and p.available_at <= clock_timestamp() and (${sql.join(eligiblePolicies, sql` or `)})
-        and (p.type <> 'process_image_message' or not exists (
-          select 1 from messages current
-          join messages other on other.conversation_id = current.conversation_id
-          join background_jobs running on running.dedupe_key = other.id::text
-          where current.id::text = p.dedupe_key and running.type = 'process_image_message' and running.status = 'running'))
-        and (p.type <> 'process_image_message' or not exists (
-          select 1 from messages current
-          join messages earlier on earlier.conversation_id = current.conversation_id
-          join background_jobs predecessor on predecessor.dedupe_key = earlier.id::text
-          where current.id::text = p.dedupe_key and predecessor.type = 'process_image_message'
-            and predecessor.status in ('pending', 'running')
-            and (earlier.created_at, earlier.id) < (current.created_at, current.id)))
         and not exists (select 1 from background_jobs r where r.status = 'running'
           and r.type = p.type and r.dedupe_key = p.dedupe_key and p.dedupe_key is not null)
         order by p.available_at, p.created_at, p.id limit 1)

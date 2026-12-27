@@ -198,7 +198,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     organizer_id: organizerId,
     customer_id: customer.id,
     booking_request_id: id,
-    ai_enabled: false,
+
     created_at: submittedAt,
     updated_at:
       status === "accepted"

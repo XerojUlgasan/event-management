@@ -171,8 +171,7 @@ export function defaultServicePax(
 }
 
 /**
- * Applies the booking form's rules to one customer day. The form, chat and
- * assistant share it, so the same choices always save the same day.
+ * Applies the booking form's rules to one customer day.
  */
 export function normalizeCustomerDay<Day extends CustomerDayChoices>(
   day: Day,

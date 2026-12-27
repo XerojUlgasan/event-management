@@ -1,6 +1,5 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import type { MessageImageInterpretation } from "@event-management/contracts/message-images";
 
 export type SavedMessageImage = {
   id: string;
@@ -9,7 +8,6 @@ export type SavedMessageImage = {
   mime_type: string;
   byte_size: number;
   content_hash: string;
-  interpretation: MessageImageInterpretation | null;
   validated_inquiry_photo?: boolean;
 };
 
@@ -42,9 +40,6 @@ export async function insertMessageImagesData(
         images.map((image) => ({
           ...image,
           message_id: messageId,
-          interpretation: image.interpretation
-            ? JSON.stringify(image.interpretation)
-            : null,
         })),
       )
       .execute();

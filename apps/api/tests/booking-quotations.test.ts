@@ -63,7 +63,6 @@ const migratedFixtures: {
 }[] = [];
 
 before(async () => {
-  setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   assert.ok(
     ["localhost", "127.0.0.1", "::1"].includes(
       process.env.DB_HOST ?? "localhost",
@@ -1543,27 +1542,6 @@ for (const scenario of [
         scenario === "service swap" ? 75000 : undefined,
       );
 
-      const {
-        rows: [conversation],
-      } = await pool.query(
-        "select id from conversations where booking_request_id=$1",
-        [bookingId],
-      );
-      const { getBookingDetailsService } =
-        await import("../src/services/ai/get-my-booking-facts.js");
-      const facts = await getBookingDetailsService({
-        db,
-        customerId,
-        conversationId: conversation.id,
-      });
-      assert.equal(facts.status, "found");
-      assert.deepEqual(
-        facts.bookingRequest.eventDays.find(
-          ({ status }) => status === "scheduled",
-        )?.agreedQuotation,
-        { version: 1, amountPesos: original.totalAmountMinor / 100 },
-      );
-
       const quote = await deliver(bookingId);
       assert.equal(quote.version, 2);
       assert.equal(quote.canRespond, true);
@@ -2688,6 +2666,7 @@ test("package loader and organizer catalog read included service rows", async ()
     "insert into package_services (organizer_id,package_id,service_id,included_minutes,allow_extra_hours,sort_order) values ($1,$2,$3,180,true,2),($1,$2,$4,null,false,1)",
     [testOrganizerId, packageId, serviceId, secondServiceId],
   );
+
   try {
     const rows = await loadPackageServices(db, [packageId]);
     assert.deepEqual(

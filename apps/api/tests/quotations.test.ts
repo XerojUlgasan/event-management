@@ -32,7 +32,6 @@ let adminId: string;
 let serviceId: string;
 
 before(async () => {
-  setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   assert.ok(
     ["localhost", "127.0.0.1", "::1"].includes(
       process.env.DB_HOST ?? "localhost",
@@ -2096,11 +2095,13 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
     "insert into event_days_services (event_day_id,service_id,requested_pax,requested_hours,added_by) values ($1,$2,60,4,'customer'),($1,$3,50,null,'customer')",
     [friday, boothId, cateringId],
   );
+
   const total = async () =>
     (await prepare(bookingId, friday)).items.reduce(
       (sum, { amountMinor }) => sum + (amountMinor ?? 0),
       0,
     );
+
   const estimate = priceBookingDay({
     guestCount: 65,
     package: {

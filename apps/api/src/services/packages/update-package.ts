@@ -10,8 +10,6 @@ import {
 } from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { packageDto } from "./package-response.js";
-import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
-import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import {
   error,
   nextUpdate,
@@ -86,13 +84,6 @@ export async function updatePackageService(
         previousMediaIds.push(current.thumbnail_media_id);
 
       previousMediaIds.push(...current.gallery_media_ids);
-
-      const chunks = await syncCatalogKnowledge(trx, { kind: "package", id });
-
-      if (chunks.length)
-        await enqueueBackgroundJobService(trx, "embed_package", {
-          packageId: id,
-        });
 
       return packageDto(trx, row);
     });

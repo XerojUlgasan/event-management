@@ -176,8 +176,7 @@ routes.openapi(
       c.get("organizer").inquiryOnly,
     );
 
-    if (!conversation || conversation.is_organizer_assistant)
-      return jsonError(c, "Conversation not found", 404);
+    if (!conversation) return jsonError(c, "Conversation not found", 404);
 
     const { limit, cursor } = c.req.valid("query");
 
@@ -237,12 +236,7 @@ routes.openapi(
     if (result.kind === "not-found")
       return jsonError(c, "Conversation not found", 404);
 
-    if (result.kind === "expired")
-      return jsonError(c, "Conversation is unavailable", 409);
-
-    const { message, aiEnabled, aiVersion, aiHandoff } = result;
-
-    return c.json({ message, aiEnabled, aiVersion, aiHandoff }, 201);
+    return c.json({ message: result.message }, 201);
   },
 );
 

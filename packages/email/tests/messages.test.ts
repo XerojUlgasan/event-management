@@ -178,17 +178,10 @@ const cases = [
     "Booking cancelled",
     "View booking",
   ],
-  [
-    mail.chatNeedsPerson,
-    "A customer chat needs your reply",
-    "A customer is waiting for your team",
-    "Reply needed",
-    "Open conversation",
-  ],
 ] as const;
 
-test("all 22 messages render facts and subjects", () => {
-  assert.equal(cases.length, 22);
+test("all 21 messages render facts and subjects", () => {
+  assert.equal(cases.length, 21);
 
   for (const [fn, subject, heading, status, button] of cases) {
     const result = fn(common);

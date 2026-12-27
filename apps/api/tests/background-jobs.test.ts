@@ -20,12 +20,8 @@ import {
   backgroundJobSettings,
   jobDefinitions,
 } from "../src/services/background-jobs/job-definitions.js";
-import {
-  runOneBackgroundJob,
-  startOneBackgroundJob,
-} from "../src/services/background-jobs/run-one-background-job.js";
+import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
 import { runBackgroundJobsWorker } from "../src/services/background-jobs/run-worker.js";
-import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
 
 const database = `em_jobs_${randomUUID().replaceAll("-", "")}`;
 
@@ -34,13 +30,13 @@ let db: Kysely<DB>;
 
 const signal = new AbortController().signal;
 
-const pkg = () => ({ packageId: randomUUID() });
+const pkg = () => ({ notificationId: randomUUID() });
 
-const enqueue = (payload: { packageId: string }) =>
+const enqueue = (payload: { notificationId: string }) =>
   db
     .transaction()
     .execute((trx) =>
-      enqueueBackgroundJobService(trx, "embed_package", payload),
+      enqueueBackgroundJobService(trx, "send_notification_email", payload),
     );
 
 async function rows() {
@@ -113,107 +109,30 @@ test("defaults, validation, deduplication, and transaction rollback", async () =
     heartbeatMs: 20000,
   });
   assert.deepEqual(
-    jobDefinitions.embed_package.retryDelaysMs,
+    jobDefinitions.send_notification_email.retryDelaysMs,
     [10000, 60000, 300000],
   );
-  assert.equal(jobDefinitions.embed_service.timeoutMs, 120000);
+  assert.equal(jobDefinitions.send_notification_email.timeoutMs, 30000);
   assert.throws(() =>
-    jobDefinitions.embed_package.payloadSchema.parse({ packageId: "bad" }),
+    jobDefinitions.send_notification_email.payloadSchema.parse({
+      notificationId: "bad",
+    }),
   );
-  await assert.rejects(enqueue({ packageId: "bad" }));
+  await assert.rejects(enqueue({ notificationId: "bad" }));
   const payload = pkg();
   const id = await enqueue(payload);
   assert.equal(
-    await enqueue({ packageId: payload.packageId.toUpperCase() }),
+    await enqueue({ notificationId: payload.notificationId.toUpperCase() }),
     id,
   );
   assert.equal((await rows()).length, 1);
   await assert.rejects(
     db.transaction().execute(async (trx) => {
-      await enqueueBackgroundJobService(trx, "embed_package", pkg());
+      await enqueueBackgroundJobService(trx, "send_notification_email", pkg());
       throw new Error("rollback");
     }),
   );
   assert.equal((await rows()).length, 1);
-  await clear();
-});
-
-test("a hosted catalog invocation claims one catalog job and leaves other jobs queued", async () => {
-  await db
-    .insertInto("background_jobs")
-    .values({ type: "process_image_message", payload: {} })
-    .execute();
-  const catalogJob = await enqueue(pkg());
-
-  const options = {
-    signal,
-    jobTypes: edgeJobWorkers.catalog.jobTypes,
-    execute: async () => {},
-  };
-
-  assert.equal(await runOneBackgroundJob(db, options), true);
-  assert.equal(await runOneBackgroundJob(db, options), false);
-  const records = await rows();
-  assert.equal(
-    records.find(({ id }) => id === catalogJob)?.status,
-    "completed",
-  );
-
-  const other = records.find(({ id }) => id !== catalogJob);
-
-  assert.equal(other?.status, "pending");
-  assert.equal(other?.attempts, 0);
-  await clear();
-});
-
-test("the hosted image worker claims a photo while catalog jobs wait", async () => {
-  const catalogId = await enqueue(pkg());
-
-  const imageId = await db.transaction().execute((trx) =>
-    enqueueBackgroundJobService(trx, "process_image_message", {
-      messageId: randomUUID(),
-      conversationId: randomUUID(),
-      aiVersion: 0,
-    }),
-  );
-
-  let finishHandler: () => void = () => {};
-
-  const handler = new Promise<void>((resolve) => {
-    finishHandler = resolve;
-  });
-
-  const options = {
-    signal,
-    jobTypes: edgeJobWorkers.images.jobTypes,
-    timeoutMs: 5_000,
-    execute: () => handler,
-  };
-
-  const started = await startOneBackgroundJob(db, options);
-  assert.ok(started);
-
-  try {
-    assert.equal(
-      (await rows()).find(({ id }) => id === imageId)?.status,
-      "running",
-    );
-    assert.equal(await startOneBackgroundJob(db, options), undefined);
-  } finally {
-    finishHandler();
-    await started.completion;
-  }
-
-  const records = await rows();
-  assert.equal(records.find(({ id }) => id === imageId)?.status, "completed");
-
-  for (const other of [catalogId]) {
-    const waiting = records.find(({ id }) => id === other);
-
-    assert.equal(waiting?.status, "pending");
-    assert.equal(waiting?.attempts, 0);
-  }
-
   await clear();
 });
 
@@ -224,7 +143,11 @@ test("ensure scheduling preserves active retries and expired leases, then permit
     db
       .transaction()
       .execute((trx) =>
-        ensureBackgroundJobScheduledService(trx, "embed_package", payload),
+        ensureBackgroundJobScheduledService(
+          trx,
+          "send_notification_email",
+          payload,
+        ),
       );
 
   assert.deepEqual((await Promise.all([ensure(), ensure()])).sort(), [
@@ -349,7 +272,7 @@ test("retry delays, exhausted attempts, and expired final lease", async () => {
 });
 
 test("invalid payload is permanent, unknown jobs stay untouched, and timeouts abort", async () => {
-  await sql`insert into background_jobs (type, payload, dedupe_key) values ('embed_package', '{"packageId":"bad"}'::jsonb, 'invalid'), ('future_type', '{}'::jsonb, 'unknown')`.execute(
+  await sql`insert into background_jobs (type, payload, dedupe_key) values ('send_notification_email', '{"notificationId":"bad"}'::jsonb, 'invalid'), ('future_type', '{}'::jsonb, 'unknown')`.execute(
     db,
   );
   assert.equal(
@@ -498,7 +421,7 @@ test("a shortened retry policy exhausts due pending work without another claim",
   await finishJobData(db, second, "retry", backgroundJobPolicies);
   await due();
   assert.equal(
-    await claimJobData(db, 60000, { embed_package: [10000] }),
+    await claimJobData(db, 60000, { send_notification_email: [10000] }),
     undefined,
   );
   const [job] = await rows();

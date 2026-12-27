@@ -7,7 +7,7 @@ type Database = Kysely<DB>;
 type Viewer = { role: "admin" } | { role: "customer"; userId: string };
 
 function incomingRoles(viewer: Viewer["role"]): MessageSenderRole[] {
-  return viewer === "admin" ? ["customer"] : ["admin", "assistant"];
+  return viewer === "admin" ? ["customer"] : ["admin"];
 }
 
 export async function markMessagesReadData(

@@ -1591,30 +1591,6 @@ test("whole booking confirmation preserves operational history across three days
   await call("/staff-timeline", 404, replacementLink);
   await call(`${path}/preparation`, 404, owner);
 
-  const { customer_id: customerId } = await db
-    .selectFrom("booking_requests")
-    .select("customer_id")
-    .where("id", "=", inquiryId)
-    .executeTakeFirstOrThrow();
-  const { getBookingDetailsService } =
-    await import("../src/services/ai/get-my-booking-facts.js");
-  const assistantFacts = await getBookingDetailsService({
-    db,
-    customerId: customerId!,
-    conversationId,
-  });
-  assert.ok(assistantFacts.status === "found");
-  assert.equal(assistantFacts.bookingRequest.status, "cancelled");
-  assert.equal(assistantFacts.latestChange?.status, "cancelled");
-  assert.equal(
-    assistantFacts.latestChange?.reason,
-    "All event days were cancelled",
-  );
-  assert.ok(
-    assistantFacts.bookingRequest.eventDays.every(({ status }) =>
-      ["cancelled", "moved"].includes(status),
-    ),
-  );
   const briefs = await db
     .selectFrom("inquiry_event_briefs")
     .select(["event_day_id", "quotation_id"])

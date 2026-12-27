@@ -21,7 +21,6 @@ import {
   getInquiryCatalogPreview,
   listInquiryCatalogData,
 } from "../../data/inquiries/catalog.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import {
   encodePageCursor,
   parsePageCursor,
@@ -207,7 +206,7 @@ export function clearInquiryWait(
       .where("organizer_id", "=", scope.organizerId)
       .where("booking_request_id", "=", id)
       .where("customer_id", "=", inquiry.customer_id)
-      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+
       .forUpdate()
       .executeTakeFirst();
 

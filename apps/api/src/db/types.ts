@@ -5,10 +5,6 @@
 
 import type { ColumnType } from "kysely";
 
-export type AiAgentPersonality = "friendly" | "professional" | "warm_concise";
-
-export type AiToolCallStatus = "failed" | "started" | "succeeded";
-
 export type BackgroundJobStatus = "completed" | "failed" | "pending" | "running";
 
 export type BookingStatus = "accepted" | "cancelled" | "declined" | "needs_details" | "under_review";
@@ -16,8 +12,6 @@ export type BookingStatus = "accepted" | "cancelled" | "declined" | "needs_detai
 export type CatalogEventType = "Birthday" | "Christening" | "Corporate" | "Debut" | "Graduation" | "Other" | "Wedding";
 
 export type CurrencyCode = "PHP";
-
-export type DocumentExtractionStatus = "complete" | "failed" | "needs_review" | "pending";
 
 export type EventDayChangeKind = "cancel" | "reschedule";
 
@@ -53,9 +47,9 @@ export type MediaKind = "image" | "video";
 
 export type MediaSource = "sample" | "upload";
 
-export type MessageSenderRole = "admin" | "assistant" | "customer";
+export type MessageSenderRole = "admin" | "customer";
 
-export type NotificationType = "booking_cancelled_by_customer" | "booking_confirmed" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_decided" | "day_change_declined" | "day_change_requested" | "event_day_declined" | "event_day_updated" | "human_review_requested" | "quotation_responded" | "quotation_sent";
+export type NotificationType = "booking_cancelled_by_customer" | "booking_confirmed" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_decided" | "day_change_declined" | "day_change_requested" | "event_day_declined" | "event_day_updated" | "quotation_responded" | "quotation_sent";
 
 export type Numeric = ColumnType<string, number | string, number | string>;
 
@@ -80,35 +74,6 @@ export type SubscriptionPaymentStatus = "canceled" | "expired" | "paid" | "pendi
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export type UserRole = "admin" | "customer" | "super_admin";
-
-export interface AiAgentSettings {
-  additional_instructions: Generated<string>;
-  allow_business_information: Generated<boolean>;
-  allow_public_catalog: Generated<boolean>;
-  display_name: Generated<string>;
-  greeting: string | null;
-  id: Generated<number>;
-  organizer_id: Generated<string>;
-  personality: Generated<AiAgentPersonality>;
-  revision: Generated<number>;
-  updated_at: Generated<Timestamp>;
-}
-
-export interface AiToolCalls {
-  assistant_message_id: string | null;
-  completed_at: Timestamp | null;
-  customer_message_id: string | null;
-  error_code: string | null;
-  id: Generated<string>;
-  input: Json;
-  output: Json | null;
-  source_message_id: string | null;
-  started_at: Generated<Timestamp>;
-  status: Generated<AiToolCallStatus>;
-  tool_call_id: string;
-  tool_name: string;
-  turn_id: string;
-}
 
 export interface AuditEvents {
   action: string;
@@ -195,30 +160,10 @@ export interface BusinessInformation {
   updated_at: Generated<Timestamp>;
 }
 
-export interface CatalogKnowledge {
-  chunk_key: string;
-  content_hash: string;
-  content_markdown: string;
-  embedded_at: Timestamp | null;
-  embedding: string | null;
-  embedding_model: string | null;
-  id: Generated<string>;
-  media_id: string | null;
-  package_id: string | null;
-  service_id: string | null;
-}
-
 export interface Conversations {
-  ai_enabled: Generated<boolean>;
-  ai_handoff: Json | null;
-  ai_version: Generated<number>;
   booking_request_id: string | null;
-  claimed_guest_identity_id: string | null;
-  conversation_memory: string | null;
   created_at: Generated<Timestamp>;
   customer_id: string | null;
-  guest_customer_message_count: Generated<number>;
-  guest_identity_id: string | null;
   id: Generated<string>;
   inquiry_attention: Json | null;
   organizer_id: string | null;
@@ -377,22 +322,6 @@ export interface EventTimelineItems {
   updated_at: Generated<Timestamp>;
 }
 
-export interface GuestChatIdentities {
-  created_at: Generated<Timestamp>;
-  id: Generated<string>;
-  organizer_id: Generated<string>;
-  token_hash: string;
-}
-
-export interface GuestMessageRequests {
-  assistant_error: string | null;
-  assistant_message_id: string | null;
-  completed: Generated<boolean>;
-  conversation_id: string;
-  message_id: string;
-  request_id: string;
-}
-
 export interface InquiryConsultations {
   booking_request_id: string;
   created_at: Generated<Timestamp>;
@@ -451,7 +380,6 @@ export interface MessageImages {
   byte_size: number;
   content_hash: string;
   id: Generated<string>;
-  interpretation: Json | null;
   message_id: string;
   mime_type: string;
   position: number;
@@ -461,21 +389,16 @@ export interface MessageImages {
 
 export interface Messages {
   body: string;
-  catalog_browse: Json | null;
-  catalog_recommendations: Json | null;
   conversation_id: string;
   created_at: Generated<Timestamp>;
-  guest_origin: Generated<boolean>;
   id: Generated<string>;
   inquiry_milestone: string | null;
   inquiry_reply: Json | null;
   quotation_id: string | null;
   read_at: Timestamp | null;
-  reply_to_message_id: string | null;
   sender_id: string | null;
   sender_role: Generated<MessageSenderRole>;
   shared_catalog: Json | null;
-  suggested_replies: Json | null;
 }
 
 export interface NotificationEmails {
@@ -627,37 +550,6 @@ export interface ShowcaseRecords {
   updated_at: Generated<Timestamp>;
 }
 
-export interface SupportingDocumentChunks {
-  content_hash: string;
-  content_text: string;
-  document_id: string;
-  embedded_at: Timestamp | null;
-  embedding: string | null;
-  embedding_model: string | null;
-  heading_path: Generated<string[]>;
-  id: Generated<string>;
-  ordinal: number;
-  page_end: number;
-  page_start: number;
-}
-
-export interface SupportingDocuments {
-  byte_size: number;
-  created_at: Generated<Timestamp>;
-  extraction_error_code: string | null;
-  extraction_status: Generated<DocumentExtractionStatus>;
-  file_sha256: string;
-  id: Generated<string>;
-  mime_type: string;
-  organizer_id: Generated<string>;
-  original_filename: string;
-  page_count: number | null;
-  pipeline_version: string;
-  storage_key: string;
-  unreadable_pages: Generated<number[]>;
-  uploaded_by: string | null;
-}
-
 export interface Users {
   created_at: Generated<Timestamp>;
   display_name: string | null;
@@ -703,15 +595,12 @@ export interface XenditWebhookEvents {
 }
 
 export interface DB {
-  ai_agent_settings: AiAgentSettings;
-  ai_tool_calls: AiToolCalls;
   audit_events: AuditEvents;
   background_jobs: BackgroundJobs;
   booking_quotations: BookingQuotations;
   booking_request_status_history: BookingRequestStatusHistory;
   booking_requests: BookingRequests;
   business_information: BusinessInformation;
-  catalog_knowledge: CatalogKnowledge;
   conversations: Conversations;
   event_checklist_items: EventChecklistItems;
   event_customer_requirements: EventCustomerRequirements;
@@ -724,8 +613,6 @@ export interface DB {
   event_days_services: EventDaysServices;
   event_days_venue: EventDaysVenue;
   event_timeline_items: EventTimelineItems;
-  guest_chat_identities: GuestChatIdentities;
-  guest_message_requests: GuestMessageRequests;
   inquiry_consultations: InquiryConsultations;
   inquiry_event_briefs: InquiryEventBriefs;
   inquiry_workflows: InquiryWorkflows;
@@ -743,8 +630,6 @@ export interface DB {
   services: Services;
   sessions: Sessions;
   showcase_records: ShowcaseRecords;
-  supporting_document_chunks: SupportingDocumentChunks;
-  supporting_documents: SupportingDocuments;
   users: Users;
   venues: Venues;
   xendit_webhook_events: XenditWebhookEvents;

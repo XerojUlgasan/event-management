@@ -88,7 +88,6 @@ export const listNotificationsRouteHandler: AppRouteHandler<
   for (const { notification, sourceEventId } of items) {
     if (
       query.includeBookingDetails &&
-      notification.type !== "human_review_requested" &&
       notification.type !== "quotation_sent"
     )
       bookingIds.add(notification.payload.bookingRequestId.toLowerCase());
@@ -113,8 +112,6 @@ export const listNotificationsRouteHandler: AppRouteHandler<
   return c.json(
     {
       notifications: items.map(({ notification, sourceEventId }) => {
-        if (notification.type === "human_review_requested") return notification;
-
         if (notification.type === "quotation_sent") {
           const quotation = quotations.get(sourceEventId);
           const { quotationId, conversationId, bookingRequestId, version } =

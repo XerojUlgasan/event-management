@@ -2,11 +2,6 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { config } from "../src/env.js";
 import {
-  deleteSupportingDocument,
-  putSupportingDocument,
-  readSupportingDocument,
-} from "../src/services/supporting-documents/document-storage.js";
-import {
   CatalogMediaNotFound,
   deleteCatalogMedia,
   getCatalogMedia,
@@ -66,37 +61,6 @@ test("R2 object requests keep key paths, write preconditions and read ranges", a
   assert.equal(await new Response(body).text(), "vi");
   await deleteCatalogMedia(key);
   assert.deepEqual(methods, ["PUT", "PUT", "GET", "DELETE"]);
-});
-
-test("supporting documents use the same R2 bucket as media", async (t) => {
-  configure(t);
-  const key = "document.pdf";
-  const bytes = Buffer.from("%PDF-fixture");
-  const methods: string[] = [];
-  t.mock.method(globalThis, "fetch", async (request: Request) => {
-    assert.equal(
-      request.url,
-      "https://test.r2.cloudflarestorage.com/room-media/test-rooms/catalog/fixture/document.pdf",
-    );
-    methods.push(request.method);
-
-    if (request.method === "PUT") {
-      assert.equal(request.headers.get("Content-Type"), "application/pdf");
-      assert.deepEqual(Buffer.from(await request.arrayBuffer()), bytes);
-    } else if (request.method === "GET") {
-      return new Response(bytes);
-    }
-
-    return new Response(null, { status: 204 });
-  });
-
-  await putSupportingDocument(key, bytes);
-  assert.deepEqual(
-    Buffer.from(await readSupportingDocument(key, AbortSignal.timeout(1000))),
-    bytes,
-  );
-  await deleteSupportingDocument(key);
-  assert.deepEqual(methods, ["PUT", "GET", "DELETE"]);
 });
 
 test("local R2 sends the signed request through the Docker relay with its body intact", async (t) => {
