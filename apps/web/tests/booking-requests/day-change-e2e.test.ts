@@ -657,7 +657,7 @@ test("organizer cancelling the last planned day cancels the booking once", async
       "Booking cancelled",
     );
     await expect(
-      details.getByRole("list", { name: "Booking progress" }),
+      details.getByRole("progressbar", { name: "Booking progress" }),
     ).toHaveCount(0);
     await details.getByRole("tab", { name: "Quotes", exact: true }).click();
     const quotation = details.getByRole("region", {
