@@ -545,6 +545,67 @@ test("package and service saves can run concurrently without deadlocking", async
   await read(serviceSave, 200);
 });
 
+test("service pricing mode changes protect existing package terms", async () => {
+  const input = {
+    name: `Mode service ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "base_excess",
+    basePriceMinor: 50000,
+    includedPax: 30,
+    extraPaxRateMinor: 5000,
+    maximumPax: 100,
+  };
+  const service = await createService(input);
+  const terms = {
+    ...packageService(service.id),
+    includedPax: 50,
+    allowExtraGuests: true,
+  };
+  const pkg = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      { ...data, name: `Mode package ${randomUUID()}`, services: [terms] },
+      adminCookie,
+    ),
+    201,
+  );
+  const rejected = await read(
+    await call(
+      `/admin/services/${service.id}`,
+      "PATCH",
+      { ...input, pricingMode: "fixed", expectedUpdatedAt: service.updatedAt },
+      adminCookie,
+    ),
+    400,
+  );
+  assert.match(rejected.error, new RegExp(pkg.name));
+  const persisted = await read(
+    await call(`/admin/services/${service.id}`, "GET", undefined, adminCookie),
+    200,
+  );
+  assert.equal(persisted.pricingMode, "base_excess");
+  const standalone = await createService({
+    ...input,
+    name: `No package ${randomUUID()}`,
+  });
+  const changed = await read(
+    await call(
+      `/admin/services/${standalone.id}`,
+      "PATCH",
+      {
+        ...input,
+        name: standalone.name,
+        pricingMode: "fixed",
+        expectedUpdatedAt: standalone.updatedAt,
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  assert.equal(changed.pricingMode, "fixed");
+});
+
 test("AC-04: changing a service rate refreshes every including package", async () => {
   const serviceInput = {
     name: `Rate refresh ${randomUUID()}`,
@@ -735,7 +796,7 @@ test("AC-03 AC-09: service edits preserve package terms and cannot lower a maxim
       },
       adminCookie,
     ),
-    409,
+    400,
   );
   assert.match(rejected.error, new RegExp(pkg.name));
 });

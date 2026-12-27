@@ -5,7 +5,10 @@ import { lockServiceData } from "../../data/services/lock-service.js";
 import { updateServiceData } from "../../data/services/update-service.js";
 import { error, nextUpdate } from "../packages/package-rules.js";
 import { servicePricingTerms } from "../../data/services/service-columns.js";
-import { servicePricingTermsInputSchema } from "@event-management/contracts/catalog-service-terms";
+import {
+  servicePricingTermsInputSchema,
+  validatePackageServiceTerms,
+} from "@event-management/contracts/catalog-service-terms";
 import { serviceDto } from "./service-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
@@ -62,7 +65,8 @@ export async function updateServiceService(
       const allPackageTerms = await trx
         .selectFrom("package_services as ps")
         .innerJoin("packages as p", "p.id", "ps.package_id")
-        .select(["p.id", "p.name", "ps.included_pax", "ps.included_minutes"])
+        .selectAll("ps")
+        .select(["p.id", "p.name"])
         .where("ps.organizer_id", "=", current.organizer_id)
         .where("ps.service_id", "=", id)
         .orderBy("p.id")
@@ -76,19 +80,29 @@ export async function updateServiceService(
           `This service is included in: ${allPackageTerms.map((pkg) => pkg.name).join(", ")}`,
           409,
         );
-      const exceeding = allPackageTerms.filter(
+      const incompatible = allPackageTerms.filter(
         (pkg) =>
-          (pricing.data.maximumPax !== null &&
-            pkg.included_pax !== null &&
-            pkg.included_pax > pricing.data.maximumPax) ||
-          (pricing.data.maximumMinutes !== null &&
-            pkg.included_minutes !== null &&
-            pkg.included_minutes > pricing.data.maximumMinutes),
+          validatePackageServiceTerms(pricing.data, {
+            serviceId: pkg.service_id,
+            includedPax: pkg.included_pax,
+            includedMinutes: pkg.included_minutes,
+            allowExtraGuests: pkg.allow_extra_guests,
+            extraPaxRateMinor:
+              pkg.extra_pax_rate_minor === null
+                ? null
+                : Number(pkg.extra_pax_rate_minor),
+            allowExtraHours: pkg.allow_extra_hours,
+            extraHourRateMinor:
+              pkg.extra_hour_rate_minor === null
+                ? null
+                : Number(pkg.extra_hour_rate_minor),
+            sortOrder: pkg.sort_order,
+          }).length > 0,
       );
-      if (exceeding.length)
+      if (incompatible.length)
         return error(
-          `Maximum is below the included amount in: ${exceeding.map((pkg) => pkg.name).join(", ")}`,
-          409,
+          `This service has incompatible terms in: ${incompatible.map((pkg) => pkg.name).join(", ")}. Remove it from those packages first.`,
+          400,
         );
 
       const title = catalogTitle(data.name);
