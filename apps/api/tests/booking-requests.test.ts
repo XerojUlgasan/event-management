@@ -1565,9 +1565,14 @@ test("manual daily service selections validate and persist atomically", async ()
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  await db.insertInto("package_services").values({
-    organizer_id: fixed.organizer_id, package_id: pkg.id, service_id: fixed.id,
-  }).execute();
+  await db
+    .insertInto("package_services")
+    .values({
+      organizer_id: fixed.organizer_id,
+      package_id: pkg.id,
+      service_id: fixed.id,
+    })
+    .execute();
   const base = {
     eventType: "Wedding",
     timeZone: "Asia/Manila",

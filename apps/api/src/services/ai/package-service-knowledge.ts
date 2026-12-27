@@ -43,5 +43,9 @@ export function packageServiceKnowledgeLine(row: Row) {
       : rate === null
         ? "price on request"
         : `PHP ${rate / 100}`;
-  return `Included service: ${t.name} — guests: ${t.includedPax ?? "not applicable"} — minutes: ${t.includedMinutes ?? "not applicable"} — extra guest: ${fee(t.allowExtraGuests, t.extraPaxRateMinor)} — extra hour: ${fee(t.allowExtraHours, t.extraHourRateMinor)}`;
+  const name = t.name
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/g, "\\$&");
+  return `Included service: ${name} — guests: ${t.includedPax ?? "not applicable"} — minutes: ${t.includedMinutes ?? "not applicable"} — extra guest: ${fee(t.allowExtraGuests, t.extraPaxRateMinor)} — extra hour: ${fee(t.allowExtraHours, t.extraHourRateMinor)}`;
 }

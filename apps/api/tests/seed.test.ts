@@ -808,22 +808,24 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `);
     const expectedTotals = new Map([
       ["styled-by-amac:scheduled", null],
-      ["dapithapon-coastal-events:scheduled", 9_050_000n],
+      ["dapithapon-coastal-events:scheduled", 9_430_000n],
       ["luntian-studio-events:scheduled", 10_320_000n],
     ]);
     assert.equal(amounts.rowCount, 3);
 
     for (const quote of amounts.rows) {
-      assert.equal(quote.item_count, 2);
-      assert.deepEqual(
-        quote.items.map(({ type }: { type: string }) => type),
-        ["package", "service"],
+      assert.ok(quote.item_count >= 2);
+      assert.equal(quote.items[0].type, "package");
+      assert.ok(
+        quote.items
+          .slice(1)
+          .every(({ type }: { type: string }) => type === "service"),
       );
       let total = 0n;
 
       for (const item of quote.items) {
         const line = BigInt(item.fixed);
-        assert.ok(item.part === "base" || item.part === "hours");
+        assert.ok(["base", "hours", "guests"].includes(item.part));
         assert.equal(line, BigInt(item.quantity) * BigInt(item.unitPrice));
         total += item.type === "discount" ? -line : line;
       }
@@ -841,7 +843,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     assert.equal(expectedTotals.size, 0);
 
     const serviceLines = await rolloutPool.query(`
-      SELECT q.id FROM event_days_quotations q
+      SELECT DISTINCT q.id FROM event_days_quotations q
       JOIN event_days_package p ON p.event_day_id = q.event_day_id
       JOIN packages pkg ON pkg.id = p.package_id
       JOIN package_services inclusion ON inclusion.package_id = pkg.id

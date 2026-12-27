@@ -16,12 +16,6 @@ const packageRecord = {
   venue_is_optional: true,
   contents: {
     inclusions: [
-      {
-        type: "service",
-        service_id: "11111111-1111-4111-8111-111111111111",
-        pax: 50,
-        minutes: 240,
-      },
       { type: "item", name: "Chair covers", quantity: 80, unit: "item" },
       { type: "note", text: "Welcome drinks on arrival" },
     ],
@@ -90,78 +84,59 @@ test("package overview uses peso units, capacity, and structured fields", () => 
   assert.match(text, /Venue: Garden Terrace \(optional\)\./);
 });
 
-test("package contents serialize inclusions, items, notes, and exclusions", () => {
-  const serviceNames = new Map([
-    ["11111111-1111-4111-8111-111111111111", "Ceremony musicians"],
-  ]);
+const packageService = {
+  service_id: "11111111-1111-4111-8111-111111111111",
+  name: "Ceremony musicians",
+  pricing_mode: "base_excess",
+  base_price_minor: "90000",
+  rate_unit: null,
+  service_included_pax: 40,
+  service_included_minutes: 180,
+  service_extra_pax_rate_minor: "15000",
+  service_extra_hour_rate_minor: "25000",
+  included_pax: 50,
+  included_minutes: 240,
+  allow_extra_guests: true,
+  allow_extra_hours: true,
+  extra_pax_rate_minor: null,
+  extra_hour_rate_minor: "120000",
+  sort_order: 0,
+  minimum_pax: null,
+  maximum_pax: null,
+  maximum_minutes: null,
+} as unknown as NonNullable<
+  Extract<PrepareCatalogKnowledgeInput, { kind: "package" }>["packageServices"]
+>[number];
+
+test("package services and contents serialize package-specific terms", () => {
   const text = prepareCatalogKnowledge({
     kind: "package",
     record: packageRecord,
-    serviceNames,
-    serviceBases: new Map([
-      ["11111111-1111-4111-8111-111111111111", { pax: 40, minutes: 180 }],
-    ]),
-    venueNames: new Map(),
+    packageServices: [packageService],
   })[0].contentMarkdown;
-
   assert.match(
     text,
-    /Included service: Ceremony musicians — pax: 40 — minutes: 180/,
+    /Included service: Ceremony musicians — guests: 50 — minutes: 240/,
   );
+  assert.match(text, /extra guest: PHP 150 — extra hour: PHP 1200/);
   assert.match(text, /Included item: Chair covers — 80 item/);
   assert.match(text, /Note: Welcome drinks on arrival/);
   assert.match(text, /- Venue rental/);
-  assert.match(text, /- Audio equipment/);
-  assert.match(text, /- Fairy lights: PHP 1500 per item/);
-
-  const unresolved = prepareCatalogKnowledge({
-    kind: "package",
-    record: packageRecord,
-  })[0].contentMarkdown;
-  assert.match(
-    unresolved,
-    /Included service ID: 11111111-1111-4111-8111-111111111111/,
-  );
 });
 
-test("structured field edits change the serialized text", () => {
-  const input: PrepareCatalogKnowledgeInput = {
+test("changing package service terms changes the serialized text", () => {
+  const text = prepareCatalogKnowledge({
     kind: "package",
     record: packageRecord,
-    serviceNames: new Map([
-      ["11111111-1111-4111-8111-111111111111", "Ceremony musicians"],
-    ]),
-    serviceBases: new Map([
-      ["11111111-1111-4111-8111-111111111111", { pax: 40, minutes: 180 }],
-    ]),
-  };
-  const text = prepareCatalogKnowledge(input)[0].contentMarkdown;
+    packageServices: [packageService],
+  })[0].contentMarkdown;
   const changed = prepareCatalogKnowledge({
-    ...input,
-    record: {
-      ...packageRecord,
-      contents: {
-        inclusions: [
-          {
-            type: "service",
-            service_id: "11111111-1111-4111-8111-111111111111",
-            pax: 60,
-            minutes: 240,
-          },
-        ],
-        exclusions: [],
-      },
-    },
+    kind: "package",
+    record: packageRecord,
+    packageServices: [{ ...packageService, included_pax: 60 }],
   })[0].contentMarkdown;
+  assert.match(changed, /guests: 60/);
   assert.notEqual(changed, text);
-  const serviceChanged = prepareCatalogKnowledge({
-    ...input,
-    serviceBases: new Map([
-      ["11111111-1111-4111-8111-111111111111", { pax: 60, minutes: 240 }],
-    ]),
-  })[0].contentMarkdown;
-  assert.match(serviceChanged, /pax: 60 — minutes: 240/);
-  assert.notEqual(serviceChanged, text);
 });
 
 test("service overview describes base_excess dual limits and fixed pricing", () => {

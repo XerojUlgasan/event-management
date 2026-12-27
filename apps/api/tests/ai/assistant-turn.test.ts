@@ -4626,16 +4626,16 @@ test("mixed recommendations save in the displayed order and ground ordinal follo
     .returning(["id", "name"])
     .executeTakeFirstOrThrow();
   await db
-    .updateTable("packages")
-    .set({
-      contents: JSON.stringify({
-        inclusions: [
-          { type: "service", service_id: service.id, pax: 40, minutes: 120 },
-        ],
-        exclusions: [],
-      }),
+    .insertInto("package_services")
+    .values({
+      organizer_id: testOrganizerId,
+      package_id: packageId,
+      service_id: service.id,
+      included_pax: 30,
+      included_minutes: 180,
+      allow_extra_guests: true,
+      allow_extra_hours: true,
     })
-    .where("id", "=", packageId)
     .execute();
   const items = [
     { catalogType: "service", id: service.id },

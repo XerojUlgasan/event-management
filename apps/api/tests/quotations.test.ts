@@ -1269,7 +1269,7 @@ test("revised lines require a reason and allow named fees and discounts", async 
   assert.equal(next.totalAmountMinor, 1105000);
 });
 
-test("structured catalog pricing dedupes inclusions, applies dual limits and invalidates drafts", async () => {
+test("AC-14 sent quotation remains immutable after package terms change; structured pricing invalidates drafts", async () => {
   const includedServiceId = randomUUID();
   const dualServiceId = randomUUID();
   const shortServiceId = randomUUID();
@@ -2058,7 +2058,7 @@ test("a missing extra rate explains how to save the draft", async () => {
   );
 });
 
-test("issue 213 AC-01 and AC-07: package service extras are quoted from package terms", async () => {
+test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolved terms", async () => {
   const { bookingId, friday } = await fixture();
   const packageId = randomUUID();
   const boothId = randomUUID();
