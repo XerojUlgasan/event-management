@@ -63,7 +63,6 @@ const migratedFixtures: {
 }[] = [];
 
 before(async () => {
-  setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   assert.ok(
     ["localhost", "127.0.0.1", "::1"].includes(
       process.env.DB_HOST ?? "localhost",

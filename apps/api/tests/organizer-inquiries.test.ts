@@ -116,7 +116,6 @@ before(async () => {
 
   setTestConfig({
     SUPABASE_DB_URL: testDatabaseUrl(database),
-    AI_GATEWAY_API_KEY: undefined,
     SUP_JWT_KEY: realtimeTestKey,
   });
   ({ app } = await import("../src/app.js"));

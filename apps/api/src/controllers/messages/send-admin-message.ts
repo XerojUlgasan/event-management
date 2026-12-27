@@ -25,7 +25,7 @@ export const sendAdminMessageRoute = createRoute({
       description: "Reply sent; AI disabled",
     },
     ...errors,
-    502: { description: "Image interpretation or storage failed" },
+    502: { description: "Image storage failed" },
   },
 });
 

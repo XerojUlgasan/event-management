@@ -600,14 +600,6 @@ test("each notification rebuilds its approved email with the right sender and li
     ),
     [
       {
-        type: "human_review_requested",
-        payload: { conversationId, organizerId: f.organizerId },
-      },
-      "A customer chat needs your reply",
-      `${workspace}/messages?conversation=${conversationId}`,
-    ],
-    [
-      {
         type: "event_day_updated",
         payload: {
           ...booking,

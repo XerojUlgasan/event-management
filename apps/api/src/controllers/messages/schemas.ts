@@ -1,5 +1,4 @@
 import { chatMessageSchema } from "@event-management/contracts/messages";
-import { aiHandoffSchema } from "@event-management/contracts/ai-handoff";
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
 import { z } from "@hono/zod-openapi";
 
@@ -67,18 +66,7 @@ export const messageResultSchema = z.object({
   message: messageSchema,
 });
 
-export const conversationAiSchema = z.object({
-  aiHandoff: aiHandoffSchema.nullable(),
-  aiEnabled: z.boolean(),
-  aiVersion: z.number().int().nonnegative(),
-});
-
 export const adminMessageResultSchema = messageResultSchema;
-
-export const updateConversationAiSchema = z.object({
-  aiEnabled: z.boolean(),
-  expectedAiVersion: z.number().int().nonnegative(),
-});
 
 export const customerMessageResultSchema = messageResultSchema;
 

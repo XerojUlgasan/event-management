@@ -12,7 +12,7 @@ export async function getAdminConversationService(
 ) {
   const conversation = await findConversationData(db, id);
 
-  return conversation && !conversation.is_organizer_assistant
+  return conversation
     ? getConversationThreadService(db, conversation, "admin", limit, cursor)
     : null;
 }

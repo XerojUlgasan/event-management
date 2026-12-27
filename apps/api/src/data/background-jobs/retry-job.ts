@@ -1,9 +1,5 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import {
-  completeGuestImageMessageRequestData,
-  hasCommittedImageMessageJobData,
-} from "../messages/image-message-job-outcome.js";
 import type { JobRetryPolicies, QueueJob } from "./types.js";
 
 export async function retryJobData(
@@ -13,7 +9,7 @@ export async function retryJobData(
   reason: string,
   permanent = false,
   requireFresh = false,
-  errorCode?: string,
+  _errorCode?: string,
 ) {
   const delays = policies[job.type];
 
@@ -29,32 +25,6 @@ export async function retryJobData(
 
   if (!owned.rows.length) return false;
 
-  const isImageMessageJob = job.type === "process_image_message";
-
-  // A process may die after the domain commit and before queue completion.
-  // Reconcile delivered replies even on the final attempt; never report a saved
-  // answer as failed or execute its model again merely to finish the queue row.
-  if (
-    isImageMessageJob &&
-    !permanent &&
-    (await hasCommittedImageMessageJobData(trx, job))
-  ) {
-    const result = await sql<{
-      id: string;
-    }>`update background_jobs set status = 'completed',
-        lease_token = null, lease_expires_at = null, last_error = null,
-        completed_at = clock_timestamp(), updated_at = clock_timestamp()
-        where id = ${job.id}::uuid and status = 'running' and lease_token = ${job.lease_token}::uuid
-          and (${!requireFresh} or lease_expires_at > clock_timestamp()) returning id`.execute(
-      trx,
-    );
-
-    if (result.rows.length)
-      await completeGuestImageMessageRequestData(trx, job.dedupe_key);
-
-    return result.rows.length > 0;
-  }
-
   const successor =
     job.dedupe_key !== null &&
     (
@@ -64,11 +34,7 @@ export async function retryJobData(
     ).rows[0]?.exists;
   const delay = delays[job.attempts - 1];
   const fail = permanent || successor || delay === undefined;
-  const lastError = isImageMessageJob
-    ? (errorCode ?? (permanent ? "invalid_payload" : "processing_unavailable"))
-    : successor
-      ? "Superseded by a newer job"
-      : reason;
+  const lastError = successor ? "Superseded by a newer job" : reason;
   const result = await sql<{
     id: string;
   }>`update background_jobs set status = ${fail ? "failed" : "pending"},
@@ -79,13 +45,6 @@ export async function retryJobData(
       and (${!requireFresh} or lease_expires_at > clock_timestamp()) returning id`.execute(
     trx,
   );
-
-  if (result.rows.length && isImageMessageJob && fail)
-    await completeGuestImageMessageRequestData(
-      trx,
-      job.dedupe_key,
-      "Your message was saved, but processing is unavailable. Retry from the saved message.",
-    );
 
   return result.rows.length > 0;
 }

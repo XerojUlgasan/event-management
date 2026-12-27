@@ -38,7 +38,6 @@ const storedImages = new Map<string, { bytes: Buffer; contentType: string }>();
 
 before(async () => {
   // Catalog regressions must not schedule requests to a live AI provider.
-  setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   assert.ok(
     ["localhost", "127.0.0.1", "::1"].includes(
       process.env.DB_HOST ?? "localhost",
