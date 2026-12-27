@@ -114,11 +114,9 @@ export function RowTools({
 
 function InclusionFields({
   inclusion,
-  references,
   onChange,
 }: {
   inclusion: PackageInclusion;
-  references?: PackageReferences;
   onChange: (next: PackageInclusion) => void;
 }) {
   if (inclusion.type === "note")
@@ -554,7 +552,6 @@ export function PackageInclusionsFields({
                 <div className="form-grid">
                   <InclusionFields
                     inclusion={inclusion}
-                    references={references}
                     onChange={(next) =>
                       set(
                         inclusions.map((item, i) =>
