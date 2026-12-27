@@ -436,7 +436,7 @@ export function PackageInclusionsFields({
                       }
                     />
                     {error("includedPax") && (
-                      <p role="alert">{error("includedPax")}</p>
+                      <span role="alert">{error("includedPax")}</span>
                     )}
                   </label>
 
@@ -480,7 +480,7 @@ export function PackageInclusionsFields({
                         }
                       />
                       {error("extraPaxRateMinor") && (
-                        <p role="alert">{error("extraPaxRateMinor")}</p>
+                        <span role="alert">{error("extraPaxRateMinor")}</span>
                       )}
                     </label>
                   )}
@@ -508,7 +508,7 @@ export function PackageInclusionsFields({
                       }
                     />
                     {error("includedMinutes") && (
-                      <p role="alert">{error("includedMinutes")}</p>
+                      <span role="alert">{error("includedMinutes")}</span>
                     )}
                   </label>
 
@@ -554,7 +554,7 @@ export function PackageInclusionsFields({
                         }
                       />
                       {error("extraHourRateMinor") && (
-                        <p role="alert">{error("extraHourRateMinor")}</p>
+                        <span role="alert">{error("extraHourRateMinor")}</span>
                       )}
                     </label>
                   )}

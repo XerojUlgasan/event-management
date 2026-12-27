@@ -31,13 +31,7 @@ import {
   chargesPerGuest,
   venueExcessMinutes,
 } from "@event-management/contracts/booking-day-choices";
-import {
-  createContext,
-  useContext,
-  useId,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useId, useState, type ReactNode } from "react";
 import {
   maxInquiryGuests,
   type StorefrontEstimateChoices,
@@ -53,7 +47,6 @@ import {
   serviceTermsPriceLabel,
 } from "../../lib/utils/catalog/service-terms";
 import "../../styles/catalog/catalog-detail.css";
-import { useCatalogNavigation } from "./catalog-navigation-context";
 
 /** Organizer storefront path that linked listings open under, e.g. `/o/slug`. */
 export const CatalogReferenceBase = createContext("");
@@ -145,40 +138,6 @@ const photosFor = (
       url: catalogMediaSrc(url),
       alt: index ? `${name} photo ${index + 1}` : name,
     }));
-
-function useReference(preview: boolean) {
-  const openCatalog = useCatalogNavigation();
-  const base = useContext(CatalogReferenceBase);
-
-  return (
-    collection: "services" | "venues",
-    name: string,
-    listing?: { id: string; slug: string | null },
-  ): Pick<ChecklistItem, "title" | "href"> => {
-    if (openCatalog && listing && collection === "services")
-      return {
-        title: (
-          <Button
-            variant="link"
-            onClick={() => openCatalog({ entity: "service", id: listing.id })}
-          >
-            {name}
-          </Button>
-        ),
-      };
-
-    // Previews sit beside unsaved forms, and venues only exist on storefronts.
-    if (preview || !listing?.slug || (collection === "venues" && !base))
-      return { title: name };
-
-    const query = base ? "" : `?catalogId=${encodeURIComponent(listing.id)}`;
-
-    return {
-      title: name,
-      href: `${base}/${collection}/${encodeURIComponent(listing.slug)}${query}`,
-    };
-  };
-}
 
 function CatalogDetail({
   id,
