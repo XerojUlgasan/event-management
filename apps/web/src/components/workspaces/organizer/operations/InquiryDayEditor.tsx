@@ -677,6 +677,10 @@ export function InquiryDayEditor({
                           requestedPax: null,
                           notes: null,
                           included: false,
+                          includedPax: null,
+                          includedMinutes: null,
+                          maximumPax: null,
+                          maximumMinutes: null,
                         })),
                       ]);
                     }
