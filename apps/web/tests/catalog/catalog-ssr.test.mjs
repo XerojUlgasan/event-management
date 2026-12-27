@@ -694,6 +694,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     ],
   };
   const html = render(content.PackageDetail, { item });
+  assert.match(html, /class="catalog-package-cards"/);
 
   for (const pattern of [
     /18th birthday package/,

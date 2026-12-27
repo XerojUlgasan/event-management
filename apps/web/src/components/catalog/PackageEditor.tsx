@@ -389,6 +389,14 @@ export function PackageEditor({
                   {...props}
                   references={packageReferences}
                   fieldErrors={fieldErrors}
+                  onClearFieldErrors={(serviceId, fields) =>
+                    setFieldErrors((current) => {
+                      const next = { ...current };
+                      for (const field of fields)
+                        delete next[`services.${serviceId}.${field}`];
+                      return next;
+                    })
+                  }
                 />
               ) : tab === "exclusions" ? (
                 <PackageExclusionsFields {...props} />

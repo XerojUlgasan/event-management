@@ -182,3 +182,32 @@
   max-width: 1216px;
   margin-inline: auto;
 }
+
+.catalog-package-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.catalog-package-cards .ui-listing-card-main {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1rem;
+  padding: 0;
+}
+.catalog-package-cards .ui-listing-card-media {
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+}
+.catalog-package-cards .ui-listing-card-body {
+  padding: 0 1rem 1rem;
+}
+.catalog-package-cards .ui-listing-card-meta {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.catalog-package-cards .ui-listing-card-eyebrow del,
+.catalog-package-cards .ui-listing-card-meta del {
+  margin-inline-end: 0.35rem;
+}

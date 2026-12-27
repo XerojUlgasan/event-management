@@ -269,3 +269,33 @@ dialog.pe-overlay.pe-studio-editor {
     justify-content: flex-end;
   }
 }
+
+/* Service terms contain multiple fields rather than the two cells of a row. */
+.pes-service-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.pes-service-row > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.pes-service-row > label:has(input[type="number"]) {
+  flex-direction: column;
+  align-items: stretch;
+}
+.pes-service-row > label input[type="number"] {
+  width: 100%;
+  min-width: 0;
+  padding: 0.625rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--surface-base);
+  color: var(--text-primary);
+}
+.pes-service-row .pes-row-tools {
+  align-self: flex-end;
+}

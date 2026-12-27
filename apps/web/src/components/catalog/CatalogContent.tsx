@@ -409,128 +409,131 @@ export function PackageDetail({
                 title="What’s included"
                 preview={preview}
               >
-                {venue && (
-                  <ListingCard
-                    title={venue.name}
-                    eyebrow="Venue"
-                    image={
-                      venue.imageUrl ? catalogMediaSrc(venue.imageUrl) : null
-                    }
-                    metadata={venue.location}
-                  />
-                )}
-                {services.map((row) => {
-                  if (!("standalone" in row))
+                <div className="catalog-package-cards">
+                  {venue && (
+                    <ListingCard
+                      title={venue.name}
+                      eyebrow="Venue"
+                      image={
+                        venue.imageUrl ? catalogMediaSrc(venue.imageUrl) : null
+                      }
+                      metadata={venue.location}
+                    />
+                  )}
+                  {services.map((row) => {
+                    if (!("standalone" in row))
+                      return (
+                        <ListingCard
+                          key={row.serviceId}
+                          title="Included service"
+                          eyebrow="Included"
+                        />
+                      );
+                    const standalone = row.standalone;
+                    const terms = resolvePackageServiceTerms(standalone, row);
+                    const coversBase =
+                      (standalone.includedPax == null ||
+                        (terms.includedPax != null &&
+                          terms.includedPax >= standalone.includedPax)) &&
+                      (standalone.includedMinutes == null ||
+                        (terms.includedMinutes != null &&
+                          terms.includedMinutes >= standalone.includedMinutes));
+                    const oldPrice =
+                      standalone.basePriceMinor > 0 &&
+                      (standalone.pricingMode === "rate" || coversBase)
+                        ? `${peso(standalone.basePriceMinor)}${standalone.pricingMode === "rate" ? ` per ${standalone.rateUnit === "hour" ? "hour" : "guest"}` : ""}`
+                        : null;
                     return (
                       <ListingCard
                         key={row.serviceId}
-                        title="Included service"
-                        eyebrow="Included"
+                        title={row.name}
+                        image={
+                          row.imageUrl ? catalogMediaSrc(row.imageUrl) : null
+                        }
+                        metadata={
+                          <>
+                            <p>{oldPrice && <del>{oldPrice}</del>} Included</p>
+                            {terms.includedPax != null && (
+                              <p>
+                                {standalone.includedPax != null &&
+                                  terms.includedPax >
+                                    standalone.includedPax && (
+                                    <del>
+                                      {count(
+                                        standalone.includedPax,
+                                        "guest",
+                                      )}{" "}
+                                    </del>
+                                  )}
+                                {count(terms.includedPax, "guest")} included
+                              </p>
+                            )}
+                            {terms.includedMinutes != null && (
+                              <p>
+                                {standalone.includedMinutes != null &&
+                                  terms.includedMinutes >
+                                    standalone.includedMinutes && (
+                                    <del>
+                                      {duration(
+                                        standalone.includedMinutes,
+                                      )}{" "}
+                                    </del>
+                                  )}
+                                {duration(terms.includedMinutes)} included
+                              </p>
+                            )}
+                            {(terms.includedPax != null ||
+                              standalone.rateUnit === "pax") && (
+                              <p>
+                                Extra guest:{" "}
+                                {terms.allowExtraGuests ? (
+                                  <>
+                                    {standalone.extraPaxRateMinor != null &&
+                                      terms.extraPaxRateMinor != null &&
+                                      terms.extraPaxRateMinor <
+                                        standalone.extraPaxRateMinor && (
+                                        <del>
+                                          {peso(
+                                            standalone.extraPaxRateMinor,
+                                          )}{" "}
+                                        </del>
+                                      )}
+                                    {amountLabel(terms.extraPaxRateMinor)}
+                                  </>
+                                ) : (
+                                  "Not available"
+                                )}
+                              </p>
+                            )}
+                            {(terms.includedMinutes != null ||
+                              standalone.rateUnit === "hour") && (
+                              <p>
+                                Extra hour:{" "}
+                                {terms.allowExtraHours ? (
+                                  <>
+                                    {standalone.extraHourRateMinor != null &&
+                                      terms.extraHourRateMinor != null &&
+                                      terms.extraHourRateMinor <
+                                        standalone.extraHourRateMinor && (
+                                        <del>
+                                          {peso(
+                                            standalone.extraHourRateMinor,
+                                          )}{" "}
+                                        </del>
+                                      )}
+                                    {amountLabel(terms.extraHourRateMinor)}
+                                  </>
+                                ) : (
+                                  "Not available"
+                                )}
+                              </p>
+                            )}
+                          </>
+                        }
                       />
                     );
-                  const standalone = row.standalone;
-                  const terms = resolvePackageServiceTerms(standalone, row);
-                  const coversBase =
-                    (standalone.includedPax == null ||
-                      (terms.includedPax != null &&
-                        terms.includedPax >= standalone.includedPax)) &&
-                    (standalone.includedMinutes == null ||
-                      (terms.includedMinutes != null &&
-                        terms.includedMinutes >= standalone.includedMinutes));
-                  const oldPrice =
-                    standalone.basePriceMinor > 0 &&
-                    (standalone.pricingMode === "rate" || coversBase)
-                      ? `${peso(standalone.basePriceMinor)}${standalone.pricingMode === "rate" ? ` per ${standalone.rateUnit === "hour" ? "hour" : "guest"}` : ""}`
-                      : null;
-                  return (
-                    <ListingCard
-                      key={row.serviceId}
-                      title={row.name}
-                      image={
-                        row.imageUrl ? catalogMediaSrc(row.imageUrl) : null
-                      }
-                      eyebrow={
-                        <>{oldPrice && <del>{oldPrice}</del>} Included</>
-                      }
-                      metadata={
-                        <>
-                          {terms.includedPax != null && (
-                            <p>
-                              {standalone.includedPax != null &&
-                                terms.includedPax > standalone.includedPax && (
-                                  <del>
-                                    {count(
-                                      standalone.includedPax,
-                                      "guest",
-                                    )}{" "}
-                                  </del>
-                                )}
-                              {count(terms.includedPax, "guest")} included
-                            </p>
-                          )}
-                          {terms.includedMinutes != null && (
-                            <p>
-                              {standalone.includedMinutes != null &&
-                                terms.includedMinutes >
-                                  standalone.includedMinutes && (
-                                  <del>
-                                    {duration(standalone.includedMinutes)}{" "}
-                                  </del>
-                                )}
-                              {duration(terms.includedMinutes)} included
-                            </p>
-                          )}
-                          {(terms.includedPax != null ||
-                            standalone.rateUnit === "pax") && (
-                            <p>
-                              Extra guest:{" "}
-                              {terms.allowExtraGuests ? (
-                                <>
-                                  {standalone.extraPaxRateMinor != null &&
-                                    terms.extraPaxRateMinor != null &&
-                                    terms.extraPaxRateMinor <
-                                      standalone.extraPaxRateMinor && (
-                                      <del>
-                                        {peso(
-                                          standalone.extraPaxRateMinor,
-                                        )}{" "}
-                                      </del>
-                                    )}
-                                  {amountLabel(terms.extraPaxRateMinor)}
-                                </>
-                              ) : (
-                                "Not available"
-                              )}
-                            </p>
-                          )}
-                          {(terms.includedMinutes != null ||
-                            standalone.rateUnit === "hour") && (
-                            <p>
-                              Extra hour:{" "}
-                              {terms.allowExtraHours ? (
-                                <>
-                                  {standalone.extraHourRateMinor != null &&
-                                    terms.extraHourRateMinor != null &&
-                                    terms.extraHourRateMinor <
-                                      standalone.extraHourRateMinor && (
-                                      <del>
-                                        {peso(
-                                          standalone.extraHourRateMinor,
-                                        )}{" "}
-                                      </del>
-                                    )}
-                                  {amountLabel(terms.extraHourRateMinor)}
-                                </>
-                              ) : (
-                                "Not available"
-                              )}
-                            </p>
-                          )}
-                        </>
-                      }
-                    />
-                  );
-                })}
+                  })}
+                </div>
                 <ChecklistRows items={rows} />
                 {notes.map((note, index) => (
                   <p className="catalog-detail-note" key={index}>
