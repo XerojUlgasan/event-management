@@ -445,6 +445,20 @@ export function inquiryPayload(
   };
 }
 
+export function hasStoredDayChoices(selections: InquirySelections | undefined) {
+  return Boolean(
+    selections &&
+    Array.isArray(selections.services) &&
+    selections.services.length <= MAX_BOOKING_ADDON_SERVICES &&
+    (selections.packageAddons === undefined ||
+      packageAddonChoicesSchema.safeParse(selections.packageAddons).success) &&
+    (selections.venueHours === undefined ||
+      typeof selections.venueHours === "string") &&
+    (selections.chooseVenue === undefined ||
+      typeof selections.chooseVenue === "boolean"),
+  );
+}
+
 export function saveStorefrontInquiryDraft(
   context: StorefrontInquiryContext,
   draft: InquiryDraft,
@@ -506,16 +520,7 @@ function readStoredDraft(
         !["startDate", "startTime"].every(
           (key) => typeof day.schedule[key] === "string",
         )) ||
-      !day.selections ||
-      (day.selections.packageAddons !== undefined &&
-        !packageAddonChoicesSchema.safeParse(day.selections.packageAddons)
-          .success) ||
-      (day.selections.venueHours !== undefined &&
-        typeof day.selections.venueHours !== "string") ||
-      (day.selections.chooseVenue !== undefined &&
-        typeof day.selections.chooseVenue !== "boolean") ||
-      !Array.isArray(day.selections.services) ||
-      day.selections.services.length > MAX_BOOKING_ADDON_SERVICES
+      !hasStoredDayChoices(day.selections)
     )
       return null;
 
