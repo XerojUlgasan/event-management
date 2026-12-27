@@ -21,6 +21,8 @@ import {
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import {
   inquirySelectionErrors,
+  inquiryListingChoice,
+  type InquirySelection,
   newInquiryDay,
   maxInquiryGuests,
   type InquiryCollection,
@@ -95,9 +97,11 @@ export function selectedServices(
         (candidate) =>
           candidate.id === id && candidate.collection === "services",
       );
+
       const row = items
         .flatMap((candidate) => candidate.packageServices ?? [])
         .find((candidate) => candidate.serviceId === id);
+
       return !selections.services.some((service) => service.id === id) &&
         (item || row)
         ? [{ id, name: item?.name ?? row!.name }]
@@ -107,14 +111,27 @@ export function selectedServices(
   ];
 }
 
+function selectedListing(
+  items: readonly StorefrontListing[],
+  collection: InquiryCollection,
+  selection?: InquirySelection,
+) {
+  const current = findListing(items, collection, selection?.id);
+  const saved = selection?.listing;
+
+  return saved?.collection === collection
+    ? { ...saved, imageUrl: current?.imageUrl }
+    : current;
+}
+
 export function bookingWizardDay(
   day: InquiryDay,
   items: readonly StorefrontListing[],
 ) {
   const { selections } = day;
-  const packageItem = findListing(items, "packages", selections.package?.id);
+  const packageItem = selectedListing(items, "packages", selections.package);
   const pkg = packageItem ? packageTerms(packageItem) : null;
-  const venueItem = findListing(items, "venues", selections.venue?.id);
+  const venueItem = selectedListing(items, "venues", selections.venue);
   const venue = venueItem
     ? { id: venueItem.id, includedMinutes: venueItem.includedMinutes ?? null }
     : null;
@@ -128,8 +145,9 @@ export function bookingWizardDay(
     const row = packageItem?.packageServices?.find(
       (service) => service.serviceId === entry.id,
     );
+
     const item =
-      findListing(items, "services", entry.id) ??
+      selectedListing(items, "services", entry) ??
       (row
         ? {
             id: row.serviceId,
@@ -140,7 +158,9 @@ export function bookingWizardDay(
             pricing: row.standalone,
           }
         : undefined);
+
     if (!item) return [];
+
     const terms = row
       ? {
           ...serviceTerms(item),
@@ -152,6 +172,7 @@ export function bookingWizardDay(
           minimumPax: null,
         }
       : serviceTerms(item);
+
     return [{ item, entry, terms, packageRow: row }];
   });
 
@@ -350,7 +371,7 @@ export function chooseInquiryPackage(
     endsAt: undefined,
     selections: {
       ...day.selections,
-      package: item ? { id: item.id, name: item.name } : undefined,
+      package: item ? inquiryListingChoice(item) : undefined,
       packageAddons: undefined,
       services: day.selections.services.filter(
         ({ id }) =>
@@ -363,7 +384,7 @@ export function chooseInquiryPackage(
 }
 
 function itemAddons(day: InquiryDay, items: readonly StorefrontListing[]) {
-  const pkg = findListing(items, "packages", day.selections.package?.id);
+  const pkg = selectedListing(items, "packages", day.selections.package);
 
   return (day.selections.packageAddons ?? []).filter(({ addonId }) =>
     pkg?.packageAddons?.some(

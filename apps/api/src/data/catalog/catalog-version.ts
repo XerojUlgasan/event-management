@@ -69,7 +69,9 @@ const catalogVersions = {
 } as const;
 
 type CatalogTable = keyof typeof catalogVersions;
+
 type CatalogVersions = typeof catalogVersions;
+
 type VersionTable<T extends CatalogTable> = CatalogVersions[T]["versions"];
 
 export type CatalogItem<T extends CatalogTable> =
@@ -82,6 +84,7 @@ function catalogVersionsSelection<T extends CatalogTable>(
   current: boolean,
 ) {
   const { columns, versions, foreignKey } = catalogVersions[table];
+
   return sql<CatalogItem<T>>`(
     select item.*, version.id as version_id,
       ${sql.join(columns.map((column) => sql.ref("version." + column)))}

@@ -1,3 +1,11 @@
+import {
+  revisePackageFixture,
+  reviseServiceFixture,
+  insertPackageFixture,
+  insertServiceFixture,
+  insertPackageServiceFixture,
+  insertVenueFixture,
+} from "./helpers/catalog-versions.js";
 import type { BookingDraftPatch } from "@event-management/contracts/booking-draft";
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import { grantLegacyAdmin } from "./helpers/legacy-admin-fixture.js";
@@ -129,17 +137,13 @@ async function read(response: Response, status: number): Promise<any> {
 }
 
 test("manual requests enforce roles, daily package availability, ownership and status history", async () => {
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Garden",
-      slug: "garden",
-      duration_minutes: 37 * 60,
-      max_guests: 100,
-      price: 150_000,
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    name: "Garden",
+    slug: "garden",
+    duration_minutes: 37 * 60,
+    max_guests: 100,
+    price: 150_000,
+  });
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -321,11 +325,10 @@ test("manual requests enforce roles, daily package availability, ownership and s
     history.history.map((item: { status: string }) => item.status),
     ["under_review", "needs_details"],
   );
-  await db
-    .updateTable("packages")
-    .set({ name: "Updated Garden", max_guests: 200 })
-    .where("id", "=", pkg.id)
-    .execute();
+  const latestVersion = await revisePackageFixture(db, pkg.id, {
+    name: "Updated Garden",
+    max_guests: 200,
+  });
   const current = (
     await read(
       await call(
@@ -337,9 +340,16 @@ test("manual requests enforce roles, daily package availability, ownership and s
       200,
     )
   ).bookingRequest;
-  assert.equal(current.eventDays[0].packageName, "Updated Garden");
-  assert.equal(current.eventDays[0].packageMaxGuests, 200);
+  assert.equal(current.eventDays[0].packageName, "Garden");
+  assert.equal(current.eventDays[0].packageMaxGuests, 100);
   assert.equal(current.eventDays[0].id, created.eventDays[0].id);
+  assert.equal(current.eventDays[0].packageVersionId, pkg.version_id);
+  const newBooking = await read(
+    await call("/booking-requests", "POST", { ...input, submissionKey: randomUUID() }, customerCookie),
+    201,
+  );
+  assert.equal(newBooking.bookingRequest.eventDays[0].packageVersionId, latestVersion);
+  assert.equal(newBooking.bookingRequest.eventDays[0].packageName, "Updated Garden");
   const spec: any = await (await app.request("/openapi.json")).json();
   assert.ok(spec.paths["/v1/booking-requests"].post);
   assert.ok(spec.paths["/v1/admin/booking-requests/{id}/status"].patch);
@@ -598,16 +608,12 @@ async function createDatesBooking(
   dates = ["2099-12-05", "2099-12-07", "2099-12-08"],
   timeZone = "Asia/Manila",
 ) {
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      slug: `dates-${randomUUID()}`,
-      name: `Dates fixture ${randomUUID()}`,
-      max_guests: 100,
-      price: 1000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    slug: `dates-${randomUUID()}`,
+    name: `Dates fixture ${randomUUID()}`,
+    max_guests: 100,
+    price: 1000,
+  });
 
   return (
     await read(
@@ -1352,16 +1358,12 @@ test("customer directory searches and pages customers while keeping population s
 });
 
 test("general conversation submits once and failed linking rolls back all intake writes", async () => {
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Conversation package",
-      slug: "conversation-package",
-      max_guests: 100,
-      price: 150_000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    name: "Conversation package",
+    slug: "conversation-package",
+    max_guests: 100,
+    price: 150_000,
+  });
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -1446,16 +1448,12 @@ test("general conversation submits once and failed linking rolls back all intake
     .values({ organizer_id: testOrganizerId, customer_id: customerId })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const rollbackService = await db
-    .insertInto("services")
-    .values({
-      name: "Rehearsal host",
-      slug: "rollback-rehearsal-host",
-      description: "Fixture",
-      base_price_minor: "40000",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const rollbackService = await insertServiceFixture(db, {
+    name: "Rehearsal host",
+    slug: "rollback-rehearsal-host",
+    description: "Fixture",
+    base_price_minor: "40000",
+  });
 
   const counts = async () =>
     (
@@ -1510,48 +1508,37 @@ test("general conversation submits once and failed linking rolls back all intake
 });
 
 test("AC-06: direct booking refuses disabled package service extras and maximum overruns", async () => {
-  const service = await db
-    .insertInto("services")
-    .values({
-      name: "AC06 catering",
-      slug: `ac06-${randomUUID()}`,
-      description: "Coverage",
-      pricing_mode: "base_excess",
-      base_price_minor: "10000",
-      included_pax: 20,
-      included_minutes: 120,
-      extra_hour_rate_minor: "1000",
-      maximum_minutes: 240,
-      extra_pax_rate_minor: "100",
-      maximum_pax: 80,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "AC06 package",
-      slug: `ac06-${randomUUID()}`,
-      max_guests: 30,
-      price: 1000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("package_services")
-    .values({
-      organizer_id: testOrganizerId,
-      package_id: pkg.id,
-      service_id: service.id,
-      included_pax: 30,
-      included_minutes: 120,
-      allow_extra_guests: false,
-      extra_pax_rate_minor: null,
-      allow_extra_hours: false,
-      extra_hour_rate_minor: null,
-      sort_order: 0,
-    })
-    .execute();
+  const service = await insertServiceFixture(db, {
+    name: "AC06 catering",
+    slug: `ac06-${randomUUID()}`,
+    description: "Coverage",
+    pricing_mode: "base_excess",
+    base_price_minor: "10000",
+    included_pax: 20,
+    included_minutes: 120,
+    extra_hour_rate_minor: "1000",
+    maximum_minutes: 240,
+    extra_pax_rate_minor: "100",
+    maximum_pax: 80,
+  });
+  const pkg = await insertPackageFixture(db, {
+    name: "AC06 package",
+    slug: `ac06-${randomUUID()}`,
+    max_guests: 30,
+    price: 1000,
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_pax: 30,
+    included_minutes: 120,
+    allow_extra_guests: false,
+    extra_pax_rate_minor: null,
+    allow_extra_hours: false,
+    extra_hour_rate_minor: null,
+    sort_order: 0,
+  });
 
   for (const choice of [
     { requestedPax: 31 },
@@ -1593,9 +1580,8 @@ test("AC-06: direct booking refuses disabled package service extras and maximum 
 });
 
 test("manual daily service selections validate and persist atomically", async () => {
-  const services = await db
-    .insertInto("services")
-    .values([
+  const services = await Promise.all(
+    [
       {
         slug: "manual-daily-fixed",
         name: "Fixed",
@@ -1608,40 +1594,33 @@ test("manual daily service selections validate and persist atomically", async ()
         description: "Fixture",
         base_price_minor: "30000",
       },
-    ])
-    .returningAll()
-    .execute();
+    ].map((row) => insertServiceFixture(db, row)),
+  );
+
   const [fixed, hourly] = services;
   assert.ok(fixed && hourly);
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      slug: "manual-daily-package",
-      name: "Daily package",
-      max_guests: 50,
-      price: 1000,
-      contents: JSON.stringify({
-        inclusions: [],
-        exclusions: [],
-      }),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("package_services")
-    .values({
-      organizer_id: testOrganizerId,
-      package_id: pkg.id,
-      service_id: fixed.id,
-      included_pax: null,
-      included_minutes: null,
-      allow_extra_guests: false,
-      extra_pax_rate_minor: null,
-      allow_extra_hours: false,
-      extra_hour_rate_minor: null,
-      sort_order: 0,
-    })
-    .execute();
+  const pkg = await insertPackageFixture(db, {
+    slug: "manual-daily-package",
+    name: "Daily package",
+    max_guests: 50,
+    price: 1000,
+    contents: JSON.stringify({
+      inclusions: [],
+      exclusions: [],
+    }),
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: fixed.id,
+    included_pax: null,
+    included_minutes: null,
+    allow_extra_guests: false,
+    extra_pax_rate_minor: null,
+    allow_extra_hours: false,
+    extra_hour_rate_minor: null,
+    sort_order: 0,
+  });
   const base = {
     eventType: "Wedding",
     timeZone: "Asia/Manila",
@@ -1770,11 +1749,10 @@ test("manual daily service selections validate and persist atomically", async ()
     ],
   );
   assert.ok(rows.rows.every(({ added_by }) => added_by === "customer"));
-  await db
-    .updateTable("services")
-    .set({ name: "Repriced service", base_price_minor: "99900" })
-    .where("id", "=", hourly.id)
-    .execute();
+  await reviseServiceFixture(db, hourly.id, {
+    name: "Repriced service",
+    base_price_minor: "99900",
+  });
   const current = (
     await read(
       await call(
@@ -1790,7 +1768,7 @@ test("manual daily service selections validate and persist atomically", async ()
     current.eventDays[0].services.find(
       (item: { serviceId: string }) => item.serviceId === hourly.id,
     ).name,
-    "Repriced service",
+    hourly.name,
   );
 });
 
@@ -1880,16 +1858,12 @@ test("an unsubmitted request stays out of booking detail, management and calenda
 });
 
 test("manual submission retains separate daily attendance and retries once", async () => {
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Daily attendance package",
-      slug: "daily-attendance-package",
-      max_guests: 25,
-      price: 150_000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    name: "Daily attendance package",
+    slug: "daily-attendance-package",
+    max_guests: 25,
+    price: 150_000,
+  });
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -1982,16 +1956,12 @@ test("manual submission retains separate daily attendance and retries once", asy
 
 for (const status of ["cancelled", "declined"] as const) {
   test(`admin marking a booking ${status} ends all requested days`, async () => {
-    const pkg = await db
-      .insertInto("packages")
-      .values({
-        name: `Reception for ${status} request`,
-        slug: `reception-${status}`,
-        max_guests: 100,
-        price: 1000,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
+    const pkg = await insertPackageFixture(db, {
+      name: `Reception for ${status} request`,
+      slug: `reception-${status}`,
+      max_guests: 100,
+      price: 1000,
+    });
     const { bookingRequest } = await read(
       await call(
         "/booking-requests",
@@ -2029,9 +1999,8 @@ for (const status of ["cancelled", "declined"] as const) {
 }
 
 test("customer day choices derive Manila end times and survive API and database read-back", async () => {
-  const [includedVenue, separateVenue] = await db
-    .insertInto("venues")
-    .values([
+  const [includedVenue, separateVenue] = await Promise.all(
+    [
       {
         name: "Package Hall",
         slug: "choices-package-hall",
@@ -2046,61 +2015,50 @@ test("customer day choices derive Manila end times and survive API and database 
         max_guests: 100,
         overtime_rate_minor: "125000",
       },
-    ])
-    .returningAll()
-    .execute();
+    ].map((row) => insertVenueFixture(db, row)),
+  );
+
   assert.ok(includedVenue && separateVenue);
-  const service = await db
-    .insertInto("services")
-    .values({
-      name: "Dessert Bar",
-      slug: "choices-dessert-bar",
-      description: "Dessert service",
-      pricing_mode: "base_excess",
-      base_price_minor: "100000",
-      included_pax: 50,
-      extra_pax_rate_minor: "1000",
-      maximum_pax: 120,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const service = await insertServiceFixture(db, {
+    name: "Dessert Bar",
+    slug: "choices-dessert-bar",
+    description: "Dessert service",
+    pricing_mode: "base_excess",
+    base_price_minor: "100000",
+    included_pax: 50,
+    extra_pax_rate_minor: "1000",
+    maximum_pax: 120,
+  });
   const hour = {
     id: "hour",
     label: "Additional hour",
     unit: "hour",
     priceMinor: 200000,
   };
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Five-hour package",
-      slug: "choices-five-hours",
-      max_guests: 50,
-      duration_minutes: 300,
-      price: 10000,
-      venue_id: includedVenue.id,
-      addons: JSON.stringify([
-        hour,
-        { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 10000 },
-      ]),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("package_services")
-    .values({
-      organizer_id: testOrganizerId,
-      package_id: pkg.id,
-      service_id: service.id,
-      included_pax: 50,
-      included_minutes: null,
-      allow_extra_guests: true,
-      extra_pax_rate_minor: null,
-      allow_extra_hours: false,
-      extra_hour_rate_minor: null,
-      sort_order: 0,
-    })
-    .execute();
+  const pkg = await insertPackageFixture(db, {
+    name: "Five-hour package",
+    slug: "choices-five-hours",
+    max_guests: 50,
+    duration_minutes: 300,
+    price: 10000,
+    venue_id: includedVenue.id,
+    addons: JSON.stringify([
+      hour,
+      { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 10000 },
+    ]),
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_pax: 50,
+    included_minutes: null,
+    allow_extra_guests: true,
+    extra_pax_rate_minor: null,
+    allow_extra_hours: false,
+    extra_hour_rate_minor: null,
+    sort_order: 0,
+  });
   const day = {
     date: "2099-07-18",
     startsAt: "2099-07-18T14:00:00+08:00",

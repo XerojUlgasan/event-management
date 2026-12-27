@@ -1,5 +1,5 @@
 import { additionalGuests } from "@event-management/contracts/booking-day-choices";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Button, FormField, Input, Textarea } from "@event-management/ui";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
@@ -10,14 +10,14 @@ import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-des
 import { formatQuotationMoney } from "../../../../lib/utils/formatting/money";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 
-type Service = BookingEventDay["services"][number] & {
+export type DayEditorService = Omit<BookingEventDay["services"][number], "serviceVersionId" | "latestServiceVersionId"> & {
   allowExtraGuests?: boolean;
   allowExtraHours?: boolean;
   extraPaxRateMinor?: number | null;
   extraHourRateMinor?: number | null;
 };
 
-export function serviceChoiceSummary(service: Service) {
+export function serviceChoiceSummary(service: DayEditorService) {
   const basePax = service.includedPax ?? 0;
   const baseMinutes = service.includedMinutes ?? 0;
   const pax =
@@ -56,13 +56,15 @@ export function InquiryServiceRow({
   inquiryId,
   onChange,
   onRemove,
+  versionAction,
 }: {
-  service: Service;
+  service: DayEditorService;
   item?: InquiryCatalogItem;
   organizerId: string;
   inquiryId: string;
-  onChange: (patch: Partial<Service>) => void;
+  onChange: (patch: Partial<DayEditorService>) => void;
   onRemove: () => void;
+  versionAction?: ReactNode;
 }) {
   const nameId = useId();
   const maximumHours =
@@ -84,6 +86,7 @@ export function InquiryServiceRow({
       <div className="planning-service-name">
         <strong id={nameId}>{service.name}</strong>
         {service.included && <small>{serviceChoiceSummary(service)}</small>}
+        {versionAction}
       </div>
       <div className="planning-service-quantity">
         <FormField

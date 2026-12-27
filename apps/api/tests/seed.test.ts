@@ -1,3 +1,9 @@
+import {
+  revisePackageFixture,
+  reviseVenueFixture,
+  insertVenueFixture,
+} from "./helpers/catalog-versions.js";
+import { currentCatalog } from "../src/data/catalog/catalog-version.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -110,6 +116,9 @@ const tables = [
   "users",
   "sessions",
   "packages",
+  "package_versions",
+  "service_versions",
+  "venue_versions",
   "media_assets",
   "services",
   "venues",
@@ -155,7 +164,7 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
   await runSeed(database);
   const { app } = await import("../src/app.js");
   const seededVenues = await db
-    .selectFrom("venues")
+    .selectFrom(currentCatalog("venues", "venues"))
     .selectAll()
     .orderBy("slug")
     .execute();
@@ -229,7 +238,7 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
   );
 
   const otherVenue = await db
-    .selectFrom("venues")
+    .selectFrom(currentCatalog("venues", "venues"))
     .selectAll()
     .where("organizer_id", "=", otherOrganizer)
     .where("slug", "=", venue.slug)
@@ -245,19 +254,20 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
     (await app.request(`/v1/catalog-media/${thumbnailId}`)).status,
     200,
   );
-  await pool.query("UPDATE venues SET published_at=NULL WHERE id=$1", [
-    venue.id,
-  ]);
+  await reviseVenueFixture(db, venue.id, { published_at: null });
   assert.equal(
     (await app.request(`/v1/catalog-media/${thumbnailId}`)).status,
     404,
   );
-  await pool.query(
-    "UPDATE venues SET name='Edited venue', slug='edited-venue', archived_at=now(), published_at=$2, fixed_price_pesos=$3 WHERE id=$1",
-    [venue.id, venue.published_at, venue.fixed_price_pesos! + 1],
-  );
+  await reviseVenueFixture(db, venue.id, {
+    name: "Edited venue",
+    slug: "edited-venue",
+    archived_at: new Date(),
+    published_at: venue.published_at,
+    fixed_price_pesos: venue.fixed_price_pesos! + 1,
+  });
   const edited = await db
-    .selectFrom("venues")
+    .selectFrom(currentCatalog("venues", "venues"))
     .selectAll()
     .where("id", "=", venue.id)
     .executeTakeFirstOrThrow();
@@ -284,7 +294,7 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
   assert.equal(storage.writes, writesBeforeRerun);
   assert.deepEqual(
     await db
-      .selectFrom("venues")
+      .selectFrom(currentCatalog("venues", "venues"))
       .selectAll()
       .where("id", "=", venue.id)
       .executeTakeFirstOrThrow(),
@@ -402,13 +412,13 @@ test("venue seed reuses an owned listing with the fixture slug", async () => {
     "INSERT INTO organizers (id, slug, name) VALUES ($1, $2, $3)",
     [organizerId, "venue-slug-collision", "Existing venue owner"],
   );
-  await pool.query(
-    `
-    INSERT INTO venues (id, organizer_id, slug, name, fixed_price_pesos)
-    VALUES ($1, $2, $3, 'Organizer venue', 42000)
-  `,
-    [venueId, organizerId, slug],
-  );
+  await insertVenueFixture(db, {
+    id: venueId,
+    organizer_id: organizerId,
+    slug: slug,
+    name: "Organizer venue",
+    fixed_price_pesos: 42000,
+  });
 
   const writesBefore = storage.writes;
 
@@ -488,18 +498,18 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     // Every seeded listing carries the structured data the public pages show.
     const incomplete = (
       await rolloutPool.query(`
-      SELECT slug FROM packages
+      SELECT p.slug FROM packages p JOIN package_versions pv ON pv.id = p.current_version_id
       WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
         OR jsonb_array_length(addons) NOT BETWEEN 1 AND 2
         OR jsonb_array_length(contents -> 'inclusions') = 0
         OR jsonb_array_length(contents -> 'exclusions') = 0
         OR venue_id IS NULL
       UNION ALL
-      SELECT slug FROM services
+      SELECT s.slug FROM services s JOIN service_versions sv ON sv.id = s.current_version_id
       WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
         OR (minimum_pax IS NULL AND pricing_mode <> 'rate') OR maximum_pax IS NULL
       UNION ALL
-      SELECT slug FROM venues
+      SELECT v.slug FROM venues v JOIN venue_versions vv ON vv.id = v.current_version_id
       WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
         OR jsonb_array_length(house_rules) = 0
         OR setup_minutes IS NULL OR cleanup_minutes IS NULL
@@ -507,8 +517,8 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     ).rows;
     assert.deepEqual(incomplete, []);
     const rateIncluded = await rolloutPool.query(`
-      SELECT count(*)::int AS count FROM package_services ps
-      JOIN services s ON s.id = ps.service_id AND s.organizer_id = ps.organizer_id
+      SELECT count(*)::int AS count FROM package_version_services ps
+      JOIN service_versions s ON s.id = ps.service_version_id AND s.organizer_id = ps.organizer_id
       WHERE s.pricing_mode = 'rate' AND ((s.rate_unit = 'hour' AND ps.included_minutes > 0) OR (s.rate_unit = 'pax' AND ps.included_pax > 0))
     `);
     assert.ok(rateIncluded.rows[0].count > 0);
@@ -517,10 +527,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       SELECT count(*)::int AS packages,
         count(*) FILTER (WHERE price > 0)::int AS priced,
         sum(cardinality(gallery_media_ids))::int AS photos,
-        sum((SELECT count(*) FROM package_services ps WHERE ps.package_id = p.id AND ps.organizer_id = p.organizer_id))::int AS service_inclusions,
+        sum((SELECT count(*) FROM package_version_services ps WHERE ps.package_version_id = p.current_version_id AND ps.organizer_id = p.organizer_id))::int AS service_inclusions,
         sum((SELECT count(*) FROM jsonb_array_elements(contents -> 'inclusions') i
           WHERE i ->> 'type' = 'item'))::int AS item_inclusions
-      FROM packages p
+      FROM packages p JOIN package_versions pv ON pv.id = p.current_version_id
     `);
     assert.deepEqual(packageCounts.rows, [
       {
@@ -598,18 +608,19 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       { slug: "styled-by-amac", name: "Styled by AMAC" },
     ]);
 
-    for (const [table, mediaColumn, count] of [
-      ["packages", "thumbnail_media_id", 2],
-      ["services", "thumbnail_media_id", 2],
-      ["venues", "thumbnail_media_id", 1],
-      ["showcase_records", "cover_media_id", 1],
+    for (const [table, versions, mediaColumn, count] of [
+      ["packages", "package_versions", "thumbnail_media_id", 2],
+      ["services", "service_versions", "thumbnail_media_id", 2],
+      ["venues", "venue_versions", "thumbnail_media_id", 1],
+      ["showcase_records", null, "cover_media_id", 1],
     ] as const) {
       const catalog = await rolloutPool.query(`
         SELECT row.organizer_id, count(*)::int AS count
         FROM ${table} row
+        ${versions ? `JOIN ${versions} version ON version.id = row.current_version_id` : ""}
         JOIN media_assets asset ON asset.id = row.${mediaColumn}
           AND asset.organizer_id = row.organizer_id
-        WHERE row.published_at IS NOT NULL AND asset.storage_key IS NOT NULL
+        WHERE ${versions ? "version" : "row"}.published_at IS NOT NULL AND asset.storage_key IS NOT NULL
         GROUP BY row.organizer_id
       `);
       assert.deepEqual(
@@ -836,7 +847,9 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       const fixture = `${quote.slug}:${quote.status}`;
       const expected = expectedTotals.get(fixture);
       assert.ok(expectedTotals.has(fixture), fixture);
+
       if (expected !== null) assert.equal(total, expected, fixture);
+
       expectedTotals.delete(fixture);
     }
 
@@ -845,8 +858,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     const serviceLines = await rolloutPool.query(`
       SELECT DISTINCT q.id FROM event_days_quotations q
       JOIN event_days_package p ON p.event_day_id = q.event_day_id
-      JOIN packages pkg ON pkg.id = p.package_id
-      JOIN package_services inclusion ON inclusion.package_id = pkg.id
+      JOIN package_version_services inclusion ON inclusion.package_version_id = p.package_version_id
       JOIN event_days_services s ON s.event_day_id = q.event_day_id
         AND inclusion.service_id = s.service_id
       WHERE NOT EXISTS (SELECT 1 FROM event_days_quotations_items i
@@ -875,19 +887,15 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     const pinnedSelections = await rolloutPool.query(`
       SELECT b.event_day_id FROM inquiry_event_briefs b
       JOIN event_days_package p ON p.event_day_id = b.event_day_id
-      JOIN packages pkg ON pkg.id = p.package_id
-      JOIN venues venue ON venue.id = pkg.venue_id
-      JOIN event_days_services s ON s.event_day_id = b.event_day_id
-      JOIN services service ON service.id = s.service_id
-      WHERE b.rule_snapshot->'selections' @> jsonb_build_object(
-        'packageName', pkg.name, 'packageMaxGuests', pkg.max_guests,
-        'packageVenueName', venue.name, 'packageVenueId', venue.id, 'venueName', null,
-        'venueIsSeparate', false, 'venueExcessMinutes', 0, 'packageAddons', '[]'::jsonb)
-      GROUP BY b.event_day_id, b.rule_snapshot
-      HAVING jsonb_array_length(b.rule_snapshot->'selections'->'services') = count(*)
-        AND b.rule_snapshot->'selections'->'services' @> jsonb_agg(jsonb_build_object(
-          'serviceId', service.id, 'name', service.name, 'included',
-          EXISTS (SELECT 1 FROM package_services ps WHERE ps.package_id = pkg.id AND ps.service_id = service.id)))
+      JOIN package_versions pkg ON pkg.id = p.package_version_id AND pkg.package_id = p.package_id
+      JOIN venue_versions venue ON venue.id = pkg.venue_version_id AND venue.venue_id = pkg.venue_id
+      WHERE pkg.version_no = 1 AND venue.version_no = 1
+        AND NOT EXISTS (
+          SELECT FROM event_days_services s
+          LEFT JOIN service_versions service ON service.id = s.service_version_id
+            AND service.service_id = s.service_id AND service.version_no = 1
+          WHERE s.event_day_id = b.event_day_id AND service.id IS NULL
+        )
     `);
     assert.equal(pinnedSelections.rowCount, 3);
 
@@ -949,14 +957,27 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       "UPDATE organizers SET slug = 'amac-edited' WHERE id = $1",
       [testOrganizerId],
     );
-    await rolloutPool.query(
-      "UPDATE packages SET description = 'Edited by an organizer'",
-    );
-    await rolloutPool.query(
-      `UPDATE venues SET name = 'Edited venue', slug = 'edited-venue',
-        fixed_price_pesos = fixed_price_pesos + 1 WHERE organizer_id = $1`,
+    const {
+      rows: [packageToEdit],
+    } = await rolloutPool.query("SELECT id FROM packages ORDER BY id LIMIT 1");
+    const {
+      rows: [venueToEdit],
+    } = await rolloutPool.query(
+      "SELECT id FROM venues WHERE organizer_id = $1",
       [testOrganizerId],
     );
+    const { Kysely, PostgresDialect } = await import("kysely");
+    const rolloutDb = new Kysely<import("../src/db/types.js").DB>({
+      dialect: new PostgresDialect({ pool: rolloutPool }),
+    });
+    await revisePackageFixture(rolloutDb, packageToEdit.id, {
+      description: "Edited by an organizer",
+    });
+    await reviseVenueFixture(rolloutDb, venueToEdit.id, {
+      name: "Edited venue",
+      slug: "edited-venue",
+      fixed_price_pesos: 33001,
+    });
     await rolloutPool.query(
       "UPDATE users SET email = 'edited@example.test', password_hash = $1 WHERE email = 'admin1@gmail.com'",
       [editedHash],

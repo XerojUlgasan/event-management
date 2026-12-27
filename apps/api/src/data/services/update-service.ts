@@ -32,5 +32,6 @@ export async function updateServiceData(
     .returningAll()
     .executeTakeFirstOrThrow();
   const { id: version_id, service_id: _serviceId, ...fields } = version;
+
   return { ...fields, ...row, version_id };
 }

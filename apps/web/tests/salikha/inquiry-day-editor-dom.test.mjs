@@ -71,6 +71,8 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       venueName: "Garden",
       packageId: "323e6d55-9d7e-41c5-adb2-c40783b92839",
       packageName: "Private package",
+      packageVersionId: "85135fa7-4cfc-4307-94d3-32d3f106a871",
+      latestPackageVersionId: "df832995-922d-445c-b3f1-fc18b3750a9f",
       packageMaxGuests: null,
       setup: "Indoor",
       notes: "Keep",
@@ -139,6 +141,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       );
     };
     let saved;
+    let versionUpdate;
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -153,6 +156,9 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
           pending: false,
           feedback: null,
+          onUseLatestVersion: (selection) => {
+            versionUpdate = selection;
+          },
           onSave: (action) => {
             saved = action;
           },
@@ -160,6 +166,18 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         }),
       ),
     );
+
+    const latest = host.querySelector('button[aria-label="Use latest version of Private package"]');
+    assert.ok(latest);
+    assert.equal(latest.disabled, false);
+    await act(async () => latest.click());
+    assert.deepEqual(versionUpdate, {
+      kind: "package",
+      itemId: day.packageId,
+      eventDayId: day.id,
+      expectedDayUpdatedAt: day.updatedAt,
+    });
+    assert.equal(saved, undefined);
 
     const setInput = (selector, value) =>
       act(async () => {

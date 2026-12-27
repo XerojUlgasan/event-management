@@ -331,6 +331,7 @@ export async function dailyBasis(
     db,
     pkg ? [pkg.package_version_id] : [],
   );
+
   const packageServiceById = new Map(
     packageServices.map((row) => [row.service_id, row]),
   );
@@ -366,16 +367,16 @@ export async function dailyBasis(
     const terms = row
       ? resolvePackageServiceTerms(
           {
-            pricingMode: service.pricing_mode,
-            basePriceMinor: minor(service.base_price_minor) ?? 0,
-            rateUnit: service.rate_unit as ServiceRateUnit | null,
-            includedPax: service.included_pax,
-            includedMinutes: service.included_minutes,
-            extraPaxRateMinor: minor(service.extra_pax_rate_minor),
-            extraHourRateMinor: minor(service.extra_hour_rate_minor),
-            minimumPax: service.minimum_pax,
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
+            pricingMode: row.pricing_mode,
+            basePriceMinor: minor(row.base_price_minor) ?? 0,
+            rateUnit: row.rate_unit as ServiceRateUnit | null,
+            includedPax: row.service_included_pax,
+            includedMinutes: row.service_included_minutes,
+            extraPaxRateMinor: minor(row.service_extra_pax_rate_minor),
+            extraHourRateMinor: minor(row.service_extra_hour_rate_minor),
+            minimumPax: row.minimum_pax,
+            maximumPax: row.maximum_pax,
+            maximumMinutes: row.maximum_minutes,
           },
           {
             serviceId: row.service_id,
@@ -389,9 +390,10 @@ export async function dailyBasis(
           },
         )
       : null;
+
     return {
       id: service.id,
-      name: service.name,
+      name: row?.name ?? service.name,
       pricingMode: service.pricing_mode,
       basePriceMinor: minor(service.base_price_minor),
       rateUnit: service.rate_unit as ServiceRateUnit | null,
@@ -403,9 +405,9 @@ export async function dailyBasis(
       extraHourRateMinor: terms
         ? terms.extraHourRateMinor
         : minor(service.extra_hour_rate_minor),
-      minimumPax: service.minimum_pax,
-      maximumPax: service.maximum_pax,
-      maximumMinutes: service.maximum_minutes,
+      minimumPax: row ? row.minimum_pax : service.minimum_pax,
+      maximumPax: row ? row.maximum_pax : service.maximum_pax,
+      maximumMinutes: row ? row.maximum_minutes : service.maximum_minutes,
       ...(terms ? { packageTerms: terms } : {}),
       requestedPax: service.requested_pax,
       requestedHours:
@@ -640,8 +642,52 @@ export async function dailyBasis(
       ? await findAgreedQuotation(db, dayId)
       : undefined;
 
+  const versionIds = {
+    package: pkg
+      ? new Map([[pkg.id, pkg.package_version_id]])
+      : new Map<string, string>(),
+    venue: venue
+      ? new Map([[venue.id, venue.venue_version_id]])
+      : new Map<string, string>(),
+    services: new Map(
+      services.map((s) => [
+        s.id,
+        packageServiceById.get(s.id)?.service_version_id ??
+          s.service_version_id,
+      ]),
+    ),
+  };
+
   const agreedItems =
     agreed?.items.map(({ amountMinor: _amountMinor, ...item }) => item) ?? [];
+
+  const agreedRows = new Map(agreed?.itemRows.map((row) => [row.id, row]));
+
+  const previousPackageLine = agreed?.itemRows.find((row) => row.package_id);
+
+  const samePackage =
+    (previousPackageLine?.package_version_id ?? null) ===
+    (pkg?.package_version_id ?? null);
+
+  const currentAgreedItems = agreedItems.filter((item) => {
+    const row = agreedRows.get(item.id);
+
+    if (!row) return false;
+
+    if (row.package_id)
+      return row.package_version_id === versionIds.package.get(row.package_id);
+
+    if (row.venue_id)
+      return row.venue_version_id === versionIds.venue.get(row.venue_id);
+
+    if (row.service_id)
+      return (
+        row.service_version_id === versionIds.services.get(row.service_id) &&
+        (samePackage || !packageServiceById.has(row.service_id))
+      );
+
+    return true;
+  });
 
   const agreedSnapshot = agreed?.day_snapshot as
     | {
@@ -649,22 +695,35 @@ export async function dailyBasis(
         servicePricing?: Record<string, ServiceBreakdown>;
       }
     | undefined;
-  const retained =
-    agreed && agreed.event_day_id !== dayId
-      ? await findRetainedQuotationSelections(db, agreed.dayIds)
-      : undefined;
-  const inherited = retained
+  const retained = agreed
+    ? await findRetainedQuotationSelections(db, agreed.dayIds)
+    : undefined;
+
+  const stableSelections = retained && {
+    ...retained,
+    package_id: samePackage ? retained.package_id : null,
+    venue_id:
+      retained.venue_id &&
+      currentAgreedItems.some((item) => item.venueId === retained.venue_id)
+        ? retained.venue_id
+        : null,
+    service_ids: retained.service_ids.filter((id) =>
+      currentAgreedItems.some((item) => item.serviceId === id),
+    ),
+  };
+
+  const inherited = stableSelections
     ? inheritedQuotationItems(
-        agreedItems,
+        currentAgreedItems,
         items,
-        retained,
+        stableSelections,
         agreedSnapshot?.extraQuantities ?? {},
       )
     : undefined;
   const carriedKeys =
-    inherited?.carriedKeys ?? new Set(agreedItems.map(quotationItemKey));
+    inherited?.carriedKeys ?? new Set(currentAgreedItems.map(quotationItemKey));
 
-  const quoteItems = inherited?.items ?? (agreed ? agreedItems : items);
+  const quoteItems = inherited?.items ?? (agreed ? currentAgreedItems : items);
 
   const archivedKeys = new Set(
     quoteItems
@@ -678,7 +737,7 @@ export async function dailyBasis(
     package: pkg &&
       !frozen.has(`package:${pkg.id}`) && [
         pkg.id,
-        pkg.updated_at,
+        pkg.package_version_id,
         pkg.price,
         pkg.contents,
         pkg.duration_minutes,
@@ -690,7 +749,7 @@ export async function dailyBasis(
     venue: venue &&
       !frozen.has(`venue:${venue.id}`) && [
         venue.id,
-        venue.updated_at,
+        venue.venue_version_id,
         venue.fixed_price_pesos,
         venue.archived_at,
       ],
@@ -698,7 +757,7 @@ export async function dailyBasis(
       .filter((s) => !frozen.has(`service:${s.id}`))
       .map((s) => [
         s.id,
-        s.updated_at,
+        s.service_version_id,
         s.pricing_mode,
         s.base_price_minor,
         s.included_pax,
@@ -714,6 +773,7 @@ export async function dailyBasis(
   });
 
   const catalogPricing = catalogRevision(stable);
+
   const pricing = {
     ...catalogPricing,
     packageAddons: catalogPricing.package && [pkg?.max_guests, pkg?.addons],
@@ -731,6 +791,7 @@ export async function dailyBasis(
       ]),
     venueOvertimeRate: catalogPricing.venue && venue?.overtime_rate_minor,
   };
+
   const draft = await db
     .selectFrom("event_days_quotations as q")
     .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
@@ -830,15 +891,7 @@ export async function dailyBasis(
 
   return {
     day,
-    versionIds: {
-      package: pkg
-        ? new Map([[pkg.id, pkg.package_version_id]])
-        : new Map<string, string>(),
-      venue: venue
-        ? new Map([[venue.id, venue.venue_version_id]])
-        : new Map<string, string>(),
-      services: new Map(services.map((s) => [s.id, s.service_version_id])),
-    },
+    versionIds,
     items: legacyDraftItems ?? quoteItems,
     carriedKeys: legacyDraftItems
       ? new Set(legacyDraftItems.map(quotationItemKey))
@@ -1240,15 +1293,7 @@ export async function writeDraft(
             }),
             id: existing?.id ?? randomUUID(),
             quotation_id: id,
-            package_version_id: item.packageId
-              ? (basis.versionIds.package.get(item.packageId) ?? null)
-              : null,
-            venue_version_id: item.venueId
-              ? (basis.versionIds.venue.get(item.venueId) ?? null)
-              : null,
-            service_version_id: item.serviceId
-              ? (basis.versionIds.services.get(item.serviceId) ?? null)
-              : null,
+            ...quotationItemVersionValues(basis, item),
           };
         }),
       )
@@ -1264,6 +1309,23 @@ export async function writeDraft(
     id,
     version: header.version,
     revision: draftRevision(id, saved.revision_timestamp),
+  };
+}
+
+export function quotationItemVersionValues(
+  basis: Pick<DailyBasis, "versionIds">,
+  item: QuotationItemInput,
+) {
+  return {
+    package_version_id: item.packageId
+      ? (basis.versionIds.package.get(item.packageId) ?? null)
+      : null,
+    venue_version_id: item.venueId
+      ? (basis.versionIds.venue.get(item.venueId) ?? null)
+      : null,
+    service_version_id: item.serviceId
+      ? (basis.versionIds.services.get(item.serviceId) ?? null)
+      : null,
   };
 }
 

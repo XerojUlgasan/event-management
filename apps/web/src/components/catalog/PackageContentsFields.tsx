@@ -290,6 +290,7 @@ export function PackageInclusionsFields({
 
   const venues = references?.venues ?? [];
   const services = references?.services ?? [];
+
   const venue = venues.find((item) => item.id === content.venueId);
 
   return (
@@ -363,9 +364,11 @@ export function PackageInclusionsFields({
             selected={(content.services ?? []).map((row) => row.serviceId)}
             onSelect={(serviceId, checked) => {
               const rows = content.services ?? [];
+
               const service = services.find(
                 (option) => option.id === serviceId,
               );
+
               const next =
                 checked && service
                   ? [
@@ -388,6 +391,7 @@ export function PackageInclusionsFields({
                       },
                     ]
                   : rows.filter((row) => row.serviceId !== serviceId);
+
               onChange({
                 ...content,
                 services: next.map((row, sortOrder) => ({ ...row, sortOrder })),
@@ -401,6 +405,7 @@ export function PackageInclusionsFields({
           const service = services.find(
             (option) => option.id === row.serviceId,
           );
+
           const update = (changes: Partial<typeof row>) => {
             onClearFieldErrors?.(row.serviceId, Object.keys(changes));
             onChange({
@@ -410,8 +415,10 @@ export function PackageInclusionsFields({
               ),
             });
           };
+
           const error = (field: string) =>
             fieldErrors[`services.${row.serviceId}.${field}`];
+
           const guestRate =
             service?.extraPaxRateMinor ??
             (service?.pricingMode === "rate" && service.rateUnit === "pax"
@@ -430,6 +437,7 @@ export function PackageInclusionsFields({
             service?.pricingMode === "base_excess"
               ? service.includedMinutes != null
               : service?.pricingMode === "rate" && service.rateUnit === "hour";
+
           return (
             <div className="pes-row pes-service-row" key={row.serviceId}>
               <h4>{service?.name ?? "Included service"}</h4>

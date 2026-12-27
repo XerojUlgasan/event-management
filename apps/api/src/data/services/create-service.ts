@@ -34,5 +34,6 @@ export async function createServiceData(
     .executeTakeFirstOrThrow();
 
   const { id: version_id, service_id: _serviceId, ...fields } = version;
+
   return { ...fields, ...row, version_id };
 }

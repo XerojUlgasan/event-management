@@ -6,6 +6,7 @@ export function loadPackageServices(
   packageVersionIds: readonly string[],
 ) {
   if (!packageVersionIds.length) return Promise.resolve([]);
+
   return db
     .selectFrom("package_version_services as ps")
     .innerJoin("services as s", (join) =>

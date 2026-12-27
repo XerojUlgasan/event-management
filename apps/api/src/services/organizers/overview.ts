@@ -7,26 +7,26 @@ import {
 import type { DB } from "../../db/types.js";
 import { bookingMilestone } from "../booking-requests/booking-request-response.js";
 import {
-  effectiveVenueId,
+  effectiveVenueVersionId,
   effectiveVenueJoins,
 } from "../../data/booking-requests/effective-day-venue.js";
 
 const catalog = {
   packages: {
-    confirmedName: sql`brief.rule_snapshot #>> '{selections,packageName}'`,
     selection: "event_days_package",
-    key: "package_id",
-    detail: sql`event_type::text`,
+    versions: "package_versions",
+    key: "package_version_id",
+    detail: sql`version.event_type::text`,
   },
   venues: {
-    detail: sql`location`,
+    versions: "venue_versions",
+    detail: sql`version.location`,
   },
   services: {
-    confirmedName: sql`(select entry->>'name' from jsonb_array_elements(brief.rule_snapshot #> '{selections,services}') entry
-      where entry->>'serviceId' = item.id::text limit 1)`,
     selection: "event_days_services",
-    key: "service_id",
-    detail: sql`event_type::text`,
+    versions: "service_versions",
+    key: "service_version_id",
+    detail: sql`version.event_type::text`,
   },
 } as const;
 
@@ -35,30 +35,34 @@ type Collection = keyof typeof catalog;
 function selections(category: Collection) {
   if (category === "venues")
     return sql`
-      select b.at, coalesce(
-        brief.rule_snapshot #>> '{selections,venueName}',
-        brief.rule_snapshot #>> '{selections,packageVenueName}', item.name
-      ) as name, 'venues'::text as category
+      select b.at, item.name, 'venues'::text as category
       from submissions b
       join event_days d on d.booking_request_id = b.id
       ${effectiveVenueJoins}
-      join venues item on item.id = ${effectiveVenueId} and item.organizer_id = b.organizer_id
+      join venue_versions item on item.id = ${effectiveVenueVersionId} and item.organizer_id = b.organizer_id
       where d.status not in ('moved', 'declined')`;
 
-  const { selection, key, confirmedName } = catalog[category];
+  const { selection, key, versions } = catalog[category];
+
+  const includedService = category === "services"
+    ? sql`
+      left join event_days_package dp on dp.event_day_id = d.id
+      left join package_version_services included
+        on included.package_version_id = dp.package_version_id and included.service_id = s.service_id
+    `
+    : sql``;
+  const pin = category === "services"
+    ? sql`coalesce(included.service_version_id, s.service_version_id)`
+    : sql.ref("s." + key);
 
   return sql`
-    select b.at, coalesce(${confirmedName},item.name) as name, ${category}::text as category
+    select b.at, item.name, ${category}::text as category
     from submissions b
     join event_days d on d.booking_request_id = b.id
     join ${sql.table(selection)} s on s.event_day_id = d.id
-    join ${sql.table(category)} item on item.id = ${sql.ref("s." + key)}
+    ${includedService}
+    join ${sql.table(versions)} item on item.id = ${pin}
       and item.organizer_id = b.organizer_id
-    left join lateral (
-      select * from inquiry_event_briefs history where history.event_day_id=d.id
-      order by history.confirmed_at desc, history.id desc limit 1
-    ) brief on true
-      and brief.booking_request_id=b.id and brief.organizer_id=b.organizer_id
     where d.status not in ('moved', 'declined')`;
 }
 
@@ -96,10 +100,12 @@ export async function getOrganizerOverview(
   } else if (category !== "events") {
     activity = selections(category);
     breakdown = sql`select name from activity`;
-    latest = sql`select id, created_at as at, null::uuid as booking_id, name, ${catalog[category].detail} as detail,
-       case when archived_at is not null then 'archived' when published_at is null then 'draft' else 'published' end as status
-       from ${sql.table(category)} cross join bounds
-       where organizer_id = ${organizerId} and created_at >= ${start} and created_at < ${end}
+    latest = sql`select item.id, item.created_at as at, null::uuid as booking_id, version.name, ${catalog[category].detail} as detail,
+       case when item.archived_at is not null then 'archived' when version.published_at is null then 'draft' else 'published' end as status
+       from ${sql.table(category)} item
+       join ${sql.table(catalog[category].versions)} version on version.id = item.current_version_id
+       cross join bounds
+       where item.organizer_id = ${organizerId} and item.deleted_at is null and item.created_at >= ${start} and item.created_at < ${end}
        ${category === "packages" ? sql`and package_type = 'catalog'` : sql``}`;
   }
 

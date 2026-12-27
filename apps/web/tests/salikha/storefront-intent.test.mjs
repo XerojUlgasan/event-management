@@ -1013,6 +1013,7 @@ test("included services respect package extras and coverage", async () => {
       maximumMinutes: null,
     },
   };
+
   const row = (item, extra) => ({
     serviceId: item.id,
     name: item.name,
@@ -1028,6 +1029,7 @@ test("included services respect package extras and coverage", async () => {
     standalone: item.pricing,
     ...extra,
   });
+
   const pkg = {
     ...listing,
     pricePesos: 148000,
@@ -1063,6 +1065,7 @@ test("included services respect package extras and coverage", async () => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+
   const render = () => {
     model = bookingWizardDay(day, catalog);
     root.render(
@@ -1078,22 +1081,28 @@ test("included services respect package extras and coverage", async () => {
       }),
     );
   };
+
   await act(async () => render());
   assert.equal(model.error, "");
   assert.equal(model.estimate.totalMinor, 15945000);
   assert.match(container.textContent, /Catering covers 50 of your 65 guests/);
+
   const field = (label) => {
     const node = [...container.querySelectorAll("label")].find((el) =>
       el.textContent.includes(label),
     );
+
     return node?.querySelector("input");
   };
+
   assert.equal(field("Additional guests for Catering").max, "20");
   assert.equal(field("Additional hours for Photo Booth").max, "2");
   assert.ok(!field("Additional hours for Catering"));
+
   const add = [...container.querySelectorAll("button")].find(
     (el) => el.textContent.trim() === "Add 15 more",
   );
+
   assert.ok(add);
   await act(async () => add.click());
   assert.equal(model.error, "");
@@ -1121,7 +1130,9 @@ test("included services respect package extras and coverage", async () => {
   await startWizard();
   await scheduleDay();
   await click("Continue");
+
   for (let i = 0; i < 15; i++) await click("Increase Additional guests");
+
   assert.match(
     document.body.textContent,
     /Catering covers 50 of your 65 guests/,
@@ -1157,7 +1168,9 @@ test("Planning and booking details show package service terms and unknown rates"
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+
   const show = (element) => act(async () => root.render(element));
+
   await show(
     createElement(
       "ul",
@@ -1206,4 +1219,26 @@ test("Planning and booking details show package service terms and unknown rates"
   );
   assert.match(container.textContent, /Extra guests: Not available/);
   assert.match(container.textContent, /Extra hours: Not available/);
+});
+
+test("restored listing choices use the saved package terms", async () => {
+  const { bookingWizardDay } = await server.ssrLoadModule(
+    "/src/components/booking-requests/booking-wizard-day.ts",
+  );
+  const { inquiryListingChoice, readStoredInquiryDay } = await server.ssrLoadModule(
+    "/src/lib/services/salikha/storefront-intent.ts",
+  );
+  const day = {
+    id: "draft-day",
+    date: "2099-01-01",
+    guestCount: "30",
+    notes: "",
+    selections: { package: inquiryListingChoice(listing), services: [] },
+  };
+  const restored = readStoredInquiryDay(JSON.parse(JSON.stringify(day)), false);
+  assert.ok(restored);
+  const changed = { ...listing, name: "Renamed package", pricePesos: 99999 };
+  const view = bookingWizardDay(restored, [changed]);
+  assert.equal(view.packageItem?.name, listing.name);
+  assert.equal(view.packageItem?.pricePesos, listing.pricePesos);
 });

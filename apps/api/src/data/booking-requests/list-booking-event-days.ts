@@ -1,10 +1,9 @@
+import { pinnedCatalog } from "../catalog/catalog-version.js";
 import {
   bookingEventDaySchema,
-  bookingDayServiceSchema,
   type BookingEventDay,
 } from "@event-management/contracts/booking-requests";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
-import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
 import {
   packageAddonsSchema,
@@ -26,54 +25,6 @@ export const publicEventDay = (day: PlanningDay) =>
 
 export const quotedEventDay = publicEventDay;
 
-const confirmedServiceSchema = bookingDayServiceSchema.pick({
-  serviceId: true,
-  name: true,
-  included: true,
-  includedPax: true,
-  includedMinutes: true,
-  maximumPax: true,
-  maximumMinutes: true,
-});
-
-const confirmedDayCatalogSchema = bookingEventDaySchema.pick({
-  packageName: true,
-  packageMaxGuests: true,
-  packageIncludedMinutes: true,
-  packageAddons: true,
-  packageVenueId: true,
-  packageVenueName: true,
-  packageVenueMaxGuests: true,
-  venueId: true,
-  venueName: true,
-  venueIsSeparate: true,
-  venueMaxGuests: true,
-  venueIncludedMinutes: true,
-  venueExcessMinutes: true,
-  venueOvertimeRateMinor: true,
-});
-
-const confirmedSelectionsSchema = z.object({
-  selections: confirmedDayCatalogSchema.partial().extend({
-    services: z.array(
-      confirmedServiceSchema.partial().required({
-        serviceId: true,
-        name: true,
-        included: true,
-      }),
-    ),
-  }),
-});
-
-export function confirmedBookingDaySelections(day: BookingEventDay) {
-  return {
-    ...confirmedDayCatalogSchema.parse(day),
-    services: day.services.map((service) =>
-      confirmedServiceSchema.parse(service),
-    ),
-  };
-}
-
 export async function listBookingEventDaysData(
   db: Kysely<DB>,
   bookingIds: string[],
@@ -86,22 +37,18 @@ export async function listBookingEventDaysData(
     .selectFrom("event_days as d")
     .innerJoin("booking_requests as b", "b.id", "d.booking_request_id")
     .leftJoin("event_days_venue as dv", "dv.event_day_id", "d.id")
-    .leftJoin("venues as v", "v.id", "dv.venue_id")
-    .leftJoin("event_days_package as dp", "dp.event_day_id", "d.id")
-    .leftJoin("packages as p", "p.id", "dp.package_id")
-    .leftJoin("venues as pv", "pv.id", "p.venue_id")
-    .leftJoinLateral(
-      (eb) =>
-        eb
-          .selectFrom("inquiry_event_briefs as history")
-          .select("history.rule_snapshot")
-          .whereRef("history.event_day_id", "=", "d.id")
-          .orderBy("history.confirmed_at", "desc")
-          .orderBy("history.id", "desc")
-          .limit(1)
-          .as("brief"),
-      (join) => join.onTrue(),
+    .leftJoin(
+      pinnedCatalog("venues", "v"),
+      "v.version_id",
+      "dv.venue_version_id",
     )
+    .leftJoin("event_days_package as dp", "dp.event_day_id", "d.id")
+    .leftJoin(
+      pinnedCatalog("packages", "p"),
+      "p.version_id",
+      "dp.package_version_id",
+    )
+    .leftJoin("venue_versions as pv", "pv.id", "p.venue_version_id")
     .select([
       "d.id",
       "d.booking_request_id",
@@ -117,12 +64,16 @@ export async function listBookingEventDaysData(
       "d.updated_at",
       "b.time_zone",
       "dv.venue_id",
+      "dv.venue_version_id",
+      "v.current_version_id as latest_venue_version_id",
       "v.name as venue_name",
       "v.max_guests as venue_max_guests",
       "v.included_minutes as venue_included_minutes",
       "v.overtime_rate_minor as venue_overtime_rate_minor",
       "dv.excess_minutes as venue_excess_minutes",
       "dp.package_id",
+      "dp.package_version_id",
+      "p.current_version_id as latest_package_version_id",
       "p.name as package_name",
       "p.max_guests as package_max_guests",
       "p.duration_minutes as package_included_minutes",
@@ -131,7 +82,6 @@ export async function listBookingEventDaysData(
       "p.venue_id as package_venue_id",
       "pv.name as package_venue_name",
       "pv.max_guests as package_venue_max_guests",
-      "brief.rule_snapshot",
     ])
     .where("d.booking_request_id", "in", bookingIds)
     .orderBy("d.event_date")
@@ -142,10 +92,16 @@ export async function listBookingEventDaysData(
   const assignments = days.length
     ? await db
         .selectFrom("event_days_services as ds")
-        .innerJoin("services as s", "s.id", "ds.service_id")
+        .innerJoin(
+          pinnedCatalog("services", "s"),
+          "s.version_id",
+          "ds.service_version_id",
+        )
         .select([
           "ds.event_day_id",
           "ds.service_id",
+          "ds.service_version_id",
+          "s.current_version_id as latest_service_version_id",
           "ds.requested_hours",
           "ds.requested_pax",
           "ds.notes",
@@ -172,27 +128,15 @@ export async function listBookingEventDaysData(
     : [];
 
   const packageServices = await loadPackageServices(db, [
-    ...new Set(days.flatMap((day) => (day.package_id ? [day.package_id] : []))),
+    ...new Set(
+      days.flatMap((day) =>
+        day.package_version_id ? [day.package_version_id] : [],
+      ),
+    ),
   ]);
+
   for (const row of days) {
-    const snapshot = confirmedSelectionsSchema.safeParse(row.rule_snapshot);
-    const { services: frozenServices = [], ...frozenCatalog } = snapshot.data
-      ?.selections ?? { services: [] };
-
-    const confirmedServices = new Map(
-      frozenServices.map((service) => [service.serviceId, service]),
-    );
-
-    const venueId = isSeparateVenue(row.venue_id, {
-      venueId: row.package_venue_id,
-    })
-      ? row.venue_id
-      : null;
-    const venueIdWasFrozen = frozenCatalog.venueId !== undefined;
-    const oldPackageVenueName =
-      !venueIdWasFrozen && row.venue_id && !venueId
-        ? frozenCatalog.venueName
-        : undefined;
+    const venueId = row.venue_id;
     const addons = packageAddonsSchema.safeParse(row.addons).data ?? [];
     const choices = packageAddonChoicesSchema.parse(row.addon_quantities ?? []);
 
@@ -204,7 +148,9 @@ export async function listBookingEventDaysData(
 
     const included = new Map(
       packageServices
-        .filter((service) => service.package_id === row.package_id)
+        .filter(
+          (service) => service.package_version_id === row.package_version_id,
+        )
         .map((service) => [service.service_id, service]),
     );
 
@@ -223,8 +169,12 @@ export async function listBookingEventDaysData(
       status: row.status,
       declineReason: row.decline_reason,
       venueId,
+      venueVersionId: row.venue_version_id,
+      latestVenueVersionId: row.latest_venue_version_id,
       venueName: venueId ? row.venue_name : null,
-      venueIsSeparate: Boolean(venueId),
+      venueIsSeparate: isSeparateVenue(venueId, {
+        venueId: row.package_venue_id,
+      }),
       venueMaxGuests: venueId ? row.venue_max_guests : null,
       venueIncludedMinutes: venueId ? row.venue_included_minutes : null,
       venueExcessMinutes: venueId ? row.venue_excess_minutes : 0,
@@ -233,6 +183,8 @@ export async function listBookingEventDaysData(
           ? Number(row.venue_overtime_rate_minor)
           : null,
       packageId: row.package_id,
+      packageVersionId: row.package_version_id,
+      latestPackageVersionId: row.latest_package_version_id,
       packageName: row.package_name,
       packageMaxGuests: row.package_max_guests,
       packageIncludedMinutes: row.package_included_minutes,
@@ -242,18 +194,18 @@ export async function listBookingEventDaysData(
         addons,
       ),
       packageVenueId: row.package_venue_id,
-      packageVenueName: oldPackageVenueName ?? row.package_venue_name,
+      packageVenueName: row.package_venue_name,
       packageVenueMaxGuests: row.package_venue_max_guests,
-      ...frozenCatalog,
-      ...(!venueIdWasFrozen && !venueId && { venueName: null }),
       replacementEventDayId: row.replacement_event_day_id,
       updatedAt: row.updated_at.toISOString(),
       services: assignments
         .filter((service) => service.event_day_id === row.id)
         .map((service) => {
           const packageRow = included.get(service.service_id);
+
           const rate = (value: string | null) =>
             value === null ? null : Number(value);
+
           const standalone = {
             pricingMode: service.pricing_mode,
             basePriceMinor: rate(service.base_price_minor) ?? 0,
@@ -267,16 +219,33 @@ export async function listBookingEventDaysData(
             maximumMinutes: service.maximum_minutes,
           };
           const terms = packageRow
-            ? resolvePackageServiceTerms(standalone, {
-                serviceId: packageRow.service_id,
-                includedPax: packageRow.included_pax,
-                includedMinutes: packageRow.included_minutes,
-                allowExtraGuests: packageRow.allow_extra_guests,
-                allowExtraHours: packageRow.allow_extra_hours,
-                extraPaxRateMinor: rate(packageRow.extra_pax_rate_minor),
-                extraHourRateMinor: rate(packageRow.extra_hour_rate_minor),
-                sortOrder: packageRow.sort_order,
-              })
+            ? resolvePackageServiceTerms(
+                {
+                  pricingMode: packageRow.pricing_mode,
+                  rateUnit: packageRow.rate_unit as ServiceRateUnit | null,
+                  basePriceMinor: Number(packageRow.base_price_minor),
+                  includedPax: packageRow.service_included_pax,
+                  includedMinutes: packageRow.service_included_minutes,
+                  extraPaxRateMinor: rate(
+                    packageRow.service_extra_pax_rate_minor,
+                  ),
+                  extraHourRateMinor: rate(
+                    packageRow.service_extra_hour_rate_minor,
+                  ),
+                  maximumPax: packageRow.maximum_pax,
+                  maximumMinutes: packageRow.maximum_minutes,
+                },
+                {
+                  serviceId: packageRow.service_id,
+                  includedPax: packageRow.included_pax,
+                  includedMinutes: packageRow.included_minutes,
+                  allowExtraGuests: packageRow.allow_extra_guests,
+                  allowExtraHours: packageRow.allow_extra_hours,
+                  extraPaxRateMinor: rate(packageRow.extra_pax_rate_minor),
+                  extraHourRateMinor: rate(packageRow.extra_hour_rate_minor),
+                  sortOrder: packageRow.sort_order,
+                },
+              )
             : {
                 includedPax: standalone.includedPax,
                 includedMinutes: standalone.includedMinutes,
@@ -299,9 +268,12 @@ export async function listBookingEventDaysData(
                     ? standalone.basePriceMinor
                     : standalone.extraHourRateMinor,
               };
+
           return {
             serviceId: service.service_id,
-            name: service.name,
+            serviceVersionId: service.service_version_id,
+            latestServiceVersionId: service.latest_service_version_id,
+            name: packageRow?.name ?? service.name,
             requestedHours:
               service.requested_hours == null
                 ? null
@@ -310,9 +282,12 @@ export async function listBookingEventDaysData(
             notes: service.notes,
             included: Boolean(packageRow),
             ...terms,
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
-            ...confirmedServices.get(service.service_id),
+            maximumPax: packageRow
+              ? packageRow.maximum_pax
+              : service.maximum_pax,
+            maximumMinutes: packageRow
+              ? packageRow.maximum_minutes
+              : service.maximum_minutes,
           };
         }),
     });

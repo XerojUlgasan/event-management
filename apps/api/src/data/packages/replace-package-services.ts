@@ -20,7 +20,9 @@ export async function insertPackageVersionServices(
     .orderBy("id")
     .forShare()
     .execute();
+
   const versionIds = new Map(services.map(({ id, current_version_id }) => [id, current_version_id]));
+
   if (versionIds.size !== rows.length)
     throw new Error("Unavailable service in package version");
 

@@ -304,6 +304,7 @@ export function PackageEditor({
         const thumbnailId = gallery.mediaId;
 
         setFieldErrors({});
+
         try {
           if (saveCustom) {
             try {
@@ -330,6 +331,7 @@ export function PackageEditor({
             setFieldErrors(error.fieldErrors);
             setTab("inclusions");
           }
+
           throw error;
         }
       }}
@@ -392,8 +394,10 @@ export function PackageEditor({
                   onClearFieldErrors={(serviceId, fields) =>
                     setFieldErrors((current) => {
                       const next = { ...current };
+
                       for (const field of fields)
                         delete next[`services.${serviceId}.${field}`];
+
                       return next;
                     })
                   }

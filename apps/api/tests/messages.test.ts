@@ -1,3 +1,4 @@
+import { insertPackageFixture } from "./helpers/catalog-versions.js";
 import {
   prepareLegacyOrganizer,
   grantLegacyAdmin,
@@ -177,16 +178,12 @@ before(async () => {
   chatCustomerCookie = chatCustomer.cookie;
   chatCustomerId = chatCustomer.id;
 
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Garden Wedding",
-      slug: "garden-wedding",
-      max_guests: 100,
-      price: 150_000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    name: "Garden Wedding",
+    slug: "garden-wedding",
+    max_guests: 100,
+    price: 150_000,
+  });
   packageId = pkg.id;
 });
 

@@ -244,6 +244,7 @@ function packageServiceCards(
   return rows.flatMap((row) => {
     const card = packageServiceCard(row);
     const parsed = servicePricingTermsSchema.safeParse(card.standalone);
+
     return parsed.success ? [{ ...card, standalone: parsed.data }] : [];
   });
 }
@@ -320,6 +321,7 @@ export async function listOrganizerCatalog(
     db,
     packages.map(({ version_id }) => version_id),
   );
+
   const covers = await findAssetsForRecordsData(db, showcases);
 
   return [
@@ -401,6 +403,7 @@ export async function getPublicCatalogListing(
       );
 
       const serviceRows = await loadPackageServices(db, [row.version_id]);
+
       return detail(
         row,
         packageCard(

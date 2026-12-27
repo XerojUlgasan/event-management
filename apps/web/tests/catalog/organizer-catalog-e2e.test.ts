@@ -615,8 +615,10 @@ test("package service terms persist and compare across packages", async ({
   ];
   const editor = page.getByRole("dialog", { name: "Package editor" });
   const save = editor.getByRole("button", { name: "Save changes" });
+
   const tab = (label: string) =>
     editor.getByRole("tab", { name: new RegExp(`^${label}`) });
+
   try {
     await page.goto(catalogUrl);
     await page
@@ -652,6 +654,7 @@ test("package service terms persist and compare across packages", async ({
     const categories = page.getByRole("group", { name: "Catalog categories" });
     await categories.getByRole("button", { name: "Packages" }).click();
     const slugs: string[] = [];
+
     for (const [index, name] of packageNames.entries()) {
       await page
         .getByRole("button", { name: "Add package", exact: true })
@@ -670,6 +673,7 @@ test("package service terms persist and compare across packages", async ({
       await expect(
         serviceRow.getByLabel("Let customers add guests"),
       ).toBeChecked();
+
       if (index === 0) {
         await serviceRow.getByLabel("Included guests").fill("101");
         const rejected = written(
@@ -681,6 +685,7 @@ test("package service terms persist and compare across packages", async ({
         expect((await rejected).status()).toBe(400);
         await expect(serviceRow.getByRole("alert")).toBeVisible();
       }
+
       await serviceRow
         .getByLabel("Included guests")
         .fill(index === 0 ? "50" : "20");
@@ -705,6 +710,7 @@ test("package service terms persist and compare across packages", async ({
       slugs.push((await response.json()).slug);
       await expect(editor).toBeHidden();
     }
+
     for (const [index, name] of packageNames.entries()) {
       await page.reload();
       await categories.getByRole("button", { name: "Packages" }).click();
@@ -731,6 +737,7 @@ test("package service terms persist and compare across packages", async ({
         .locator(".ui-listing-card")
         .filter({ hasText: serviceName });
       await expect(card).toContainText(index === 0 ? "50 guests" : "20 guests");
+
       if (index === 0) {
         await expect(card.locator("del")).toContainText([
           "₱4,000",
@@ -741,6 +748,7 @@ test("package service terms persist and compare across packages", async ({
       } else {
         await expect(card.locator("del")).toHaveCount(0);
       }
+
       await page.goto(catalogUrl);
     }
 
@@ -822,12 +830,14 @@ test("package service terms persist and compare across packages", async ({
     const { items } = (await catalog.json()) as {
       items: { collection: string; name: string; maxGuests: number | null }[];
     };
+
     const venue = items.find(
       (item) =>
         item.collection === "venues" &&
         item.maxGuests != null &&
         item.maxGuests < 9999,
     );
+
     expect(venue).toBeTruthy();
     await editor
       .getByRole("radiogroup", { name: "Venues" })

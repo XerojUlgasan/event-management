@@ -1,3 +1,9 @@
+import {
+  insertQuoteItemFixture,
+  revisePackageFixture,
+  insertVenueFixture,
+  insertPackageFixture,
+} from "./helpers/catalog-versions.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -166,16 +172,12 @@ const bookingInput = {
 
 // Every requested day needs a package, venue, or service.
 async function openVenue() {
-  const { id } = await db
-    .insertInto("venues")
-    .values({
-      organizer_id: testOrganizerId,
-      name: "Notification venue",
-      slug: randomUUID(),
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const { id } = await insertVenueFixture(db, {
+    organizer_id: testOrganizerId,
+    name: "Notification venue",
+    slug: randomUUID(),
+    published_at: new Date(),
+  });
 
   return id;
 }
@@ -483,16 +485,12 @@ test("booking quotation notifications correlate historical versions and exclude 
   const dates = ["2099-06-01", "2099-06-02"];
   const quoteIds = [randomUUID(), randomUUID()];
   const sectionIds = [randomUUID(), randomUUID()];
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      slug: `history-${randomUUID()}`,
-      name: "Original package",
-      max_guests: 100,
-      price: 1000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    slug: `history-${randomUUID()}`,
+    name: "Original package",
+    max_guests: 100,
+    price: 1000,
+  });
   await pool.query(
     `insert into booking_requests (id, organizer_id, customer_id, submission_key, event_type, time_zone, contact_name, phone_number, submitted_at)
      values ($1, $2, $3, $4, 'Wedding', 'Asia/Manila', 'Customer', '09123456789', now())`,
@@ -566,10 +564,15 @@ test("booking quotation notifications correlate historical versions and exclude 
           quote.version === 2 ? "Revision" : null,
         ],
       );
-      await pool.query(
-        "insert into event_days_quotations_items (quotation_id, item_type, package_id, name, fixed_price_minor, sort_order, part) values ($1, 'package', $2, 'Original package', $3, 0, 'base')",
-        [section, pkg.id, quote.price],
-      );
+      await insertQuoteItemFixture(db, {
+        quotation_id: section,
+        item_type: "package",
+        package_id: pkg.id,
+        name: "Original package",
+        fixed_price_minor: quote.price,
+        sort_order: 0,
+        part: "base",
+      });
     }
 
     await pool.query(
@@ -618,11 +621,10 @@ test("booking quotation notifications correlate historical versions and exclude 
     });
   }
 
-  await db
-    .updateTable("packages")
-    .set({ name: "Renamed package", price: 9999 })
-    .where("id", "=", pkg.id)
-    .execute();
+  await revisePackageFixture(db, pkg.id, {
+    name: "Renamed package",
+    price: 9999,
+  });
   const items = await pool.query(
     "select quotation_id, name, sum(fixed_price_minor)::integer as total from event_days_quotations_items where quotation_id = any($1::uuid[]) group by quotation_id, name",
     [sectionIds],

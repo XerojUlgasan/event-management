@@ -1,4 +1,11 @@
 import {
+  insertPackageFixture,
+  insertServiceFixture,
+  insertDayServiceFixture,
+  insertVenueFixture,
+  insertDayVenueFixture,
+} from "./helpers/catalog-versions.js";
+import {
   prepareLegacyOrganizer,
   grantLegacyAdmin,
 } from "./helpers/legacy-admin-fixture.js";
@@ -74,17 +81,13 @@ before(async () => {
   adminCookie = await session("admin");
   customerCookie = await session("customer");
   packageId = (
-    await db
-      .insertInto("packages")
-      .values({
-        name: "Schedule package",
-        slug: "schedule-package",
-        max_guests: 100,
-        price: 1000,
-        published_at: new Date(),
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow()
+    await insertPackageFixture(db, {
+      name: "Schedule package",
+      slug: "schedule-package",
+      max_guests: 100,
+      price: 1000,
+      published_at: new Date(),
+    })
   ).id;
 });
 after(async () => {
@@ -337,37 +340,26 @@ test("moving an event day copies service pax, package add-ons and venue excess",
     [day.id],
   );
 
-  const service = await db
-    .insertInto("services")
-    .values({
-      name: "Move service",
-      slug: `move-service-${randomUUID()}`,
-      description: "Copied on reschedule",
-      base_price_minor: "10000",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const service = await insertServiceFixture(db, {
+    name: "Move service",
+    slug: `move-service-${randomUUID()}`,
+    description: "Copied on reschedule",
+    base_price_minor: "10000",
+  });
 
-  await db
-    .insertInto("event_days_services")
-    .values({
-      event_day_id: day.id,
-      service_id: service.id,
-      requested_hours: 3,
-      requested_pax: 42,
-      added_by: "organizer",
-    })
-    .execute();
+  await insertDayServiceFixture(db, {
+    event_day_id: day.id,
+    service_id: service.id,
+    requested_hours: 3,
+    requested_pax: 42,
+    added_by: "organizer",
+  });
 
-  const venue = await db
-    .insertInto("venues")
-    .values({
-      name: "Move venue",
-      slug: `move-venue-${randomUUID()}`,
-      included_minutes: 300,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const venue = await insertVenueFixture(db, {
+    name: "Move venue",
+    slug: `move-venue-${randomUUID()}`,
+    included_minutes: 300,
+  });
   await db
     .updateTable("event_days_package")
     .set({
@@ -375,15 +367,12 @@ test("moving an event day copies service pax, package add-ons and venue excess",
     })
     .where("event_day_id", "=", day.id)
     .execute();
-  await db
-    .insertInto("event_days_venue")
-    .values({
-      event_day_id: day.id,
-      venue_id: venue.id,
-      added_by: "customer",
-      excess_minutes: 120,
-    })
-    .execute();
+  await insertDayVenueFixture(db, {
+    event_day_id: day.id,
+    venue_id: venue.id,
+    added_by: "customer",
+    excess_minutes: 120,
+  });
 
   const moved = await read(
     await call(`/admin/event-days/${day.id}/move`, "POST", {

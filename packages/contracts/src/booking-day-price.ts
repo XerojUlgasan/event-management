@@ -251,6 +251,7 @@ export function priceBookingDay(
         terms.includedMinutes === null || minutes === null
           ? 0
           : Math.ceil(Math.max(0, minutes - terms.includedMinutes) / 60);
+
       if (guests && terms.allowExtraGuests)
         add({
           ...item,
@@ -259,6 +260,7 @@ export function priceBookingDay(
           quantity: guests,
           unitRateMinor: terms.extraPaxRateMinor,
         });
+
       if (hours && terms.allowExtraHours)
         add({
           ...item,
@@ -267,6 +269,7 @@ export function priceBookingDay(
           quantity: hours,
           unitRateMinor: terms.extraHourRateMinor,
         });
+
       continue;
     }
 

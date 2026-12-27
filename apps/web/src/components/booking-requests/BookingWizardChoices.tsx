@@ -1,3 +1,4 @@
+import { inquiryListingChoice } from "../../lib/services/salikha/storefront-intent";
 import { useId, useState, type ReactNode } from "react";
 import {
   Button,
@@ -51,11 +52,6 @@ const groupIcons = {
   venues: "location",
   services: "spark",
 } satisfies Record<InquiryCollection, IconName>;
-
-const listingChoice = ({ id, name }: StorefrontListing): InquirySelection => ({
-  id,
-  name,
-});
 
 function ListingPicker({
   items,
@@ -112,7 +108,7 @@ function ListingPicker({
                   : item.location;
 
             return {
-              ...listingChoice(item),
+              ...inquiryListingChoice(item),
               icon: groupIcons[collection],
               imageUrl: item.imageUrl,
               subline: [price, terms].filter(Boolean).join(" · "),
@@ -695,7 +691,7 @@ export function BookingWizardChoices({
               const own = isSeparateVenue(item.id, pkg);
               update({
                 chooseVenue: own,
-                venue: own ? listingChoice(item) : undefined,
+                venue: own ? inquiryListingChoice(item) : undefined,
                 venueHours: undefined,
               });
             }}
@@ -803,7 +799,7 @@ export function BookingWizardChoices({
           picked={choice.services}
           limit={model.serviceEntries.length >= MAX_BOOKING_ADDON_SERVICES}
           onSelect={(item, checked) => {
-            if (checked) updateService(listingChoice(item));
+            if (checked) updateService(inquiryListingChoice(item));
             else
               update({
                 services: choice.services.filter(({ id }) => id !== item.id),

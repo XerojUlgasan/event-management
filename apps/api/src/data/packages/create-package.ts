@@ -106,5 +106,6 @@ export async function createPackageData(
     await insertPackageVersionServices(db, row.organizer_id, row.id, versionId, content.services);
 
   const { id: version_id, package_id: _packageId, ...fields } = version;
+
   return { ...fields, ...row, version_id };
 }

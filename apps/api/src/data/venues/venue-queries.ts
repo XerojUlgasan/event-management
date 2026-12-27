@@ -38,16 +38,18 @@ export const findAdminVenueData = (
     .where("id", "=", id)
     .executeTakeFirst();
 
-export const lockVenueData = (
+export async function lockVenueData(
   db: Transaction<DB>,
   organizerId: string,
   id: string,
-) =>
-  activeVenues(db, organizerId)
-    .selectAll()
-    .where("id", "=", id)
-    .forUpdate()
-    .executeTakeFirst();
+) {
+  const locked = await db.selectFrom("venues").select("id")
+    .where("id", "=", id).where("organizer_id", "=", organizerId)
+    .where("archived_at", "is", null).where("deleted_at", "is", null)
+    .forUpdate().executeTakeFirst();
+
+  return locked ? findAdminVenueData(db, organizerId, id) : undefined;
+}
 
 export const findVenueMediaOwnersData = (db: Database, mediaId: string) =>
   db

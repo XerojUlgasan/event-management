@@ -23,10 +23,10 @@ export const findPublicCatalogMediaData = (db: Database, id: string) =>
     .where(
       sql<boolean>`(
   EXISTS (SELECT 1 FROM packages p JOIN package_versions pv ON pv.id = p.current_version_id WHERE p.organizer_id = m.organizer_id
-    AND p.package_type='catalog' AND pvv.published_at IS NOT NULL AND p.archived_at IS NULL AND p.deleted_at IS NULL
+    AND p.package_type='catalog' AND pv.published_at IS NOT NULL AND p.archived_at IS NULL AND p.deleted_at IS NULL
     AND ${catalogOwnerContainsMedia("p", sql.ref("m.id"))})
   OR EXISTS (SELECT 1 FROM services sv WHERE sv.organizer_id = m.organizer_id
-    AND sv.archived_at IS NULL AND v.deleted_at IS NULL AND sv.deleted_at IS NULL
+    AND sv.archived_at IS NULL AND sv.deleted_at IS NULL
     AND ${catalogOwnerContainsMedia("sv", sql.ref("m.id"))})
   OR EXISTS (SELECT 1 FROM venues v JOIN venue_versions vv ON vv.id = v.current_version_id WHERE v.organizer_id = m.organizer_id
     AND vv.published_at IS NOT NULL AND v.archived_at IS NULL AND v.deleted_at IS NULL

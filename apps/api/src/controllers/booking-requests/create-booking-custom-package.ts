@@ -36,7 +36,9 @@ export const createBookingCustomPackageRouteHandler: AppRouteHandler<
         { error: result.message, fieldErrors: result.fieldErrors },
         400,
       );
+
     return jsonError(c, result.message, result.status);
   }
+
   return c.json(result, 200);
 };

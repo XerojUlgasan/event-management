@@ -1,3 +1,9 @@
+import {
+  reviseServiceFixture,
+  insertServiceFixture,
+  insertVenueFixture,
+  revisePackageFixture,
+} from "./helpers/catalog-versions.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -653,7 +659,7 @@ test("AC-04: changing a service rate preserves package-specific terms", async ()
     200,
   );
   const rows = await pool.query(
-    "select package_id, extra_pax_rate_minor from package_services where package_id = any($1::uuid[]) order by package_id",
+    "select package_id, extra_pax_rate_minor from package_version_services where package_id = any($1::uuid[]) order by package_id",
     [ids],
   );
   assert.deepEqual(
@@ -1295,7 +1301,7 @@ test("package saves publish atomically and protect concurrent edits", async () =
   );
   assert.equal(
     (
-      await pool.query("SELECT count(*) FROM packages WHERE id=$1", [
+      await pool.query("SELECT count(*) FROM packages WHERE id=$1 AND deleted_at IS NULL", [
         created.id,
       ])
     ).rows[0].count,
@@ -1316,7 +1322,7 @@ test("package descriptions are stored, preserved and limited", async () => {
   assert.equal(created.description, "A description for the card.");
   assert.equal(
     (
-      await pool.query("SELECT description FROM packages WHERE id=$1", [
+      await pool.query("SELECT v.description FROM packages p JOIN package_versions v ON v.id = p.current_version_id WHERE p.id=$1", [
         created.id,
       ])
     ).rows[0].description,
@@ -1462,10 +1468,10 @@ test("service pages preserve microsecond boundaries and filter scope", async () 
     );
 
   for (let i = 0; i < created.length; i++)
-    await pool.query(
-      "UPDATE services SET created_at = $1::timestamptz, published_at = $1::timestamptz WHERE id = $2",
-      [`2026-01-01T00:00:00.00000${i + 1}Z`, created[i].id],
-    );
+    await reviseServiceFixture(db, created[i].id, {
+      created_at: `2026-01-01T00:00:00.00000${i + 1}Z`,
+      published_at: `2026-01-01T00:00:00.00000${i + 1}Z`,
+    });
 
   const first = await read(
     await call(
@@ -1767,14 +1773,14 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     await import("@event-management/contracts/catalog-service-terms");
 
   const expectedColumns: Record<string, string[]> = {
-    packages: [
+    package_versions: [
       "duration_minutes",
       "default_down_payment_minor",
       "venue_id",
       "venue_is_optional",
       "contents",
     ],
-    services: [
+    service_versions: [
       "category",
       "provider_type",
       "available_quantity",
@@ -1789,7 +1795,7 @@ test("catalog structured fields persist, validate, and price with dual limits", 
       "maximum_pax",
       "maximum_minutes",
     ],
-    venues: [
+    venue_versions: [
       "included_minutes",
       "overtime_rate_minor",
       "setup_minutes",
@@ -1881,7 +1887,7 @@ test("catalog structured fields persist, validate, and price with dual limits", 
               extra_pax_rate_minor, extra_hour_rate_minor, maximum_pax,
               maximum_minutes, category, provider_type, available_quantity,
               available_unit, minimum_lead_days
-       from services where id = $1`,
+       from services s join service_versions v on v.id = s.current_version_id where s.id = $1`,
       [service.id],
     )
   ).rows[0];
@@ -1911,12 +1917,15 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   assert.equal(reopenedService.extraHourRateMinor, 20000);
 
   await assert.rejects(
-    pool.query(
-      `insert into services (name, slug, description,
-         pricing_mode, base_price_minor, maximum_pax, included_pax)
-       values ('Check', $1, 'd', 'base_excess', 100, 5, 10)`,
-      [`check-${randomUUID()}`],
-    ),
+    insertServiceFixture(db, {
+      name: "Check",
+      slug: `check-${randomUUID()}`,
+      description: "d",
+      pricing_mode: "base_excess",
+      base_price_minor: 100,
+      maximum_pax: 5,
+      included_pax: 10,
+    }),
     /maximum_pax/,
   );
 
@@ -1975,11 +1984,13 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     "insert into organizer_memberships (organizer_id, user_id, role) values ($1, $2, 'owner')",
     [otherOrganizer, otherUser],
   );
+
   const foreignVenue = (
-    await pool.query(
-      "insert into venues (organizer_id, name, slug) values ($1, 'Foreign', $2) returning id",
-      [otherOrganizer, `foreign-${randomUUID()}`],
-    )
+    await insertVenueFixture(db, {
+      organizer_id: otherOrganizer,
+      name: "Foreign",
+      slug: `foreign-${randomUUID()}`,
+    }).then((row) => ({ rows: [row] }))
   ).rows[0].id;
 
   const contents = {
@@ -2085,7 +2096,7 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     await pool.query(
       `select duration_minutes, default_down_payment_minor, venue_id,
               venue_is_optional, contents
-       from packages where id = $1`,
+       from packages p join package_versions v on v.id = p.current_version_id where p.id = $1`,
       [pkg.id],
     )
   ).rows[0];
@@ -2154,7 +2165,7 @@ test("catalog structured fields persist, validate, and price with dual limits", 
       undefined,
       adminCookie,
     ),
-    204,
+    409,
   );
 
   const pricingInput = {
@@ -2242,15 +2253,19 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     await call(`/admin/packages/${pkg.id}`, "DELETE", undefined, adminCookie),
     204,
   );
-  await pool.query("delete from venues where id = any($1::uuid[])", [
+  await read(await call(`/admin/venues/${venue.id}`, "DELETE", undefined, adminCookie), 409);
+  await pool.query("update venues set archived_at = now() where id = any($1::uuid[])", [
     [venue.id, foreignVenue],
   ]);
-  await pool.query(
-    "delete from organizer_memberships where organizer_id = $1",
-    [otherOrganizer],
-  );
-  await pool.query("delete from organizers where id = $1", [otherOrganizer]);
-  await pool.query("delete from users where id = $1", [otherUser]);
+  // Keep the pending owner while the test organizer's catalog versions exist.
+  const unused = await insertVenueFixture(db, {
+    name: "Unused venue", slug: `unused-venue-${randomUUID()}`,
+  });
+  await read(await call(`/admin/venues/${unused.id}`, "DELETE", undefined, adminCookie), 204);
+  await read(await call(`/admin/venues/${unused.id}`, "GET", undefined, adminCookie), 404);
+  const retired = await db.selectFrom("venues").select("deleted_at").where("id", "=", unused.id).executeTakeFirstOrThrow();
+  assert.ok(retired.deleted_at);
+
 });
 test("gallery, add-ons, minimum pax and rate pricing round-trip", async () => {
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
@@ -3615,31 +3630,6 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
     );
   }
 
-  for (const unit of ["guest", "hour"] as const) {
-    await pool.query("update packages set addons=$2 where id=$1", [
-      before.package.id,
-      JSON.stringify(duplicate(unit)),
-    ]);
-    const copied = await read(
-      await call(
-        `/admin/booking-requests/${booking.id}/custom-package`,
-        "POST",
-        save,
-        adminCookie,
-      ),
-      400,
-    );
-    assert.match(
-      copied.error,
-      new RegExp(`Only one per-${unit} add-on is allowed`),
-    );
-  }
-
-  await pool.query("update packages set addons=$2 where id=$1", [
-    before.package.id,
-    JSON.stringify(before.package.addons),
-  ]);
-
   await read(
     await call(
       `/admin/booking-requests/${booking.id}/custom-package`,
@@ -3660,17 +3650,17 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
        ), membership AS (
          INSERT INTO organizer_memberships(organizer_id,user_id,role)
          SELECT organizer.id,owner.id,'owner' FROM organizer,owner
-       ), service AS (
-         INSERT INTO services(organizer_id,slug,name,description)
-         SELECT id,'foreign','Foreign','Other organizer' FROM organizer RETURNING id
        )
-       SELECT organizer.id AS organizer, service.id AS service
-       FROM organizer,service`,
+       SELECT organizer.id AS organizer FROM organizer`,
       [`other-${randomUUID()}`, `other-${randomUUID()}@example.test`],
     )
   ).rows[0];
 
-  for (const serviceId of [foreign.service, randomUUID()]) {
+  const foreignListing = await insertServiceFixture(db, {
+    organizer_id: foreign.organizer, slug: "foreign", name: "Foreign", description: "Other organizer",
+  });
+
+  for (const serviceId of [foreignListing.id, randomUUID()]) {
     const rejected = await read(
       await call(
         `/admin/booking-requests/${booking.id}/custom-package`,
@@ -3686,11 +3676,7 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
     assert.match(rejected.error, /An included service is unavailable/);
   }
 
-  await pool.query("DELETE FROM services WHERE id=$1", [foreign.service]);
-  await pool.query("DELETE FROM organizer_memberships WHERE organizer_id=$1", [
-    foreign.organizer,
-  ]);
-  await pool.query("DELETE FROM organizers WHERE id=$1", [foreign.organizer]);
+  await pool.query("UPDATE services SET deleted_at=now() WHERE id=$1", [foreignListing.id]);
 
   const saved = await read(
     await call(
@@ -4153,7 +4139,7 @@ test("package inclusions hydrate services and protect them from removal", async 
     ),
     200,
   );
-  assert.equal((await inclusion()).name, `${serviceInput.name} renamed`);
+  assert.equal((await inclusion()).name, serviceInput.name);
 
   const remove = () =>
     call(
@@ -4172,7 +4158,7 @@ test("package inclusions hydrate services and protect them from removal", async 
     );
 
   await read(await archive(), 409);
-  assert.match((await read(await remove(), 409)).error, /active packages/);
+  assert.match((await read(await remove(), 409)).error, /referenced services/i);
 
   // An archived package still names the service, so it cannot be deleted.
   await read(
@@ -4185,12 +4171,12 @@ test("package inclusions hydrate services and protect them from removal", async 
     200,
   );
   await read(await archive(), 200);
-  assert.match((await read(await remove(), 409)).error, /archive instead/);
+  assert.match((await read(await remove(), 409)).error, /referenced services/i);
   await read(
     await call(`/admin/packages/${pkg.id}`, "DELETE", undefined, adminCookie),
     204,
   );
-  await read(await remove(), 204);
+  await read(await remove(), 409);
 });
 
 test("only dedicated thumbnails override defaults across catalog reads and inclusions", async () => {
@@ -5041,7 +5027,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
   assert.equal(created.gallery[0].url, firstGalleryPhoto.url);
   const packageRow = (
     await pool.query(
-      "SELECT organizer_id, published_at FROM packages WHERE id=$1",
+      "SELECT p.organizer_id, v.published_at FROM packages p JOIN package_versions v ON v.id = p.current_version_id WHERE p.id=$1",
       [created.id],
     )
   ).rows[0];

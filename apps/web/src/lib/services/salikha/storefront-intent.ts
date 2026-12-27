@@ -16,6 +16,7 @@ import {
 import { MAX_PACKAGE_ADDONS } from "@event-management/contracts/limits/catalog";
 import {
   catalogCollections,
+  organizerCatalogItemSchema,
   type OrganizerCatalogCollection as StorefrontCollection,
 } from "@event-management/contracts/organizer-catalog";
 import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
@@ -60,7 +61,46 @@ export type InquiryFields = {
   [Field in keyof typeof inquiryFieldLimits]: string;
 } & { timeZone: string };
 
-export type InquirySelection = { id: string; name: string };
+export type InquirySelection = {
+  id: string;
+  name: string;
+  listing?: StorefrontListing;
+};
+
+const savedListingSchema = organizerCatalogItemSchema
+  .pick({
+    id: true,
+    name: true,
+    slug: true,
+    collection: true,
+    description: true,
+    location: true,
+    maxGuests: true,
+    pricePesos: true,
+    includedServiceIds: true,
+    packageServices: true,
+    durationMinutes: true,
+    packageAddons: true,
+    packageVenueId: true,
+    includedMinutes: true,
+    overtimeRateMinor: true,
+    rateUnit: true,
+    minimumPax: true,
+    pricingMode: true,
+    pricing: true,
+    maximumPax: true,
+    maximumMinutes: true,
+  })
+  .partial()
+  .required({ id: true, name: true, slug: true, collection: true });
+
+export function inquiryListingChoice(
+  listing: StorefrontListing,
+): InquirySelection {
+  const { imageUrl: _image, ...terms } = listing;
+
+  return { id: listing.id, name: listing.name, listing: terms };
+}
 
 export type InquirySelections = {
   package?: InquirySelection;
@@ -131,9 +171,10 @@ export function inquiryChoices(
 
 export function selectInquiryListing(
   selections: InquirySelections,
-  { collection, id, name }: StorefrontListing,
+  listing: StorefrontListing,
 ): InquirySelections {
-  const item = { id, name };
+  const { collection, id } = listing;
+  const item = inquiryListingChoice(listing);
 
   if (collection === "packages") return { ...selections, package: item };
 
@@ -554,6 +595,9 @@ function validStoredSelection(
     typeof item?.id === "string" &&
     item.id.trim().length > 0 &&
     typeof item.name === "string" &&
+    (item.listing === undefined ||
+      (item.listing.id === item.id &&
+        savedListingSchema.safeParse(item.listing).success)) &&
     item.custom === undefined &&
     [item.requestedHours, item.requestedPax, item.notes].every(
       (value) => value === undefined || typeof value === "string",

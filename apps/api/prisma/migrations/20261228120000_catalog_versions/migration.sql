@@ -257,7 +257,7 @@ BEGIN
 END $$;
 
 CREATE FUNCTION public.enforce_active_catalog_reference() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
   IF TG_TABLE_NAME IN ('event_days_package', 'event_days_quotations_items', 'package_version_services') THEN
     PERFORM public.lock_active_catalog_reference('public.packages', NEW.package_id);
@@ -286,7 +286,7 @@ CREATE TRIGGER package_version_services_active_catalog BEFORE INSERT ON public.p
   FOR EACH ROW EXECUTE FUNCTION public.enforce_active_catalog_reference();
 
 CREATE FUNCTION public.enforce_catalog_soft_delete() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE referenced boolean;
 BEGIN
   IF TG_TABLE_NAME = 'packages' THEN

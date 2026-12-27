@@ -1,3 +1,10 @@
+import {
+  insertPackageFixture,
+  insertServiceFixture,
+  insertPackageServiceFixture,
+  revisePackageFixture,
+  insertVenueFixture,
+} from "./helpers/catalog-versions.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -136,28 +143,61 @@ before(async () => {
     ],
   );
 
-  const alphaPackage = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price) values ($1, 'Garden Wedding', 'celebration', 50, 10000) returning id",
-    [alphaId],
-  );
+  const alphaPackage = await insertPackageFixture(db, {
+    organizer_id: alphaId,
+    name: "Garden Wedding",
+    slug: "celebration",
+    max_guests: 50,
+    price: 10000,
+  }).then((row) => ({ rows: [row] }));
+
   alphaPackageId = alphaPackage.rows[0].id;
-  const otherPackages = await pool.query(
-    `insert into packages (organizer_id, name, slug, max_guests, price, published_at, archived_at)
-     values ($1, 'Archived', 'archived', 50, 10000, now(), now()),
-       ($2, 'Garden Wedding', 'celebration', 80, 20000, now(), null),
-       ($2, 'Beta Exclusive', 'beta-exclusive', 80, 20000, now(), null) returning id, slug`,
-    [alphaId, betaId],
-  );
+
+  const otherPackages = await Promise.all([
+    insertPackageFixture(db, {
+      organizer_id: alphaId,
+      name: "Archived",
+      slug: "archived",
+      max_guests: 50,
+      price: 10000,
+      published_at: new Date(),
+      archived_at: new Date(),
+    }),
+    insertPackageFixture(db, {
+      organizer_id: betaId,
+      name: "Garden Wedding",
+      slug: "celebration",
+      max_guests: 80,
+      price: 20000,
+      published_at: new Date(),
+      archived_at: null,
+    }),
+    insertPackageFixture(db, {
+      organizer_id: betaId,
+      name: "Beta Exclusive",
+      slug: "beta-exclusive",
+      max_guests: 80,
+      price: 20000,
+      published_at: new Date(),
+      archived_at: null,
+    }),
+  ]).then((rows) => ({ rows }));
+
   archivedPackageId = otherPackages.rows.find(
     ({ slug }) => slug === "archived",
-  ).id;
+  )!.id;
   betaPackageId = otherPackages.rows.find(
     ({ slug }) => slug === "celebration",
-  ).id;
-  const alphaService = await pool.query(
-    "insert into services (organizer_id, name, slug, description, base_price_minor) values ($1, 'Alpha Florals', 'florals', 'Fresh flowers', 100000) returning id",
-    [alphaId],
-  );
+  )!.id;
+
+  const alphaService = await insertServiceFixture(db, {
+    organizer_id: alphaId,
+    name: "Alpha Florals",
+    slug: "florals",
+    description: "Fresh flowers",
+    base_price_minor: 100000,
+  }).then((row) => ({ rows: [row] }));
+
   alphaServiceId = alphaService.rows[0].id;
   const cover = await pool.query(
     "insert into media_assets (organizer_id, kind, source, url) values ($1, 'image', 'sample', '/images/wedding.jpg') returning id",
@@ -363,11 +403,18 @@ test("directory and catalog return only the selected organizer's published listi
 });
 
 test("organizer catalog returns package service terms and standalone pricing", async () => {
-  await pool.query(
-    `insert into package_services (organizer_id, package_id, service_id, included_pax, included_minutes, allow_extra_guests, extra_pax_rate_minor, allow_extra_hours, extra_hour_rate_minor, sort_order)
-     values ($1, $2, $3, 50, 180, true, 5000, true, 120000, 0)`,
-    [alphaId, alphaPackageId, alphaServiceId],
-  );
+  await insertPackageServiceFixture(db, {
+    organizer_id: alphaId,
+    package_id: alphaPackageId,
+    service_id: alphaServiceId,
+    included_pax: 50,
+    included_minutes: 180,
+    allow_extra_guests: true,
+    extra_pax_rate_minor: 5000,
+    allow_extra_hours: true,
+    extra_hour_rate_minor: 120000,
+    sort_order: 0,
+  });
 
   try {
     const response = await request("/organizers/alpha/catalog");
@@ -407,9 +454,8 @@ test("organizer catalog returns package service terms and standalone pricing", a
       },
     ]);
   } finally {
-    await pool.query(
-      "delete from package_services where package_id = $1 and service_id = $2",
-      [alphaPackageId, alphaServiceId],
+    await revisePackageFixture(db, alphaPackageId, {}, (terms) =>
+      terms.filter(({ service_id }) => service_id !== alphaServiceId),
     );
   }
 });
@@ -446,14 +492,27 @@ test("the chat booking picker lists packages accepted by the legacy booking rout
 });
 
 test("manual service picker searches only priced services from its organizer and scopes cursors", async (t) => {
-  const { rows } = await pool.query(
-    `insert into services (organizer_id,name,slug,description,base_price_minor,pricing_mode) values
-      ($1,'Other Florals','other-florals','Fresh flowers',30000,'base_excess'),
-      ($2,'Unpriced Florals','unpriced-florals','Fresh flowers',0,'rate') returning id`,
-    [betaId, alphaId],
-  );
+  const { rows } = await Promise.all([
+    insertServiceFixture(db, {
+      organizer_id: betaId,
+      name: "Other Florals",
+      slug: "other-florals",
+      description: "Fresh flowers",
+      base_price_minor: 30000,
+      pricing_mode: "base_excess",
+    }),
+    insertServiceFixture(db, {
+      organizer_id: alphaId,
+      name: "Unpriced Florals",
+      slug: "unpriced-florals",
+      description: "Fresh flowers",
+      base_price_minor: 0,
+      pricing_mode: "rate",
+    }),
+  ]).then((rows) => ({ rows }));
+
   t.after(async () => {
-    await pool.query("delete from services where id=any($1)", [
+    await pool.query("update services set deleted_at=now() where id=any($1)", [
       rows.map((row) => row.id),
     ]);
   });
@@ -484,14 +543,23 @@ test("unpublished organizers stay out of public discovery and inquiries, includi
     "insert into organizers (id, slug, name) values ($1, 'private', 'Private Events')",
     [privateId],
   );
-  const pkg = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price) values ($1, 'Private Package', 'private-package', 40, 5000) returning id",
-    [privateId],
-  );
-  const service = await pool.query(
-    "insert into services (organizer_id, name, slug, description, base_price_minor) values ($1, 'Private Service', 'private-service', 'Hidden', 100000) returning id",
-    [privateId],
-  );
+
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: privateId,
+    name: "Private Package",
+    slug: "private-package",
+    max_guests: 40,
+    price: 5000,
+  }).then((row) => ({ rows: [row] }));
+
+  const service = await insertServiceFixture(db, {
+    organizer_id: privateId,
+    name: "Private Service",
+    slug: "private-service",
+    description: "Hidden",
+    base_price_minor: 100000,
+  }).then((row) => ({ rows: [row] }));
+
   const asset = await pool.query(
     "insert into media_assets (organizer_id, kind, source, url) values ($1, 'image', 'sample', '/images/wedding.jpg') returning id",
     [privateId],
@@ -541,10 +609,11 @@ test("unpublished organizers stay out of public discovery and inquiries, includi
   }
 
   await assert.rejects(
-    pool.query(
-      "insert into package_services (organizer_id, package_id, service_id) values ($1,$2,$3)",
-      [alphaId, alphaPackageId, service.rows[0].id],
-    ),
+    insertPackageServiceFixture(db, {
+      organizer_id: alphaId,
+      package_id: alphaPackageId,
+      service_id: service.rows[0].id,
+    }),
   );
   const linked = await request(`/packages/${alphaPackageId}`);
   assert.equal(linked.status, 200);
@@ -554,10 +623,9 @@ test("unpublished organizers stay out of public discovery and inquiries, includi
     ),
   );
 
-  await pool.query(
-    `update packages set contents = '{"inclusions":[],"exclusions":[]}'::jsonb where id = $1`,
-    [alphaPackageId],
-  );
+  await revisePackageFixture(db, alphaPackageId, {
+    contents: '{"inclusions":[],"exclusions":[]}',
+  });
   assert.equal((await request(`/packages/${alphaPackageId}`)).status, 200);
   assert.equal((await request("/services/slug/florals")).status, 200);
   assert.equal((await request("/showcase-records/garden")).status, 200);
@@ -1030,14 +1098,20 @@ test("ordinary bookings remain scoped to their organizer in multi-organizer mode
 });
 
 test("inquiry rejects flexible dates and invalid daily selections without partial writes", async () => {
-  const venue = await pool.query(
-    "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Garden Hall', 'inquiry-hall', now()) returning id",
-    [alphaId],
-  );
-  const otherService = await pool.query(
-    "insert into services (organizer_id, name, slug, description) values ($1, 'Beta Music', 'inquiry-beta', 'Music') returning id",
-    [betaId],
-  );
+  const venue = await insertVenueFixture(db, {
+    organizer_id: alphaId,
+    name: "Garden Hall",
+    slug: "inquiry-hall",
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
+
+  const otherService = await insertServiceFixture(db, {
+    organizer_id: betaId,
+    name: "Beta Music",
+    slug: "inquiry-beta",
+    description: "Music",
+  }).then((row) => ({ rows: [row] }));
+
   const path = `/organizers/${alphaId}/inquiries`;
   const base = submission();
   const day = {
@@ -1152,24 +1226,44 @@ test("inquiry rejects flexible dates and invalid daily selections without partia
 test("My events filters use daily selections across pages and stay customer scoped", async () => {
   const {
     rows: [venue],
-  } = await pool.query(
-    "insert into venues (organizer_id, name, slug, published_at) values ($1, 'Courtyard', 'filters-courtyard', now()) returning id",
-    [alphaId],
-  );
+  } = await insertVenueFixture(db, {
+    organizer_id: alphaId,
+    name: "Courtyard",
+    slug: "filters-courtyard",
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
+
   const {
     rows: [betaService],
-  } = await pool.query(
-    "insert into services (organizer_id, name, slug, description, base_price_minor, published_at) values ($1, 'Alpha Florals', 'filter-florals', 'Fresh flowers', 100000, now()) returning id",
-    [betaId],
-  );
+  } = await insertServiceFixture(db, {
+    organizer_id: betaId,
+    name: "Alpha Florals",
+    slug: "filter-florals",
+    description: "Fresh flowers",
+    base_price_minor: 100000,
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
+
   const {
     rows: [organizerService, dayService],
-  } = await pool.query(
-    `insert into services (organizer_id, name, slug, description, base_price_minor, published_at)
-     values ($1, 'Organizer Florals', 'filter-organizer-florals', 'Flowers', 100000, now()),
-       ($1, 'Day Florals', 'filter-day-florals', 'Flowers', 100000, now()) returning id`,
-    [alphaId],
-  );
+  } = await Promise.all([
+    insertServiceFixture(db, {
+      organizer_id: alphaId,
+      name: "Organizer Florals",
+      slug: "filter-organizer-florals",
+      description: "Flowers",
+      base_price_minor: 100000,
+      published_at: new Date(),
+    }),
+    insertServiceFixture(db, {
+      organizer_id: alphaId,
+      name: "Day Florals",
+      slug: "filter-day-florals",
+      description: "Flowers",
+      base_price_minor: 100000,
+      published_at: new Date(),
+    }),
+  ]).then((rows) => ({ rows }));
 
   async function submit(organizerId: string, day: Record<string, unknown>) {
     const result = await request(
@@ -1197,13 +1291,13 @@ test("My events filters use daily selections across pages and stay customer scop
   });
 
   await pool.query(
-    `insert into event_days_services (event_day_id, service_id, added_by)
-     select id, $2, 'organizer' from event_days where booking_request_id=$1`,
+    `insert into event_days_services (event_day_id, service_id, service_version_id, added_by)
+     select id, $2, (select current_version_id from services where id=$2), 'organizer' from event_days where booking_request_id=$1`,
     [older, organizerService.id],
   );
   await pool.query(
-    `insert into event_days_services (event_day_id, service_id, added_by)
-     select id, $2, 'customer' from event_days where booking_request_id=$1`,
+    `insert into event_days_services (event_day_id, service_id, service_version_id, added_by)
+     select id, $2, (select current_version_id from services where id=$2), 'customer' from event_days where booking_request_id=$1`,
     [older, dayService.id],
   );
 
@@ -1775,10 +1869,18 @@ const inquiryCaller =
 test("organizers can quote and revise package-free storefront inquiries within their own workspace", async () => {
   const {
     rows: [service],
-  } = await pool.query(
-    "insert into services (organizer_id, name, slug, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor, published_at) values ($1, 'Beta Styling', 'quote-styling', 'Styling', 'base_excess', 150000, 60, 150000, now()) returning id",
-    [betaId],
-  );
+  } = await insertServiceFixture(db, {
+    organizer_id: betaId,
+    name: "Beta Styling",
+    slug: "quote-styling",
+    description: "Styling",
+    pricing_mode: "base_excess",
+    base_price_minor: 150000,
+    included_minutes: 60,
+    extra_hour_rate_minor: 150000,
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
+
   const created = await expectDeskResponse(
     request(`/organizers/${betaId}/inquiries`, buyer, {
       ...submission(),
@@ -2116,30 +2218,47 @@ test("mixed storefront quotations preserve package inclusions and can replace an
             ($1, 'image', 'upload', 'catalog/coordination-service.png', 'image/png', 100) returning id`,
     [betaId],
   );
-  const service = await pool.query(
-    "insert into services (organizer_id, name, slug, description, base_price_minor, thumbnail_media_id, published_at) values ($1, 'Beta Coordination', 'quote-coordination', 'Coordination', 120000, $2, now()) returning id",
-    [betaId, thumbnail.id],
-  );
+
+  const service = await insertServiceFixture(db, {
+    organizer_id: betaId,
+    name: "Beta Coordination",
+    slug: "quote-coordination",
+    description: "Coordination",
+    base_price_minor: 120000,
+    thumbnail_media_id: thumbnail.id,
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
+
   const serviceId = service.rows[0].id;
-  const pkg = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price, duration_minutes, contents, thumbnail_media_id, published_at) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, 180, $3::jsonb, $2, now()) returning id",
-    [
-      betaId,
-      cover.id,
-      JSON.stringify({
-        inclusions: [],
-        exclusions: [],
-      }),
-    ],
-  );
-  await pool.query(
-    "insert into package_services (organizer_id,package_id,service_id) values ($1,$2,$3)",
-    [betaId, pkg.rows[0].id, serviceId],
-  );
-  const venue = await pool.query(
-    "insert into venues (organizer_id, name, slug, fixed_price_pesos, published_at) values ($1, 'Social hall', 'quote-social-hall', 1000, now()) returning id",
-    [betaId],
-  );
+
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: betaId,
+    name: "Coordination package",
+    slug: "quote-coordination-package",
+    max_guests: 100,
+    price: 10000,
+    duration_minutes: 180,
+    contents: JSON.stringify({
+      inclusions: [],
+      exclusions: [],
+    }),
+    thumbnail_media_id: cover.id,
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
+
+  await insertPackageServiceFixture(db, {
+    organizer_id: betaId,
+    package_id: pkg.rows[0].id,
+    service_id: serviceId,
+  });
+
+  const venue = await insertVenueFixture(db, {
+    organizer_id: betaId,
+    name: "Social hall",
+    slug: "quote-social-hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
 
   const date = "2099-07-11";
   const siblingDate = "2099-07-12";
@@ -2311,7 +2430,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   assert.deepEqual(
     (
       await pool.query(
-        "select organizer_id, published_at from packages where id = $1",
+        "select p.organizer_id, v.published_at from packages p join package_versions v on v.id = p.current_version_id where p.id = $1",
         [replacement.id],
       )
     ).rows,
@@ -2365,10 +2484,15 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     "insert into organizers(id,name,slug,published_at) values($1,'Confirmation Events','confirmation-events',now())",
     [organizer],
   );
-  await pool.query(
-    "insert into packages(id,organizer_id,name,slug,max_guests,price,published_at) values($1,$2,'Classic','classic',150,15000,now())",
-    [offerPackage, organizer],
-  );
+  await insertPackageFixture(db, {
+    id: offerPackage,
+    organizer_id: organizer,
+    name: "Classic",
+    slug: "classic",
+    max_guests: 150,
+    price: 15000,
+    published_at: new Date(),
+  });
   await pool.query(
     `insert into organizer_memberships(organizer_id,user_id,role,activated_at)
       select $1,user_id,role,activated_at from organizer_memberships where organizer_id=$2`,
@@ -2469,17 +2593,26 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   );
   await manager("/confirmation", 409, firstConfirmation);
 
-  await pool.query("update packages set price = 18000 where id = $1", [
-    offerPackage,
-  ]);
+  await revisePackageFixture(db, offerPackage, { price: 18000 });
   assert.equal(
     (await call(confirmationPath, 200)).currentQuotation.totalAmountMinor,
     first.totalAmountMinor,
   );
   assert.equal(
     (await currentQuoteInput(call, sibling.id)).items[0]?.fixedPriceMinor,
-    1_800_000,
+    1_500_000,
   );
+  const current = inquiryWorkflowSchema.parse(await call("/workflow", 200));
+
+  for (const day of current.days) {
+    await call("/use-latest-version", 200, {
+      eventDayId: day.id,
+      kind: "package",
+      itemId: offerPackage,
+      expectedDayUpdatedAt: day.updatedAt,
+    });
+  }
+
   const plan = inquiryWorkflowSchema.parse(await call("/workflow", 200));
 
   const kept = plan.days.find(({ id }) => id === eventDayId)!;
@@ -2957,13 +3090,16 @@ test("inbox attention follows the last observed customer message across staff ro
   const call = inquiryCaller(inquiryId, alphaId, alphaAdmin);
   const plan = inquiryWorkflowSchema.parse(await call("/workflow", 200));
   const day = plan.days[0]!;
+
   const {
     rows: [venue],
-  } = await pool.query(
-    `insert into venues (organizer_id, name, slug, fixed_price_pesos, published_at)
-     values ($1, 'Attention venue', 'attention-venue', 1500, now()) returning id`,
-    [alphaId],
-  );
+  } = await insertVenueFixture(db, {
+    organizer_id: alphaId,
+    name: "Attention venue",
+    slug: "attention-venue",
+    fixed_price_pesos: 1500,
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
 
   await changeDayWorkflow(call, {
     kind: "save_day",
@@ -3014,24 +3150,39 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
   const path = `/inquiries/${inquiryId}`;
   const send = `/conversations/${conversationId}/messages`;
   const { attention } = await expectDeskResponse(desk(path));
+
   const {
     rows: [draft],
-  } = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price, published_at, package_type, custom_for_booking_request_id) values ($1, 'Draft package', 'desk-draft', 50, 10000, null, 'custom', $2) returning id",
-    [alphaId, inquiryId],
-  );
+  } = await insertPackageFixture(db, {
+    organizer_id: alphaId,
+    name: "Draft package",
+    slug: "desk-draft",
+    max_guests: 50,
+    price: 10000,
+    published_at: null,
+    package_type: "custom",
+    custom_for_booking_request_id: inquiryId,
+  }).then((row) => ({ rows: [row] }));
+
   const {
     rows: [venue],
-  } = await pool.query(
-    "insert into venues (organizer_id, name, slug, description, published_at) values ($1, 'Hall', 'desk-hall', 'A covered space', now()) returning id",
-    [alphaId],
-  );
+  } = await insertVenueFixture(db, {
+    organizer_id: alphaId,
+    name: "Hall",
+    slug: "desk-hall",
+    description: "A covered space",
+    published_at: new Date(),
+  }).then((row) => ({ rows: [row] }));
+
   const {
     rows: [duplicate],
-  } = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price) values ($1, 'Garden Wedding Alternative', 'desk-garden-wedding', 50, 10000) returning id",
-    [alphaId],
-  );
+  } = await insertPackageFixture(db, {
+    organizer_id: alphaId,
+    name: "Garden Wedding Alternative",
+    slug: "desk-garden-wedding",
+    max_guests: 50,
+    price: 10000,
+  }).then((row) => ({ rows: [row] }));
 
   const { Image } = await import("imagescript");
   const bytes = Buffer.from(await new Image(1, 1).fill(0xff0000ff).encodePNG());
@@ -3041,12 +3192,19 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
     "insert into media_assets (organizer_id, kind, source, storage_key, mime_type, byte_size) values ($1, 'image', 'upload', 'catalog/inquiry-thumb.png', 'image/png', $2) returning id",
     [alphaId, bytes.length],
   );
+
   const {
     rows: [service],
-  } = await pool.query(
-    "insert into services (organizer_id, name, slug, description, base_price_minor, archived_at, thumbnail_media_id) values ($1, 'Desk Styling', 'desk-styling', 'Styling reference', 100000, now(), $2) returning id",
-    [alphaId, photo.id],
-  );
+  } = await insertServiceFixture(db, {
+    organizer_id: alphaId,
+    name: "Desk Styling",
+    slug: "desk-styling",
+    description: "Styling reference",
+    base_price_minor: 100000,
+    archived_at: new Date(),
+    thumbnail_media_id: photo.id,
+  }).then((row) => ({ rows: [row] }));
+
   const mediaPath = `/catalog-media/${photo.id}`;
   const servicePicker = `${path}/catalog?kind=service&q=Desk%20Styling`;
   assert.deepEqual((await expectDeskResponse(desk(servicePicker))).items, []);
@@ -3210,10 +3368,10 @@ test("catalog shares check tenant and publication, keep snapshots, and report wi
       });
   }
 
-  await pool.query(
-    "update packages set name = 'New name', archived_at = now() where id = $1",
-    [duplicate.id],
-  );
+  await revisePackageFixture(db, duplicate.id, {
+    name: "New name",
+    archived_at: new Date(),
+  });
   const retry = (await expectDeskResponse(desk(send, accepted), 201)).message;
   assert.deepEqual(retry.sharedCatalog, {
     ...packageMessage.sharedCatalog,

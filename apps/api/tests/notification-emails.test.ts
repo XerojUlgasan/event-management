@@ -1,3 +1,11 @@
+import {
+  insertVenueFixture,
+  insertPackageFixture,
+  insertDayPackageFixture,
+  insertServiceFixture,
+  insertPackageServiceFixture,
+  insertDayServiceFixture,
+} from "./helpers/catalog-versions.js";
 import "dotenv/config";
 import {
   notificationContentSchema,
@@ -480,68 +488,47 @@ test("nothing is requested while an email setting is missing", async () => {
 
 test("each notification rebuilds its approved email with the right sender and link", async () => {
   const f = await fixture();
-  const venue = await db
-    .insertInto("venues")
-    .values({
-      name: "Package Pavilion",
-      slug: randomUUID(),
-      organizer_id: f.organizerId,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Venue package",
-      slug: randomUUID(),
-      organizer_id: f.organizerId,
-      venue_id: venue.id,
-      price: 20000,
-      max_guests: 120,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("event_days_package")
-    .values({
-      event_day_id: f.day,
-      package_id: pkg.id,
-      added_by: "customer",
-    })
-    .execute();
-  const service = await db
-    .insertInto("services")
-    .values({
-      organizer_id: f.organizerId,
-      name: "Email package booth",
-      slug: randomUUID(),
-      description: "Photo booth",
-      pricing_mode: "base_excess",
-      base_price_minor: 400000n,
-      included_pax: 30,
-      extra_pax_rate_minor: 5000n,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("package_services")
-    .values({
-      organizer_id: f.organizerId,
-      package_id: pkg.id,
-      service_id: service.id,
-      included_pax: 50,
-      allow_extra_guests: true,
-    })
-    .execute();
-  await db
-    .insertInto("event_days_services")
-    .values({
-      event_day_id: f.day,
-      service_id: service.id,
-      requested_pax: 55,
-      added_by: "customer",
-    })
-    .execute();
+  const venue = await insertVenueFixture(db, {
+    name: "Package Pavilion",
+    slug: randomUUID(),
+    organizer_id: f.organizerId,
+  });
+  const pkg = await insertPackageFixture(db, {
+    name: "Venue package",
+    slug: randomUUID(),
+    organizer_id: f.organizerId,
+    venue_id: venue.id,
+    price: 20000,
+    max_guests: 120,
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: f.day,
+    package_id: pkg.id,
+    added_by: "customer",
+  });
+  const service = await insertServiceFixture(db, {
+    organizer_id: f.organizerId,
+    name: "Email package booth",
+    slug: randomUUID(),
+    description: "Photo booth",
+    pricing_mode: "base_excess",
+    base_price_minor: 400000n,
+    included_pax: 30,
+    extra_pax_rate_minor: 5000n,
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: f.organizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_pax: 50,
+    allow_extra_guests: true,
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: f.day,
+    service_id: service.id,
+    requested_pax: 55,
+    added_by: "customer",
+  });
   const history = await db
     .insertInto("booking_request_status_history")
     .values({

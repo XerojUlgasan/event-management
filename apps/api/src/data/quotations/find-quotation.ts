@@ -122,7 +122,7 @@ export async function findQuoteData(db: Database, id: string) {
   if (total < 0n || total > BigInt(Number.MAX_SAFE_INTEGER))
     throw new Error("Stored quotation total is outside the supported range");
 
-  return { ...row, items, total_amount_minor: Number(total) };
+  return { ...row, items, itemRows, total_amount_minor: Number(total) };
 }
 
 export async function findLatestDeliveredQuotation(
