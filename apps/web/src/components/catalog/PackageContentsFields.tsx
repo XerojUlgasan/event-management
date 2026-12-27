@@ -273,9 +273,11 @@ export function PackageInclusionsFields({
   content,
   onChange,
   references,
+  fieldErrors = {},
 }: FieldsProps & {
   /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
+  fieldErrors?: Record<string, string>;
 }) {
   const contents = contentsOf(content);
   const { inclusions } = contents;
@@ -403,6 +405,8 @@ export function PackageInclusionsFields({
                 i === index ? { ...item, ...changes } : item,
               ),
             });
+          const error = (field: string) =>
+            fieldErrors[`services.${row.serviceId}.${field}`];
           const guests =
             service?.pricingMode === "base_excess"
               ? service.includedPax != null
@@ -431,7 +435,11 @@ export function PackageInclusionsFields({
                         })
                       }
                     />
+                    {error("includedPax") && (
+                      <p role="alert">{error("includedPax")}</p>
+                    )}
                   </label>
+
                   <label>
                     <input
                       type="checkbox"
@@ -471,6 +479,9 @@ export function PackageInclusionsFields({
                           })
                         }
                       />
+                      {error("extraPaxRateMinor") && (
+                        <p role="alert">{error("extraPaxRateMinor")}</p>
+                      )}
                     </label>
                   )}
                 </>
@@ -496,7 +507,11 @@ export function PackageInclusionsFields({
                         })
                       }
                     />
+                    {error("includedMinutes") && (
+                      <p role="alert">{error("includedMinutes")}</p>
+                    )}
                   </label>
+
                   <label>
                     <input
                       type="checkbox"
@@ -538,6 +553,9 @@ export function PackageInclusionsFields({
                           })
                         }
                       />
+                      {error("extraHourRateMinor") && (
+                        <p role="alert">{error("extraHourRateMinor")}</p>
+                      )}
                     </label>
                   )}
                 </>

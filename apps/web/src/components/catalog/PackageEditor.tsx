@@ -154,6 +154,7 @@ export function PackageEditor({
   const [tab, setTab] = useState("overview");
   const [loadedReferences, setLoadedReferences] = useState<PackageReferences>();
   const [referenceError, setReferenceError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (references) return;
@@ -298,26 +299,35 @@ export function PackageEditor({
         };
         const thumbnailId = gallery.mediaId;
 
-        if (saveCustom) {
-          try {
-            await saveCustom(content, thumbnailId);
-          } catch (error) {
-            if (error instanceof ApiError && error.status === 409)
-              gallery.cancelAndCleanup();
+        setFieldErrors({});
+        try {
+          if (saveCustom) {
+            try {
+              await saveCustom(content, thumbnailId);
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 409)
+                gallery.cancelAndCleanup();
 
-            throw error;
+              throw error;
+            }
+          } else if (onSave) {
+            await onSave(content, thumbnailId);
+          } else if (initial)
+            await updatePackage(
+              initial.id,
+              content,
+              initial.updatedAt,
+              thumbnailId,
+              organizerSlug,
+            );
+          else await createPackage(content, thumbnailId, organizerSlug);
+        } catch (error) {
+          if (error instanceof ApiError && error.fieldErrors) {
+            setFieldErrors(error.fieldErrors);
+            setTab("inclusions");
           }
-        } else if (onSave) {
-          await onSave(content, thumbnailId);
-        } else if (initial)
-          await updatePackage(
-            initial.id,
-            content,
-            initial.updatedAt,
-            thumbnailId,
-            organizerSlug,
-          );
-        else await createPackage(content, thumbnailId, organizerSlug);
+          throw error;
+        }
       }}
       renderFields={(content, setContent) => {
         const props = { content, onChange: setContent };
@@ -372,6 +382,7 @@ export function PackageEditor({
                 <PackageInclusionsFields
                   {...props}
                   references={packageReferences}
+                  fieldErrors={fieldErrors}
                 />
               ) : tab === "exclusions" ? (
                 <PackageExclusionsFields {...props} />
