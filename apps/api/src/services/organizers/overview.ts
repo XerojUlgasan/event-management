@@ -105,7 +105,8 @@ export async function getOrganizerOverview(
        from ${sql.table(category)} item
        join ${sql.table(catalog[category].versions)} version on version.id = item.current_version_id
        cross join bounds
-       where item.organizer_id = ${organizerId} and item.deleted_at is null and item.created_at >= ${start} and item.created_at < ${end}
+       where item.organizer_id = ${organizerId} and item.created_at >= ${start} and item.created_at < ${end}
+       ${category === "venues" ? sql`` : sql`and item.deleted_at is null`}
        ${category === "packages" ? sql`and package_type = 'catalog'` : sql``}`;
   }
 

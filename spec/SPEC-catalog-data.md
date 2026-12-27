@@ -8,7 +8,7 @@ Catalog saves create a complete package, service, or venue version and update th
 
 A package version pins its venue version and the service versions used by `package_version_services`. Omitted override rates use the pinned service’s extra rate or base rate. Editing a service or venue leaves those package terms fixed until the package is saved again.
 
-Deletion sets `deleted_at` if no booking, quotation, or other catalog item’s version references the listing. Archived items and old versions continue to resolve for existing selections.
+Packages and services can be soft-deleted when no booking, quotation, or other catalog item’s version references them. Venues use archive as their removal action. Archived items and old versions continue to resolve for existing selections.
 
 Catalog versioning requires an empty test database at cutover. Migration `20261228120000_catalog_versions` adds version tables and mandatory day pins. Reset only the authorized local database. The seeds create version 1 for each listing.
 

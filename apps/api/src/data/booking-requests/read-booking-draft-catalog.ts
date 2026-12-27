@@ -94,7 +94,6 @@ export async function readBookingDayCatalog(
         eb.and([
           eb("published_at", "is not", null),
           eb("archived_at", "is", null),
-          eb("deleted_at", "is", null),
           eb("version_id", "=", eb.ref("current_version_id")),
           eb(
             "id",

@@ -593,7 +593,6 @@ export interface Venues {
   archived_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   current_version_id: string;
-  deleted_at: Timestamp | null;
   gallery_media_ids: Generated<string[]>;
   id: Generated<string>;
   organizer_id: Generated<string>;

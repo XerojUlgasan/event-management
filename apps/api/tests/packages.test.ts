@@ -2253,19 +2253,9 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     await call(`/admin/packages/${pkg.id}`, "DELETE", undefined, adminCookie),
     204,
   );
-  await read(await call(`/admin/venues/${venue.id}`, "DELETE", undefined, adminCookie), 409);
   await pool.query("update venues set archived_at = now() where id = any($1::uuid[])", [
     [venue.id, foreignVenue],
   ]);
-  // Keep the pending owner while the test organizer's catalog versions exist.
-  const unused = await insertVenueFixture(db, {
-    name: "Unused venue", slug: `unused-venue-${randomUUID()}`,
-  });
-  await read(await call(`/admin/venues/${unused.id}`, "DELETE", undefined, adminCookie), 204);
-  await read(await call(`/admin/venues/${unused.id}`, "GET", undefined, adminCookie), 404);
-  const retired = await db.selectFrom("venues").select("deleted_at").where("id", "=", unused.id).executeTakeFirstOrThrow();
-  assert.ok(retired.deleted_at);
-
 });
 test("gallery, add-ons, minimum pax and rate pricing round-trip", async () => {
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);

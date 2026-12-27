@@ -55,7 +55,6 @@ export async function currentVenueVersionId(
     .select("current_version_id")
     .where("organizer_id", "=", organizerId)
     .where("id", "=", venueId)
-    .where("deleted_at", "is", null)
     .forShare()
     .executeTakeFirstOrThrow();
 

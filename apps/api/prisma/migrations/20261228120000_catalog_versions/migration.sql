@@ -36,16 +36,11 @@ ALTER TABLE public.venues
   DROP COLUMN setup_minutes,
   DROP COLUMN cleanup_minutes,
   DROP COLUMN house_rules,
-  ADD COLUMN deleted_at timestamptz(6),
   ADD COLUMN current_version_id uuid NOT NULL,
   ADD CONSTRAINT venues_current_version_fkey
     FOREIGN KEY (id, current_version_id)
     REFERENCES public.venue_versions (venue_id, id)
     DEFERRABLE INITIALLY DEFERRED;
-DROP INDEX public.venues_organizer_id_slug_key;
-CREATE UNIQUE INDEX venues_organizer_id_slug_key ON public.venues (organizer_id, slug)
-  WHERE deleted_at IS NULL;
-
 CREATE TABLE public.service_versions (
   LIKE public.services INCLUDING DEFAULTS INCLUDING CONSTRAINTS
 );
@@ -166,10 +161,6 @@ ALTER TABLE public.package_version_services
     REFERENCES public.service_versions (organizer_id, service_id, id) ON DELETE RESTRICT;
 ALTER INDEX public.package_services_service_idx RENAME TO package_version_services_service_idx;
 
-CREATE INDEX package_versions_venue_id_idx ON public.package_versions (venue_id)
-  WHERE venue_id IS NOT NULL;
-
-
 ALTER TABLE public.event_days_package
   ADD COLUMN package_version_id uuid NOT NULL,
   ADD CONSTRAINT event_days_package_version_fkey FOREIGN KEY (package_id, package_version_id)
@@ -262,9 +253,6 @@ BEGIN
   IF TG_TABLE_NAME IN ('event_days_package', 'event_days_quotations_items', 'package_version_services') THEN
     PERFORM public.lock_active_catalog_reference('public.packages', NEW.package_id);
   END IF;
-  IF TG_TABLE_NAME IN ('event_days_venue', 'event_days_quotations_items', 'package_versions') THEN
-    PERFORM public.lock_active_catalog_reference('public.venues', NEW.venue_id);
-  END IF;
   IF TG_TABLE_NAME IN ('event_days_services', 'event_days_quotations_items', 'package_version_services') THEN
     PERFORM public.lock_active_catalog_reference('public.services', NEW.service_id);
   END IF;
@@ -273,14 +261,10 @@ END $$;
 
 CREATE TRIGGER event_days_package_active_catalog BEFORE INSERT OR UPDATE OF package_id ON public.event_days_package
   FOR EACH ROW EXECUTE FUNCTION public.enforce_active_catalog_reference();
-CREATE TRIGGER event_days_venue_active_catalog BEFORE INSERT OR UPDATE OF venue_id ON public.event_days_venue
-  FOR EACH ROW EXECUTE FUNCTION public.enforce_active_catalog_reference();
 CREATE TRIGGER event_days_services_active_catalog BEFORE INSERT OR UPDATE OF service_id ON public.event_days_services
   FOR EACH ROW EXECUTE FUNCTION public.enforce_active_catalog_reference();
 CREATE TRIGGER quotation_item_active_catalog
-  BEFORE INSERT OR UPDATE OF package_id, venue_id, service_id ON public.event_days_quotations_items
-  FOR EACH ROW EXECUTE FUNCTION public.enforce_active_catalog_reference();
-CREATE TRIGGER package_versions_active_catalog BEFORE INSERT ON public.package_versions
+  BEFORE INSERT OR UPDATE OF package_id, service_id ON public.event_days_quotations_items
   FOR EACH ROW EXECUTE FUNCTION public.enforce_active_catalog_reference();
 CREATE TRIGGER package_version_services_active_catalog BEFORE INSERT ON public.package_version_services
   FOR EACH ROW EXECUTE FUNCTION public.enforce_active_catalog_reference();
@@ -292,14 +276,10 @@ BEGIN
   IF TG_TABLE_NAME = 'packages' THEN
     referenced := EXISTS (SELECT FROM public.event_days_package WHERE package_id = OLD.id)
       OR EXISTS (SELECT FROM public.event_days_quotations_items WHERE package_id = OLD.id);
-  ELSIF TG_TABLE_NAME = 'services' THEN
+  ELSE
     referenced := EXISTS (SELECT FROM public.event_days_services WHERE service_id = OLD.id)
       OR EXISTS (SELECT FROM public.event_days_quotations_items WHERE service_id = OLD.id)
       OR EXISTS (SELECT FROM public.package_version_services WHERE service_id = OLD.id);
-  ELSE
-    referenced := EXISTS (SELECT FROM public.event_days_venue WHERE venue_id = OLD.id)
-      OR EXISTS (SELECT FROM public.event_days_quotations_items WHERE venue_id = OLD.id)
-      OR EXISTS (SELECT FROM public.package_versions WHERE venue_id = OLD.id);
   END IF;
   IF referenced THEN
     RAISE EXCEPTION 'Referenced catalog items cannot be deleted' USING ERRCODE = '23503';
@@ -313,10 +293,6 @@ CREATE TRIGGER packages_check_soft_delete BEFORE UPDATE OF deleted_at ON public.
 CREATE TRIGGER services_check_soft_delete BEFORE UPDATE OF deleted_at ON public.services
   FOR EACH ROW WHEN (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL)
   EXECUTE FUNCTION public.enforce_catalog_soft_delete();
-CREATE TRIGGER venues_check_soft_delete BEFORE UPDATE OF deleted_at ON public.venues
-  FOR EACH ROW WHEN (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL)
-  EXECUTE FUNCTION public.enforce_catalog_soft_delete();
-
 REVOKE ALL ON FUNCTION public.lock_active_catalog_reference(regclass, uuid),
   public.enforce_active_catalog_reference(), public.enforce_catalog_soft_delete(),
   public.reject_catalog_version_change() FROM PUBLIC;

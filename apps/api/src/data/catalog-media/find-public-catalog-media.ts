@@ -29,7 +29,7 @@ export const findPublicCatalogMediaData = (db: Database, id: string) =>
     AND sv.archived_at IS NULL AND sv.deleted_at IS NULL
     AND ${catalogOwnerContainsMedia("sv", sql.ref("m.id"))})
   OR EXISTS (SELECT 1 FROM venues v JOIN venue_versions vv ON vv.id = v.current_version_id WHERE v.organizer_id = m.organizer_id
-    AND vv.published_at IS NOT NULL AND v.archived_at IS NULL AND v.deleted_at IS NULL
+    AND vv.published_at IS NOT NULL AND v.archived_at IS NULL
     AND ${catalogOwnerContainsMedia("v", sql.ref("m.id"))})
 )`,
     )

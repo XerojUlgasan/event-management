@@ -14,7 +14,6 @@ export const findCatalogVenueData = (
     .select(["id", "archived_at"])
     .where("organizer_id", "=", organizerId)
     .where("id", "=", venueId)
-    .where("deleted_at", "is", null)
     .executeTakeFirst();
 
 /** Holds the services so they cannot be archived or deleted before the save. */

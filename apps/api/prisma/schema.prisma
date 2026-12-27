@@ -385,7 +385,6 @@ model ServiceVersion {
 }
 
 model Venue {
-  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
   currentVersionId String @map("current_version_id") @db.Uuid
   currentVersion VenueVersion @relation("VenueCurrentVersion", fields: [id, currentVersionId], references: [venueId, id], onDelete: NoAction, onUpdate: NoAction, map: "venues_current_version_fkey")
   versions VenueVersion[] @relation("VenueVersions")
@@ -404,6 +403,7 @@ model Venue {
   eventDaySelections EventDayVenue[]
   quotationItems EventDayQuotationItem[]
   @@unique([organizerId, id])
+  @@unique([organizerId, slug])
   @@index([organizerId, thumbnailMediaId])
   @@index([galleryMediaIds], type: Gin, map: "venues_gallery_media_ids_idx")
   @@map("venues")

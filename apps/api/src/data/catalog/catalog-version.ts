@@ -93,7 +93,8 @@ function catalogVersionsSelection<T extends CatalogTable>(
       on version.${sql.id(foreignKey)} = item.id
       and version.organizer_id = item.organizer_id
     ${current
-      ? sql`where version.id = item.current_version_id and item.deleted_at is null`
+      ? sql`where version.id = item.current_version_id
+          ${table === "venues" ? sql`` : sql`and item.deleted_at is null`}`
       : sql``}
   )`;
 }

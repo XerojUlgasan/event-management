@@ -1,4 +1,3 @@
-import { deleteVenueService } from "../../services/venues/delete-venue.js";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   adminVenueSchema,
@@ -131,27 +130,6 @@ routes.openapi(
     if (!venue) return c.json({ error: "Venue not found." }, 404);
 
     return c.json(adminVenueDto(venue), 200);
-  },
-);
-
-routes.openapi(
-  createRoute({
-    method: "delete",
-    path: "/admin/venues/{id}",
-    tags,
-    request: { params: idParams },
-    responses: { 204: { description: "Deleted venue" }, ...errors },
-  }),
-  async (c) => {
-    const result = await deleteVenueService(
-      c.get("db"),
-      c.get("organizer").id,
-      c.req.valid("param").id,
-    );
-
-    return result
-      ? c.json({ error: result.message }, result.status)
-      : c.body(null, 204);
   },
 );
 

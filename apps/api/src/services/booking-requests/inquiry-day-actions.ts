@@ -183,7 +183,6 @@ async function savePlan(
             "fixed_price_pesos",
             "included_minutes",
             "archived_at",
-            "deleted_at",
             "published_at",
           ])
           .where("organizer_id", "=", booking.organizer_id)
@@ -345,7 +344,7 @@ async function savePlan(
     separateVenueId &&
     (!venue ||
       (separateVenueId !== previous?.venueId &&
-        (venue.archived_at || venue.deleted_at || !venue.published_at)))
+        (venue.archived_at || !venue.published_at)))
   )
     return dayError("Choose an available venue from this organizer", 404);
 

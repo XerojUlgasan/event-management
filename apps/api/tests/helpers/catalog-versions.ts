@@ -155,7 +155,6 @@ export function insertVenueFixture(db: Kysely<DB>, input: VenueFixture) {
       gallery_media_ids,
       updated_at,
       archived_at,
-      deleted_at,
       created_at,
       ...details
     } = input;
@@ -170,7 +169,6 @@ export function insertVenueFixture(db: Kysely<DB>, input: VenueFixture) {
         gallery_media_ids,
         updated_at,
         archived_at,
-        deleted_at,
         created_at,
         current_version_id: versionId,
       })
@@ -455,7 +453,6 @@ export async function reviseVenueFixture(
       created_at: _created,
       id: _id,
       organizer_id: _owner,
-      deleted_at,
       ...changes
     } = input;
     const root = await trx
@@ -487,7 +484,6 @@ export async function reviseVenueFixture(
         archived_at,
         thumbnail_media_id,
         gallery_media_ids,
-        deleted_at,
         current_version_id: row.id,
         updated_at: updated_at ?? new Date(),
       })
