@@ -101,7 +101,9 @@ export function createGetMyPackageTool({
                 proposalCount: result.proposals.length,
                 inclusionCount: result.proposals.reduce(
                   (sum, { proposal }) =>
-                    sum + proposal.contents.inclusions.length + proposal.services.length,
+                    sum +
+                    proposal.contents.inclusions.length +
+                    proposal.services.length,
                   0,
                 ),
               }
