@@ -489,6 +489,79 @@ async function createService(content: object) {
   );
 }
 
+test("AC-04: changing a service rate refreshes every including package", async () => {
+  const serviceInput = {
+    name: `Rate refresh ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "base_excess",
+    basePriceMinor: 50000,
+    includedPax: 30,
+    extraPaxRateMinor: 5000,
+    maximumPax: 100,
+  };
+  const service = await createService(serviceInput);
+  const row = {
+    ...packageService(service.id),
+    includedPax: 50,
+    allowExtraGuests: true,
+  };
+  const create = async (name: string, services: object[]) =>
+    read(
+      await call(
+        "/admin/packages",
+        "POST",
+        { ...data, name, services },
+        adminCookie,
+      ),
+      201,
+    );
+  const first = await create(`Refresh one ${randomUUID()}`, [row]);
+  const second = await create(`Refresh two ${randomUUID()}`, [
+    { ...row, extraPaxRateMinor: 6000 },
+  ]);
+  const unrelated = await create(`Refresh unrelated ${randomUUID()}`, []);
+  const ids = [first.id, second.id, unrelated.id];
+  await pool.query(
+    "delete from background_jobs where type = 'embed_package' and payload->>'packageId' = any($1::text[])",
+    [ids],
+  );
+  await read(
+    await call(
+      `/admin/services/${service.id}`,
+      "PATCH",
+      {
+        ...serviceInput,
+        extraPaxRateMinor: 7000,
+        expectedUpdatedAt: service.updatedAt,
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  const jobs = await pool.query(
+    "select payload->>'packageId' as id from background_jobs where type = 'embed_package' and status = 'pending' and payload->>'packageId' = any($1::text[]) order by 1",
+    [ids],
+  );
+  assert.deepEqual(
+    jobs.rows.map((job) => job.id).sort(),
+    [first.id, second.id].sort(),
+  );
+  const rows = await pool.query(
+    "select package_id, extra_pax_rate_minor from package_services where package_id = any($1::uuid[]) order by package_id",
+    [ids],
+  );
+  assert.deepEqual(
+    rows.rows
+      .map((row) =>
+        row.extra_pax_rate_minor === null
+          ? null
+          : Number(row.extra_pax_rate_minor),
+      )
+      .sort((a, b) => (a ?? -1) - (b ?? -1)),
+    [null, 6000],
+  );
+});
+
 test("AC-02 AC-08 AC-15: package service terms persist separately and validate included guests", async () => {
   const service = await createService({
     name: `Rate terms ${randomUUID()}`,
