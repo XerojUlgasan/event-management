@@ -1,7 +1,15 @@
 BEGIN;
 SELECT pg_advisory_xact_lock(1129073994, 1);
-DELETE FROM public.background_jobs WHERE type IN ('process_message', 'process_image_message', 'embed_package', 'embed_service', 'extract_supporting_document', 'embed_document_chunk');
-DELETE FROM public.background_jobs WHERE type = 'send_notification_email' AND (payload->>'notificationId' IN (SELECT id::text FROM public.notifications WHERE type = 'human_review_requested') OR dedupe_key IN (SELECT id::text FROM public.notifications WHERE type = 'human_review_requested'));
+DELETE FROM public.background_jobs WHERE type IN (
+  'process_message', 'process_image_message', 'embed_package', 'embed_service',
+  'extract_supporting_document', 'embed_document_chunk'
+);
+DELETE FROM public.background_jobs
+WHERE type = 'send_notification_email'
+  AND (
+    payload->>'notificationId' IN (SELECT id::text FROM public.notifications WHERE type = 'human_review_requested')
+    OR dedupe_key IN (SELECT id::text FROM public.notifications WHERE type = 'human_review_requested')
+  );
 DELETE FROM public.notifications WHERE type = 'human_review_requested';
 ALTER TYPE public.notification_type RENAME TO notification_type_old;
 CREATE TYPE public.notification_type AS ENUM ('booking_request_created','booking_status_updated','quotation_sent','day_change_decided','event_day_updated','consultation_updated','day_change_declined','day_change_requested','booking_cancelled_by_customer','quotation_responded','event_day_declined','booking_confirmed');
@@ -11,19 +19,38 @@ DROP TABLE public.ai_tool_calls, public.guest_message_requests, public.supportin
 DELETE FROM public.conversations WHERE customer_id IS NULL OR ai_handoff @> '{"visibility":"customer_only"}'::jsonb;
 DELETE FROM public.messages WHERE sender_role = 'assistant' OR (sender_role = 'customer' AND sender_id IS NULL);
 DROP TRIGGER messages_validate_reply ON public.messages;
-ALTER TABLE public.messages DROP CONSTRAINT messages_sender_role_matches_id_check, DROP CONSTRAINT messages_assistant_catalog_browse_check, DROP CONSTRAINT messages_assistant_catalog_recommendations_check, DROP CONSTRAINT messages_assistant_suggested_replies_check, DROP CONSTRAINT messages_inquiry_reply_role_check, DROP CONSTRAINT messages_milestone_actor;
-ALTER TABLE public.messages DROP COLUMN guest_origin, DROP COLUMN catalog_browse, DROP COLUMN catalog_recommendations, DROP COLUMN suggested_replies, DROP COLUMN reply_to_message_id;
+ALTER TABLE public.messages DROP CONSTRAINT messages_sender_role_matches_id_check,
+  DROP CONSTRAINT messages_assistant_catalog_browse_check,
+  DROP CONSTRAINT messages_assistant_catalog_recommendations_check,
+  DROP CONSTRAINT messages_assistant_suggested_replies_check,
+  DROP CONSTRAINT messages_inquiry_reply_role_check,
+  DROP CONSTRAINT messages_milestone_actor;
+ALTER TABLE public.messages DROP COLUMN guest_origin,
+  DROP COLUMN catalog_browse,
+  DROP COLUMN catalog_recommendations,
+  DROP COLUMN suggested_replies,
+  DROP COLUMN reply_to_message_id;
 ALTER TABLE public.messages ALTER COLUMN sender_role DROP DEFAULT;
 ALTER TYPE public.message_sender_role RENAME TO message_sender_role_old;
 CREATE TYPE public.message_sender_role AS ENUM ('customer','admin');
 ALTER TABLE public.messages ALTER COLUMN sender_role TYPE public.message_sender_role USING sender_role::text::public.message_sender_role;
-ALTER TABLE public.messages ALTER COLUMN sender_role SET DEFAULT 'customer', ADD CONSTRAINT messages_sender_role_matches_id_check CHECK (sender_id IS NOT NULL);
+ALTER TABLE public.messages ALTER COLUMN sender_role SET DEFAULT 'customer',
+  ADD CONSTRAINT messages_sender_role_matches_id_check CHECK (sender_id IS NOT NULL);
 DROP TYPE public.message_sender_role_old;
-ALTER TABLE public.messages ADD CONSTRAINT messages_inquiry_reply_role_check CHECK ((inquiry_reply IS NULL AND shared_catalog IS NULL) OR (sender_role = 'admin' AND quotation_id IS NULL AND inquiry_milestone IS NULL)), ADD CONSTRAINT messages_milestone_actor CHECK (inquiry_milestone IS NULL OR (sender_role = 'admin' AND quotation_id IS NULL));
+ALTER TABLE public.messages ADD CONSTRAINT messages_inquiry_reply_role_check CHECK ((inquiry_reply IS NULL AND shared_catalog IS NULL) OR (sender_role = 'admin' AND quotation_id IS NULL AND inquiry_milestone IS NULL)),
+  ADD CONSTRAINT messages_milestone_actor CHECK (inquiry_milestone IS NULL OR (sender_role = 'admin' AND quotation_id IS NULL));
 ALTER TABLE public.message_images DROP COLUMN interpretation;
-ALTER TABLE public.conversations DROP CONSTRAINT conversations_owner_check, DROP CONSTRAINT conversations_organizer_scope_check;
-ALTER TABLE public.conversations DROP COLUMN ai_enabled, DROP COLUMN ai_version, DROP COLUMN ai_handoff, DROP COLUMN conversation_memory, DROP COLUMN guest_identity_id, DROP COLUMN claimed_guest_identity_id, DROP COLUMN guest_customer_message_count;
-ALTER TABLE public.conversations ADD CONSTRAINT conversations_owner_check CHECK (customer_id IS NOT NULL), ADD CONSTRAINT conversations_organizer_scope_check CHECK (organizer_id IS NOT NULL OR (customer_id IS NOT NULL AND booking_request_id IS NULL));
+ALTER TABLE public.conversations DROP CONSTRAINT conversations_owner_check,
+  DROP CONSTRAINT conversations_organizer_scope_check;
+ALTER TABLE public.conversations DROP COLUMN ai_enabled,
+  DROP COLUMN ai_version,
+  DROP COLUMN ai_handoff,
+  DROP COLUMN conversation_memory,
+  DROP COLUMN guest_identity_id,
+  DROP COLUMN claimed_guest_identity_id,
+  DROP COLUMN guest_customer_message_count;
+ALTER TABLE public.conversations ADD CONSTRAINT conversations_owner_check CHECK (customer_id IS NOT NULL),
+  ADD CONSTRAINT conversations_organizer_scope_check CHECK (organizer_id IS NOT NULL OR (customer_id IS NOT NULL AND booking_request_id IS NULL));
 DROP TABLE public.guest_chat_identities;
 DROP TYPE public.ai_tool_call_status, public.ai_agent_personality, public.document_extraction_status;
 DROP FUNCTION IF EXISTS public.validate_ai_tool_call_messages();
