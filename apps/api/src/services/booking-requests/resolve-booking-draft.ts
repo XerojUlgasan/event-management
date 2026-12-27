@@ -75,6 +75,7 @@ export async function resolveBookingDraft(
       }
     }
 
+    const effectiveVenueId = day.venueId ?? pkg?.venue_id;
     days.push({
       ...day,
       selectedPackage: pkg
@@ -92,6 +93,9 @@ export async function resolveBookingDraft(
           }
         : null,
       selectedVenue: venue ?? null,
+      venueCapacity: effectiveVenueId
+        ? (catalog.venues.get(effectiveVenueId)?.max_guests ?? null)
+        : null,
       selectedServices: (day.services ?? []).flatMap((selection) => {
         const service = catalog.services.get(selection.serviceId);
 
