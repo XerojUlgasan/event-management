@@ -189,21 +189,21 @@ export async function findRetainedQuotationSelections(
   }>`
     select (
       select package_id from event_days_package where event_day_id = any(${dayIds}::uuid[])
-      group by package_id having count(*) = ${dayIds.length}
+      group by package_id, package_version_id having count(*) = ${dayIds.length}
     ) as package_id, (
       select venue_id from event_days_venue where event_day_id = any(${dayIds}::uuid[])
-      group by venue_id having count(*) = ${dayIds.length}
+      group by venue_id, venue_version_id having count(*) = ${dayIds.length}
     ) as venue_id, array(
       select service.service_id
       from event_days_services service
       where service.event_day_id = any(${dayIds}::uuid[])
-      group by service.service_id, service.requested_hours, service.requested_pax, service.notes
+      group by service.service_id, service.service_version_id, service.requested_hours, service.requested_pax, service.notes
       having count(*) = ${dayIds.length}
     ) as service_ids,
     exists (
       select 1 from event_days_package p join event_days d on d.id = p.event_day_id
       where p.event_day_id = any(${dayIds}::uuid[])
-      group by p.package_id, d.guest_count, (
+      group by p.package_id, p.package_version_id, d.guest_count, (
         select jsonb_agg(choice order by choice->>'addonId')
         from jsonb_array_elements(p.addon_quantities) as choice
       )
@@ -212,14 +212,14 @@ export async function findRetainedQuotationSelections(
     exists (
       select 1 from event_days_venue v
       where v.event_day_id = any(${dayIds}::uuid[])
-      group by v.venue_id, v.excess_minutes
+      group by v.venue_id, v.venue_version_id, v.excess_minutes
       having count(*) = ${dayIds.length}
     ) as venue_choices_unchanged, (
       select package_id from event_days_package where event_day_id = any(${dayIds}::uuid[])
-      group by package_id, notes having count(*) = ${dayIds.length}
+      group by package_id, package_version_id, notes having count(*) = ${dayIds.length}
     ) as legacy_package_id, (
       select venue_id from event_days_venue where event_day_id = any(${dayIds}::uuid[])
-      group by venue_id, notes having count(*) = ${dayIds.length}
+      group by venue_id, venue_version_id, notes having count(*) = ${dayIds.length}
     ) as legacy_venue_id
   `.execute(db);
 

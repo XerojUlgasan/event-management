@@ -264,7 +264,14 @@ export async function dailyBasis(
   let pkgQuery = db
     .selectFrom("event_days_package as sel")
     .innerJoin("packages as p", "p.id", "sel.package_id")
-    .selectAll("p")
+    .innerJoin("package_versions as pv", "pv.id", "sel.package_version_id")
+    .selectAll("pv")
+    .select([
+      "p.id as id",
+      "p.archived_at",
+      "p.updated_at",
+      "sel.package_version_id",
+    ])
     .select([
       "sel.notes as selection_notes",
       "sel.added_by",
@@ -275,7 +282,14 @@ export async function dailyBasis(
   let venueQuery = db
     .selectFrom("event_days_venue as sel")
     .innerJoin("venues as v", "v.id", "sel.venue_id")
-    .selectAll("v")
+    .innerJoin("venue_versions as vv", "vv.id", "sel.venue_version_id")
+    .selectAll("vv")
+    .select([
+      "v.id as id",
+      "v.archived_at",
+      "v.updated_at",
+      "sel.venue_version_id",
+    ])
     .select([
       "sel.notes as selection_notes",
       "sel.added_by",
@@ -286,7 +300,14 @@ export async function dailyBasis(
   let serviceQuery = db
     .selectFrom("event_days_services as sel")
     .innerJoin("services as s", "s.id", "sel.service_id")
-    .selectAll("s")
+    .innerJoin("service_versions as sv", "sv.id", "sel.service_version_id")
+    .selectAll("sv")
+    .select([
+      "s.id as id",
+      "s.archived_at",
+      "s.updated_at",
+      "sel.service_version_id",
+    ])
     .select([
       "sel.requested_hours",
       "sel.requested_pax",
@@ -306,7 +327,10 @@ export async function dailyBasis(
   const pkg = await pkgQuery.executeTakeFirst();
   const venue = await venueQuery.executeTakeFirst();
   const services = await serviceQuery.execute();
-  const packageServices = await loadPackageServices(db, pkg ? [pkg.id] : []);
+  const packageServices = await loadPackageServices(
+    db,
+    pkg ? [pkg.package_version_id] : [],
+  );
   const packageServiceById = new Map(
     packageServices.map((row) => [row.service_id, row]),
   );
@@ -570,10 +594,21 @@ export async function dailyBasis(
       startsAt: day.starts_at,
       endsAt: day.ends_at,
     },
-    package: pkg && [pkg.id, pkg.added_by, pkg.selection_notes],
-    venue: venue && [venue.id, venue.added_by, venue.selection_notes],
+    package: pkg && [
+      pkg.id,
+      pkg.package_version_id,
+      pkg.added_by,
+      pkg.selection_notes,
+    ],
+    venue: venue && [
+      venue.id,
+      venue.venue_version_id,
+      venue.added_by,
+      venue.selection_notes,
+    ],
     services: services.map((s) => [
       s.id,
+      s.service_version_id,
       s.requested_hours,
       s.requested_pax,
       s.added_by,
@@ -795,6 +830,15 @@ export async function dailyBasis(
 
   return {
     day,
+    versionIds: {
+      package: pkg
+        ? new Map([[pkg.id, pkg.package_version_id]])
+        : new Map<string, string>(),
+      venue: venue
+        ? new Map([[venue.id, venue.venue_version_id]])
+        : new Map<string, string>(),
+      services: new Map(services.map((s) => [s.id, s.service_version_id])),
+    },
     items: legacyDraftItems ?? quoteItems,
     carriedKeys: legacyDraftItems
       ? new Set(legacyDraftItems.map(quotationItemKey))
@@ -1196,6 +1240,15 @@ export async function writeDraft(
             }),
             id: existing?.id ?? randomUUID(),
             quotation_id: id,
+            package_version_id: item.packageId
+              ? (basis.versionIds.package.get(item.packageId) ?? null)
+              : null,
+            venue_version_id: item.venueId
+              ? (basis.versionIds.venue.get(item.venueId) ?? null)
+              : null,
+            service_version_id: item.serviceId
+              ? (basis.versionIds.services.get(item.serviceId) ?? null)
+              : null,
           };
         }),
       )
