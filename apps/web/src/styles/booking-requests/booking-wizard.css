@@ -302,3 +302,8 @@
 .wizard-actions .wizard-estimate + button {
   margin-inline-start: 0;
 }
+.wizard-share small {
+  display: block;
+  font-weight: 400;
+  color: var(--text-muted);
+}

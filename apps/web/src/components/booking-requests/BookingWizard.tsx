@@ -8,6 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   Button,
+  Dialog,
   Icon,
   Input,
   NativeDialog,
@@ -19,10 +20,8 @@ import {
 } from "@event-management/contracts/calendar-date";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import {
-  newInquiryDay,
   type InquiryDay,
   type InquiryDraft,
-  type InquirySelections,
 } from "../../lib/services/salikha/storefront-intent";
 import { maxInquiryDates } from "../../lib/utils/booking-requests/booking-dates";
 import {
@@ -36,7 +35,12 @@ import {
   type Day,
 } from "./BookingWizardSchedule";
 import { BookingWizardChoices } from "./BookingWizardChoices";
-import { bookingWizardDay, moneyLabel } from "./booking-wizard-day";
+import {
+  bookingWizardDay,
+  copyInquiryDay,
+  moneyLabel,
+  shareInquiryDay,
+} from "./booking-wizard-day";
 import "../../styles/booking-requests/booking-wizard.css";
 
 const timeZone = "Asia/Manila";
@@ -125,9 +129,7 @@ export function BookingWizard({
   const [issue, setIssue] = useState("");
   const [editingReview, setEditingReview] = useState(false);
   const [focusVersion, setFocusVersion] = useState(0);
-  const [individualChoices, setIndividualChoices] = useState<
-    InquirySelections[] | null
-  >(null);
+  const [confirmShared, setConfirmShared] = useState(false);
   const reviewDraft = useRef<InquiryDraft | null>(null);
   const root = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -152,7 +154,9 @@ export function BookingWizard({
   const shared =
     draft.applyToAll ??
     days.every(
-      (day) => JSON.stringify(day.selections) === JSON.stringify(firstChoice),
+      (day) =>
+        day.guestCount === days[0].guestCount &&
+        JSON.stringify(day.selections) === JSON.stringify(firstChoice),
     );
 
   const currentIndex = shared ? 0 : choiceDay;
@@ -231,31 +235,33 @@ export function BookingWizard({
   function updateChoice(choice: InquiryDay) {
     setIssue("");
     saveDays(
-      days.map((day, index) =>
-        shared || index === choiceDay
-          ? {
-              ...day,
-              guestCount: choice.guestCount,
-              selections: choice.selections,
-              endsAt: undefined,
-            }
-          : day,
-      ),
+      days.map((day, index) => {
+        if (index === currentIndex) return { ...choice, endsAt: undefined };
+        return shared ? shareInquiryDay(choice, day, items) : day;
+      }),
     );
   }
   function toggleShared(value: boolean) {
     setIssue("");
 
-    if (value) setIndividualChoices(days.map((day) => day.selections));
+    if (value) {
+      setConfirmShared(true);
+      return;
+    }
 
-    const choices = days.map((day, index) => ({
-      ...day,
-      selections: value
-        ? currentDay.selections
-        : (individualChoices?.[index] ?? firstChoice),
-    }));
-
-    onChange({ ...draft, applyToAll: value, days: choices });
+    setChoiceDay(0);
+    onChange({ ...draft, applyToAll: false });
+  }
+  function applyShared() {
+    setConfirmShared(false);
+    setChoiceDay(0);
+    onChange({
+      ...draft,
+      applyToAll: true,
+      days: days.map((day, index) =>
+        index === 0 ? day : shareInquiryDay(days[0], day, items),
+      ),
+    });
   }
   function selectChoiceDay(index: number) {
     setIssue("");
@@ -288,14 +294,10 @@ export function BookingWizard({
       if (!Number.isInteger(value) || value < 1 || value > maxInquiryDates)
         return fail(`Enter a whole number from 1 to ${maxInquiryDates}.`);
 
-      const resized = Array.from(
-        { length: value },
-        (_, index) =>
-          days[index] ?? {
-            ...newInquiryDay(),
-            selections: shared ? firstChoice : { services: [] },
-          },
-      );
+      const resized = days.slice(0, value);
+
+      while (resized.length < value)
+        resized.push(copyInquiryDay(resized[resized.length - 1], items));
 
       const ranges = resized.map(scheduleOf);
 
@@ -341,14 +343,12 @@ export function BookingWizard({
       return;
     }
 
-    if (!shared) {
-      const missing = models.findIndex(({ error }) => Boolean(error));
+    const missing = models.findIndex(({ error }) => Boolean(error));
 
-      if (missing >= 0) {
-        selectChoiceDay(missing);
-
-        return fail("Complete the selections for every event day.");
-      }
+    if (missing >= 0) {
+      if (shared) onChange({ ...draft, applyToAll: false });
+      selectChoiceDay(missing);
+      return fail(models[missing].error);
     }
 
     saveDays(
@@ -394,7 +394,6 @@ export function BookingWizard({
           reviewDraft.current.fields.eventType,
         ),
       );
-      setIndividualChoices(null);
       setChoiceDay(0);
       go(4);
 
@@ -616,7 +615,14 @@ export function BookingWizard({
                   checked={shared}
                   onChange={(event) => toggleShared(event.target.checked)}
                 />
-                Apply to all event days
+                <span>
+                  Apply to all event days
+                  <small>
+                    {shared
+                      ? "Guests, hours and choices are shared. Untick to edit a day."
+                      : "Changes affect only the selected day."}
+                  </small>
+                </span>
               </label>
             )}
             {!shared && days.length > 1 && (
@@ -630,7 +636,10 @@ export function BookingWizard({
                       onClick={() => selectChoiceDay(index)}
                     >
                       Day {index + 1}
-                      <small>{day.date}</small>
+                      <small>
+                        {day.date}
+                        {day.guestCount && ` · ${day.guestCount} guests`}
+                      </small>
                     </Button>
                   ))
                 ) : (
@@ -658,9 +667,32 @@ export function BookingWizard({
                 model={currentModel}
                 onChange={updateChoice}
                 issue={issue}
+                sharedItems={shared && days.length > 1}
               />
             )}
           </>
+        )}
+        {confirmShared && (
+          <Dialog
+            title="Apply Day 1 choices to all event days?"
+            onClose={() => setConfirmShared(false)}
+            actions={
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => setConfirmShared(false)}
+                >
+                  Cancel
+                </Button>
+                <Button onClick={applyShared}>Apply to all days</Button>
+              </>
+            }
+          >
+            <p>
+              This replaces the guests, hours, package, venue and services on
+              the other days. Their schedules and notes stay as entered.
+            </p>
+          </Dialog>
         )}
         {step === 4 && (
           <div className="wizard-review">

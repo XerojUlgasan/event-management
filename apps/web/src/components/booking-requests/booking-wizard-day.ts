@@ -19,6 +19,7 @@ import {
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import {
   inquirySelectionErrors,
+  newInquiryDay,
   maxInquiryGuests,
   type InquiryCollection,
   type InquiryDay,
@@ -266,3 +267,58 @@ export function bookingWizardDay(
 }
 
 export type BookingWizardDay = ReturnType<typeof bookingWizardDay>;
+
+function itemAddons(day: InquiryDay, items: readonly StorefrontListing[]) {
+  const pkg = findListing(items, "packages", day.selections.package?.id);
+  return (day.selections.packageAddons ?? []).filter(({ addonId }) =>
+    pkg?.packageAddons?.some(
+      ({ id, unit }) => id === addonId && unit === "item",
+    ),
+  );
+}
+
+export function copyInquiryDay(
+  previous: InquiryDay,
+  items: readonly StorefrontListing[],
+): InquiryDay {
+  const itemsToSkip = itemAddons(previous, items);
+  return {
+    ...newInquiryDay(),
+    guestCount: previous.guestCount,
+    selections: {
+      ...previous.selections,
+      packageAddons: previous.selections.packageAddons?.filter(
+        (addon) => !itemsToSkip.includes(addon),
+      ),
+      services: previous.selections.services.map((entry) => ({
+        ...entry,
+        notes: undefined,
+      })),
+    },
+  };
+}
+
+export function shareInquiryDay(
+  first: InquiryDay,
+  other: InquiryDay,
+  items: readonly StorefrontListing[],
+): InquiryDay {
+  const firstItems = itemAddons(first, items);
+  const samePackage =
+    other.selections.package?.id === first.selections.package?.id;
+
+  return {
+    ...other,
+    guestCount: first.guestCount,
+    endsAt: undefined,
+    selections: {
+      ...first.selections,
+      packageAddons: [
+        ...(first.selections.packageAddons ?? []).filter(
+          (addon) => !firstItems.includes(addon),
+        ),
+        ...(samePackage ? itemAddons(other, items) : []),
+      ],
+    },
+  };
+}
