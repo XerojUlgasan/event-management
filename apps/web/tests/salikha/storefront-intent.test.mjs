@@ -981,3 +981,138 @@ test("storefront draft drops broken nested choices and keeps valid ones", () => 
   assert.equal(saved.days[0].selections.venueHours, undefined);
   assert.deepEqual(saved.days[1], draft.days[1]);
 });
+
+test("included services respect package extras and coverage", async () => {
+  const { BookingWizardChoices } = await server.ssrLoadModule(
+    "/src/components/booking-requests/BookingWizardChoices.tsx",
+  );
+  const { bookingWizardDay } = await server.ssrLoadModule(
+    "/src/components/booking-requests/booking-wizard-day.ts",
+  );
+  const booth = {
+    ...serviceItem,
+    name: "Photo Booth",
+    pricing: {
+      ...serviceItem.pricing,
+      includedPax: 30,
+      extraPaxRateMinor: 5000,
+      extraHourRateMinor: 150000,
+      maximumPax: 70,
+      maximumMinutes: 300,
+    },
+  };
+  const catering = {
+    ...secondService,
+    name: "Catering",
+    pricing: {
+      ...serviceItem.pricing,
+      includedMinutes: null,
+      extraPaxRateMinor: 50000,
+      extraHourRateMinor: null,
+      maximumPax: 70,
+      maximumMinutes: null,
+    },
+  };
+  const row = (item, extra) => ({
+    serviceId: item.id,
+    name: item.name,
+    slug: item.slug,
+    imageUrl: null,
+    includedPax: 50,
+    includedMinutes: null,
+    allowExtraGuests: true,
+    extraPaxRateMinor: null,
+    allowExtraHours: false,
+    extraHourRateMinor: null,
+    sortOrder: 0,
+    standalone: item.pricing,
+    ...extra,
+  });
+  const pkg = {
+    ...listing,
+    pricePesos: 148000,
+    packageAddons: [
+      { id: "guests", label: "Guests", unit: "guest", priceMinor: 65000 },
+    ],
+    packageServices: [
+      row(booth, {
+        includedMinutes: 180,
+        allowExtraHours: true,
+        extraHourRateMinor: 120000,
+      }),
+      row(catering, {}),
+    ],
+  };
+  const catalog = [pkg, booth, catering];
+  let day = {
+    ...service.newInquiryDay(),
+    guestCount: "65",
+    selections: {
+      package: { id: pkg.id, name: pkg.name },
+      services: [
+        {
+          id: booth.id,
+          name: booth.name,
+          requestedPax: "60",
+          requestedHours: "4",
+        },
+      ],
+    },
+  };
+  let model;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const render = () => {
+    model = bookingWizardDay(day, catalog);
+    root.render(
+      createElement(BookingWizardChoices, {
+        items: catalog,
+        day,
+        model,
+        issue: "",
+        onChange: (next) => {
+          day = next;
+          render();
+        },
+      }),
+    );
+  };
+  await act(async () => render());
+  assert.equal(model.error, "");
+  assert.equal(model.estimate.totalMinor, 15945000);
+  assert.match(container.textContent, /Catering covers 50 of your 65 guests/);
+  const field = (label) => {
+    const node = [...container.querySelectorAll("label")].find((el) =>
+      el.textContent.includes(label),
+    );
+    return node?.querySelector("input");
+  };
+  assert.equal(field("Additional guests for Catering").max, "20");
+  assert.equal(field("Additional hours for Photo Booth").max, "2");
+  assert.ok(!field("Additional hours for Catering"));
+  const add = [...container.querySelectorAll("button")].find(
+    (el) => el.textContent.trim() === "Add 15 more",
+  );
+  assert.ok(add);
+  await act(async () => add.click());
+  assert.equal(model.error, "");
+  assert.equal(model.estimate.totalMinor, 16695000);
+  pkg.packageServices[1] = {
+    ...pkg.packageServices[1],
+    allowExtraGuests: false,
+  };
+  day = {
+    ...day,
+    selections: {
+      ...day.selections,
+      services: day.selections.services.filter(
+        (entry) => entry.id !== catering.id,
+      ),
+    },
+  };
+  await act(async () => render());
+  assert.ok(!field("Additional guests for Catering"));
+  assert.match(container.textContent, /Catering covers 50 of your 65 guests/);
+  assert.equal(model.error, "");
+});
