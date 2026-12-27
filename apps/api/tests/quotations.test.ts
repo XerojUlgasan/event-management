@@ -1294,10 +1294,15 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
       testOrganizerId,
       `bundle-${packageId.slice(0, 8)}`,
       JSON.stringify({
-        inclusions: [{ type: "service", service_id: includedServiceId }],
+        inclusions: [],
         exclusions: [],
       }),
     ],
+  );
+
+  await pool.query(
+    "insert into package_services (organizer_id,package_id,service_id,included_pax,included_minutes,allow_extra_guests,allow_extra_hours) values ($1,$2,$3,50,240,true,true)",
+    [testOrganizerId, packageId, includedServiceId],
   );
 
   const bookingId = randomUUID();
@@ -1357,12 +1362,11 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
     80000,
   );
 
-  // Editing packages.contents invalidates pricingRevision and unblocks the
-  // previously included service as a charged line.
+  // Removing a package service invalidates pricing and exposes the standalone charge.
   const beforeContents = await prepare(bookingId, dayId);
   await pool.query(
-    "update packages set contents=$2::jsonb, updated_at=now() where id=$1",
-    [packageId, JSON.stringify({ inclusions: [], exclusions: [] })],
+    "delete from package_services where package_id=$1 and service_id=$2",
+    [packageId, includedServiceId],
   );
   const afterContents = await prepare(bookingId, dayId);
   assert.notEqual(
@@ -1377,14 +1381,8 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
     409,
   );
   await pool.query(
-    "update packages set contents=$2::jsonb, updated_at=now() where id=$1",
-    [
-      packageId,
-      JSON.stringify({
-        inclusions: [{ type: "service", service_id: includedServiceId }],
-        exclusions: [],
-      }),
-    ],
+    "insert into package_services (organizer_id,package_id,service_id,included_pax,included_minutes,allow_extra_guests,allow_extra_hours) values ($1,$2,$3,50,240,true,true)",
+    [testOrganizerId, packageId, includedServiceId],
   );
 
   // Editing service dual-limit columns invalidates pricingRevision too.
@@ -1452,6 +1450,11 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
   await pool.query(
     "update services set base_price_minor=99000, updated_at=now() where id=$1",
     [dualServiceId],
+  );
+  // AC-14: sent quote stays fixed when package service terms change.
+  await pool.query(
+    "update package_services set included_pax=30, extra_pax_rate_minor=9000 where package_id=$1 and service_id=$2",
+    [packageId, includedServiceId],
   );
   const afterEdit = await read(
     await call(
@@ -1703,10 +1706,14 @@ test("ticket 212 prepares independent day extras from the shared estimate and fr
       hallId,
       JSON.stringify(addons),
       JSON.stringify({
-        inclusions: [{ type: "service", service_id: boothId }],
+        inclusions: [],
         exclusions: [],
       }),
     ],
+  );
+  await pool.query(
+    "insert into package_services (organizer_id,package_id,service_id,included_pax,allow_extra_guests) values ($1,$2,$3,50,true)",
+    [testOrganizerId, packageId, boothId],
   );
   await pool.query(
     "insert into event_days (id,booking_request_id,event_date,guest_count) values ($1,$2,'2099-01-03',65)",
@@ -1793,6 +1800,14 @@ test("ticket 212 prepares independent day extras from the shared estimate and fr
           extraHourRateMinor: null,
           maximumPax: null,
           maximumMinutes: null,
+          packageTerms: {
+            includedPax: 50,
+            includedMinutes: null,
+            allowExtraGuests: true,
+            allowExtraHours: false,
+            extraPaxRateMinor: 10000,
+            extraHourRateMinor: null,
+          },
           requestedPax: index ? 50 : 60,
         },
       ],
@@ -2041,4 +2056,84 @@ test("a missing extra rate explains how to save the draft", async () => {
     }),
     200,
   );
+});
+
+test("issue 213 AC-01 and AC-07: package service extras are quoted from package terms", async () => {
+  const { bookingId, friday } = await fixture();
+  const packageId = randomUUID();
+  const boothId = randomUUID();
+  const cateringId = randomUUID();
+  await pool.query(
+    "insert into packages (id,organizer_id,name,slug,max_guests,price,addons,contents) values ($1,$2,'Example package',$1::uuid::text,50,148000,$3,$4)",
+    [
+      packageId,
+      testOrganizerId,
+      JSON.stringify([
+        { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65000 },
+      ]),
+      JSON.stringify({ inclusions: [], exclusions: [] }),
+    ],
+  );
+  await pool.query(
+    "insert into services (id,organizer_id,slug,name,description,pricing_mode,base_price_minor,included_pax,included_minutes,extra_pax_rate_minor,extra_hour_rate_minor) values ($1,$3,$1::uuid::text,'Example photo booth 213','Booth','base_excess',400000,30,120,5000,150000),($2,$3,$2::uuid::text,'Catering','Food','base_excess',2500000,50,null,50000,null)",
+    [boothId, cateringId, testOrganizerId],
+  );
+  await pool.query(
+    "insert into package_services (organizer_id,package_id,service_id,included_pax,included_minutes,allow_extra_guests,allow_extra_hours,extra_hour_rate_minor,sort_order) values ($1,$2,$3,50,180,true,true,120000,0),($1,$2,$4,50,null,true,false,null,1)",
+    [testOrganizerId, packageId, boothId, cateringId],
+  );
+  await pool.query("update event_days set guest_count=65 where id=$1", [
+    friday,
+  ]);
+  await pool.query("delete from event_days_services where event_day_id=$1", [
+    friday,
+  ]);
+  await pool.query(
+    "insert into event_days_package (event_day_id,package_id,added_by,addon_quantities) values ($1,$2,'customer','[]')",
+    [friday, packageId],
+  );
+  await pool.query(
+    "insert into event_days_services (event_day_id,service_id,requested_pax,requested_hours,added_by) values ($1,$2,60,4,'customer'),($1,$3,50,null,'customer')",
+    [friday, boothId, cateringId],
+  );
+  const total = async () =>
+    (await prepare(bookingId, friday)).items.reduce(
+      (sum, { amountMinor }) => sum + (amountMinor ?? 0),
+      0,
+    );
+  assert.equal(await total(), 15_945_000);
+  await pool.query(
+    "update event_days_services set requested_pax=65 where event_day_id=$1 and service_id=$2",
+    [friday, cateringId],
+  );
+  assert.equal(await total(), 16_695_000);
+  // AC-04: an empty package rate follows the service; an override stays fixed.
+  await pool.query(
+    "update services set extra_pax_rate_minor=6000 where id=$1",
+    [boothId],
+  );
+  assert.equal(await total(), 16_705_000);
+  await pool.query(
+    "update package_services set extra_pax_rate_minor=5000 where package_id=$1 and service_id=$2",
+    [packageId, boothId],
+  );
+  await pool.query(
+    "update services set extra_pax_rate_minor=7000 where id=$1",
+    [boothId],
+  );
+  assert.equal(await total(), 16_695_000);
+  // AC-15: a rate-only service uses its per-guest price above the package allowance.
+  await pool.query(
+    "update services set pricing_mode='rate', rate_unit='pax', base_price_minor=30000, included_pax=null, included_minutes=null, extra_pax_rate_minor=null, extra_hour_rate_minor=null where id=$1",
+    [boothId],
+  );
+  await pool.query(
+    "update package_services set included_minutes=null, allow_extra_hours=false, extra_hour_rate_minor=null, extra_pax_rate_minor=null where package_id=$1 and service_id=$2",
+    [packageId, boothId],
+  );
+  await pool.query(
+    "update event_days_services set requested_hours=null where event_day_id=$1 and service_id=$2",
+    [friday, boothId],
+  );
+  assert.equal(await total(), 16_825_000);
 });

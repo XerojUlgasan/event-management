@@ -1559,12 +1559,15 @@ test("manual daily service selections validate and persist atomically", async ()
       max_guests: 50,
       price: 1000,
       contents: JSON.stringify({
-        inclusions: [{ type: "service", service_id: fixed.id }],
+        inclusions: [],
         exclusions: [],
       }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await db.insertInto("package_services").values({
+    organizer_id: fixed.organizer_id, package_id: pkg.id, service_id: fixed.id,
+  }).execute();
   const base = {
     eventType: "Wedding",
     timeZone: "Asia/Manila",

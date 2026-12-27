@@ -682,6 +682,18 @@ export async function dailyBasis(
   const pricing = {
     ...catalogPricing,
     packageAddons: catalogPricing.package && [pkg?.max_guests, pkg?.addons],
+    packageServices:
+      catalogPricing.package &&
+      packageServices.map((row) => [
+        row.service_id,
+        row.included_pax,
+        row.included_minutes,
+        row.allow_extra_guests,
+        row.extra_pax_rate_minor,
+        row.allow_extra_hours,
+        row.extra_hour_rate_minor,
+        row.sort_order,
+      ]),
     venueOvertimeRate: catalogPricing.venue && venue?.overtime_rate_minor,
   };
   const draft = await db
