@@ -238,8 +238,8 @@ export function InquiryDayDetails({
           {unavailableAddons > 0 && (
             <p className="planning-decision planning-decision-warning">
               {unavailableAddons === 1
-                ? "1 selected add-on is no longer in this package."
-                : `${unavailableAddons} selected add-ons are no longer in this package.`}
+                ? "1 selected add-on is no longer available in this package."
+                : `${unavailableAddons} selected add-ons are no longer available in this package.`}
             </p>
           )}
         </section>

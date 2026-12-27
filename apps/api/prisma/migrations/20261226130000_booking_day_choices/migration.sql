@@ -1,9 +1,27 @@
 BEGIN;
 
 -- Keep the old scope inputs stable until the new snapshots are written.
-LOCK TABLE public.booking_requests, public.event_days, public.event_days_services,
-  public.packages IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.event_days_package, public.event_days_venue IN ACCESS EXCLUSIVE MODE;
+-- Take every lock at once or none, so a Planning save in progress can finish.
+-- Each failed attempt rolls back to its own block and releases its locks.
+DO $$
+BEGIN
+  FOR attempt IN 1..120 LOOP
+    BEGIN
+      LOCK TABLE public.event_days_package, public.event_days_venue
+        IN ACCESS EXCLUSIVE MODE NOWAIT;
+      -- EXCLUSIVE also waits for saves that hold day rows with FOR UPDATE.
+      LOCK TABLE public.event_days IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.booking_requests, public.event_days_services, public.packages
+        IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      RETURN;
+    EXCEPTION WHEN lock_not_available THEN
+      PERFORM pg_sleep(0.25);
+    END;
+  END LOOP;
+
+  RAISE EXCEPTION 'Booking tables stayed busy. Run this migration again.'
+    USING ERRCODE = 'lock_not_available';
+END $$;
 
 CREATE TEMP TABLE unchanged_event_day_decisions ON COMMIT DROP AS
 SELECT id FROM public.event_days

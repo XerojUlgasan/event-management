@@ -940,7 +940,7 @@ for (const status of ["requested", "scheduled"]) {
     assert.ok(button("Add back Additional guests"));
     assert.match(
       container.textContent,
-      /1 selected add-on is no longer in this package/,
+      /1 selected add-on is no longer available in this package/,
     );
     await click("Save draft");
     const saved = JSON.parse(posts("/draft")[1].body);

@@ -464,7 +464,10 @@ export async function dailyBasis(
         item.part === "overtime"
           ? pricedVenue?.excessMinutes
           : item.part === "guests"
-            ? (service?.requestedPax ?? day.guest_count)
+            ? service
+              ? (service.requestedPax ??
+                defaultServicePax(day.guest_count, service.maximumPax))
+              : day.guest_count
             : item.part === "hours" && service
               ? service.requestedHours
               : item.quantity;

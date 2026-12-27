@@ -1163,7 +1163,7 @@ test("both catalog save clients clear the unused rate of an older single-unit se
   );
 });
 
-test("the service Hours control keeps a typed half hour in the estimate", async () => {
+test("the service Hours control keeps typed decimals in the estimate", async () => {
   const { ServiceDetail } = await server.ssrLoadModule(
     "/src/components/catalog/CatalogContent.tsx",
   );
@@ -1184,4 +1184,11 @@ test("the service Hours control keeps a typed half hour in the estimate", async 
 
   assert.equal(hours.value, "3.5");
   assert.match(document.body.textContent, /₱3,500/);
+
+  await act(async () => hours.focus());
+  await change("Hours", "3.1");
+  await act(async () => hours.blur());
+
+  assert.equal(hours.value, "3.1");
+  assert.match(document.body.textContent, /₱3,100/);
 });

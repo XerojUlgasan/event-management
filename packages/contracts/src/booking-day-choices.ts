@@ -94,7 +94,8 @@ export function countUnavailablePackageAddons(
   addons: readonly PackageAddon[],
 ) {
   return choices.filter(
-    ({ addonId }) => !addons.some(({ id }) => id === addonId),
+    ({ addonId }) =>
+      !addons.some(({ id, unit }) => id === addonId && unit !== "guest"),
   ).length;
 }
 

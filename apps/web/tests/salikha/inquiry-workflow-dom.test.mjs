@@ -720,19 +720,19 @@ test("inquiry Overview and Planning workflows", async (t) => {
         });
         assert.match(
           planning().textContent,
-          /1 selected add-on is no longer in this package/,
+          /1 selected add-on is no longer available in this package/,
         );
         await click("Edit", planning());
         const editor = find(".planning-day-editor");
         assert.match(
           editor.textContent,
-          /1 selected add-on is no longer in this package/,
+          /1 selected add-on is no longer available in this package/,
         );
         await click("Clear unavailable add-ons", editor);
         assert.equal(requests.length, 0);
         assert.doesNotMatch(
           editor.textContent,
-          /1 selected add-on is no longer in this package/,
+          /1 selected add-on is no longer available in this package/,
         );
       },
     );

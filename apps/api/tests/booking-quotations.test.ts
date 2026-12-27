@@ -424,7 +424,46 @@ before(async () => {
     });
   }
 
-  for (const migration of migrations.filter((name) => name >= choicesMigration))
+  // A Planning save that already read its day must finish while this waits.
+  const save = await pool.connect();
+
+  try {
+    await save.query("begin");
+    await save.query("select id from event_days where id=$1 for update", [
+      friday,
+    ]);
+    await save.query("select * from event_days_package where event_day_id=$1", [
+      friday,
+    ]);
+
+    const migrating = pool.query(
+      await readFile(
+        new URL(`${choicesMigration}/migration.sql`, root),
+        "utf8",
+      ),
+    );
+
+    const settled = migrating.then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save.query(
+      "update event_days set guest_count=guest_count where id=$1",
+      [friday],
+    );
+    await save.query(
+      "update event_days_venue set notes=notes where event_day_id=$1",
+      [friday],
+    );
+    await save.query("commit");
+    assert.equal(await settled, null);
+  } finally {
+    save.release(true);
+  }
+
+  for (const migration of migrations.filter((name) => name > choicesMigration))
     await pool.query(
       await readFile(new URL(`${migration}/migration.sql`, root), "utf8"),
     );
@@ -2340,6 +2379,69 @@ test("removed package add-ons remain saved, appear as a notice and can be cleare
     (await preparation(bookingId, friday)).unavailablePackageAddonCount,
     0,
   );
+});
+
+test("an add-on changed to per guest still shows as an unavailable choice", async () => {
+  const { bookingId, friday } = await fixture();
+  const pkg = randomUUID();
+  const addon = { id: randomUUID(), label: "Souvenirs", priceMinor: 5000 };
+  await pool.query(
+    "insert into packages (id,organizer_id,slug,name,max_guests,price,addons) values ($1,$2,$1::uuid::text,'Changed add-on',500,1000,$3)",
+    [pkg, testOrganizerId, JSON.stringify([{ ...addon, unit: "item" }])],
+  );
+  await pool.query(
+    "insert into event_days_package (event_day_id,package_id,added_by,addon_quantities) values ($1,$2,'customer',$3)",
+    [friday, pkg, JSON.stringify([{ addonId: addon.id, quantity: 2 }])],
+  );
+  assert.equal(
+    (await preparation(bookingId, friday)).unavailablePackageAddonCount,
+    0,
+  );
+
+  await pool.query("update packages set addons=$2 where id=$1", [
+    pkg,
+    JSON.stringify([{ ...addon, unit: "guest" }]),
+  ]);
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday);
+
+  assert.equal(day?.unavailablePackageAddonCount, 1);
+  assert.equal(
+    (await preparation(bookingId, friday)).unavailablePackageAddonCount,
+    1,
+  );
+});
+
+test("a guest change above a service's limit keeps its extras unchanged", async () => {
+  const { bookingId, saturday } = await fixture();
+  const service = randomUUID();
+  await pool.query(
+    `insert into services (id,organizer_id,slug,name,description,pricing_mode,base_price_minor,included_pax,extra_pax_rate_minor,maximum_pax)
+     values ($1,$2,$1::uuid::text,'Capped buffet','A capped buffet','base_excess',100000,50,1000,120)`,
+    [service, testOrganizerId],
+  );
+  await pool.query("update event_days set guest_count=150 where id=$1", [
+    saturday,
+  ]);
+  await pool.query(
+    "insert into event_days_services (event_day_id,service_id,added_by) values ($1,$2,'customer')",
+    [saturday, service],
+  );
+  await deliver(bookingId);
+
+  const key = `service:${service}:guests:`;
+
+  const unchangedKeys = async (guests: number) => {
+    await pool.query("update event_days set guest_count=$2 where id=$1", [
+      saturday,
+      guests,
+    ]);
+
+    return (await preparation(bookingId, saturday)).unchangedExtraKeys ?? [];
+  };
+
+  assert.ok((await unchangedKeys(160)).includes(key));
+  assert.ok(!(await unchangedKeys(110)).includes(key));
 });
 
 test("preparation identifies which sent extras have the same saved choices per day", async () => {

@@ -10,6 +10,7 @@ export type QuantityStepperProps = {
   label: string;
   min?: number;
   max?: number;
+  /** Buttons and arrow keys move by this. A fractional step also accepts typed decimals. */
   step?: number;
   disabled?: boolean;
   className?: string;
@@ -56,7 +57,7 @@ export function QuantityStepper({
       draft === "" || !Number.isFinite(quantity)
         ? value
         : fractional
-          ? Math.round(quantity / step) * step
+          ? Number(quantity.toFixed(2))
           : quantity;
 
     set(next);

@@ -759,8 +759,8 @@ export function InquiryDayEditor({
             >
               <p>
                 {day?.unavailablePackageAddonCount === 1
-                  ? "1 selected add-on is no longer in this package."
-                  : `${day?.unavailablePackageAddonCount} selected add-ons are no longer in this package.`}
+                  ? "1 selected add-on is no longer available in this package."
+                  : `${day?.unavailablePackageAddonCount} selected add-ons are no longer available in this package.`}
               </p>
               <Button
                 type="button"
