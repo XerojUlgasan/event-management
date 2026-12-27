@@ -5,7 +5,7 @@ import {
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import { AdminBookingStatusHistory } from "./AdminBookingStatusHistory";
 import { BookingStatusEditor } from "./BookingStatusEditor";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import {
   Button,
   Icon,
@@ -33,7 +33,15 @@ import {
   BookingStatusBadge,
 } from "../../../booking-requests/BookingRequestDisplay";
 import { BookingOverview } from "../../../booking-requests/BookingOverview";
-import { InquiryDayEditor } from "../../organizer/operations/InquiryDayEditor";
+import { InquiryDayDecision } from "../../organizer/operations/InquiryDayDecision";
+import { InquiryDayActionDialog } from "../../organizer/operations/InquiryDayActionDialog";
+import { canPlanDays } from "../../organizer/operations/planning-access";
+import { focusPlanningControl } from "../../organizer/operations/planning-focus";
+import { firstName } from "../../../../lib/utils/formatting/name";
+import {
+  InquiryDayEditor,
+  type DayEditorNavigation,
+} from "../../organizer/operations/InquiryDayEditor";
 import { BookingPackage } from "../../../booking-requests/BookingPackage";
 import { Quotations } from "../../../quotations/Quotations";
 import { AdminEventDays } from "../event-days/AdminEventDays";
@@ -42,10 +50,12 @@ function AdminDaySelection({
   booking,
   dayId,
   onSaved,
+  navigationRef,
 }: {
   booking: BookingRequest;
   dayId: string;
   onSaved: () => void;
+  navigationRef: Ref<DayEditorNavigation>;
 }) {
   const { notifyError } = useNotifications();
   const generation = useRequestGeneration();
@@ -53,6 +63,13 @@ function AdminDaySelection({
   const attempt = useRef<{ signature: string; id: string } | null>(null);
   const [workflow, setWorkflow] = useState<InquiryWorkflow>();
   const [editing, setEditing] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const declineOpener = useRef<{
+    button: HTMLButtonElement;
+    tab: HTMLElement | null;
+  } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -64,7 +81,7 @@ function AdminDaySelection({
     [generation],
   );
 
-  async function open() {
+  const load = useCallback(async () => {
     const ticket = generation.bump();
     setBusy(true);
     setError("");
@@ -76,13 +93,30 @@ function AdminDaySelection({
 
       setWorkflow(next);
       setConflict(false);
-      setEditing(true);
     } catch (cause) {
       if (generation.isCurrent(ticket))
         setError(notifyError(cause, "Unable to load day planning."));
     } finally {
       if (generation.isCurrent(ticket)) setBusy(false);
     }
+  }, [booking.organizerId, booking.id, generation, notifyError]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function closeEditor() {
+    setEditing(false);
+    setError("");
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
+
+  function closeDecline() {
+    const opener = declineOpener.current;
+    setDeclining(false);
+    requestAnimationFrame(() =>
+      focusPlanningControl(opener?.button, opener?.tab),
+    );
   }
 
   async function save(action: InquiryWorkflowAction) {
@@ -91,7 +125,7 @@ function AdminDaySelection({
       busy ||
       saving.current ||
       conflict ||
-      action.kind !== "save_day" ||
+      !("eventDayId" in action) ||
       action.eventDayId !== dayId
     )
       return;
@@ -111,7 +145,7 @@ function AdminDaySelection({
     setError("");
 
     try {
-      await updateInquiryWorkflow(
+      const next = await updateInquiryWorkflow(
         booking.organizerId,
         booking.id,
         attempt.current.id,
@@ -123,7 +157,12 @@ function AdminDaySelection({
       if (!generation.isCurrent(ticket)) return;
 
       attempt.current = null;
-      setEditing(false);
+      setWorkflow(next);
+
+      if (editing) closeEditor();
+
+      if (declining) closeDecline();
+
       onSaved();
     } catch (cause) {
       if (!generation.isCurrent(ticket)) return;
@@ -139,24 +178,77 @@ function AdminDaySelection({
 
   const day = workflow?.days.find(({ id }) => id === dayId);
 
-  const editable = workflow?.canManageDays && day?.status === "requested";
+  const editable =
+    workflow && canPlanDays(workflow) && day?.status === "requested";
+
+  const feedback = error && (
+    <div role="alert">
+      <p>{error}</p>
+      {conflict && (
+        <Button variant="link" pending={busy} onClick={() => void load()}>
+          Load latest day
+        </Button>
+      )}
+    </div>
+  );
+
+  function editDay() {
+    setError("");
+    setEditing(true);
+  }
 
   return (
     <section aria-label="Day selections">
-      {!editing && (
-        <Button variant="secondary" pending={busy} onClick={() => void open()}>
+      {!workflow &&
+        (busy ? (
+          <p role="status">Loading day planning…</p>
+        ) : (
+          feedback || (
+            <Button variant="secondary" onClick={() => void load()}>
+              Retry day planning
+            </Button>
+          )
+        ))}
+      {workflow && day && !editing && (
+        <InquiryDayDecision
+          day={day}
+          decision={workflow.dayDecisions.find(
+            ({ eventDayId }) => eventDayId === dayId,
+          )}
+          pending={busy || conflict}
+          confirming={confirming}
+          canDecide={!!editable}
+          feedback={declining ? null : feedback}
+          onEdit={editDay}
+          onConfirm={() => {
+            setConfirming(true);
+            void save({ kind: "confirm_day", eventDayId: dayId }).finally(() =>
+              setConfirming(false),
+            );
+          }}
+          onDecline={(button) => {
+            const tabId = button
+              .closest('[role="tabpanel"]')
+              ?.getAttribute("aria-labelledby");
+            declineOpener.current = {
+              button,
+              tab: tabId ? document.getElementById(tabId) : null,
+            };
+            setError("");
+            setDeclining(true);
+          }}
+        />
+      )}
+      {editable && !editing && (
+        <Button
+          ref={editButton}
+          variant="secondary"
+          icon="edit"
+          disabled={busy || conflict}
+          onClick={editDay}
+        >
           Edit day selections
         </Button>
-      )}
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          {conflict && (
-            <Button variant="link" pending={busy} onClick={() => void open()}>
-              Load latest day
-            </Button>
-          )}
-        </p>
       )}
       {editing && workflow && editable && (
         <InquiryDayEditor
@@ -166,15 +258,34 @@ function AdminDaySelection({
           move={false}
           state={workflow}
           pending={busy}
-          feedback={null}
-          onCancel={() => {
-            setEditing(false);
-            setError("");
-          }}
+          feedback={feedback}
+          navigationRef={navigationRef}
+          onCancel={closeEditor}
           onSave={(action) => void save(action)}
         />
       )}
       {editing && !editable && <p>This day is read-only.</p>}
+      {declining && workflow && day && (
+        <InquiryDayActionDialog
+          kind="decline"
+          day={day}
+          last={
+            !workflow.days.some(
+              ({ id, status }) =>
+                id !== day.id &&
+                ["requested", "scheduled", "postponed"].includes(status),
+            )
+          }
+          customerName={firstName(booking.inquiryDetails.contact.name ?? "")}
+          pending={busy}
+          feedback={feedback}
+          onSave={(action) => void save(action)}
+          onClose={() => {
+            setError("");
+            closeDecline();
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -197,6 +308,7 @@ export function BookingRequestPage({
   const historySummary = useRef<HTMLElement>(null);
   const [pageTab, setPageTab] = useState("details");
   const [eventDayId, setEventDayId] = useState("");
+  const dayEditor = useRef<DayEditorNavigation>(null);
   const detailsPanelId = "booking-request-details-panel";
   const packagePanelId = "booking-request-package-panel";
   const quotationPanelId = "booking-request-quotation-panel";
@@ -400,8 +512,13 @@ export function BookingRequestPage({
             onChange={(tab) => {
               if (tab === pageTab) return;
 
-              setEditStatus(false);
-              setPageTab(tab);
+              const proceed = () => {
+                setEditStatus(false);
+                setPageTab(tab);
+              };
+
+              if (dayEditor.current) dayEditor.current.requestLeave(proceed);
+              else proceed();
             }}
             aria-label="Booking sections"
             items={[
@@ -456,7 +573,16 @@ export function BookingRequestPage({
             <Select
               aria-label="Event day"
               value={day.id}
-              onChange={(event) => setEventDayId(event.target.value)}
+              onChange={(event) => {
+                const next = event.target.value;
+
+                if (dayEditor.current) {
+                  event.target.value = day.id;
+                  dayEditor.current.requestLeave(() => setEventDayId(next));
+                } else {
+                  setEventDayId(next);
+                }
+              }}
             >
               {item.eventDays.map(({ id, date }, index) => (
                 <option key={id} value={id}>
@@ -479,6 +605,7 @@ export function BookingRequestPage({
                       key={day.id}
                       booking={item}
                       dayId={day.id}
+                      navigationRef={dayEditor}
                       onSaved={() => {
                         setProposalRevision((value) => value + 1);
                         refreshWithNotice("Unable to refresh the booking.");
@@ -516,8 +643,16 @@ export function BookingRequestPage({
                   admin
                   organizerId={item.organizerId}
                   days={item.eventDays}
-                  readOnly={readOnly}
+                  readOnly={
+                    readOnly && inquiryTerminalState(item) !== "confirmed"
+                  }
                   planningRevision={proposalRevision}
+                  timeZone={item.timeZone}
+                  onOpenPlanning={(id) => {
+                    if (id) setEventDayId(id);
+
+                    setPageTab("package");
+                  }}
                 />
               ) : (
                 <p>No event days are available.</p>

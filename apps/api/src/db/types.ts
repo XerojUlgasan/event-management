@@ -23,7 +23,7 @@ export type EventDayChangeKind = "cancel" | "reschedule";
 
 export type EventDayChangeStatus = "approved" | "declined" | "pending";
 
-export type EventDayStatus = "cancelled" | "moved" | "postponed" | "requested" | "scheduled";
+export type EventDayStatus = "cancelled" | "declined" | "moved" | "postponed" | "requested" | "scheduled";
 
 export type EventTimelineStatus = "completed" | "pending";
 
@@ -34,10 +34,6 @@ export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
 export type InquiryConsultationStatus = "cancelled" | "completed" | "scheduled";
 
 export type InquiryConsultationType = "call" | "visit";
-
-export type InquiryFeasibilityStatus = "issue" | "unchecked" | "works";
-
-export type InquiryFeasibilityType = "date_and_crew" | "services" | "venue_and_setup";
 
 export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
 
@@ -59,7 +55,7 @@ export type MediaSource = "sample" | "upload";
 
 export type MessageSenderRole = "admin" | "assistant" | "customer";
 
-export type NotificationType = "booking_cancelled_by_customer" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_declined" | "day_change_requested" | "event_day_updated" | "human_review_requested" | "quotation_responded" | "quotation_sent";
+export type NotificationType = "booking_cancelled_by_customer" | "booking_confirmed" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_decided" | "day_change_declined" | "day_change_requested" | "event_day_declined" | "event_day_updated" | "human_review_requested" | "quotation_responded" | "quotation_sent";
 
 export type Numeric = ColumnType<string, number | string, number | string>;
 
@@ -73,7 +69,7 @@ export type QuotationItemType = "discount" | "fee" | "package" | "service" | "ve
 
 export type QuotationReviewStatus = "no_revision_needed" | "pending" | "revised";
 
-export type QuotationStatus = "draft" | "sent" | "superseded";
+export type QuotationStatus = "draft" | "outdated" | "sent" | "superseded";
 
 export type SelectionAddedBy = "customer" | "organizer";
 
@@ -150,6 +146,7 @@ export interface BookingQuotations {
   currency: Generated<CurrencyCode>;
   customer_response: string | null;
   down_payment_minor: Int8 | null;
+  expired_at: Timestamp | null;
   expiry_days: Generated<number | null>;
   id: Generated<string>;
   previous_quotation_id: string | null;
@@ -261,6 +258,7 @@ export interface EventDayChangeRequests {
   created_at: Generated<Timestamp>;
   decided_at: Timestamp | null;
   decided_by: string | null;
+  decline_reason: string | null;
   event_day_id: string;
   id: Generated<string>;
   kind: EventDayChangeKind;
@@ -273,6 +271,10 @@ export interface EventDayChangeRequests {
 export interface EventDays {
   booking_request_id: string;
   created_at: Generated<Timestamp>;
+  decision_at: Timestamp | null;
+  decision_by: string | null;
+  decision_snapshot: Json | null;
+  decline_reason: string | null;
   ends_at: Timestamp | null;
   event_date: Timestamp;
   guest_count: number | null;
@@ -406,24 +408,11 @@ export interface InquiryEventBriefs {
   confirmed_by: string;
   event_day_id: string;
   evidence: string | null;
+  id: Generated<string>;
   organizer_id: string;
   quotation_id: string;
   rule_snapshot: Json | null;
   tasks: Generated<Json>;
-}
-
-export interface InquiryFeasibilityChecks {
-  booking_request_id: string;
-  check_type: InquiryFeasibilityType;
-  checked_at: Timestamp | null;
-  checked_by: string | null;
-  event_day_id: string;
-  id: Generated<string>;
-  is_stale: Generated<boolean>;
-  note: string | null;
-  organizer_id: string;
-  scope_snapshot: Generated<Json>;
-  status: Generated<InquiryFeasibilityStatus>;
 }
 
 export interface InquiryWorkflows {
@@ -720,7 +709,6 @@ export interface DB {
   guest_message_requests: GuestMessageRequests;
   inquiry_consultations: InquiryConsultations;
   inquiry_event_briefs: InquiryEventBriefs;
-  inquiry_feasibility_checks: InquiryFeasibilityChecks;
   inquiry_workflows: InquiryWorkflows;
   media_assets: MediaAssets;
   message_images: MessageImages;

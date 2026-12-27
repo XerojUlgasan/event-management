@@ -2,9 +2,9 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { type SaveRequestedDayTimesInput } from "../../controllers/booking-requests/schemas.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
-import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { updateRequestedDayTimesData } from "../../data/booking-requests/update-requested-days.js";
+import { outdateBookingQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 import { error } from "./booking-request-rules.js";
 import { requestedDayTimesError } from "./requested-day-times.js";
@@ -96,7 +96,7 @@ export async function saveRequestedDayTimesService(
       actorId: customerId,
       changes: [{ type: "schedule", previous, current }],
     });
-    await refreshInquiryCheckStaleness(trx, id);
+    await outdateBookingQuotationData(trx, id);
 
     return (await bookingRequestDtos(trx, [updated]))[0]!;
   });

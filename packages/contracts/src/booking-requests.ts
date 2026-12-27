@@ -20,6 +20,8 @@ export const eventDayStatusSchema = z.enum([
   "postponed",
   "moved",
   "cancelled",
+  // The organizer turned down a requested day. It stays visible with a reason.
+  "declined",
 ]);
 
 export type EventDayStatus = z.infer<typeof eventDayStatusSchema>;
@@ -58,10 +60,20 @@ export const bookingEventDaySchema = z.object({
   services: z.array(bookingDayServiceSchema),
   status: eventDayStatusSchema,
   replacementEventDayId: id.nullable(),
+  // Shown to the customer. Set only when the status is "declined".
+  declineReason: z.string().nullable(),
   updatedAt: instant,
 });
 
 export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
+
+export const dayChangeDeclineReasonMaxLength = 500;
+
+export const dayChangeDeclineReasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(dayChangeDeclineReasonMaxLength);
 
 export type DayChangeRequest = {
   id: string;
@@ -76,6 +88,7 @@ export type DayChangeRequest = {
   kind: "cancel" | "reschedule";
   proposedDate: string | null;
   status: "pending" | "approved" | "declined";
+  declineReason: string | null;
   replacementDayId: string | null;
   createdAt: string;
   decidedAt: string | null;

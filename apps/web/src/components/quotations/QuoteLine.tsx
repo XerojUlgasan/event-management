@@ -1,15 +1,11 @@
 import type { ReactNode } from "react";
 import type { QuotationItemInput } from "@event-management/contracts/quotations";
 import { Icon } from "@event-management/ui";
-import { formatPesosFromMinor } from "../../lib/utils/formatting/money";
-
-export const quoteMoney = (value: number) =>
-  formatPesosFromMinor(value).replace(/\.00$/, "");
+import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
+import { formatQuotationMoney } from "../../lib/utils/formatting/money";
 
 const symbols = {
-  package: "box",
-  venue: "location",
-  service: "spark",
+  ...catalogPlaceholderIcons,
   fee: "clipboard",
   discount: "minus",
 } as const;
@@ -40,7 +36,7 @@ export function QuoteLine({
         {amount === null
           ? "Pending"
           : (item.type === "discount" ? "−" : item.type === "fee" ? "+" : "") +
-            quoteMoney(amount)}
+            formatQuotationMoney(amount)}
       </strong>
       {children}
     </div>

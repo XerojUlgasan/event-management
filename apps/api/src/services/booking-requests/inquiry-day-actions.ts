@@ -2,38 +2,44 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import {
-  applicableInquiryDayChecks,
   inquiryPlanningScope,
+  noInquiryPlanning,
   type EventDayPlan,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
 import { sql, type Selectable, type Transaction } from "kysely";
 import type { BookingRequests, DB, JsonObject } from "../../db/types.js";
-import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
+import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import {
-  recordDayQuotationReviews,
-  recordInquiryCheck,
-} from "../../data/booking-requests/inquiry-workflow-records.js";
+  outdateBookingQuotationData,
+  outdateEventDayQuotationData,
+} from "../../data/quotations/outdate-event-day-quotation.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
+import { cancelBookingEventDaysService } from "./cancel-booking-event-days.js";
 import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
 import {
   requestedDayReadinessError,
   requestedDayTimesError,
 } from "./requested-day-times.js";
-import { feasibilityScope, scopeDetail } from "./inquiry-workflow-scope.js";
+import { scopeDetail } from "./inquiry-workflow-scope.js";
 
 type Booking = Selectable<BookingRequests>;
 
 type Day = InquiryWorkflow["days"][number];
 
-type DayState = Pick<InquiryWorkflow, "days" | "bookingTimeZone">;
+type DayState = Pick<
+  InquiryWorkflow,
+  "days" | "dayDecisions" | "bookingTimeZone"
+>;
 
 type DayAction = Extract<
   InquiryWorkflowAction,
   {
     kind:
+      | "confirm_day"
+      | "decline_day"
       | "save_day"
       | "remove_day"
       | "move_day"
@@ -52,6 +58,8 @@ export function isInquiryDayAction(
   action: InquiryWorkflowAction,
 ): action is DayAction {
   return [
+    "confirm_day",
+    "decline_day",
     "save_day",
     "remove_day",
     "move_day",
@@ -68,9 +76,8 @@ async function savePlan(
   actorId: string,
   day: EventDayPlan,
   previous: Day | undefined,
-  checks?: Extract<DayAction, { kind: "move_day" }>["checks"],
+  moving = false,
 ) {
-  const moving = checks !== undefined;
   day = {
     ...day,
     startsAt: day.startsAt ? new Date(day.startsAt).toISOString() : null,
@@ -284,36 +291,14 @@ async function savePlan(
     if (limit) return dayError(`${service?.name ?? "Service"}: ${limit}`, 400);
   }
 
-  const groups = applicableInquiryDayChecks({
-    venueId: day.venueId,
-    services: selectedServices,
-  });
+  if (moving) {
+    const error = !inquiryPlanningScope({ ...day, services: selectedServices })
+      .available
+      ? noInquiryPlanning
+      : requestedDayReadinessError(day, state.bookingTimeZone);
 
-  if (
-    checks &&
-    (!inquiryPlanningScope({
-      packageId: day.packageId,
-      venueId: day.venueId,
-      services: selectedServices,
-    }).available ||
-      groups.length !== Object.keys(checks).length ||
-      groups.some((group) => !checks[group]))
-  )
-    return dayError(
-      "Confirm exactly the checks that apply to the replacement day",
-      409,
-    );
-
-  if (checks)
-    for (const group of groups) {
-      const error = requestedDayReadinessError(
-        { ...day, services: selectedServices },
-        state.bookingTimeZone,
-        group,
-      );
-
-      if (error) return dayError(error, 409);
-    }
+    if (error) return dayError(error, 409);
+  }
 
   const oldVenue = previous
     ? await trx
@@ -573,7 +558,7 @@ async function savePlan(
     });
   }
 
-  return { id: row.id, groups };
+  return { id: row.id };
 }
 
 function eventDayNotification(
@@ -621,6 +606,117 @@ export async function applyInquiryDayAction(
   }
 
   switch (action.kind) {
+    case "confirm_day": {
+      if (previous?.status !== "requested")
+        return dayError("Only requested days can be confirmed", 409);
+
+      const decision = state.dayDecisions.find(
+        ({ eventDayId }) => eventDayId === previous.id,
+      )!;
+
+      if (decision.blockedReason) return dayError(decision.blockedReason, 409);
+
+      if (decision.confirmedAt) return null;
+
+      await trx
+        .updateTable("event_days")
+        .set({
+          decision_at: at,
+          decision_by: actorId,
+          decision_snapshot: sql`public.event_day_decision_scope(${previous.id}::uuid)`,
+        })
+        .where("id", "=", previous.id)
+        .execute();
+
+      return {
+        summary: "Event day confirmed for planning",
+        scope: [scopeDetail("Date", previous.date)],
+      };
+    }
+    case "decline_day": {
+      if (previous?.status !== "requested")
+        return dayError("Only requested days can be declined", 409);
+
+      await outdateEventDayQuotationData(trx, previous.id);
+      await trx
+        .updateTable("event_days")
+        .set({
+          status: "declined",
+          decline_reason: action.reason,
+          decision_at: null,
+          decision_by: null,
+          decision_snapshot: null,
+          updated_at: at,
+        })
+        .where("id", "=", previous.id)
+        .execute();
+
+      const active = await trx
+        .selectFrom("event_days")
+        .select("id")
+        .where("booking_request_id", "=", booking.id)
+        .where("status", "in", ["requested", "scheduled", "postponed"])
+        .executeTakeFirst();
+
+      if (!active) {
+        await trx
+          .updateTable("booking_requests")
+          .set({ status: "declined" })
+          .where("id", "=", booking.id)
+          .execute();
+        const event = await addStatusHistoryData(
+          trx,
+          booking.id,
+          "declined",
+          actorId,
+          action.reason,
+        );
+
+        return {
+          summary: "Booking declined",
+          note: action.reason,
+          milestone: {
+            kind: "booking_declined",
+            body: `Booking declined
+${action.reason}`,
+          },
+          notification: {
+            sourceEventId: event.id,
+            content: {
+              type: "booking_status_updated",
+              payload: {
+                bookingRequestId: booking.id,
+                status: "declined",
+                reason: action.reason,
+              },
+            },
+          },
+        };
+      }
+
+      return {
+        summary: "Event day declined",
+        note: action.reason,
+        scope: [scopeDetail("Date", previous.date)],
+        milestone: {
+          kind: "event_day_declined",
+          body: `Event day on ${previous.date} was declined.
+${action.reason}`,
+        },
+        notification: {
+          sourceEventId: randomUUID(),
+          content: {
+            type: "event_day_declined",
+            payload: {
+              bookingRequestId: booking.id,
+              eventDayId: previous.id,
+              date: previous.date,
+              reason: action.reason,
+            },
+          },
+        },
+      };
+    }
     case "save_day": {
       if (previous && previous.status !== "requested")
         return dayError("Only requested days can be edited", 409);
@@ -640,6 +736,8 @@ export async function applyInquiryDayAction(
       if ("error" in result) return result;
 
       if ("unchanged" in result) return null;
+
+      await outdateBookingQuotationData(trx, booking.id);
 
       return {
         summary: previous ? "Event day updated" : "Event day added",
@@ -665,6 +763,8 @@ export async function applyInquiryDayAction(
         .where("id", "=", previous.id)
         .execute();
 
+      await outdateBookingQuotationData(trx, booking.id);
+
       return {
         summary: "Event day removed",
         scope: [scopeDetail("Date", previous.date)],
@@ -681,39 +781,15 @@ export async function applyInquiryDayAction(
         actorId,
         action.day,
         previous,
-        action.checks,
+        true,
       );
 
       if ("error" in result) return result;
 
       if ("unchanged" in result) return null;
 
-      const days = (await listBookingEventDaysData(trx, [booking.id])).get(
-        booking.id,
-      )!;
-
-      for (const group of result.groups)
-        await recordInquiryCheck(
-          trx,
-          { bookingId: booking.id, organizerId: booking.organizer_id },
-          {
-            group,
-            eventDayId: result.id,
-            status: action.checks[group]!.status,
-            stale: false,
-            note: action.checks[group]!.note,
-            checkedAt: at,
-            checkedBy: actorId,
-            scope: feasibilityScope(
-              { days, timeZone: state.bookingTimeZone },
-              group,
-              result.id,
-            ),
-          },
-          actorId,
-        );
-
       await endEventDayData(trx, previous.id, "moved", result.id);
+      await outdateBookingQuotationData(trx, booking.id);
 
       return {
         summary: "Event day moved",
@@ -746,6 +822,28 @@ export async function applyInquiryDayAction(
 
       await endEventDayData(trx, previous!.id, status, null);
 
+      if (status === "cancelled") {
+        const active = await trx
+          .selectFrom("event_days")
+          .select("id")
+          .where("booking_request_id", "=", booking.id)
+          .where("status", "in", ["requested", "scheduled", "postponed"])
+          .executeTakeFirst();
+
+        if (!active)
+          return applyInquiryDayAction(
+            trx,
+            booking,
+            state,
+            actorId,
+            {
+              kind: "cancel_booking",
+              reason: "All event days were cancelled",
+            },
+            at,
+          );
+      }
+
       return {
         summary: `Event day ${status}`,
         scope: [scopeDetail("Date", previous!.date)],
@@ -762,12 +860,8 @@ export async function applyInquiryDayAction(
       };
     }
     case "cancel_booking": {
-      await trx
-        .updateTable("event_days")
-        .set({ status: "cancelled", updated_at: sql<Date>`clock_timestamp()` })
-        .where("booking_request_id", "=", booking.id)
-        .where("status", "in", ["scheduled", "postponed"])
-        .execute();
+      await cancelBookingEventDaysService(trx, booking.id);
+
       await trx
         .updateTable("booking_requests")
         .set({ status: "cancelled" })

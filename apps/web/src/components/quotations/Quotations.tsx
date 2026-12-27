@@ -1,5 +1,16 @@
-import { useEffect, useState, type Ref } from "react";
-import { Button, Dialog, Icon, Select, Textarea } from "@event-management/ui";
+import "../../styles/booking-requests/booking-flow-dialog.css";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
+import {
+  Badge,
+  Button,
+  Dialog,
+  Icon,
+  PriceSummaryCard,
+  Select,
+  Textarea,
+  type BadgeTone,
+} from "@event-management/ui";
+import type { EventDayDecision } from "@event-management/contracts/inquiry-workflow";
 import type {
   BookingQuotation,
   QuotationResponseInput,
@@ -10,13 +21,16 @@ import {
   respondToQuotation,
 } from "../../lib/data/quotations/quotations";
 import { formatEnPhDateTime } from "../../lib/utils/formatting/dates";
-import { bookingDate } from "../booking-requests/BookingRequestDisplay";
+import { formatQuotationMoney } from "../../lib/utils/formatting/money";
+import { bookingEventDayStatusLabels } from "../booking-requests/BookingRequestDisplay";
 import {
   QuotationComposer,
   type QuotationDraftNavigation,
 } from "./QuotationComposer";
-import { QuoteLine, quoteMoney } from "./QuoteLine";
+import { QuotationDayRow } from "./QuotationDayRow";
+import { QuoteLine } from "./QuoteLine";
 import "../../styles/quotations/quotations.css";
+import "../../styles/quotations/booking-summary.css";
 
 type Props = {
   bookingId: string;
@@ -24,10 +38,14 @@ type Props = {
   organizerId?: string;
   quotationId?: string;
   days?: { id: string; date: string; status: string }[];
+  dayDecisions?: EventDayDecision[];
+  timeZone?: string;
   readOnly?: boolean;
+  showHeading?: boolean;
   planningRevision?: number;
   onQuotationSent?: () => void;
   onOpenPlanning?: (id?: string) => void;
+  onEditingChange?: (editing: boolean) => void;
   draftNavigationRef?: Ref<QuotationDraftNavigation>;
 };
 
@@ -51,10 +69,14 @@ function History({
   organizerId,
   quotationId,
   days = [],
+  dayDecisions,
+  timeZone = "Asia/Manila",
   readOnly,
+  showHeading = true,
   planningRevision,
   onQuotationSent,
   onOpenPlanning,
+  onEditingChange,
   draftNavigationRef,
 }: Props) {
   const [versions, setVersions] = useState<BookingQuotation[]>([]);
@@ -125,18 +147,25 @@ function History({
 
   const current = versions.find((q) => q.status === "sent") ?? null;
 
-  const quote = versions.find((q) => q.id === selected) ?? current;
+  const latest = current ?? versions[0] ?? null;
+  const referenceOffer =
+    current ?? (latest?.status === "outdated" ? latest : null);
+
+  const quote = versions.find((q) => q.id === selected) ?? latest;
 
   const active = days
-    .filter((d) => ["requested", "postponed"].includes(d.status))
+    .filter((d) => d.status === "requested" || d.status === "scheduled")
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  const editable =
-    admin &&
-    organizerId &&
-    !readOnly &&
-    active.length > 0 &&
-    !days.some((d) => d.status === "scheduled");
+  const editable = admin && organizerId && !readOnly && active.length > 0;
+
+  const composing = !!(editable && editing);
+
+  useEffect(() => {
+    onEditingChange?.(composing);
+
+    return () => onEditingChange?.(false);
+  }, [composing, onEditingChange]);
 
   if (error)
     return (
@@ -151,17 +180,18 @@ function History({
   if (loading && !versions.length)
     return <p role="status">Loading quotation…</p>;
 
-  if (editable && (!current || editing))
+  if (composing)
     return (
       <QuotationComposer
         key={planningRevision}
         bookingId={bookingId}
         organizerId={organizerId}
         days={active}
-        currentOffer={current}
+        dayDecisions={dayDecisions}
+        referenceOffer={referenceOffer}
         navigationRef={draftNavigationRef}
         onOpenPlanning={onOpenPlanning}
-        onClose={current ? () => edit(false) : undefined}
+        onClose={quote ? () => edit(false) : undefined}
         onSent={(q) => {
           edit(false);
           select(q.id);
@@ -171,46 +201,68 @@ function History({
       />
     );
 
-  if (!quote) return <p>No quotation has been sent for this booking.</p>;
+  if (!quote) {
+    return (
+      <section className="bq" aria-label="Booking quotation">
+        {showHeading && <h2>Quotation</h2>}
+        <p>
+          {editable
+            ? "Confirm each requested day in Planning, then prepare one quotation for the booking."
+            : "No quotation has been sent for this booking."}
+        </p>
+        {editable && (
+          <Button onClick={() => edit(true)}>Prepare quotation</Button>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className="bq" aria-label="Booking quotation">
-      <div className="bq-row">
-        <span>Whole booking</span>
-        {versions.length > 1 ? (
-          <Select
-            aria-label="Quotation version"
-            value={quote.id}
-            onChange={(e) => select(e.target.value)}
-          >
-            {versions.map((q) => (
-              <option value={q.id} key={q.id}>
-                Version {q.version}
-                {q.status === "sent" ? " · Latest" : ""}
-              </option>
-            ))}
-          </Select>
-        ) : (
-          <span>Version {quote.version}</span>
-        )}
-      </div>
       <Offer
         key={quote.id}
         quote={quote}
         admin={admin}
+        days={days}
+        timeZone={timeZone}
+        showHeading={showHeading}
+        versionControl={
+          versions.length > 1 ? (
+            <Select
+              aria-label="Quotation version"
+              value={quote.id}
+              onChange={(event) => select(event.target.value)}
+            >
+              {versions.map((q) => (
+                <option value={q.id} key={q.id}>
+                  Version {q.version}
+                  {q.id === latest?.id ? " · Latest" : ""}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <small>Version {quote.version}</small>
+          )
+        }
+        staffAction={
+          (quote.status === "superseded" || quote.status === "outdated") &&
+          latest &&
+          latest.id !== quote.id ? (
+            <Button onClick={() => select(latest.id)}>
+              View latest version
+            </Button>
+          ) : editable ? (
+            <Button icon="edit" onClick={() => edit(true)}>
+              {latest?.status === "outdated"
+                ? "Prepare new version"
+                : "Revise quotation"}
+            </Button>
+          ) : undefined
+        }
         onResponse={(next) =>
           setVersions((all) => all.map((q) => (q.id === next.id ? next : q)))
         }
       />
-      {quote.status === "superseded" && current ? (
-        <Button onClick={() => select(current.id)}>View latest version</Button>
-      ) : (
-        editable && (
-          <Button icon="edit" onClick={() => edit(true)}>
-            Revise quotation
-          </Button>
-        )
-      )}
       {cursor && (
         <Button variant="ghost" pending={loading} onClick={older}>
           Load older versions
@@ -232,10 +284,20 @@ type Action = QuotationResponseInput["action"];
 function Offer({
   quote: q,
   admin,
+  days,
+  timeZone,
+  showHeading,
+  versionControl,
+  staffAction,
   onResponse,
 }: {
   quote: BookingQuotation;
   admin: boolean;
+  days: Props["days"];
+  timeZone: string;
+  showHeading: boolean;
+  versionControl: ReactNode;
+  staffAction: ReactNode;
   onResponse: (next: BookingQuotation) => void;
 }) {
   const [action, setAction] = useState<Action>();
@@ -254,27 +316,46 @@ function Offer({
 
     return () => clearTimeout(timer);
   }, [q.expiresAt, q.canRespond]);
+  const outdated = q.status === "outdated";
   const expired =
-    q.expiresAt && Date.parse(q.expiresAt) <= now && !q.customerResponse;
+    !outdated &&
+    !!q.expiresAt &&
+    Date.parse(q.expiresAt) <= now &&
+    !q.customerResponse;
   const old = q.status === "superseded";
-  const ready = !old && !expired && q.canRespond;
-  const state = old
-    ? "Previous version"
-    : q.withdrawnAt
-      ? "Approval withdrawn"
-      : q.customerResponse === "accepted"
-        ? "Accepted"
-        : q.customerResponse === "declined"
-          ? "Declined"
-          : q.customerResponse === "changes_requested"
-            ? "Changes requested"
-            : expired
-              ? "Expired"
-              : ready
-                ? admin
-                  ? "Awaiting response"
-                  : "Ready for review"
-                : "Needs review";
+  const ready = !old && !outdated && !expired && q.canRespond;
+
+  const state = (() => {
+    if (old) return "Previous version";
+
+    if (outdated) return "Outdated";
+
+    if (expired) return "Expired";
+
+    if (q.withdrawnAt) return "Approval withdrawn";
+
+    if (q.customerResponse === "accepted") return "Accepted";
+
+    if (q.customerResponse === "declined") return "Declined";
+
+    if (q.customerResponse === "changes_requested") return "Changes requested";
+
+    if (ready) return admin ? "Awaiting customer" : "Awaiting your reply";
+
+    return "Unavailable";
+  })();
+
+  const tone: BadgeTone =
+    state === "Accepted"
+      ? "success"
+      : state === "Declined"
+        ? "danger"
+        : state === "Awaiting customer" ||
+            state === "Awaiting your reply" ||
+            state === "Changes requested"
+          ? "warning"
+          : "neutral";
+
   function close() {
     if (!busy) {
       setAction(undefined);
@@ -315,157 +396,177 @@ function Offer({
 
   return (
     <>
-      <header className="bq-row bq-hero">
-        <div>
-          <small>Booking total</small>
-          <strong>{quoteMoney(q.totalAmountMinor)}</strong>
-          <small>
-            {q.days.length} event day{q.days.length === 1 ? "" : "s"} ·{" "}
-            {bookingDate(q.days[0].eventDate)}
-            {q.days.length > 1
-              ? " – " + bookingDate(q.days[q.days.length - 1].eventDate)
-              : ""}
-          </small>
-        </div>
-        <span role="status" className="bq-pill">
-          {state}
-        </span>
-      </header>
-      {q.responseMessage && (
-        <div className="bq-note">
-          <b>{admin ? "Customer’s message" : "Your message"}</b>
-          <p>{q.responseMessage}</p>
-        </div>
-      )}
-      {q.days.some((d) => d.revisionReason) && (
-        <div className="bq-note">
-          <b>What changed</b>
-          {q.days.map(
-            (d, i) =>
-              d.revisionReason && (
-                <p key={d.id}>
-                  Day {i + 1} · {d.revisionReason}
-                </p>
-              ),
+      <div className="booking-summary-layout quotation-offer">
+        <div className="quotation-offer-main">
+          <header className="quotation-offer-header">
+            <div>
+              {showHeading && <h2>Quotation</h2>}
+              <Badge tone={tone} role="status">
+                {state}
+              </Badge>
+            </div>
+            {versionControl}
+          </header>
+          {outdated && (
+            <p className="quotation-changes-copy quotation-outdated-notice">
+              {admin
+                ? "The booking changed after this quotation was sent. Send an updated quotation."
+                : "The booking changed after this quotation was sent. The organizer will send a new one."}
+            </p>
           )}
-        </div>
-      )}
-      <div>
-        {q.days.map((d, i) => {
-          const date = new Date(d.eventDate + "T00:00:00Z");
+          <div className="quotation-day-list">
+            {q.days.map((d, index) => {
+              const status =
+                days?.find(({ id }) => id === d.eventDayId)?.status ??
+                (d.agreedAmountMinor != null ? "scheduled" : undefined);
 
-          const part = (opts: Intl.DateTimeFormatOptions) =>
-            date.toLocaleDateString("en-PH", { ...opts, timeZone: "UTC" });
+              const dayLabel =
+                status && status in bookingEventDayStatusLabels
+                  ? bookingEventDayStatusLabels[
+                      status as keyof typeof bookingEventDayStatusLabels
+                    ]
+                  : "Quoted";
 
-          return (
-            <details key={d.id} className="bq-day">
-              <summary>
-                <span className="bq-calendar">
-                  {part({ month: "short" })}
-                  <b>{part({ day: "numeric" })}</b>
-                </span>
-                <span>
-                  Day {i + 1}
-                  <small>
-                    {part({ weekday: "long" })}
-                    {d.guestCount ? " · " + d.guestCount + " guests" : ""}
-                  </small>
-                </span>
-                <strong>{quoteMoney(d.totalAmountMinor)}</strong>
-                <Icon name="chevron" size={17} />
-              </summary>
-              {d.startsAt && (
-                <small>
-                  {formatEnPhDateTime(new Date(d.startsAt))}
-                  {d.endsAt
-                    ? " – " + formatEnPhDateTime(new Date(d.endsAt))
-                    : ""}
-                </small>
-              )}
-              {d.setup && <p>{d.setup}</p>}
-              {d.items.map((item) => (
-                <QuoteLine
-                  key={item.id}
-                  item={item}
-                  amount={item.amountMinor}
-                />
-              ))}
-            </details>
-          );
-        })}
-      </div>
-      <div className="bq-bill">
-        <div className="bq-row">
-          Down payment
-          <b>
-            {q.downPaymentMinor === null
-              ? "None required"
-              : quoteMoney(q.downPaymentMinor)}
-          </b>
-        </div>
-        {q.downPaymentMinor !== null && (
-          <div className="bq-row">
-            Remaining balance
-            <b>{quoteMoney(q.totalAmountMinor - q.downPaymentMinor)}</b>
+              return (
+                <details
+                  key={d.id}
+                  className="bq-day"
+                  open={index === 0 ? true : undefined}
+                >
+                  <summary className="quotation-day-row">
+                    <QuotationDayRow
+                      day={d}
+                      timeZone={timeZone}
+                      number={index + 1}
+                      status={
+                        <Badge
+                          tone={
+                            status === "scheduled"
+                              ? "success"
+                              : status === "declined"
+                                ? "danger"
+                                : "neutral"
+                          }
+                        >
+                          {dayLabel}
+                        </Badge>
+                      }
+                    />
+                    <Icon name="chevron" size={17} />
+                  </summary>
+                  <div className="quotation-day-lines">
+                    {d.setup && <p>{d.setup}</p>}
+                    {d.items.map((item) => (
+                      <QuoteLine
+                        key={item.id}
+                        item={item}
+                        amount={item.amountMinor}
+                      />
+                    ))}
+                  </div>
+                </details>
+              );
+            })}
           </div>
-        )}
-        <div className="bq-row">
-          Valid until
-          <b>
-            {q.expiresAt
-              ? formatEnPhDateTime(new Date(q.expiresAt))
-              : "No expiry"}
-          </b>
+          {q.days.some((d) => d.revisionReason) && (
+            <section className="quotation-changes-copy">
+              <h3>What changed</h3>
+              {q.days.map(
+                (d, index) =>
+                  d.revisionReason && (
+                    <p key={d.id}>
+                      Day {index + 1} · {d.revisionReason}
+                    </p>
+                  ),
+              )}
+            </section>
+          )}
+          {q.responseMessage && (
+            <section className="quotation-changes-copy">
+              <h3>{admin ? "Customer’s message" : "Your message"}</h3>
+              <p>{q.responseMessage}</p>
+            </section>
+          )}
+          {q.terms && (
+            <section className="bq-terms">
+              <h3>Terms</h3>
+              <p>{q.terms}</p>
+            </section>
+          )}
+          {old ? (
+            <p>Only the latest version can receive a response.</p>
+          ) : outdated ? null : expired ? (
+            <p>This quotation has expired. A new version is needed.</p>
+          ) : q.canWithdraw ? (
+            <p>
+              Quotation accepted. The organizer confirms the booking separately.
+            </p>
+          ) : state === "Unavailable" ? (
+            <p>
+              This quotation is closed for responses. Contact the organizer to
+              discuss the booking.
+            </p>
+          ) : null}
         </div>
+        <PriceSummaryCard
+          title={`Booking total · ${q.days.length} ${q.days.length === 1 ? "day" : "days"}`}
+          className="booking-side-summary"
+          items={[
+            {
+              id: "payment",
+              label: "Down payment",
+              value:
+                q.downPaymentMinor === null
+                  ? "None required"
+                  : formatQuotationMoney(q.downPaymentMinor),
+            },
+            {
+              id: "balance",
+              label: "Remaining balance",
+              value: formatQuotationMoney(
+                q.totalAmountMinor - (q.downPaymentMinor ?? 0),
+              ),
+            },
+            {
+              id: "validity",
+              label: "Valid until",
+              value: q.expiresAt
+                ? formatEnPhDateTime(new Date(q.expiresAt), timeZone)
+                : "No expiry",
+            },
+          ]}
+          action={
+            staffAction ||
+            (!admin && ready ? (
+              <div className="quotation-customer-actions">
+                <Button icon="check" onClick={() => setAction("accepted")}>
+                  Accept quotation
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setAction("changes_requested")}
+                >
+                  Request changes
+                </Button>
+                <Button variant="link" onClick={() => setAction("declined")}>
+                  Decline
+                </Button>
+              </div>
+            ) : !admin && q.canWithdraw ? (
+              <Button variant="secondary" onClick={() => setAction("withdraw")}>
+                Withdraw approval
+              </Button>
+            ) : null)
+          }
+        >
+          <strong className="booking-summary-total">
+            {formatQuotationMoney(q.totalAmountMinor)}
+          </strong>
+        </PriceSummaryCard>
       </div>
-      {q.terms && (
-        <div className="bq-terms">
-          <b>Terms</b>
-          <p>{q.terms}</p>
-        </div>
-      )}
-      {old ? (
-        <p>Only the latest version can receive a response.</p>
-      ) : expired ? (
-        <p>This offer has expired. A new version is needed.</p>
-      ) : q.customerResponse === "accepted" && !q.withdrawnAt ? (
-        <p>
-          Quotation accepted. The organizer confirms the booking separately.
-        </p>
-      ) : ready ? (
-        <p>
-          Accepting covers all event days. Booking confirmation is separate.
-        </p>
-      ) : null}
-      {!admin && ready && (
-        <div className="bq-actions">
-          <Button icon="check" onClick={() => setAction("accepted")}>
-            Accept quotation
-          </Button>
-          <Button
-            variant="secondary"
-            aria-label="Request changes"
-            title="Request changes"
-            icon="edit"
-            onClick={() => setAction("changes_requested")}
-          />
-          <Button
-            variant="secondary"
-            className="bq-danger"
-            aria-label="Decline"
-            title="Decline"
-            icon="close"
-            onClick={() => setAction("declined")}
-          />
-        </div>
-      )}
-      {!admin && q.canWithdraw && (
-        <Button variant="secondary" onClick={() => setAction("withdraw")}>
-          Withdraw approval
-        </Button>
-      )}
       {action && (
         <Dialog
+          className="booking-flow-dialog"
           title={labels[action]}
           onClose={close}
           actions={
@@ -489,11 +590,11 @@ function Offer({
         >
           {action === "accepted" ? (
             <p>
-              Accept {quoteMoney(q.totalAmountMinor)} for all {q.days.length}{" "}
-              event days?{" "}
+              Accept {formatQuotationMoney(q.totalAmountMinor)} for all{" "}
+              {q.days.length} event days?{" "}
               {q.downPaymentMinor
                 ? "The required down payment is " +
-                  quoteMoney(q.downPaymentMinor) +
+                  formatQuotationMoney(q.downPaymentMinor) +
                   "."
                 : "No down payment is required."}{" "}
               This does not take payment or reserve dates.

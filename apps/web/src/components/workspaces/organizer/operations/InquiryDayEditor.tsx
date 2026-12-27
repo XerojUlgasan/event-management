@@ -1,24 +1,35 @@
+import "../../../../styles/booking-requests/booking-flow-dialog.css";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryDatePicker } from "../../../booking-requests/InquiryDatePicker";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
-import { ClockField, durations, CatalogExamples } from "./InquiryDayFields";
+import { InquiryServiceRow } from "./InquiryServiceRow";
 import "../../../../styles/workspaces/organizer/inquiry-day-editor.css";
-import { useEffect, useState, type ReactNode, type SubmitEvent } from "react";
-import { Button, FormField, Input } from "@event-management/ui";
-import { BookingNoteField } from "../../../booking-requests/BookingNoteField";
+import "../../../../styles/workspaces/organizer/inquiry-planning.css";
 import {
-  INQUIRY_WORKFLOW_LIMITS as limits,
-  applicableInquiryDayChecks,
+  useEffect,
+  useImperativeHandle,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type SubmitEvent,
+} from "react";
+import {
+  Button,
+  Dialog,
+  FormField,
+  Input,
+  Textarea,
+} from "@event-management/ui";
+import {
   eventDayPlanSchema,
-  type InquiryDayCheckGroup,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
-import {
-  MAX_BOOKING_ADDON_HOURS,
-  MAX_SPECIAL_REQUESTS_LENGTH,
-} from "@event-management/contracts/limits/booking-requests";
+import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
 import type { CatalogPackage } from "@event-management/contracts/catalog";
 import { getBookingPackage } from "../../../../lib/data/booking-requests/packages";
@@ -27,7 +38,13 @@ import {
   zonedInstant,
 } from "../../../../lib/utils/event-days/event-day-time";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
-import { checkTitles } from "./InquiryPlanning";
+import { focusPlanningControl } from "./planning-focus";
+
+const durations = [2, 3, 4, 6];
+
+export type DayEditorNavigation = {
+  requestLeave: (proceed: () => void) => void;
+};
 
 type Day = InquiryWorkflow["days"][number];
 
@@ -61,6 +78,7 @@ export function InquiryDayEditor({
   feedback,
   onSave,
   onCancel,
+  navigationRef,
 }: {
   organizerId: string;
   inquiryId: string;
@@ -71,8 +89,10 @@ export function InquiryDayEditor({
   feedback: ReactNode;
   onSave: (action: InquiryWorkflowAction) => void;
   onCancel: () => void;
+  navigationRef?: Ref<DayEditorNavigation>;
 }) {
   const zone = state.bookingTimeZone;
+  const timeErrorId = useId();
   const [venue, setVenue] = useState({
     id: day?.venueId ?? null,
     name: day?.venueName ?? "",
@@ -103,11 +123,48 @@ export function InquiryDayEditor({
     {},
   );
   const [pickKind, setPickKind] = useState<"venue" | "service" | "package">();
+  const pickerOpener = useRef<HTMLElement | null>(null);
   const [error, setError] = useState("");
-  const [verified, setVerified] = useState<
-    Partial<Record<InquiryDayCheckGroup, boolean>>
-  >({});
-  const checks = applicableInquiryDayChecks({ venueId: venue.id, services });
+  const [guests, setGuests] = useState(String(day?.guestCount ?? ""));
+  const [dirty, setDirty] = useState(false);
+  const [dateRequired, setDateRequired] = useState(false);
+
+  const [discard, setDiscard] = useState<{ proceed: () => void }>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const calendarError = useRef<HTMLParagraphElement>(null);
+  const endField = useRef<HTMLInputElement>(null);
+  const opener = useRef(
+    typeof document === "undefined" ? null : document.activeElement,
+  );
+
+  useLayoutEffect(() => {
+    if (dateRequired) calendarError.current?.focus();
+  }, [dateRequired]);
+
+  function requestLeave(proceed: () => void) {
+    if (pending) return;
+
+    if (dirty) setDiscard({ proceed });
+    else proceed();
+  }
+
+  useImperativeHandle(navigationRef, () => ({
+    requestLeave: (proceed) =>
+      requestLeave(() => {
+        onCancel();
+        proceed();
+      }),
+  }));
+
+  useLayoutEffect(() => {
+    const trigger = opener.current;
+    heading.current?.focus();
+
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus();
+    };
+  }, []);
 
   useEffect(() => {
     if (!day) return;
@@ -151,7 +208,8 @@ export function InquiryDayEditor({
     if (reset || range || next <= date || !date) setDate(next);
 
     setEndDate(next);
-    setVerified({});
+    setDateRequired(false);
+    setDirty(true);
     setError("");
   }
   let startsAt: string | null = null;
@@ -179,14 +237,30 @@ export function InquiryDayEditor({
     startsAt && endsAt && !timeError
       ? Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60000)
       : 0;
-  const replacementTimesReady = Boolean(startsAt && endsAt && !timeError);
+  function openPicker(
+    kind: NonNullable<typeof pickKind>,
+    trigger: HTMLElement,
+  ) {
+    pickerOpener.current = trigger;
+    setPickKind(kind);
+  }
+
+  function closePicker() {
+    const trigger = pickerOpener.current;
+    setPickKind(undefined);
+
+    requestAnimationFrame(() => {
+      if (!focusPlanningControl(trigger)) heading.current?.focus();
+    });
+  }
+
   function remember(items: InquiryCatalogItem[]) {
     setCatalog((current) => ({
       ...current,
       ...Object.fromEntries(items.map((item) => [item.id, item])),
     }));
-    setVerified({});
-    setPickKind(undefined);
+    setDirty(true);
+    closePicker();
   }
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -196,12 +270,16 @@ export function InquiryDayEditor({
     setError("");
 
     if (!date) {
-      setError("Select an event date.");
+      setDateRequired(true);
 
       return;
     }
 
-    if (timeError) return;
+    if (timeError) {
+      endField.current?.focus();
+
+      return;
+    }
 
     const form = new FormData(event.currentTarget);
     const count = fieldText(form, "guestCount");
@@ -232,31 +310,13 @@ export function InquiryDayEditor({
     }
 
     if (move && day) {
-      if (!startsAt || !endsAt || checks.some((group) => !verified[group])) {
-        setError(
-          "Enter the replacement times and confirm every applicable check.",
-        );
+      if (!startsAt || !endsAt) {
+        setError("Enter the replacement start and end times.");
 
         return;
       }
 
-      const result = (group: InquiryDayCheckGroup) => ({
-        status: "works" as const,
-        note: fieldText(form, `${group}-note`),
-      });
-
-      onSave({
-        kind: "move_day",
-        eventDayId: day.id,
-        day: parsed.data,
-        checks: {
-          date_and_crew: result("date_and_crew"),
-          ...(checks.includes("venue_and_setup") && {
-            venue_and_setup: result("venue_and_setup"),
-          }),
-          ...(checks.includes("services") && { services: result("services") }),
-        },
-      });
+      onSave({ kind: "move_day", eventDayId: day.id, day: parsed.data });
 
       return;
     }
@@ -265,431 +325,404 @@ export function InquiryDayEditor({
   }
 
   const context = { organizerId, inquiryId };
-  function addTile(kind: "package" | "venue" | "service") {
-    return (
-      <Button
-        variant="secondary"
-        className="inquiry-inline-empty-tile"
-        icon="plus"
-        aria-haspopup="dialog"
-        onClick={() => setPickKind(kind)}
-      >
-        Add {kind === "service" ? "services" : kind}
-        <CatalogExamples {...context} kind={kind} />
-      </Button>
+  const dayTitle =
+    day &&
+    formatEnPh(new Date(day.date), {
+      day: "numeric",
+      month: "long",
+      weekday: "long",
+      timeZone: "UTC",
+    });
+
+  const confirmed =
+    day &&
+    state.dayDecisions.some(
+      ({ eventDayId, confirmedAt }) => eventDayId === day.id && confirmedAt,
     );
-  }
-  function selectedTile(kind: "venue" | "package") {
-    const selected = kind === "venue" ? venue : selectedPackage;
 
-    if (!selected.id) return addTile(kind);
+  function selection(kind: "package" | "venue") {
+    const selected = kind === "package" ? selectedPackage : venue;
+    const change = kind === "package" ? setSelectedPackage : setVenue;
 
     return (
-      <>
-        <div className="day-field-row">
-          <strong>{kind === "venue" ? "Venue" : "Package"}</strong>
+      <section className="planning-editor-selection">
+        <h3>{kind === "package" ? "Package" : "Venue"}</h3>
+        {selected.id ? (
+          <div className="planning-catalog-card">
+            <InquiryCatalogThumbnail
+              {...context}
+              {...(kind === "package"
+                ? { kind, eventDayId: day?.id ?? "" }
+                : { kind })}
+              id={selected.id}
+              name={selected.name}
+              item={catalog[selected.id]}
+            />
+            <strong>{selected.name}</strong>
+            <Button
+              variant="secondary"
+              size="icon"
+              icon="edit"
+              aria-label={`Replace ${kind} ${selected.name}`}
+              onClick={(event) => openPicker(kind, event.currentTarget)}
+            />
+            <Button
+              variant="secondary"
+              size="icon"
+              icon="trash"
+              aria-label={`Remove ${kind} ${selected.name}`}
+              onClick={() => {
+                setDirty(true);
+                change({ id: null, name: "" });
+              }}
+            />
+          </div>
+        ) : (
           <Button
-            variant="link"
-            size="small"
-            aria-label={"Change " + kind}
+            variant="secondary"
+            className="planning-add-catalog"
+            icon="plus"
             aria-haspopup="dialog"
-            onClick={() => setPickKind(kind)}
+            onClick={(event) => openPicker(kind, event.currentTarget)}
           >
-            Change
+            Add {kind}
           </Button>
-        </div>
-        <div className="inquiry-inline-tile">
-          <InquiryCatalogThumbnail
-            {...context}
-            {...(kind === "package"
-              ? { kind, eventDayId: day?.id ?? "" }
-              : { kind })}
-            id={selected.id}
-            name={selected.name}
-            item={catalog[selected.id]}
-          />
-          <strong>{selected.name}</strong>
-          <Button
-            variant="plain"
-            size="icon"
-            icon="close"
-            aria-label={"Remove " + kind}
-            onClick={() => {
-              const clear = kind === "venue" ? setVenue : setSelectedPackage;
-              clear({ id: null, name: "" });
-              setVerified({});
-            }}
-          />
-        </div>
-      </>
+        )}
+        {kind === "package" &&
+          privatePackage &&
+          privatePackage.id !== selected.id && (
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => {
+                setDirty(true);
+                setSelectedPackage({
+                  id: privatePackage.id,
+                  name: privatePackage.name,
+                });
+              }}
+            >
+              Use private package
+            </Button>
+          )}
+        {kind === "package" && packageError && (
+          <div role="alert">
+            <p>{packageError}</p>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => setPackageAttempt((value) => value + 1)}
+            >
+              Retry loading private package
+            </Button>
+          </div>
+        )}
+      </section>
     );
   }
 
   return (
-    <form className="planning-day-editor event-day-form" onSubmit={submit}>
-      <fieldset disabled={pending} className="day-fields">
-        <div className="booking-note-row">
-          <h2>
-            {move ? "Move event day" : day ? "Edit event day" : "Add event day"}
+    <>
+      <form
+        className="planning-day-editor"
+        onSubmit={submit}
+        onChange={() => setDirty(true)}
+      >
+        <header>
+          <h2 ref={heading} tabIndex={-1}>
+            {move
+              ? `Move ${dayTitle}`
+              : day
+                ? `Edit ${dayTitle}`
+                : "Add event day"}
           </h2>
-          <BookingNoteField
-            label="Note (optional)"
-            maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-            placeholder="Add a note for this date…"
-            value={note}
-            onChange={(value) => {
-              setNote(value);
-              setVerified({});
-            }}
-          />
-        </div>
-        {move && day && <p>Moving from {label(day.date)}</p>}
-        <div className="day-schedule">
-          <div className="day-calendar">
-            <InquiryDatePicker
-              date={date}
-              today={today}
-              label="Event dates"
-              name="date"
-              range={{
-                end: endDate,
-                label: dateLabel,
-                initialMonth: day?.date ?? today,
-                onShortcut: (value) => changeDates(value, true),
-              }}
-              onChange={changeDates}
-            />
-            <p>
-              {range
-                ? "Select a date to start a new range."
-                : date
-                  ? "Select a later date if the event ends another day."
-                  : "Select the event date."}
+          {move ? (
+            <p className="planning-muted">
+              Moving schedules the new date right away.
             </p>
-          </div>
-          <div className="day-times">
-            {(["start", "end"] as const).map((field) => (
-              <ClockField
-                key={field}
-                field={field}
-                dateLabel={label(field === "start" ? date : endDate)}
-                readOnly={false}
-                value={field === "start" ? start : end}
-                onChange={(value) => {
-                  if (field === "start") setStart(value);
-                  else setEnd(value);
-
-                  setVerified({});
-                  setError("");
+          ) : (
+            confirmed && (
+              <p className="planning-muted">
+                Saving a change asks you to confirm this day again.
+              </p>
+            )
+          )}
+        </header>
+        <fieldset disabled={pending} className="planning-editor-fields">
+          <div className="planning-editor-schedule">
+            <div className="planning-editor-calendar">
+              <InquiryDatePicker
+                date={date}
+                today={today}
+                label="Event dates"
+                name="date"
+                range={{
+                  end: endDate,
+                  label: dateLabel,
+                  initialMonth: day?.date ?? today,
+                  onShortcut: (value) => changeDates(value, true),
                 }}
+                onChange={changeDates}
               />
-            ))}
-            <div>
-              <div className="day-field-row">
-                <strong>Duration</strong>
-                <output>
-                  {minutes > 0 &&
-                    [
-                      Math.floor(minutes / 60)
-                        ? Math.floor(minutes / 60) + " hr"
-                        : "",
-                      minutes % 60 ? (minutes % 60) + " min" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                </output>
-              </div>
-              <div
-                className="inquiry-inline-options"
-                role="group"
-                aria-label="Set end time by duration"
-              >
-                {durations.map((hours) => (
-                  <Button
-                    key={hours}
-                    variant="secondary"
-                    size="small"
-                    disabled={!startsAt}
-                    aria-pressed={minutes === hours * 60}
-                    onClick={() => {
-                      if (!startsAt) return;
-
-                      const next = localInput(
-                        new Date(
-                          Date.parse(startsAt) + hours * 3600000,
-                        ).toISOString(),
-                        zone,
-                      );
-                      setEnd(next.slice(11));
-                      setEndDate(next.slice(0, 10));
-                      setVerified({});
-                      setError("");
-                    }}
-                  >
-                    {hours} hr
-                  </Button>
-                ))}
-              </div>
+              {dateRequired && (
+                <p
+                  className="planning-validation"
+                  ref={calendarError}
+                  role="alert"
+                  tabIndex={-1}
+                >
+                  Select an event date.
+                </p>
+              )}
+              <p className="planning-muted">
+                {range
+                  ? "Select a date to start a new range."
+                  : date
+                    ? "Select a later date if the event ends another day."
+                    : "Select the event date."}
+              </p>
             </div>
-            <div className="day-field-row">
-              <FormField label="Guest count">
-                {(props) => (
-                  <Input
-                    {...props}
-                    name="guestCount"
-                    type="number"
-                    min="1"
-                    max="2147483647"
-                    step="1"
-                    defaultValue={day?.guestCount ?? ""}
-                    onChange={() => setVerified({})}
+            <div className="planning-editor-timing">
+              <div className="planning-editor-pair">
+                <FormField
+                  label="Start time"
+                  description={range ? label(date) : undefined}
+                >
+                  {(field) => (
+                    <Input
+                      {...field}
+                      type="time"
+                      name="start"
+                      value={start}
+                      onChange={(event) => setStart(event.target.value)}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  label="End time"
+                  description={range ? label(endDate) : undefined}
+                >
+                  {(field) => (
+                    <Input
+                      {...field}
+                      ref={endField}
+                      type="time"
+                      name="end"
+                      aria-invalid={!!timeError}
+                      aria-describedby={
+                        [field["aria-describedby"], timeError && timeErrorId]
+                          .filter(Boolean)
+                          .join(" ") || undefined
+                      }
+                      value={end}
+                      onChange={(event) => setEnd(event.target.value)}
+                    />
+                  )}
+                </FormField>
+              </div>
+              {timeError && (
+                <p
+                  id={timeErrorId}
+                  className="planning-validation"
+                  role="alert"
+                >
+                  {timeError}
+                </p>
+              )}
+              <div className="planning-duration">
+                <strong>Duration</strong>
+                <div role="group" aria-label="Set end time by duration">
+                  {durations.map((hours) => (
+                    <Button
+                      key={hours}
+                      variant="secondary"
+                      aria-pressed={minutes === hours * 60}
+                      disabled={!startsAt}
+                      onClick={() => {
+                        if (!startsAt) return;
+
+                        const next = localInput(
+                          new Date(
+                            Date.parse(startsAt) + hours * 3_600_000,
+                          ).toISOString(),
+                          zone,
+                        );
+                        setEnd(next.slice(11));
+                        setEndDate(next.slice(0, 10));
+                        setDirty(true);
+                      }}
+                    >
+                      {hours} hr
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="planning-editor-pair">
+                <FormField label="Guests">
+                  {(field) => (
+                    <Input
+                      {...field}
+                      type="number"
+                      name="guestCount"
+                      min="1"
+                      max="2147483647"
+                      value={guests}
+                      onChange={(event) => setGuests(event.target.value)}
+                    />
+                  )}
+                </FormField>
+                <div className="ui-field planning-editor-zone">
+                  <span>Time zone</span>
+                  <span className="planning-editor-zone-value">
+                    {zone === "Asia/Manila" ? "Manila time" : zone}
+                  </span>
+                </div>
+              </div>
+              <FormField label="Note (optional)">
+                {(field) => (
+                  <Textarea
+                    {...field}
+                    rows={3}
+                    maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
                   />
                 )}
               </FormField>
-              <small>{zone}</small>
             </div>
-            {timeError && <p role="alert">{timeError}</p>}
           </div>
-        </div>
-        <div className="inquiry-inline-catalog day-catalog">
-          <section>{selectedTile("venue")}</section>
+          <div className="planning-catalog-pair">
+            {selection("package")}
+            {selection("venue")}
+          </div>
           <section>
-            {selectedTile("package")}
-            {privatePackage && selectedPackage.id !== privatePackage.id && (
-              <Button
-                variant="secondary"
-                size="small"
-                onClick={() => {
-                  setSelectedPackage({
-                    id: privatePackage.id,
-                    name: privatePackage.name,
-                  });
-                  setVerified({});
-                }}
-              >
-                Use private package: {privatePackage.name}
-              </Button>
-            )}
-            {packageError && (
-              <div role="alert">
-                <p>{packageError}</p>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={() => setPackageAttempt((value) => value + 1)}
-                >
-                  Retry loading private package
-                </Button>
-              </div>
-            )}
-          </section>
-          <section>
-            {services.length === 0 ? (
-              addTile("service")
-            ) : (
-              <div className="day-field-row">
-                <strong>Services</strong>
-                <Button
-                  variant="link"
-                  size="small"
-                  aria-label="Change services"
-                  onClick={() => setPickKind("service")}
-                >
-                  Change
-                </Button>
-              </div>
-            )}
-            {services.map((service) => (
-              <div className="planning-service-editor" key={service.serviceId}>
-                <div className="inquiry-inline-tile day-service-fields">
-                  <InquiryCatalogThumbnail
+            <h3>Services</h3>
+            {services.length > 0 && (
+              <ul className="planning-editor-services">
+                {services.map((service) => (
+                  <InquiryServiceRow
+                    key={service.serviceId}
                     {...context}
-                    kind="service"
-                    name={service.name}
-                    id={service.serviceId}
+                    service={service}
                     item={catalog[service.serviceId]}
-                  />
-                  <strong>{service.name}</strong>
-                  <FormField label="Hours">
-                    {(props) => (
-                      <Input
-                        {...props}
-                        type="number"
-                        min="0"
-                        step="any"
-                        max={MAX_BOOKING_ADDON_HOURS}
-                        value={service.requestedHours ?? ""}
-                        onChange={(event) => {
-                          const value =
-                            event.target.value === ""
-                              ? null
-                              : event.target.valueAsNumber;
-                          setServices((current) =>
-                            current.map((item) =>
-                              item.serviceId === service.serviceId
-                                ? { ...item, requestedHours: value }
-                                : item,
-                            ),
-                          );
-                          setVerified({});
-                        }}
-                      />
-                    )}
-                  </FormField>
-                  <FormField label="Pax">
-                    {(props) => (
-                      <Input
-                        {...props}
-                        type="number"
-                        min="1"
-                        step="1"
-                        max="2147483647"
-                        value={service.requestedPax ?? ""}
-                        onChange={(event) => {
-                          const value =
-                            event.target.value === ""
-                              ? null
-                              : event.target.valueAsNumber;
-                          setServices((current) =>
-                            current.map((item) =>
-                              item.serviceId === service.serviceId
-                                ? { ...item, requestedPax: value }
-                                : item,
-                            ),
-                          );
-                          setVerified({});
-                        }}
-                      />
-                    )}
-                  </FormField>
-                  <BookingNoteField
-                    subject={service.name}
-                    name={`service-note-${service.serviceId}`}
-                    label="Service notes"
-                    maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-                    value={service.notes ?? ""}
-                    onChange={(notes) => {
+                    onChange={(patch) => {
+                      setDirty(true);
                       setServices((current) =>
                         current.map((item) =>
                           item.serviceId === service.serviceId
-                            ? { ...item, notes }
+                            ? { ...item, ...patch }
                             : item,
                         ),
                       );
-                      setVerified({});
                     }}
-                  />
-                  <Button
-                    variant="plain"
-                    size="icon"
-                    icon="close"
-                    aria-label={"Remove " + service.name}
-                    onClick={() => {
+                    onRemove={() => {
+                      setDirty(true);
                       setServices((current) =>
                         current.filter(
                           (item) => item.serviceId !== service.serviceId,
                         ),
                       );
-                      setVerified({});
                     }}
                   />
-                </div>
-              </div>
-            ))}
+                ))}
+              </ul>
+            )}
+            <Button
+              variant="secondary"
+              icon="plus"
+              className="planning-add-catalog"
+              aria-haspopup="dialog"
+              onClick={(event) => openPicker("service", event.currentTarget)}
+            >
+              Add services
+            </Button>
           </section>
-        </div>
-      </fieldset>
-      {move && (
-        <fieldset disabled={pending} className="planning-editor-section">
-          <legend>Verify the replacement</legend>
-          {checks.map((group) => (
-            <div key={group} className="planning-move-check booking-note-row">
-              <label>
-                <Input
-                  variant="plain"
-                  type="checkbox"
-                  name={group}
-                  required
-                  disabled={!replacementTimesReady}
-                  checked={verified[group] ?? false}
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    setVerified((current) => ({
-                      ...current,
-                      [group]: checked,
-                    }));
-                  }}
-                />{" "}
-                {checkTitles[group]} verified
-              </label>
-              <BookingNoteField
-                subject={`the ${checkTitles[group]} check`}
-                label={`${checkTitles[group]} note (private, optional)`}
-                name={`${group}-note`}
-                maxLength={limits.staffNote}
-              />
-            </div>
-          ))}
         </fieldset>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {feedback}
-      <div className="inquiry-workflow-actions day-actions">
-        <Button variant="secondary" disabled={pending} onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" pending={pending}>
-          {move ? "Confirm move" : day ? "Save changes" : "Add event day"}
-        </Button>
-      </div>
-      {pickKind === "package" && (
-        <InquiryCatalogDialog
-          {...context}
-          pickKind="package"
-          onSelect={(item) => {
-            setSelectedPackage({ id: item.id, name: item.name });
-            remember([item]);
-          }}
-          onClose={() => setPickKind(undefined)}
-        />
-      )}
-      {(pickKind === "venue" || pickKind === "service") && (
+        {error && <p role="alert">{error}</p>}
+        {feedback}
+        <div className="planning-editor-footer">
+          <Button
+            variant="secondary"
+            disabled={pending}
+            onClick={() => requestLeave(onCancel)}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" pending={pending}>
+            {move ? "Move day" : day ? "Save changes" : "Add day"}
+          </Button>
+        </div>
+      </form>
+      {pickKind && (
         <InquiryCatalogDialog
           {...context}
           dayLabel={dateLabel}
-          onClose={() => setPickKind(undefined)}
+          onClose={closePicker}
           daySelection={
-            pickKind === "venue"
+            pickKind === "service"
               ? {
-                  kind: "venue",
-                  selectedId: venue.id,
-                  select: (item) => {
-                    setVenue({ id: item.id, name: item.name });
-                    remember([item]);
+                  kind: "service",
+                  selectedIds: services.map(({ serviceId }) => serviceId),
+                  customCount: 0,
+                  apply: (removed, added) => {
+                    if (removed.length || added.length) {
+                      setServices((current) => [
+                        ...current.filter(
+                          ({ serviceId }) => !removed.includes(serviceId),
+                        ),
+                        ...added.map(({ id, name }) => ({
+                          serviceId: id,
+                          name,
+                          requestedHours: null,
+                          requestedPax: null,
+                          notes: null,
+                          included: false,
+                        })),
+                      ]);
+                    }
+
+                    remember(added);
                   },
                 }
               : {
-                  kind: "service",
-                  selectedIds: services.map((s) => s.serviceId),
-                  customCount: 0,
-                  apply: (removed, added) => {
-                    setServices((current) => [
-                      ...current.filter((s) => !removed.includes(s.serviceId)),
-                      ...added.map((item) => ({
-                        serviceId: item.id,
-                        name: item.name,
-                        requestedHours: null,
-                        requestedPax: null,
-                        notes: null,
-                        included: false,
-                      })),
-                    ]);
-                    remember(added);
+                  kind: pickKind,
+                  selectedId: (pickKind === "package" ? selectedPackage : venue)
+                    .id,
+                  select: (item) => {
+                    const change =
+                      pickKind === "package" ? setSelectedPackage : setVenue;
+                    change({ id: item.id, name: item.name });
+                    remember([item]);
                   },
                 }
           }
         />
       )}
-    </form>
+      {discard && (
+        <Dialog
+          className="booking-flow-dialog"
+          title="Discard changes?"
+          intro="Your unsaved day changes will be lost."
+          onClose={() => setDiscard(undefined)}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setDiscard(undefined)}>
+                Keep editing
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setDirty(false);
+                  setDiscard(undefined);
+                  discard.proceed();
+                }}
+              >
+                Discard changes
+              </Button>
+            </>
+          }
+        />
+      )}
+    </>
   );
 }

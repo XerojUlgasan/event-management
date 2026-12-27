@@ -35,6 +35,7 @@ function query(db: Kysely<DB>, organizerId: string) {
       "q.status",
       "q.currency",
       "q.sent_at as sentAt",
+      "q.expired_at as expiredAt",
     ])
     .where("b.organizer_id", "=", organizerId)
     .where("b.submitted_at", "is not", null)
@@ -101,13 +102,24 @@ export async function listOrganizerQuotationsService(
   }
 
   const quotations = page.items.map(
-    ({ cursor_created_at: _, sentAt, ...row }) => {
+    ({ cursor_created_at: _, sentAt, expiredAt, status, ...row }) => {
+      if (status === "draft")
+        throw new Error(
+          "Draft quotations must not appear in organizer history",
+        );
+
       const amountMinor = Number(totals.get(row.id));
 
       if (!Number.isSafeInteger(amountMinor) || amountMinor < 0)
         throw new Error("Invalid quotation total");
 
-      return { ...row, amountMinor, sentAt: sentAt?.toISOString() ?? null };
+      return {
+        ...row,
+        status,
+        amountMinor,
+        sentAt: sentAt?.toISOString() ?? null,
+        expiredAt: expiredAt?.toISOString() ?? null,
+      };
     },
   );
 
@@ -124,6 +136,9 @@ export async function getOrganizerQuotationService(
     .executeTakeFirst();
 
   if (!row) return null;
+
+  if (row.status === "draft")
+    throw new Error("Draft quotations must not appear in organizer history");
 
   const quote = await bookingQuotationDto(db, id);
 
@@ -144,11 +159,13 @@ export async function getOrganizerQuotationService(
 
   return {
     ...row,
+    status: quote.status,
     sentAt: row.sentAt?.toISOString() ?? null,
     amountMinor: quote.totalAmountMinor,
     conversationId: message?.conversation_id ?? null,
     previousVersion: previous?.version ?? null,
     supersededAt: quote.supersededAt,
+    expiredAt: quote.expiredAt,
     days: quote.days,
   };
 }

@@ -5,6 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { Client, Pool } from "pg";
+import { inquiryWorkflowSchema } from "@event-management/contracts/inquiry-workflow";
 import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/catalog";
 import { hashSessionToken } from "../src/utils/session.js";
 import { localR2Fetch, r2Fixture } from "./helpers/r2-fixture.js";
@@ -325,13 +326,34 @@ async function sendDayQuotation(
     return preparation;
   };
 
-  // A send covers every active event day, so each one needs a reviewed draft.
-  const activeDays = (
-    await pool.query(
-      "select id from event_days where booking_request_id = $1 and status not in ('cancelled', 'moved') order by id",
-      [bookingId],
-    )
-  ).rows.map((row) => row.id as string);
+  const workflowPath = `/v1/organizer-operations/inquiries/${bookingId}/workflow`;
+  let workflow = inquiryWorkflowSchema.parse(
+    await read(await app.request(workflowPath, { headers }), 200),
+  );
+
+  for (const decision of workflow.dayDecisions) {
+    if (decision.confirmedAt) continue;
+
+    workflow = inquiryWorkflowSchema.parse(
+      await read(
+        await app.request(workflowPath, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            requestId: randomUUID(),
+            expectedRevision: workflow.revision,
+            expectedBookingRevision: workflow.bookingRevision,
+            action: { kind: "confirm_day", eventDayId: decision.eventDayId },
+          }),
+        }),
+        200,
+      ),
+    );
+  }
+
+  const activeDays = workflow.days
+    .filter(({ status }) => status === "requested" || status === "scheduled")
+    .map(({ id }) => id);
 
   for (const dayId of activeDays) {
     const preparation = await prepareDay(dayId);
@@ -2999,9 +3021,17 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     submissionKey: randomUUID(),
     eventType: "Wedding",
     requestedDays: [
-      { date: "2099-01-02", guestCount: 50, packageId: original.id },
+      {
+        date: "2099-01-02",
+        startsAt: "2099-01-02T08:00:00Z",
+        endsAt: "2099-01-02T10:00:00Z",
+        guestCount: 50,
+        packageId: original.id,
+      },
       {
         date: "2099-01-03",
+        startsAt: "2099-01-03T08:00:00Z",
+        endsAt: "2099-01-03T10:00:00Z",
         guestCount: 60,
         services: [{ serviceId: extraService.id }],
       },
@@ -3386,7 +3416,14 @@ test("quotations do not retain removed package media or grant historical media a
         {
           submissionKey: randomUUID(),
           eventType: "Wedding",
-          requestedDays: [{ date: "2099-01-02", packageId: pkg.id }],
+          requestedDays: [
+            {
+              date: "2099-01-02",
+              startsAt: "2099-01-02T08:00:00Z",
+              endsAt: "2099-01-02T10:00:00Z",
+              packageId: pkg.id,
+            },
+          ],
           timeZone: "Asia/Manila",
           contactName: "Customer",
           phoneNumber: "09123456789",
@@ -3776,6 +3813,8 @@ test("selected and quoted services cannot be deleted", async () => {
           requestedDays: [
             {
               date: "2099-01-02",
+              startsAt: "2099-01-02T08:00:00Z",
+              endsAt: "2099-01-02T10:00:00Z",
               guestCount: 50,
               packageId: pkg.id,
               services: [

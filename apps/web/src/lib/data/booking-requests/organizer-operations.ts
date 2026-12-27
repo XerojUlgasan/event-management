@@ -24,10 +24,11 @@ export type OrganizerQuotation = {
   eventType: string | null;
   contactName: string | null;
   version: number;
-  status: string;
+  status: BookingQuotation["status"];
   amountMinor: number;
   currency: string;
   sentAt: BookingQuotation["sentAt"];
+  expiredAt: BookingQuotation["expiredAt"];
 };
 
 export type OrganizerQuotationDetail = OrganizerQuotation &

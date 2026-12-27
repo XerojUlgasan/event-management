@@ -104,6 +104,7 @@ export const bookingEventDayStatusLabels: Record<EventDayStatus, string> = {
   postponed: "Postponed",
   moved: "Moved",
   cancelled: "Cancelled",
+  declined: "Declined",
 };
 
 const eventDayTones: Record<EventDayStatus, BadgeTone> = {
@@ -112,6 +113,7 @@ const eventDayTones: Record<EventDayStatus, BadgeTone> = {
   postponed: "warning",
   moved: "info",
   cancelled: "danger",
+  declined: "danger",
 };
 
 export function bookingEventDayTime(
@@ -195,6 +197,9 @@ export function BookingEventDays({
             {bookingEventDayStatusLabels[day.status]}
           </Badge>
         </div>
+        {day.status === "declined" && day.declineReason && (
+          <p className="requested-day-operational">{day.declineReason}</p>
+        )}
         {replacement && (
           <p className="requested-day-operational">
             Replacement date · {bookingDate(replacement.date)}

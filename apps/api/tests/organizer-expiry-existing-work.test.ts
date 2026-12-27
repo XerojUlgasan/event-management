@@ -76,6 +76,8 @@ test("expired organizers can continue bookings and quotations while shared cards
         requestedDays: [
           {
             date: "2099-07-08",
+            startsAt: "2099-07-08T02:00:00Z",
+            endsAt: "2099-07-08T05:00:00Z",
             guestCount: 40,
             packageId: pkg.id,
             venueId: venue.id,
@@ -261,6 +263,15 @@ test("expired organizers can continue bookings and quotations while shared cards
   assert.equal(savedPhoto.status, 200);
   assert.deepEqual(Buffer.from(await savedPhoto.arrayBuffer()), bytes);
   const base = `/inquiries/${inquiryId}`;
+  const workflow = await read(await desk(`${base}/workflow`));
+  await read(
+    await desk(`${base}/workflow`, {
+      requestId: randomUUID(),
+      expectedRevision: workflow.revision,
+      expectedBookingRevision: workflow.bookingRevision,
+      action: { kind: "confirm_day", eventDayId: dayId },
+    }),
+  );
   const preparation = (
     await read(await desk(`${base}/quotations/prepare?eventDayId=${dayId}`))
   ).preparation;
@@ -298,6 +309,14 @@ test("expired organizers can continue bookings and quotations while shared cards
     }),
   );
   assert.ok(sent.quotation.id);
+  const notified = await f.pool.query(
+    "select recipient_user_id from notifications where type='quotation_sent' and organizer_id=$1",
+    [f.alphaId],
+  );
+  assert.deepEqual(
+    notified.rows.map((row) => row.recipient_user_id),
+    [buyer.userId],
+  );
   await read(await desk(`${base}/quotations`));
   // Seed an already-scheduled day to exercise the existing preparation views.
   await f.pool.query(

@@ -484,6 +484,7 @@ export function BookingPackage({
               {selectedPackage && (
                 <CatalogThumbnail
                   src={packageImageSrc(selectedPackage.imageUrl)}
+                  fallbackIcon="box"
                 />
               )}
               <div className="quotation-package-label">

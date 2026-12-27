@@ -2,6 +2,7 @@ import { CatalogThumbnail, Icon } from "@event-management/ui";
 import { useState } from "react";
 import type { BookingRequest } from "@event-management/contracts/booking-requests";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
+import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
 import { formatBudget } from "../../lib/utils/formatting/money";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 
@@ -22,7 +23,13 @@ function CatalogPhoto({
     `/v1/catalog-media/bookings/${encodeURIComponent(bookingId)}/${kind}/${encodeURIComponent(id)}`,
   );
 
-  return <CatalogThumbnail src={src} onImageError={() => setFailed(true)} />;
+  return (
+    <CatalogThumbnail
+      src={src}
+      fallbackIcon={catalogPlaceholderIcons[kind]}
+      onImageError={() => setFailed(true)}
+    />
+  );
 }
 
 function ServiceGroup({

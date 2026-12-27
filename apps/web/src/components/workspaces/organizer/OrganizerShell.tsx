@@ -236,7 +236,6 @@ export function OrganizerShell({
               />
             ) : section === "change-requests" ? (
               <OrganizerChangeRequestsPage
-                organizerId={organizer.id}
                 slug={organizer.slug}
                 workspaceHref={base}
                 requests={requests}

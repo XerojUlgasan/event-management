@@ -735,6 +735,8 @@ async function withBookingFixture(
           requestedDays: [
             {
               date: "2099-07-08",
+              startsAt: "2099-07-08T02:00:00Z",
+              endsAt: "2099-07-08T05:00:00Z",
               guestCount: 40,
               packageId: ids.pkg,
               venueId: ids.venue,
@@ -753,7 +755,21 @@ async function withBookingFixture(
     const booking = (await read.json()).bookingRequest;
     const dayId = booking.eventDays[0].id;
     const headers = { "X-Organizer-Slug": "dapithapon-coastal-events" };
-    const path = `/v1/organizer-operations/inquiries/${bookingId}/quotations`;
+    const inquiry = `/v1/organizer-operations/inquiries/${bookingId}`;
+    const planned = await page.request.get(`${inquiry}/workflow`, { headers });
+    expect(planned.status()).toBe(200);
+    const { revision, bookingRevision } = await planned.json();
+    const confirmed = await page.request.post(`${inquiry}/workflow`, {
+      headers,
+      data: {
+        requestId: randomUUID(),
+        expectedRevision: revision,
+        expectedBookingRevision: bookingRevision,
+        action: { kind: "confirm_day", eventDayId: dayId },
+      },
+    });
+    expect(confirmed.status()).toBe(200);
+    const path = `${inquiry}/quotations`;
     const prepResponse = await page.request.get(
       `${path}/prepare?eventDayId=${dayId}`,
       { headers },
@@ -1152,17 +1168,14 @@ test("owner continues existing booking work after expiry", async ({
           new URL(r.url()).pathname.endsWith("/quotations/draft"),
       );
 
-      await editor.getByRole("button", { name: "Confirm day 1" }).click();
-      expect((await revised).status()).toBe(200);
-      const review = page.getByRole("dialog", { name: "Review quotation" });
-
       const issued = page.waitForResponse(
         (r) =>
           r.request().method() === "POST" &&
           new URL(r.url()).pathname.endsWith("/quotations/send"),
       );
 
-      await review.getByRole("button", { name: "Send quotation" }).click();
+      await editor.getByRole("button", { name: "Send quotation" }).click();
+      expect((await revised).status()).toBe(200);
       expect((await issued).status()).toBe(200);
       sql(
         `update event_days set status='scheduled',starts_at='2099-07-08T02:00:00Z',ends_at='2099-07-08T05:00:00Z' where id='${dayId}'`,

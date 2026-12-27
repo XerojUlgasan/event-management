@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { createHash } from "node:crypto";
 import type { SendQuotationInput } from "@event-management/contracts/quotations";
 import { pesosToCentavos } from "@event-management/contracts/money";
@@ -16,6 +17,7 @@ import {
   draftRevision,
   hasActiveQuotationManager,
   validateSendItems,
+  validateQuotationSelection,
 } from "./daily-quotation.js";
 import { draftItem } from "./prepare-quotation.js";
 import { bookingQuotationDto } from "./booking-quotation.js";
@@ -92,9 +94,15 @@ export async function sendQuotationService(
 
       const active = await trx
         .selectFrom("event_days")
-        .select("id")
+        .select([
+          "id",
+          "status",
+          sql<boolean>`decision_snapshot = public.event_day_decision_scope(id)`.as(
+            "confirmed",
+          ),
+        ])
         .where("booking_request_id", "=", bookingId)
-        .where("status", "not in", ["cancelled", "moved"])
+        .where("status", "in", ["requested", "scheduled"])
         .orderBy("id")
         .forUpdate()
         .execute();
@@ -104,6 +112,12 @@ export async function sendQuotationService(
         active.some((day) => !input.days.some((d) => d.eventDayId === day.id))
       )
         return serviceError("All active event days must be reviewed", 409);
+
+      if (active.some((day) => day.status === "requested" && !day.confirmed))
+        return serviceError(
+          "Confirm every requested day before sending the quotation",
+          409,
+        );
 
       let total = 0n;
       const reviewIds: string[] = [];
@@ -126,7 +140,7 @@ export async function sendQuotationService(
         if (
           basis.day.workflow_closed_at ||
           ["cancelled", "declined"].includes(basis.day.booking_status) ||
-          ["cancelled", "moved", "scheduled"].includes(basis.day.status)
+          !["requested", "scheduled"].includes(basis.day.status)
         )
           return serviceError("This event day is closed for quotation", 409);
 
@@ -137,21 +151,18 @@ export async function sendQuotationService(
 
         if (
           snapshot.scopeRevision !== basis.scopeRevision ||
-          snapshot.pricingRevision !== basis.pricingRevision ||
-          basis.pkg?.archived_at ||
-          basis.venue?.archived_at ||
-          basis.services.some((s) => s.archived_at)
+          snapshot.pricingRevision !== basis.pricingRevision
         )
           return serviceError(
             "The event day or pricing changed. Review the draft again",
             409,
           );
 
-        const pending = basis.offer
+        const pending = basis.latestDelivered
           ? await trx
               .selectFrom("event_days_quotation_reviews")
               .select("id")
-              .where("quotation_id", "=", basis.offer.id)
+              .where("quotation_id", "=", basis.latestDelivered.id)
               .where("status", "=", "pending")
               .orderBy("id")
               .execute()
@@ -178,44 +189,15 @@ export async function sendQuotationService(
           .execute();
         const items = rows.map(draftItem);
 
-        for (const item of basis.items) {
-          if (item.type !== "service" || !item.serviceId) continue;
-
-          const line = basis.serviceLines.get(item.serviceId);
-
-          if (line && !line.ok) return serviceError(line.message, 409);
-        }
-
         const invalid = validateSendItems(items);
 
         if (invalid) return serviceError(invalid, 400);
 
-        const key = (i: (typeof items)[number]) =>
-          `${i.type}:${i.packageId ?? i.venueId ?? i.serviceId ?? ""}`;
+        const selectionError = validateQuotationSelection(basis, items);
 
-        const fixed = items.filter(
-          (i) => i.type !== "fee" && i.type !== "discount",
-        );
+        if (selectionError) return serviceError(selectionError.message, 409);
 
-        if (
-          JSON.stringify(fixed.map(key).sort()) !==
-            JSON.stringify(basis.items.map(key).sort()) ||
-          fixed.some((i) => {
-            const b = basis.items.find((entry) => key(entry) === key(i));
-
-            return (
-              !b ||
-              i.fixedPriceMinor !== b.fixedPriceMinor ||
-              i.totalHours !== b.totalHours
-            );
-          })
-        )
-          return serviceError(
-            "Quotation items must match current pricing",
-            409,
-          );
-
-        const comparable = (i: (typeof items)[number]) => [
+        const comparable = (i: (typeof basis.items)[number]) => [
           i.type,
           i.packageId,
           i.venueId,
@@ -227,10 +209,18 @@ export async function sendQuotationService(
           i.sortOrder,
         ];
 
+        // The move already authorized its selection changes. Treat the prepared
+        // replacement as the baseline until a quotation for that day is sent.
+        const previousItems =
+          basis.latestDelivered?.items ??
+          (basis.agreed &&
+            (basis.agreed.event_day_id === basis.day.id
+              ? basis.agreed.items
+              : basis.items));
         const changed =
-          basis.offer &&
+          previousItems &&
           JSON.stringify(items.map(comparable)) !==
-            JSON.stringify(basis.offer.items.map(comparable));
+            JSON.stringify(previousItems.map(comparable));
 
         if (changed && !basis.draft.revision_reason)
           return serviceError(

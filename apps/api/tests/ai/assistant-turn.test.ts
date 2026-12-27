@@ -2299,6 +2299,20 @@ async function deliverBookingFactQuotation(
 ) {
   const path = `/admin/booking-requests/${bookingId}/quotations`;
   const eventDayId = (await bookingDay(db, bookingId)).id;
+  await pool.query(
+    `update event_days d set starts_at=coalesce(d.starts_at,(d.event_date + time '10:00') at time zone b.time_zone),
+       ends_at=coalesce(d.ends_at,(d.event_date + time '12:00') at time zone b.time_zone)
+     from booking_requests b where b.id=d.booking_request_id and d.id=$1`,
+    [eventDayId],
+  );
+  await pool.query(
+    `update event_days d set decision_at=now(), decision_by=(
+       select user_id from organizer_memberships where organizer_id=b.organizer_id and role='admin' limit 1
+     ), decision_snapshot=public.event_day_decision_scope(d.id)
+     from booking_requests b where b.id=d.booking_request_id and d.id=$1`,
+    [eventDayId],
+  );
+
   const preparationResponse = await call(
     `${path}/prepare?eventDayId=${eventDayId}`,
     team.cookie,
@@ -2531,6 +2545,7 @@ test("quotation follow-up gets the latest delivered version only and audits the 
       downPaymentPesos: null,
       customerResponse: null,
       canRespond: true,
+      canWithdraw: false,
       days: [
         {
           date: "2099-01-01",
@@ -2588,6 +2603,8 @@ test("status follow-up gets only the latest change and audits it without the rea
       startsAt: null,
       endsAt: null,
       status: "requested",
+      declineReason: null,
+      agreedQuotation: null,
       guestCount: i ? 40 : 75,
       setup: null,
       venueName: null,
@@ -3166,6 +3183,8 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       startsAt: "2099-01-01T01:00:00.000Z",
       endsAt: "2099-01-01T04:00:00.000Z",
       status: "scheduled",
+      declineReason: null,
+      agreedQuotation: null,
       guestCount: 75,
       setup: null,
       packageName: "Private package marker",
@@ -3177,6 +3196,8 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       startsAt: null,
       endsAt: null,
       status: "requested",
+      declineReason: null,
+      agreedQuotation: null,
       guestCount: 40,
       setup: null,
       packageName: null,

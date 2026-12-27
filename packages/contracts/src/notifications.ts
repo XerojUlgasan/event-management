@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { bookingStatusSchema } from "./booking-requests.js";
+import {
+  bookingStatusSchema,
+  dayChangeDeclineReasonSchema,
+} from "./booking-requests.js";
 
 const bookingPayload = {
   bookingRequestId: z.uuid(),
@@ -21,6 +24,7 @@ const bookingStatusUpdated = z.strictObject({
   payload: z.strictObject({
     ...bookingPayload,
     status: bookingStatusSchema,
+    reason: dayChangeDeclineReasonSchema.optional(),
   }),
 });
 
@@ -54,6 +58,25 @@ const eventDayUpdated = z.strictObject({
   }),
 });
 
+const eventDayDeclined = z.strictObject({
+  type: z.literal("event_day_declined"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    eventDayId: z.uuid(),
+    date: z.iso.date(),
+    reason: dayChangeDeclineReasonSchema,
+  }),
+});
+
+const bookingConfirmed = z.strictObject({
+  type: z.literal("booking_confirmed"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    quotationId: z.uuid(),
+    dates: z.array(z.iso.date()).min(1),
+  }),
+});
+
 const consultationUpdated = z.strictObject({
   type: z.literal("consultation_updated"),
   payload: z.strictObject({
@@ -78,7 +101,11 @@ const dayChange = {
 
 const dayChangeDeclined = z.strictObject({
   type: z.literal("day_change_declined"),
-  payload: z.strictObject({ ...bookingPayload, ...dayChange }),
+  payload: z.strictObject({
+    ...bookingPayload,
+    ...dayChange,
+    reason: dayChangeDeclineReasonSchema,
+  }),
 });
 
 const dayChangeRequested = z.strictObject({
@@ -111,6 +138,8 @@ export const notificationContentSchema = z.discriminatedUnion("type", [
   quotationSent,
   humanReviewRequested,
   eventDayUpdated,
+  eventDayDeclined,
+  bookingConfirmed,
   consultationUpdated,
   dayChangeDeclined,
   dayChangeRequested,
@@ -140,6 +169,8 @@ export const notificationSchema = z.discriminatedUnion("type", [
   quotationSent.extend(bookingNotificationFields),
   humanReviewRequested.extend(notificationFields),
   eventDayUpdated.extend(bookingNotificationFields),
+  eventDayDeclined.extend(bookingNotificationFields),
+  bookingConfirmed.extend(bookingNotificationFields),
   consultationUpdated.extend(bookingNotificationFields),
   dayChangeDeclined.extend(bookingNotificationFields),
   dayChangeRequested.extend(bookingNotificationFields),

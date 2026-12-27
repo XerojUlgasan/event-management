@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState } from "react";
+import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
+import {
+  confirmInquiry,
+  getInquiryConfirmation,
+} from "../../../../lib/data/booking-requests/inquiry-confirmation";
+
+export function useBookingConfirmation({
+  organizerId,
+  inquiryId,
+  enabled,
+  refreshVersion,
+  onConfirmed,
+}: {
+  organizerId: string;
+  inquiryId: string;
+  enabled: boolean;
+  refreshVersion: number | string;
+  onConfirmed: () => void;
+}) {
+  const [data, setData] = useState<ConfirmationState>();
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState("");
+  const [pending, setPending] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const submitting = useRef(false);
+  const key = JSON.stringify([organizerId, inquiryId, refreshVersion, attempt]);
+  const loading = enabled && loaded !== key;
+
+  useEffect(() => {
+    if (!enabled || !loading || pending) return;
+
+    let active = true;
+    getInquiryConfirmation(organizerId, inquiryId).then(
+      (result) => {
+        if (!active) return;
+
+        if (result.bookingRequestId !== inquiryId) {
+          setData(undefined);
+          setError("Confirmation belongs to another booking.");
+        } else {
+          setData(result);
+        }
+
+        setLoaded(key);
+      },
+      (cause: unknown) => {
+        if (!active) return;
+
+        setData(undefined);
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Unable to load confirmation.",
+        );
+        setLoaded(key);
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [organizerId, inquiryId, enabled, key, loading, pending]);
+
+  function retry() {
+    setError("");
+    setAttempt((value) => value + 1);
+  }
+
+  async function confirm() {
+    if (
+      !data?.currentQuotation ||
+      !data.canConfirm ||
+      loading ||
+      submitting.current
+    )
+      return;
+
+    submitting.current = true;
+    setPending(true);
+    setError("");
+
+    try {
+      const quotationId = data.currentQuotation.id;
+      const result = await confirmInquiry(organizerId, inquiryId, {
+        quotationId,
+      });
+
+      if (
+        result.bookingRequestId !== inquiryId ||
+        result.confirmed?.quotation.id !== quotationId
+      )
+        throw new Error(
+          "Confirmation response does not match this booking and quotation.",
+        );
+
+      setData(result);
+      onConfirmed();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to confirm this booking.",
+      );
+      setAttempt((value) => value + 1);
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
+  }
+
+  return { data, error, loading, pending, confirm, retry };
+}
