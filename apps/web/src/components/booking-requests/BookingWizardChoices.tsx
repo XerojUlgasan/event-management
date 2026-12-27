@@ -37,10 +37,10 @@ import { organizerListingPrice } from "../../lib/utils/catalog/organizer-catalog
 import { CatalogChoiceGrid } from "../catalog/CatalogChoiceGrid";
 import { BookingNoteField } from "./BookingNoteField";
 import {
+  chooseInquiryPackage,
   findListing,
   hoursLabel,
   moneyLabel,
-  packageTerms,
   venueChangeMessage,
   type BookingWizardDay,
 } from "./booking-wizard-day";
@@ -479,33 +479,9 @@ export function BookingWizardChoices({
   function pickPackage(item: StorefrontListing | null) {
     setChangePackage(false);
 
-    if (item?.id === choice.package?.id) return;
+    const selected = chooseInquiryPackage(day, item, model);
 
-    const nextPackage = item ? packageTerms(item) : null;
-    const newGuests = nextPackage
-      ? pkg
-        ? Math.min(
-            maxInquiryGuests,
-            nextPackage.includedGuests +
-              additionalGuests(normalized.guestCount, pkg.includedGuests),
-          )
-        : Math.max(nextPackage.includedGuests, normalized.guestCount ?? 0)
-      : normalized.guestCount;
-
-    update(
-      {
-        package: item ? listingChoice(item) : undefined,
-        packageAddons: undefined,
-        services: choice.services.filter(
-          ({ id }) =>
-            !includesService(pkg, id) && !includesService(nextPackage, id),
-        ),
-        ...(item
-          ? { chooseVenue: false, venue: undefined, venueHours: undefined }
-          : { chooseVenue: false }),
-      },
-      newGuests == null ? "" : String(newGuests),
-    );
+    if (selected !== day) onChange(selected);
   }
 
   function setAddon(addonId: string, quantity: number) {
@@ -615,6 +591,28 @@ export function BookingWizardChoices({
                   }
                   onChange={(quantity) => setAddon(addon.id, quantity)}
                 />
+              ))}
+            {choice.packageAddons
+              ?.filter(
+                ({ addonId }) =>
+                  !pkg.addons.some(
+                    ({ id, unit }) => id === addonId && unit !== "guest",
+                  ),
+              )
+              .map(({ addonId, quantity }) => (
+                <div className="choice-quantity" key={addonId}>
+                  <div>
+                    <strong>No longer available</strong>
+                    <small>Quantity: {quantity}</small>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    aria-label="Remove unavailable add-on"
+                    onClick={() => setAddon(addonId, 0)}
+                  >
+                    Remove
+                  </Button>
+                </div>
               ))}
             <p className="choice-hint">
               These extras cover the package

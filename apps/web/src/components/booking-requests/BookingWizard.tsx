@@ -40,6 +40,7 @@ import {
   bookingWizardDay,
   copyInquiryDay,
   hoursLabel,
+  inquiryChoicesAreShared,
   moneyLabel,
   shareInquiryDay,
   venueChangeMessage,
@@ -169,16 +170,7 @@ export function BookingWizard({
     0,
   );
 
-  const firstChoice = days[0].selections;
-
-  const shared =
-    draft.applyToAll ??
-    days.every(
-      (day) =>
-        day.guestCount === days[0].guestCount &&
-        JSON.stringify(day.selections) === JSON.stringify(firstChoice),
-    );
-
+  const shared = inquiryChoicesAreShared(draft);
   const currentIndex = shared ? 0 : choiceDay;
   const currentDay = days[currentIndex];
   const currentModel = models[currentIndex];
@@ -532,8 +524,9 @@ export function BookingWizard({
                     `, ${models[0].normalized.guestCount} guests`}
                 </strong>
                 <p>
-                  We kept the choices from your estimate. You can edit them in
-                  Selections.
+                  {draft.replacedChoices
+                    ? "We replaced your earlier choices with this package estimate. Your details and schedule are still saved."
+                    : "We kept the choices from your estimate. You can edit them in Selections."}
                 </p>
               </div>
             )}

@@ -1,4 +1,5 @@
 import {
+  additionalGuests,
   chargesPerGuest,
   includesService,
   normalizeCustomerDay,
@@ -23,6 +24,7 @@ import {
   maxInquiryGuests,
   type InquiryCollection,
   type InquiryDay,
+  type InquiryDraft,
   type InquirySelections,
 } from "../../lib/services/salikha/storefront-intent";
 import { formatQuotationMoney } from "../../lib/utils/formatting/money";
@@ -275,6 +277,55 @@ export function bookingWizardDay(
 
 export type BookingWizardDay = ReturnType<typeof bookingWizardDay>;
 
+export function inquiryChoicesAreShared({ applyToAll, days }: InquiryDraft) {
+  const first = days[0];
+
+  return (
+    applyToAll ??
+    days.every(
+      (day) =>
+        day.guestCount === first.guestCount &&
+        JSON.stringify(day.selections) === JSON.stringify(first.selections),
+    )
+  );
+}
+
+export function chooseInquiryPackage(
+  day: InquiryDay,
+  item: StorefrontListing | null,
+  { pkg, normalized }: Pick<BookingWizardDay, "pkg" | "normalized">,
+): InquiryDay {
+  if (item?.id === day.selections.package?.id) return day;
+
+  const nextPackage = item ? packageTerms(item) : null;
+  const guests = nextPackage
+    ? pkg
+      ? Math.min(
+          maxInquiryGuests,
+          nextPackage.includedGuests +
+            additionalGuests(normalized.guestCount, pkg.includedGuests),
+        )
+      : Math.max(nextPackage.includedGuests, normalized.guestCount ?? 0)
+    : normalized.guestCount;
+
+  return {
+    ...day,
+    guestCount: guests == null ? "" : String(guests),
+    endsAt: undefined,
+    selections: {
+      ...day.selections,
+      package: item ? { id: item.id, name: item.name } : undefined,
+      packageAddons: undefined,
+      services: day.selections.services.filter(
+        ({ id }) =>
+          !includesService(pkg, id) && !includesService(nextPackage, id),
+      ),
+      chooseVenue: false,
+      ...(item ? { venue: undefined, venueHours: undefined } : {}),
+    },
+  };
+}
+
 function itemAddons(day: InquiryDay, items: readonly StorefrontListing[]) {
   const pkg = findListing(items, "packages", day.selections.package?.id);
 
@@ -311,6 +362,7 @@ export function shareInquiryDay(
   first: InquiryDay,
   other: InquiryDay,
   items: readonly StorefrontListing[],
+  keepDayItems = true,
 ): InquiryDay {
   const firstItems = itemAddons(first, items);
   const samePackage =
@@ -326,7 +378,7 @@ export function shareInquiryDay(
         ...(first.selections.packageAddons ?? []).filter(
           (addon) => !firstItems.includes(addon),
         ),
-        ...(samePackage ? itemAddons(other, items) : []),
+        ...(keepDayItems && samePackage ? itemAddons(other, items) : []),
       ],
     },
   };

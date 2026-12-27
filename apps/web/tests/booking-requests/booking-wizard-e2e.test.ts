@@ -103,6 +103,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       name: string,
       includedPax: number,
       maximumPax: number,
+      hours?: { includedMinutes: number; extraHourRateMinor: number },
     ) =>
       create("admin/organizer-catalog/services", {
         name: `${name} ${suffix}`,
@@ -112,10 +113,14 @@ async function catalogFixture(browser: Browser, baseURL: string) {
         includedPax,
         maximumPax,
         extraPaxRateMinor: 10000,
+        ...hours,
       });
 
     const booth = await addService("Photo booth", 50, 160);
-    const dessert = await addService("Dessert Bar", 100, 120);
+    const dessert = await addService("Dessert Bar", 100, 120, {
+      includedMinutes: 180,
+      extraHourRateMinor: 100000,
+    });
     const reception = await create("admin/organizer-catalog/packages", {
       name: `Reception ${suffix}`,
       description: "Booking wizard test package.",
@@ -602,6 +607,14 @@ test("marketplace service and storefront venue estimates carry their own quantit
       value: "110",
       wizardField: `Guests for ${dessert.name}`,
       wizardValue: "110",
+      total: "₱2,000",
+    },
+    {
+      path: `/services/${dessert.slug}?catalogId=${dessert.id}`,
+      field: "Hours",
+      value: "3.5",
+      wizardField: `Additional hours for ${dessert.name}`,
+      wizardValue: "0.5",
       total: "₱2,000",
     },
     {

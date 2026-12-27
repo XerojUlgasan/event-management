@@ -41,7 +41,12 @@ import {
 import { canUseCustomerWorkspace } from "../app/routes";
 import { AuthDialog } from "../auth/AuthDialog";
 import { BookingWizard } from "./BookingWizard";
-import { shareInquiryDay } from "./booking-wizard-day";
+import {
+  bookingWizardDay,
+  chooseInquiryPackage,
+  inquiryChoicesAreShared,
+  shareInquiryDay,
+} from "./booking-wizard-day";
 
 const bookLabels = {
   packages: "Inquire about this package",
@@ -154,48 +159,93 @@ export function StorefrontInquiry({
 
     let next = saved?.draft ?? newDraft(listing, estimate);
 
-    if (
-      !restore &&
-      saved &&
-      !next.attempt &&
-      listing &&
-      estimate?.collection === listing.collection
-    ) {
-      const first = applyStorefrontEstimate(next.days[0], listing, estimate);
-      next = {
-        ...next,
-        fromEstimate: true,
-        days: next.days.map((day, index) =>
-          index === 0
-            ? first
-            : next.applyToAll
-              ? shareInquiryDay(first, day, items)
-              : day,
-        ),
-      };
-    }
+    if (!restore && saved && !next.attempt && listing) {
+      const first = next.days[0];
+      const shared = inquiryChoicesAreShared(next);
 
-    if (
-      !restore &&
-      saved &&
-      !estimate &&
-      !next.attempt &&
-      listing &&
-      isInquiryCollection(listing.collection) &&
-      (saved.context.listing?.slug !== listing.slug ||
-        saved.context.listing?.collection !== listing.collection)
-    ) {
-      next = {
-        ...next,
-        days: next.days.map((day, index) =>
+      const applyToDays = (
+        choice: InquiryDraft["days"][number],
+        keepDayItems = true,
+      ) =>
+        next.days.map((day, index) =>
           index === 0
-            ? {
-                ...day,
-                selections: selectInquiryListing(day.selections, listing),
-              }
-            : day,
-        ),
-      };
+            ? choice
+            : shared
+              ? shareInquiryDay(choice, day, items, keepDayItems)
+              : day,
+        );
+
+      if (estimate?.collection === listing.collection) {
+        const packageEstimate = estimate.collection === "packages";
+        const days = applyToDays(
+          applyStorefrontEstimate(first, listing, estimate),
+          !packageEstimate,
+        );
+
+        const replacedChoices =
+          packageEstimate &&
+          next.days.some((day, index) => {
+            if (index > 0 && !shared) return false;
+
+            const previous = day.selections;
+            const replacement = days[index];
+
+            return Boolean(
+              previous.venue ||
+              previous.chooseVenue ||
+              previous.services.length ||
+              (previous.package && previous.package.id !== listing.id) ||
+              (day.guestCount && day.guestCount !== replacement.guestCount) ||
+              previous.packageAddons?.some(
+                (old) =>
+                  !replacement.selections.packageAddons?.some(
+                    (addon) =>
+                      addon.addonId === old.addonId &&
+                      addon.quantity === old.quantity,
+                  ),
+              ),
+            );
+          });
+
+        next = {
+          ...next,
+          fromEstimate: true,
+          replacedChoices: replacedChoices || undefined,
+          days,
+        };
+      } else if (!estimate && listing.collection === "packages") {
+        const selected = chooseInquiryPackage(
+          first,
+          listing,
+          bookingWizardDay(first, items),
+        );
+
+        if (selected !== first) {
+          next = {
+            ...next,
+            fromEstimate: undefined,
+            replacedChoices: undefined,
+            days: applyToDays(selected),
+          };
+        }
+      } else if (
+        !estimate &&
+        isInquiryCollection(listing.collection) &&
+        (saved.context.listing?.slug !== listing.slug ||
+          saved.context.listing?.collection !== listing.collection)
+      ) {
+        next = {
+          ...next,
+          days: next.days.map((day, index) =>
+            index === 0
+              ? {
+                  ...day,
+                  selections: selectInquiryListing(day.selections, listing),
+                }
+              : day,
+          ),
+        };
+      }
     }
 
     setInquiry({ context: nextContext, draft: next });
