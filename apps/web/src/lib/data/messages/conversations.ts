@@ -1,17 +1,23 @@
-import type { AiHandoff } from "@event-management/contracts/ai-handoff";
 import type { CustomerEventPreparation } from "@event-management/contracts/event-preparation";
 import type { ChatMessage as PersistedChatMessage } from "@event-management/contracts/messages";
 import { request } from "../../http/request";
 
-export type ChatMessage = Omit<
+export type ChatMessage = Pick<
   PersistedChatMessage,
-  "replyToMessageId" | "images" | "processing"
+  | "id"
+  | "body"
+  | "quotationId"
+  | "eventDayId"
+  | "inquiryMilestone"
+  | "sharedCatalog"
+  | "senderId"
+  | "senderRole"
+  | "senderName"
+  | "createdAt"
+  | "readAt"
 > &
-  Partial<
-    Pick<PersistedChatMessage, "replyToMessageId" | "images" | "processing">
-  > & {
+  Partial<Pick<PersistedChatMessage, "images" | "processing">> & {
     pendingFiles?: File[];
-    reviewMessageId?: string;
   };
 
 export type ChatConversation = {
@@ -19,7 +25,6 @@ export type ChatConversation = {
   organizerId: string | null;
   organizerSlug: string | null;
   organizerName: string | null;
-  isOrganizerAssistant?: boolean;
   textOnly?: boolean;
   customerId: string | null;
   customerName: string;
@@ -29,10 +34,6 @@ export type ChatConversation = {
   eventPreferredDate?: string | null;
   eventStartsAt: string | null;
   eventEndsAt: string | null;
-  aiEnabled: boolean;
-  aiReplyPending?: boolean;
-  aiVersion: number;
-  aiHandoff?: AiHandoff | null;
   lastMessage: ChatMessage | null;
   unreadCount: number;
   updatedAt: string;
@@ -145,18 +146,14 @@ export const sendMyMessage = (
   conversationId?: string,
   requestId?: string,
   images: File[] = [],
-  reviewMessageId?: string,
 ) =>
   request<{
     message: ChatMessage;
-    assistantMessage: ChatMessage | null;
-    assistantError: string | null;
   }>(
     "/messages/conversation/messages",
     messagePayload(body, images, {
       conversationId,
       requestId,
-      reviewMessageId,
     }),
   );
 
@@ -170,11 +167,6 @@ export const getAdminConversation = (id: string, cursor?: string) =>
     `/admin/conversations/${encodeURIComponent(id)}${cursorQuery(cursor)}`,
   );
 
-export const getAdminConversationMemory = (id: string) =>
-  request<{ markdown: string | null }>(
-    `/admin/conversations/${encodeURIComponent(id)}/memory`,
-  );
-
 export const sendAdminMessage = (
   id: string,
   body: string,
@@ -184,40 +176,9 @@ export const sendAdminMessage = (
 ) =>
   request<{
     message: ChatMessage;
-    aiEnabled: boolean;
-    aiVersion: number;
-    aiHandoff: AiHandoff | null;
   }>(
     `/admin/conversations/${encodeURIComponent(id)}/messages`,
     messagePayload(body, images, { requestId, answeredCustomerMessageId }),
-  );
-
-export const retryMyMessageProcessing = (id: string, messageId: string) =>
-  request<{ message: ChatMessage }>(
-    `/messages/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/retry`,
-    {},
-  );
-
-export const retryAdminMessageProcessing = (id: string, messageId: string) =>
-  request<{ message: ChatMessage }>(
-    `/admin/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/retry`,
-    {},
-  );
-
-export const updateAdminConversationAi = (
-  id: string,
-  aiEnabled: boolean,
-  expectedAiVersion: number,
-) =>
-  request<{
-    aiEnabled: boolean;
-    aiVersion: number;
-    aiHandoff: AiHandoff | null;
-  }>(
-    `/admin/conversations/${encodeURIComponent(id)}/ai`,
-    { aiEnabled, expectedAiVersion },
-    undefined,
-    "PATCH",
   );
 
 export const getRealtimeToken = (conversationId: string) =>
