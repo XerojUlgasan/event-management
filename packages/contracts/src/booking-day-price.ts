@@ -1,5 +1,6 @@
 import {
   additionalGuests,
+  defaultServicePax,
   includesService,
   isSeparateVenue,
   type PackageAddonChoice,
@@ -210,7 +211,10 @@ export function priceBookingDay(
     const included = includesService(pkg, service.id);
     // An included service without its own numbers stays at its base.
     const pax =
-      service.requestedPax ?? (included ? null : (input.guestCount ?? null));
+      service.requestedPax ??
+      (included
+        ? null
+        : (defaultServicePax(input.guestCount, service.maximumPax) ?? null));
     const minutes =
       service.requestedHours == null
         ? null

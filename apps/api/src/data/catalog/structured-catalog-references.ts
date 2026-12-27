@@ -32,9 +32,15 @@ export const lockAvailableServicesData = (
     .execute();
 
 const contentsIncludeService = (serviceId: string) =>
-  sql<boolean>`contents -> 'inclusions' @> ${JSON.stringify([
-    { type: "service", service_id: serviceId },
-  ])}::jsonb`;
+  sql<boolean>`exists (
+    select 1
+    from jsonb_array_elements(
+      case when jsonb_typeof(contents -> 'inclusions') = 'array'
+        then contents -> 'inclusions' else '[]'::jsonb end
+    ) as inclusion
+    where inclusion ->> 'type' = 'service'
+      and lower(inclusion ->> 'service_id') = ${serviceId.toLowerCase()}
+  )`;
 
 /** Includes archived packages, which still name the service. */
 export const findAnyServiceContentsReferenceData = (

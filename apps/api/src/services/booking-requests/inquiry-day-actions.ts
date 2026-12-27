@@ -238,19 +238,19 @@ async function savePlan(
   )
     return dayError("Choose an available package from this organizer", 404);
 
-  const venueId = isSeparateVenue(
+  const separateVenueId = isSeparateVenue(
     day.venueId,
     pkg ? { venueId: pkg.venue_id } : null,
   )
     ? day.venueId
     : null;
 
-  const venue = venues.find(({ id }) => id === venueId);
+  const venue = venues.find(({ id }) => id === separateVenueId);
 
   if (
-    venueId &&
+    separateVenueId &&
     (!venue ||
-      (venueId !== previous?.venueId &&
+      (separateVenueId !== previous?.venueId &&
         (venue.archived_at || !venue.published_at)))
   )
     return dayError("Choose an available venue from this organizer", 404);
@@ -269,6 +269,17 @@ async function savePlan(
         .where("event_day_id", "=", previous.id)
         .executeTakeFirst()
     : undefined;
+  // Historical bookings can have a separate row for their package venue.
+  // Keep it in the lineage when moving the day with the same selections.
+  const legacyVenueId =
+    moving &&
+    oldVenue &&
+    pkg?.id === oldPackage?.package_id &&
+    pkg?.venue_id === oldVenue.venue_id
+      ? oldVenue.venue_id
+      : null;
+  const venueId = separateVenueId ?? legacyVenueId;
+
   const oldPackageAddons = packageAddonChoicesSchema.parse(
     oldPackage?.addon_quantities ?? [],
   );
@@ -287,7 +298,8 @@ async function savePlan(
   const oldVenueExcess = oldVenue?.excess_minutes ?? 0;
   const venueExcess = !venueId
     ? 0
-    : day.venueMinutes === undefined && venueId === oldVenue?.venue_id
+    : venueId === oldVenue?.venue_id &&
+        (day.venueMinutes === undefined || venueId === legacyVenueId)
       ? oldVenueExcess
       : venueExcessMinutes(day.venueMinutes, venue?.included_minutes ?? null);
 

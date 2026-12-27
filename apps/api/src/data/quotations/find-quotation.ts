@@ -33,11 +33,20 @@ export function quotationItemAmount(item: QuotationItemInput): number | null {
 export function mapQuotationLineFields(
   row: Selectable<EventDaysQuotationsItems>,
 ) {
+  const legacyBase =
+    row.part === null &&
+    row.item_type !== "fee" &&
+    row.item_type !== "discount";
+
   return {
-    part: row.part,
+    part: legacyBase ? "base" : row.part,
     addonId: row.addon_id,
     quantity: Number(row.quantity),
-    unitPriceMinor: safeInteger(row.unit_price_minor),
+    unitPriceMinor: safeInteger(
+      legacyBase
+        ? (row.unit_price_minor ?? row.fixed_price_minor)
+        : row.unit_price_minor,
+    ),
   };
 }
 

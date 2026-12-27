@@ -1,3 +1,14 @@
+BEGIN;
+
+-- Keep the old scope inputs stable until the new snapshots are written.
+LOCK TABLE public.booking_requests, public.event_days, public.event_days_services,
+  public.packages IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.event_days_package, public.event_days_venue IN ACCESS EXCLUSIVE MODE;
+
+CREATE TEMP TABLE unchanged_event_day_decisions ON COMMIT DROP AS
+SELECT id FROM public.event_days
+WHERE decision_snapshot = public.event_day_decision_scope(id);
+
 ALTER TABLE public.event_days_package
   ADD COLUMN addon_quantities jsonb NOT NULL DEFAULT '[]'::jsonb,
   ADD CONSTRAINT event_days_package_addon_quantities_array CHECK (jsonb_typeof(addon_quantities) = 'array');
@@ -45,3 +56,11 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- The schedule and decision-invalidation triggers are scoped to other columns.
+UPDATE public.event_days AS day
+SET decision_snapshot = public.event_day_decision_scope(day.id)
+FROM unchanged_event_day_decisions AS unchanged
+WHERE unchanged.id = day.id;
+
+COMMIT;

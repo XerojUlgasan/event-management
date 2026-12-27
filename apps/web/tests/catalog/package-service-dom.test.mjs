@@ -1105,3 +1105,60 @@ for (const [name, fields] of [
     );
   });
 }
+
+test("both catalog save clients clear the unused rate of an older single-unit service", async () => {
+  const { updateService } = await server.ssrLoadModule(
+    "/src/lib/data/catalog/services.ts",
+  );
+  const { updateAdminOrganizerService } = await server.ssrLoadModule(
+    "/src/lib/data/catalog/organizer-catalog.ts",
+  );
+  const bodies = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+
+    return json(service);
+  };
+
+  try {
+    await updateService(
+      service.id,
+      {
+        ...service,
+        pricingMode: "base_excess",
+        includedPax: 50,
+        extraPaxRateMinor: 10000,
+        includedMinutes: null,
+        extraHourRateMinor: 20000,
+      },
+      service.updatedAt,
+    );
+    await updateAdminOrganizerService(
+      "organizer",
+      service.id,
+      {
+        ...service,
+        pricingMode: "base_excess",
+        includedMinutes: 180,
+        extraHourRateMinor: 20000,
+        includedPax: null,
+        extraPaxRateMinor: 10000,
+      },
+      service.updatedAt,
+    );
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+
+  assert.deepEqual(
+    bodies.map(({ extraPaxRateMinor, extraHourRateMinor }) => [
+      extraPaxRateMinor,
+      extraHourRateMinor,
+    ]),
+    [
+      [10000, null],
+      [null, 20000],
+    ],
+  );
+});

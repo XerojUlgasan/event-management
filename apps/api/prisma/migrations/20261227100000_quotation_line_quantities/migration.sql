@@ -23,12 +23,12 @@ ALTER TABLE public.event_days_quotations_items
   ),
   ADD CONSTRAINT quotation_item_part_check CHECK (
     CASE item_type
-      WHEN 'package' THEN part IS NOT NULL AND part IN ('base', 'guests', 'hours', 'item')
-      WHEN 'venue' THEN part IS NOT NULL AND part IN ('base', 'overtime')
-      WHEN 'service' THEN part IS NOT NULL AND part IN ('base', 'guests', 'hours')
+      WHEN 'package' THEN part IS NULL OR part IN ('base', 'guests', 'hours', 'item')
+      WHEN 'venue' THEN part IS NULL OR part IN ('base', 'overtime')
+      WHEN 'service' THEN part IS NULL OR part IN ('base', 'guests', 'hours')
       ELSE part IS NULL
     END
-    AND ((addon_id IS NOT NULL) = (item_type = 'package' AND part IN ('hours', 'item')))
+    AND ((addon_id IS NOT NULL) = coalesce(item_type = 'package' AND part IN ('hours', 'item'), false))
   ),
   ADD CONSTRAINT quotation_item_extra_amount_check CHECK (
     part IS NULL OR part = 'base' OR (

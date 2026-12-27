@@ -314,3 +314,42 @@ test("a quote can select individual lines even when the full estimate exceeds sa
   assert.equal(quote.lines[0]?.amountMinor, Number.MAX_SAFE_INTEGER);
   assert.equal(quote.lines[1]?.amountMinor, 975_000);
 });
+
+test("a standalone fixed service defaults to its own capacity", () => {
+  const service = { ...booth, pricingMode: "fixed" as const, maximumPax: 50 };
+  const input = {
+    ...ana,
+    package: null,
+    packageAddons: [],
+    services: [service],
+  };
+  const estimate = priceBookingDay(input);
+
+  assert.deepEqual(estimate.problems, []);
+  assert.equal(estimate.totalMinor, 1_500_000);
+  assert.equal(estimate.complete, true);
+  assert.match(
+    priceBookingDay({ ...input, services: [{ ...service, requestedPax: 65 }] })
+      .problems[0]?.message ?? "",
+    /exceeds/,
+  );
+});
+
+test("saving a service requires the included amount beside a configured extra rate", () => {
+  const terms = {
+    pricingMode: "base_excess",
+    basePriceMinor: 10000,
+    includedPax: null,
+    includedMinutes: null,
+    extraPaxRateMinor: 1000,
+    extraHourRateMinor: 2000,
+    maximumPax: null,
+    maximumMinutes: null,
+  };
+  assert.ok(servicePricingTermsSchema.safeParse(terms).success);
+  const saved = servicePricingTermsInputSchema.safeParse(terms);
+  assert.deepEqual(
+    saved.error?.issues.map(({ path }) => path),
+    [["includedPax"], ["includedMinutes"]],
+  );
+});

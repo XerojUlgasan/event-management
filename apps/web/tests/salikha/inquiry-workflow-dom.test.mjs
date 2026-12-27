@@ -705,6 +705,39 @@ test("inquiry Overview and Planning workflows", async (t) => {
     );
 
     await t.test(
+      "Planning shows and can clear an unavailable package add-on",
+      async () => {
+        await reset({
+          days: [
+            {
+              ...plannedDay,
+              packageId: "61b89bc0-5365-464c-96d0-42f731bd2afd",
+              packageName: "Celebration package",
+              unavailablePackageAddonCount: 1,
+            },
+            ...initialState.days.slice(1),
+          ],
+        });
+        assert.match(
+          planning().textContent,
+          /1 selected add-on is no longer in this package/,
+        );
+        await click("Edit", planning());
+        const editor = find(".planning-day-editor");
+        assert.match(
+          editor.textContent,
+          /1 selected add-on is no longer in this package/,
+        );
+        await click("Clear unavailable add-ons", editor);
+        assert.equal(requests.length, 0);
+        assert.doesNotMatch(
+          editor.textContent,
+          /1 selected add-on is no longer in this package/,
+        );
+      },
+    );
+
+    await t.test(
       "confirmation keeps pending state and retries failed writes",
       async () => {
         await reset();

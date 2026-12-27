@@ -3309,6 +3309,31 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     );
   }
 
+  for (const unit of ["guest", "hour"] as const) {
+    await pool.query("update packages set addons=$2 where id=$1", [
+      before.package.id,
+      JSON.stringify(duplicate(unit)),
+    ]);
+    const copied = await read(
+      await call(
+        `/admin/booking-requests/${booking.id}/custom-package`,
+        "POST",
+        save,
+        adminCookie,
+      ),
+      400,
+    );
+    assert.match(
+      copied.error,
+      new RegExp(`Only one per-${unit} add-on is allowed`),
+    );
+  }
+
+  await pool.query("update packages set addons=$2 where id=$1", [
+    before.package.id,
+    JSON.stringify(before.package.addons),
+  ]);
+
   const rateContents = {
     inclusions: [{ type: "service", service_id: rate.id }],
     exclusions: [],
@@ -3854,6 +3879,13 @@ test("package inclusions hydrate services and protect them from removal", async 
       adminCookie,
     );
 
+  await pool.query("update packages set contents=$2 where id=$1", [
+    pkg.id,
+    JSON.stringify({
+      ...content.contents,
+      inclusions: [{ type: "service", service_id: service.id.toUpperCase() }],
+    }),
+  ]);
   await read(await archive(), 409);
   assert.match((await read(await remove(), 409)).error, /active packages/);
 

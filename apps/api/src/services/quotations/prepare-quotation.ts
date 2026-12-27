@@ -12,6 +12,7 @@ import type { Selectable } from "kysely";
 import {
   dailyBasis,
   draftRevision,
+  matchesLegacyQuotationRevisions,
   quotationItemKey,
 } from "./daily-quotation.js";
 import { serviceError } from "../../utils/service-result.js";
@@ -98,6 +99,8 @@ export async function prepareQuotationService(
         eventDayId,
         agreedAmountMinor: basis.agreed?.total_amount_minor ?? null,
         unpricedVenueExcessMinutes: basis.unpricedVenueExcessMinutes,
+        unchangedExtraKeys: basis.unchangedExtraKeys,
+        unavailablePackageAddonCount: basis.unavailablePackageAddonCount,
         expectedScopeRevision: basis.scopeRevision,
         expectedPricingRevision: basis.pricingRevision,
         expectedDayUpdatedAt: basis.day.revision,
@@ -127,8 +130,9 @@ export async function prepareQuotationService(
                     ? JSON.parse(basis.draft.day_snapshot)
                     : basis.draft.day_snapshot;
 
-                return snapshot.scopeRevision === basis.scopeRevision &&
-                  snapshot.pricingRevision === basis.pricingRevision
+                return (snapshot.scopeRevision === basis.scopeRevision &&
+                  snapshot.pricingRevision === basis.pricingRevision) ||
+                  matchesLegacyQuotationRevisions(basis, snapshot)
                   ? (basis.draft.reviewed_at?.toISOString() ?? null)
                   : null;
               })(),

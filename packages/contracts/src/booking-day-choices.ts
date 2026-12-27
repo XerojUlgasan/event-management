@@ -89,6 +89,15 @@ export function packageAddonsError(
   return null;
 }
 
+export function countUnavailablePackageAddons(
+  choices: readonly PackageAddonChoice[],
+  addons: readonly PackageAddon[],
+) {
+  return choices.filter(
+    ({ addonId }) => !addons.some(({ id }) => id === addonId),
+  ).length;
+}
+
 export function additionalPackageHours(
   choices: readonly PackageAddonChoice[],
   addons: readonly PackageAddon[],
