@@ -1,4 +1,5 @@
 export const routeFamilies = [
+  { id: "agent-profile", prefixes: ["/v1/ai/agent-profile"] },
   { id: "staff-timeline", prefixes: ["/v1/staff-timeline"] },
   {
     id: "organizers",

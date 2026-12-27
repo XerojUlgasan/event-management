@@ -96,6 +96,8 @@ test("Node and Edge path policies accept the cap and reject the first extra byte
 });
 
 test("route families follow the longest owned prefix", () => {
+  assert.equal(matchRouteFamily("/v1/ai/agent-profile"), "agent-profile");
+  assert.equal(matchRouteFamily("/v1/admin/ai/agent-settings"), null);
   assert.equal(matchRouteFamily("/v1/admin/ai/knowledge"), null);
   assert.equal(matchRouteFamily("/v1/admin/ai/knowledge/search"), null);
   assert.equal(matchRouteFamily("/v1/admin/ai/knowledge/package/id"), null);
@@ -274,4 +276,20 @@ test("confirmation uses a small day-scoped body in both runtime path formats", (
       QUOTATION_JSON_BODY_LIMIT_BYTES,
     );
   }
+});
+
+test("only logged-in message retry routes remain", async () => {
+  const retry =
+    await import("../src/controllers/messages/retry-message-processing.js");
+
+  assert.equal(
+    retry.retryCustomerMessageRoute.path,
+    "/messages/conversations/{id}/messages/{messageId}/retry",
+  );
+  assert.equal(
+    retry.retryAdminMessageRoute.path,
+    "/admin/conversations/{id}/messages/{messageId}/retry",
+  );
+  assert.equal("retryGuestMessageRoute" in retry, false);
+  assert.equal("retryGuestMessageRouteHandler" in retry, false);
 });

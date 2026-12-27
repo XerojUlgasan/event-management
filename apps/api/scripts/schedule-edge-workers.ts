@@ -77,6 +77,11 @@ export async function scheduleEdgeWorkers(client: Client, functionUrl: URL) {
       "create extension if not exists pg_net with schema extensions",
     );
 
+    await client.query(
+      "select cron.unschedule(jobid) from cron.job where jobname = $1",
+      ["clemora-supporting-documents"],
+    );
+
     for (const worker of Object.values(edgeJobWorkers)) {
       await scheduleWorker(
         client,

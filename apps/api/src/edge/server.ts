@@ -20,6 +20,7 @@ import {
 } from "./match-route.js";
 
 const loaders = {
+  "agent-profile": () => import("../controllers/ai-agent-settings/index.js"),
   "message-images": () => import("../controllers/message-images/index.js"),
   "staff-timeline": () => import("../controllers/staff-timeline/index.js"),
   organizers: () => import("../controllers/organizers/index.js"),
