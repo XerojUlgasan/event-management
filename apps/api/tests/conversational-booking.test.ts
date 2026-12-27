@@ -1823,6 +1823,7 @@ test("assistant and form save identical choices and linked form promotion remove
     "Review my request.",
   );
   const turnId = randomUUID();
+
   const { updateBookingDraft } = createBookingDraftTools({
     db,
     turnId,
@@ -1832,12 +1833,13 @@ test("assistant and form save identical choices and linked form promotion remove
     assertActive: async () => {},
     onPersistenceFailure: () => assert.fail("Draft tracking should succeed"),
   });
+
   const update = await updateBookingDraft.execute!(patch, {
     toolCallId: randomUUID(),
     messages: [],
     context: {},
   });
-  assert.ok("status" in update);
+  assert.ok(update && "status" in update);
   assert.equal(update.status, "updated");
   assert.ok("nextMissingField" in update);
   assert.equal(update.nextMissingField, null);
@@ -1857,6 +1859,7 @@ test("assistant and form save identical choices and linked form promotion remove
   const fromForm = (
     await read(await call("/booking-requests", customer, formInput), 201)
   ).bookingRequest.eventDays;
+
   const choices = ({
     id: _id,
     updatedAt: _updatedAt,

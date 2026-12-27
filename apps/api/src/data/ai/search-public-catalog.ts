@@ -40,6 +40,7 @@ export async function searchPublicCatalogData(
       q = q.where("price", "<=", input.maxPricePesos);
 
     const { pax } = input;
+
     if (pax !== undefined) q = q.where((eb) => packageGuestFilter(eb, pax));
 
     return (await q.execute()).map((row) => ({

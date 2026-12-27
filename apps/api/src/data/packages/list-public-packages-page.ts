@@ -45,6 +45,7 @@ export function listPublicPackagesPageData(
     query = query.where("price", "<=", options.maxPricePesos);
 
   const { guests } = options;
+
   if (guests !== undefined)
     query = query.where((eb) => packageGuestFilter(eb, guests));
 

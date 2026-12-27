@@ -58,12 +58,14 @@ export async function readBookingDayCatalog(
   const packages = packageIds.length
     ? await (lock ? packageQuery.forUpdate() : packageQuery).execute()
     : [];
+
   const venueIds = [
     ...new Set([
       ...days.flatMap((day) => (day.venueId ? [day.venueId] : [])),
       ...packages.flatMap((pkg) => (pkg.venue_id ? [pkg.venue_id] : [])),
     ]),
   ].sort();
+
   const venueQuery = activeVenues(trx, organizerId)
     .select(["id", "name", "location", "included_minutes", "max_guests"])
     .select(utcTimestampSql("updated_at").as("revision"))
