@@ -120,7 +120,7 @@ export function bookingEventDayTime(
   day: Pick<BookingEventDay, "date" | "startsAt" | "endsAt">,
   timeZone: string,
 ) {
-  if (!day.startsAt || !day.endsAt) return "Time to be arranged";
+  if (!day.startsAt) return "Time to be arranged";
 
   const time = (value: string) => {
     const local = localInput(value, timeZone);
@@ -130,7 +130,9 @@ export function bookingEventDayTime(
       : bookingDateTime(value, timeZone);
   };
 
-  return `${time(day.startsAt)} to ${time(day.endsAt)}`;
+  return day.endsAt
+    ? `${time(day.startsAt)} to ${time(day.endsAt)}`
+    : `${time(day.startsAt)} · End time to be arranged`;
 }
 
 export function BookingEventDate({

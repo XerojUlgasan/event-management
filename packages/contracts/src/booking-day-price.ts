@@ -91,12 +91,12 @@ const toMinor = (value: bigint) =>
   value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : null;
 
 /** The one price calculation behind the catalog, booking form and quote. */
-export function priceBookingDay(input: BookingDayPriceInput): BookingDayPrice;
-
 export function priceBookingDay(
   input: BookingDayPriceInput,
   options: { linesOnly: true },
 ): Omit<BookingDayPrice, "totalMinor">;
+
+export function priceBookingDay(input: BookingDayPriceInput): BookingDayPrice;
 
 export function priceBookingDay(
   input: BookingDayPriceInput,
