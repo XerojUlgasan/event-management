@@ -8,10 +8,10 @@ Replace ad-hoc canvas-coupled catalog storage with typed database columns on `pa
 
 Success means:
 - All three catalog tables hold the confirmed structured fields and constraints while preserving existing IDs, organizer ownership, slugs, publishing/archiving timestamps, media references, and private/custom package ownership.
-- Services support `fixed` and `base_excess` pricing with dual `pax` and `minutes` thresholds and hard caps (`rate` is reserved in the enum and disabled).
-- `packages.contents` stores ordered inclusions (linked services with optional `pax` and `minutes`, plain items with `quantity` + `unit`, and notes) plus `exclusions`.
+- Services support `fixed`, `base_excess`, and per-unit `rate` pricing with applicable thresholds and hard caps.
+- `package_services` stores each package’s service-specific included guests and minutes, extra permissions and rates. `packages.contents` stores items, notes, and exclusions.
 - `event_days_services.requested_pax` persists per-service headcount and is copied on reschedule by `move-event-day.ts`.
-- Existing catalog rows migrate cleanly without losing canvas service links or historical data.
+- No legacy canvas backfill is required; test databases may be reset.
 
 ## Tech Stack
 
@@ -60,7 +60,6 @@ Success means:
 ```json
 {
   "inclusions": [
-    { "type": "service", "service_id": "22222222-2222-4222-8222-222222222222", "pax": 100, "minutes": 240 },
     { "type": "item", "name": "Banquet chairs", "quantity": 100, "unit": "item" },
     { "type": "note", "text": "Welcome drinks on arrival" }
   ],
@@ -69,7 +68,7 @@ Success means:
 ```
 - Allowed item inclusion `unit` values: `pax | hour | item | team | event`.
 - Whole positive integers for count units (`pax`, `item`, `team`, `event`); positive finite decimal allowed for `hour` (e.g. `1.5`).
-- Linked `service` inclusion accepts positive integer `pax` (optional), positive integer `minutes` (optional), or both. Package save MUST validate every `service_id` belongs to the same `organizer_id` and is not deleted. Service deletion/archival checks active package `contents` references.
+- `package_services` links a service to a package owned by the same organizer. Each row stores included guests and minutes, extra guest and hour toggles, optional override rates, and sort order. Included amounts must match the service units and not exceed its maximums. Service deletion and archival guards use these rows.
 
 ### 2. `services` (preserve existing identity, ownership, `name`, `description`, `event_type`, `thumbnail_media_id`)
 
@@ -80,7 +79,7 @@ Success means:
 | `available_quantity` | `INTEGER` | yes | Positive (`> 0`) when set. |
 | `available_unit` | `TEXT` | yes | Required when `available_quantity` is set (e.g. `team`, `unit`). |
 | `minimum_lead_days` | `INTEGER` | no (default `0`) | Non-negative (`>= 0`). |
-| `pricing_mode` | `ServicePricingMode` enum | no | `'fixed' \| 'base_excess' \| 'rate'`. **`rate` is reserved and rejected by active write/quote validation until confirmed.** |
+| `pricing_mode` | `ServicePricingMode` enum | no | `'fixed' \| 'base_excess' \| 'rate'`. Rate mode charges by guest or hour. |
 | `base_price_minor` | `BIGINT` | no | Centavos (`>= 0`). Fixed price or base charge. |
 | `included_pax` | `INTEGER` | yes | Positive when set. Excess-pax start threshold only (NOT a minimum). |
 | `included_minutes` | `INTEGER` | yes | Positive when set. Excess-time start threshold only (NOT a minimum). |
@@ -156,22 +155,22 @@ Conventions:
 - New money columns end in `_minor` and store integer centavos (`BIGINT`). Use `BigInt` for arithmetic to avoid floating-point drift; validate JS safe integer bounds on JSON serialization.
 - Enforce organizer scoping via composite foreign keys `(organizer_id, <fk>)` wherever PostgreSQL supports it.
 - Keep `included_*` as excess-charge thresholds only; never treat them as minimums.
-- Keep `pricing_mode = 'rate'` guarded behind rejection until confirmed.
+- Rate-mode services can be included with the applicable included amount.
 
 ## Testing Strategy
 
 **Checkpoint A — Data & Pricing (grouped, minimal):**
 Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification against the exact test database/tenant).
 - Extend the existing migration/package test suite (`pnpm --filter @event-management/api test:packages`) with **one grouped test** covering:
-  1. Forward migration + backfill from legacy `canvas` service widgets into `packages.contents` and legacy service pricing columns into `pricing_mode` / `base_price_minor` / `included_minutes` / `extra_hour_rate_minor`.
-  2. DB constraints: composite organizer-scoped `packages.venue_id` FK rejects cross-organizer venue; `maximum_pax >= included_pax` and `maximum_minutes >= included_minutes`; `pricing_mode = 'rate'` rejected by active API contract; `event_days_services.requested_pax > 0`.
+  1. Persist and reload package-specific service terms without legacy backfill.
+  2. DB constraints: composite organizer-scoped `packages.venue_id` FK rejects cross-organizer venue; `maximum_pax >= included_pax` and `maximum_minutes >= included_minutes`; rate pricing accepted with an applicable included amount; `event_days_services.requested_pax > 0`.
   3. Dual-limit calculation table cases: shorter/smaller than included charges `base_price_minor`; `NULL` included adds zero excess; `NULL` maximum imposes no cap; 10 extra pax + 15 extra minutes bills `10 * extra_pax_rate_minor + 1 * extra_hour_rate_minor`; exceeding `maximum_pax` OR `maximum_minutes` ends/rejects the service.
 - Extend `test:event-days` with one assertion that `moveEventDayService` copies `requested_pax` to the replacement day.
 - Do not add separate per-column or per-helper micro-test files.
 
 ## Boundaries
 
-- **Always:** Keep existing IDs, slugs, RLS policies, media FKs, and custom/private package fields intact. Use integer centavos for every `*_minor` column. Validate same-organizer `service_id` entries on every `packages.contents` write. Run `pnpm db:validate && pnpm db:generate && pnpm db:check` after schema changes.
+- **Always:** Keep existing IDs, slugs, RLS policies, media FKs, and custom/private package fields intact. Use integer centavos for every `*_minor` column. Validate same-organizer `service_id` entries on every `package_services` write. Run `pnpm db:validate && pnpm db:generate && pnpm db:check` after schema changes.
 - **Ask first:** Dropping legacy columns (`services.hourly_rate_pesos`, `services.fixed_price_pesos`, `services.included_hours`, or `canvas`), enabling `pricing_mode = 'rate'`, or changing `packages.price` / `venues.fixed_price_pesos` from whole pesos to centavos.
 - **Never:** Modify already-applied migrations, bypass RLS or organizer scoping, allow cross-organizer service/venue links in `packages`, or silently coerce `rate` mode rows into `fixed`/`base_excess`.
 
@@ -179,13 +178,12 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification against 
 
 - `packages`, `services`, `venues`, and `event_days_services.requested_pax` match the schema contract above and pass `pnpm db:validate`, `pnpm db:check`, and `pnpm --filter @event-management/api check`.
 - Dual-limit calculation matches the confirmed formula across all edge cases (`NULL` included, `NULL` max, under-included, both excesses active, hard cap reached on either side).
-- `packages.contents` backfill preserves existing canvas service links and existing `serviceTerms` without dropping organizer ownership.
+- `package_services` preserves package-specific terms and organizer ownership.
 - `move-event-day.ts` copies `requested_pax` without altering confirmation evidence on the source day.
 - Checkpoint A tests pass against the real test database with read-back verification.
 
 ## Out of Scope (Deferred)
 
-- **`rate` pricing mode logic** — Enum reserved only; UI/API/pricing rules wait for user confirmation.
 - **Converting existing whole-peso columns** (`packages.price`, `venues.fixed_price_pesos`) to centavos — Kept as-is per confirmed schema.
 - **DB-level exclusion constraints for venue buffer overlap** — `setup_minutes` / `cleanup_minutes` are stored for feasibility review only.
 - **Payment/down-payment collection tables** — `default_down_payment_minor` is catalog metadata only.
