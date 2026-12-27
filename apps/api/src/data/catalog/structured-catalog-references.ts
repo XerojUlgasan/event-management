@@ -1,4 +1,4 @@
-import { sql, type Kysely, type Transaction } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
 type Database = Kysely<DB> | Transaction<DB>;
@@ -31,26 +31,15 @@ export const lockAvailableServicesData = (
     .forShare()
     .execute();
 
-const contentsIncludeService = (serviceId: string) =>
-  sql<boolean>`exists (
-    select 1
-    from jsonb_array_elements(
-      case when jsonb_typeof(contents -> 'inclusions') = 'array'
-        then contents -> 'inclusions' else '[]'::jsonb end
-    ) as inclusion
-    where inclusion ->> 'type' = 'service'
-      and lower(inclusion ->> 'service_id') = ${serviceId.toLowerCase()}
-  )`;
-
 /** Includes archived packages, which still name the service. */
 export const findAnyServiceContentsReferenceData = (
   db: Database,
   serviceId: string,
 ) =>
   db
-    .selectFrom("packages")
-    .select("id")
-    .where(contentsIncludeService(serviceId))
+    .selectFrom("package_services")
+    .select("package_id as id")
+    .where("service_id", "=", serviceId)
     .limit(1)
     .executeTakeFirst();
 
@@ -59,10 +48,11 @@ export const findServiceContentsReferencesData = (
   serviceId: string,
 ) =>
   db
-    .selectFrom("packages")
-    .select("id")
-    .where("archived_at", "is", null)
-    .where(contentsIncludeService(serviceId))
+    .selectFrom("package_services as ps")
+    .innerJoin("packages as p", "p.id", "ps.package_id")
+    .select("p.id")
+    .where("p.archived_at", "is", null)
+    .where("ps.service_id", "=", serviceId)
     .limit(1)
     .executeTakeFirst();
 
@@ -72,10 +62,17 @@ export const listActiveServicePackageReferencesData = (
   serviceId: string,
 ) =>
   db
-    .selectFrom("packages")
-    .select(["id", "name", "package_type"])
-    .where("organizer_id", "=", organizerId)
-    .where("archived_at", "is", null)
-    .where(contentsIncludeService(serviceId))
-    .orderBy("name")
+    .selectFrom("package_services as ps")
+    .innerJoin("packages as p", "p.id", "ps.package_id")
+    .select([
+      "p.id",
+      "p.name",
+      "p.package_type",
+      "ps.included_pax",
+      "ps.included_minutes",
+    ])
+    .where("p.organizer_id", "=", organizerId)
+    .where("p.archived_at", "is", null)
+    .where("ps.service_id", "=", serviceId)
+    .orderBy("p.name")
     .execute();

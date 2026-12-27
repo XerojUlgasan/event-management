@@ -60,19 +60,42 @@ export async function updateServiceService(
           400,
         );
 
-      if (pricing.data.pricingMode === "rate") {
-        const packages = await listActiveServicePackageReferencesData(
-          trx,
-          current.organizer_id,
-          id,
+      const packages = await listActiveServicePackageReferencesData(
+        trx,
+        current.organizer_id,
+        id,
+      );
+      if (
+        current.pricing_mode !== "rate" &&
+        pricing.data.pricingMode === "rate" &&
+        packages.length
+      )
+        return error(
+          `This service is included in: ${packages.map((pkg) => pkg.name).join(", ")}`,
+          409,
         );
 
-        if (packages.length)
-          return error(
-            `This service is included in: ${packages.map((pkg) => pkg.name).join(", ")}`,
-            409,
-          );
-      }
+      const allPackageTerms = await trx
+        .selectFrom("package_services as ps")
+        .innerJoin("packages as p", "p.id", "ps.package_id")
+        .select(["p.name", "ps.included_pax", "ps.included_minutes"])
+        .where("ps.organizer_id", "=", current.organizer_id)
+        .where("ps.service_id", "=", id)
+        .execute();
+      const exceeding = allPackageTerms.filter(
+        (pkg) =>
+          (pricing.data.maximumPax !== null &&
+            pkg.included_pax !== null &&
+            pkg.included_pax > pricing.data.maximumPax) ||
+          (pricing.data.maximumMinutes !== null &&
+            pkg.included_minutes !== null &&
+            pkg.included_minutes > pricing.data.maximumMinutes),
+      );
+      if (exceeding.length)
+        return error(
+          `Maximum is below the included amount in: ${exceeding.map((pkg) => pkg.name).join(", ")}`,
+          409,
+        );
 
       const title = catalogTitle(data.name);
 
