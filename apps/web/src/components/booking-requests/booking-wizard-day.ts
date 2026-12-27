@@ -1,3 +1,4 @@
+import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-service-terms";
 import {
   additionalGuests,
   chargesPerGuest,
@@ -59,7 +60,10 @@ export function packageTerms(item: StorefrontListing): DayPackage {
     durationMinutes: item.durationMinutes ?? null,
     addons: item.packageAddons ?? [],
     venueId: item.packageVenueId ?? null,
-    includedServiceIds: item.includedServiceIds ?? [],
+    includedServiceIds:
+      item.packageServices?.map((row) => row.serviceId) ??
+      item.includedServiceIds ??
+      [],
   };
 }
 
@@ -86,13 +90,19 @@ export function selectedServices(
   pkg: DayPackage | null,
 ): InquirySelections["services"] {
   return [
-    ...items.flatMap((item) =>
-      item.collection === "services" &&
-      includesService(pkg, item.id) &&
-      !selections.services.some((service) => service.id === item.id)
-        ? [{ id: item.id, name: item.name }]
-        : [],
-    ),
+    ...(pkg?.includedServiceIds ?? []).flatMap((id) => {
+      const item = items.find(
+        (candidate) =>
+          candidate.id === id && candidate.collection === "services",
+      );
+      const row = items
+        .flatMap((candidate) => candidate.packageServices ?? [])
+        .find((candidate) => candidate.serviceId === id);
+      return !selections.services.some((service) => service.id === id) &&
+        (item || row)
+        ? [{ id, name: item?.name ?? row!.name }]
+        : [];
+    }),
     ...selections.services,
   ];
 }
@@ -115,9 +125,34 @@ export function bookingWizardDay(
   );
 
   const services = serviceEntries.flatMap((entry) => {
-    const item = findListing(items, "services", entry.id);
-
-    return item ? [{ item, entry, terms: serviceTerms(item) }] : [];
+    const row = packageItem?.packageServices?.find(
+      (service) => service.serviceId === entry.id,
+    );
+    const item =
+      findListing(items, "services", entry.id) ??
+      (row
+        ? {
+            id: row.serviceId,
+            name: row.name,
+            slug: row.slug,
+            collection: "services" as const,
+            imageUrl: row.imageUrl,
+            pricing: row.standalone,
+          }
+        : undefined);
+    if (!item) return [];
+    const terms = row
+      ? {
+          ...serviceTerms(item),
+          ...row.standalone,
+          ...resolvePackageServiceTerms(row.standalone, row),
+          packageTerms: resolvePackageServiceTerms(row.standalone, row),
+          id: row.serviceId,
+          name: row.name,
+          minimumPax: null,
+        }
+      : serviceTerms(item);
+    return [{ item, entry, terms, packageRow: row }];
   });
 
   const venueHours = positiveNumber(
@@ -141,15 +176,16 @@ export function bookingWizardDay(
       packageAddons: parsedAddons.data ?? [],
       venueId: selections.venue?.id ?? null,
       venueMinutes: venueMinutes || null,
-      services: services.map(({ entry }) => ({
+      services: services.map(({ entry, packageRow }) => ({
         serviceId: entry.id,
         requestedPax: /^\d+$/.test(entry.requestedPax ?? "")
           ? (positiveNumber(entry.requestedPax, maxInquiryGuests) ?? undefined)
-          : undefined,
-        requestedHours: positiveNumber(
-          entry.requestedHours,
-          MAX_BOOKING_ADDON_HOURS,
-        ),
+          : (packageRow?.includedPax ?? undefined),
+        requestedHours:
+          positiveNumber(entry.requestedHours, MAX_BOOKING_ADDON_HOURS) ??
+          (packageRow?.includedMinutes == null
+            ? null
+            : packageRow.includedMinutes / 60),
       })),
     },
     { package: pkg, venue, services: services.map(({ terms }) => terms) },

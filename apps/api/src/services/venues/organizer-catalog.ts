@@ -92,6 +92,7 @@ const packageCard = (
       "price" | "contents" | "duration_minutes" | "addons" | "venue_id"
     >,
   includedServiceIds: string[],
+  packageServices?: OrganizerCatalogItem["packageServices"],
 ): OrganizerCatalogItem => {
   return {
     ...catalogCard(row),
@@ -101,6 +102,7 @@ const packageCard = (
     packageAddons: parseAddons(row.addons),
     packageVenueId: row.venue_id,
     includedServiceIds,
+    packageServices,
   };
 };
 
@@ -234,6 +236,45 @@ export async function findStorefrontOrganizer(db: Database, slug: string) {
   };
 }
 
+function packageServiceCards(
+  rows: Awaited<ReturnType<typeof loadPackageServices>>,
+): NonNullable<OrganizerCatalogItem["packageServices"]> {
+  return rows.flatMap((row) => {
+    const standalone = servicePricingTerms({
+      ...row,
+      included_pax: row.service_included_pax,
+      included_minutes: row.service_included_minutes,
+      extra_pax_rate_minor: row.service_extra_pax_rate_minor,
+      extra_hour_rate_minor: row.service_extra_hour_rate_minor,
+    });
+    if (!standalone) return [];
+    return [
+      {
+        serviceId: row.service_id,
+        includedPax: row.included_pax,
+        includedMinutes: row.included_minutes,
+        allowExtraGuests: row.allow_extra_guests,
+        extraPaxRateMinor:
+          row.extra_pax_rate_minor === null
+            ? null
+            : Number(row.extra_pax_rate_minor),
+        allowExtraHours: row.allow_extra_hours,
+        extraHourRateMinor:
+          row.extra_hour_rate_minor === null
+            ? null
+            : Number(row.extra_hour_rate_minor),
+        sortOrder: row.sort_order,
+        name: row.name,
+        slug: row.slug,
+        imageUrl: row.thumbnail_media_id
+          ? `/v1/catalog-media/${row.thumbnail_media_id}`
+          : null,
+        standalone,
+      },
+    ];
+  });
+}
+
 export async function listOrganizerCatalog(
   db: Database,
   organizerId: string,
@@ -314,6 +355,9 @@ export async function listOrganizerCatalog(
         packageServices
           .filter((service) => service.package_id === row.id)
           .map((service) => service.service_id),
+        packageServiceCards(
+          packageServices.filter((service) => service.package_id === row.id),
+        ),
       ),
     ),
     ...services.map(serviceCard),
@@ -382,13 +426,13 @@ export async function getPublicCatalogListing(
         contents.success ? contents.data : undefined,
       );
 
+      const serviceRows = await loadPackageServices(db, [row.id]);
       return detail(
         row,
         packageCard(
           row,
-          (await loadPackageServices(db, [row.id])).map(
-            (service) => service.service_id,
-          ),
+          serviceRows.map((service) => service.service_id),
+          packageServiceCards(serviceRows),
         ),
         {
           packageDetails: {

@@ -7,9 +7,15 @@ import {
   MAX_SPECIAL_REQUESTS_LENGTH,
 } from "@event-management/contracts/limits/booking-requests";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
+import { formatQuotationMoney } from "../../../../lib/utils/formatting/money";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 
-type Service = BookingEventDay["services"][number];
+type Service = BookingEventDay["services"][number] & {
+  allowExtraGuests?: boolean;
+  allowExtraHours?: boolean;
+  extraPaxRateMinor?: number | null;
+  extraHourRateMinor?: number | null;
+};
 
 export function serviceChoiceSummary(service: Service) {
   const basePax = service.includedPax ?? 0;
@@ -71,6 +77,27 @@ export function InquiryServiceRow({
       />
       <div className="planning-service-name">
         <strong id={nameId}>{service.name}</strong>
+        {service.included && <small>{serviceChoiceSummary(service)}</small>}
+        {service.included && service.allowExtraGuests !== undefined && (
+          <small>
+            Extra guests:{" "}
+            {service.allowExtraGuests
+              ? service.extraPaxRateMinor == null
+                ? "Price on request"
+                : `${formatQuotationMoney(service.extraPaxRateMinor)} per guest`
+              : "Not available"}
+          </small>
+        )}
+        {service.included && service.allowExtraHours !== undefined && (
+          <small>
+            Extra hours:{" "}
+            {service.allowExtraHours
+              ? service.extraHourRateMinor == null
+                ? "Price on request"
+                : `${formatQuotationMoney(service.extraHourRateMinor)} per hour`
+              : "Not available"}
+          </small>
+        )}
       </div>
       <div className="planning-service-quantity">
         <FormField
