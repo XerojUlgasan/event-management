@@ -311,7 +311,6 @@ export function PackageDetail({
   item: PackageContent & { id?: string; imageUrl?: string | null };
 }) {
   const id = useId();
-  const reference = useReference(preview);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const name = item.name || "Untitled package";
   const inclusions = item.contents?.inclusions ?? [];
@@ -365,6 +364,18 @@ export function PackageDetail({
       includedServiceIds: services.map((entry) => entry.serviceId),
     },
     packageAddons,
+    services: services.flatMap((row) =>
+      "standalone" in row
+        ? [
+            {
+              ...row.standalone,
+              id: row.serviceId,
+              name: row.name,
+              packageTerms: resolvePackageServiceTerms(row.standalone, row),
+            },
+          ]
+        : [],
+    ),
   });
 
   const baseLine = estimate?.lines.find(({ part }) => part === "base");
