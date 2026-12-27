@@ -642,7 +642,9 @@ test("package service terms persist and compare across packages", async ({
       "/v1/admin/organizer-catalog/services",
     );
     await serviceEditor.getByRole("button", { name: "Save changes" }).click();
-    expect((await serviceCreated).status()).toBe(201);
+    const createdService = await serviceCreated;
+    expect(createdService.status()).toBe(201);
+    const serviceId = (await createdService.json()).id as string;
     await expect(serviceEditor).toBeHidden();
     const categories = page.getByRole("group", { name: "Catalog categories" });
     await categories.getByRole("button", { name: "Packages" }).click();
@@ -717,6 +719,47 @@ test("package service terms persist and compare across packages", async ({
       }
       await page.goto(catalogUrl);
     }
+
+    await categories.getByRole("button", { name: "Services" }).click();
+    await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
+    await serviceEditor.getByLabel("Included pax").fill("20");
+    const servicePath = `/v1/admin/organizer-catalog/services/${serviceId}`;
+    let updated = written(page, "PUT", servicePath);
+    await serviceEditor.getByRole("button", { name: "Save changes" }).click();
+    expect((await updated).status()).toBe(200);
+    await expect(serviceEditor).toBeHidden();
+
+    await categories.getByRole("button", { name: "Packages" }).click();
+    await page.getByRole("button", { name: `Edit ${packageNames[0]}` }).click();
+    await tab("Inclusions").click();
+    await expect(
+      editor
+        .locator(".pes-row")
+        .filter({ has: page.getByRole("heading", { name: serviceName }) })
+        .getByLabel("Included guests"),
+    ).toHaveValue("50");
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await categories.getByRole("button", { name: "Services" }).click();
+    await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
+    await serviceEditor.getByLabel("Maximum pax").fill("40");
+    updated = written(page, "PUT", servicePath);
+    await serviceEditor.getByRole("button", { name: "Save changes" }).click();
+    expect((await updated).status()).toBe(400);
+    await expect(serviceEditor.getByRole("alert")).toContainText(
+      packageNames[0],
+    );
+    await serviceEditor.getByLabel("Maximum pax").fill("100");
+    await serviceEditor.getByLabel("Pricing type").selectOption("fixed");
+    updated = written(page, "PUT", servicePath);
+    await serviceEditor.getByRole("button", { name: "Save changes" }).click();
+    expect((await updated).status()).toBe(400);
+    await expect(serviceEditor.getByRole("alert")).toContainText(
+      packageNames[0],
+    );
+    await serviceEditor
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
 
     const rateName = `Rate service ${suffix}`;
     await categories.getByRole("button", { name: "Services" }).click();

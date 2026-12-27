@@ -762,6 +762,19 @@ test("package service terms carry through estimate and first quotation", async (
     );
     if (!catering) throw new Error("Catering fixture is missing");
     await customer.goto(`/o/${slug}/packages/${reception.slug}`);
+    const boothCard = customer
+      .locator(".ui-listing-card")
+      .filter({ hasText: booth.name });
+    await expect(boothCard.locator("del")).toContainText([
+      "₱4,000",
+      "30 guests",
+      "2 hours",
+      "₱1,500",
+    ]);
+    await expect(boothCard).toContainText("Included");
+    await expect(boothCard).toContainText("50 guests");
+    await expect(boothCard).toContainText("3 hours");
+    await expect(boothCard).toContainText("₱1,200");
     const aside = customer.locator(".catalog-detail-aside");
     const apply = aside.getByRole("button", {
       name: "Inquire with this estimate",
