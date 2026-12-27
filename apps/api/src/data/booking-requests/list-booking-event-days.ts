@@ -11,7 +11,10 @@ import {
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
-import { isSeparateVenue } from "@event-management/contracts/booking-day-choices";
+import {
+  countUnavailablePackageAddons,
+  isSeparateVenue,
+} from "@event-management/contracts/booking-day-choices";
 import type { DB } from "../../db/types.js";
 
 export type PlanningDay = BookingEventDay;
@@ -226,6 +229,10 @@ export async function listBookingEventDaysData(
       packageMaxGuests: row.package_max_guests,
       packageIncludedMinutes: row.package_included_minutes,
       packageAddons,
+      unavailablePackageAddonCount: countUnavailablePackageAddons(
+        choices,
+        addons,
+      ),
       packageVenueId: row.package_venue_id,
       packageVenueName: oldPackageVenueName ?? row.package_venue_name,
       packageVenueMaxGuests: row.package_venue_max_guests,

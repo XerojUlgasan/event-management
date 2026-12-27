@@ -77,6 +77,7 @@ export const bookingEventDaySchema = z.object({
   packageMaxGuests: z.int().positive().nullable(),
   packageIncludedMinutes: count.nullable(),
   packageAddons: z.array(bookingDayPackageAddonSchema),
+  unavailablePackageAddonCount: z.int().nonnegative().optional(),
   packageVenueId: id.nullable(),
   packageVenueName: z.string().nullable(),
   packageVenueMaxGuests: count.nullable(),

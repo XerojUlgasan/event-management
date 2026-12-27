@@ -1927,3 +1927,86 @@ test("assistant and form save identical choices and linked form promotion remove
     undefined,
   );
 });
+
+test("venue-only draft remembers seven hours before a start time and during later edits", async () => {
+  const venue = await db
+    .insertInto("venues")
+    .values({
+      name: "Seven hour draft hall",
+      slug: "seven-hour-draft-hall",
+      published_at: new Date(),
+      included_minutes: 300,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const customer = await session("customer");
+  const conversation = await thread(customer.id);
+  const scope = await beginTurn(
+    conversation.id,
+    customer.id,
+    "Book the hall for 7 hours.",
+  );
+
+  const { updateBookingDraft } = createBookingDraftTools({
+    db,
+    turnId: randomUUID(),
+    customerMessageId: scope.customerMessageId,
+    organizerId: testOrganizerId,
+    draftScope: scope,
+    assertActive: async () => {},
+    onPersistenceFailure: () => assert.fail("Draft tracking should succeed"),
+  });
+
+  const result = await updateBookingDraft.execute!(
+    {
+      ...fields,
+      upsertDays: [
+        { date: "2099-07-18", venueId: venue.id, venueMinutes: 420 },
+      ],
+    },
+    { toolCallId: randomUUID(), messages: [], context: {} },
+  );
+  assert.ok(result && "status" in result && result.status === "updated");
+
+  async function currentDay() {
+    const draft = await readBookingDraftData(db, conversation.id);
+    const day = draft?.fields.requestedDays?.[0];
+    assert.ok(day?.eventDayId);
+
+    return { ...day, eventDayId: day.eventDayId };
+  }
+
+  const initial = await currentDay();
+  assert.equal(initial.venueMinutes, 420);
+  assert.equal(initial.endsAt, null);
+
+  for (const [date, hour, endHour] of [
+    ["2099-07-18", "06", "13"],
+    ["2099-07-19", "07", "14"],
+  ]) {
+    const next = await beginTurn(
+      conversation.id,
+      customer.id,
+      "Update the schedule.",
+    );
+    await saveDraft(next, {
+      upsertDays: [
+        {
+          eventDayId: initial.eventDayId,
+          date,
+          startsAt: `${date}T${hour}:00:00Z`,
+        },
+      ],
+    });
+    const saved = await currentDay();
+    assert.equal(saved.venueMinutes, 420);
+    assert.equal(saved.endsAt, `${date}T${endHour}:00:00.000Z`);
+  }
+
+  const stored = await db
+    .selectFrom("event_days_venue")
+    .select("excess_minutes")
+    .where("event_day_id", "=", initial.eventDayId)
+    .executeTakeFirstOrThrow();
+  assert.equal(stored.excess_minutes, 120);
+});

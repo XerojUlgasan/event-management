@@ -66,6 +66,7 @@ export function InquiryDayDetails({
     ? day.venueId
     : (day.packageVenueId ?? day.venueId);
   const addons = day.packageAddons ?? [];
+  const unavailableAddons = day.unavailablePackageAddonCount ?? 0;
 
   const extraHours = additionalPackageHours(
     addons.map(({ id, quantity }) => ({ addonId: id, quantity })),
@@ -233,6 +234,13 @@ export function InquiryDayDetails({
             </div>
           ) : (
             <p className="planning-muted">No package</p>
+          )}
+          {unavailableAddons > 0 && (
+            <p className="planning-decision planning-decision-warning">
+              {unavailableAddons === 1
+                ? "1 selected add-on is no longer in this package."
+                : `${unavailableAddons} selected add-ons are no longer in this package.`}
+            </p>
           )}
         </section>
         <section>

@@ -749,6 +749,32 @@ export function InquiryDayEditor({
               )}
             </FormField>
           ))}
+        {kind === "package" &&
+          originalPackage &&
+          !addonsEdited &&
+          (day?.unavailablePackageAddonCount ?? 0) > 0 && (
+            <div
+              className="planning-decision planning-decision-warning"
+              role="status"
+            >
+              <p>
+                {day?.unavailablePackageAddonCount === 1
+                  ? "1 selected add-on is no longer in this package."
+                  : `${day?.unavailablePackageAddonCount} selected add-ons are no longer in this package.`}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                onClick={() => {
+                  setAddonsEdited(true);
+                  setDirty(true);
+                }}
+              >
+                Clear unavailable add-ons
+              </Button>
+            </div>
+          )}
         {kind === "package" && packageError && (
           <div role="alert">
             <p>{packageError}</p>

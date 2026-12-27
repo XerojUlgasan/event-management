@@ -1,3 +1,4 @@
+import { serviceContentForSave } from "../../utils/catalog/service-terms";
 import type { PublicCatalogPageQuery } from "@event-management/contracts/catalog-filters";
 import type { ServiceContent } from "@event-management/contracts/catalog";
 import { request } from "../../http/request";
@@ -40,7 +41,7 @@ export const createService = (
   thumbnailMediaId?: string | null,
 ) =>
   request<AdminService>("/admin/services", {
-    ...content,
+    ...serviceContentForSave(content),
     ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
   });
 
@@ -53,7 +54,7 @@ export const updateService = (
   request<AdminService>(
     `/admin/services/${encodeURIComponent(id)}`,
     {
-      ...content,
+      ...serviceContentForSave(content),
       expectedUpdatedAt,
       ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
     },

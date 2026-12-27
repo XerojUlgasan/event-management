@@ -42,6 +42,19 @@ export function serviceTerms(item: {
   };
 }
 
+/** Drop rates that belong to the unused unit of a single-unit service. */
+export function serviceContentForSave(content: ServiceContent): ServiceContent {
+  if (content.pricingMode !== "base_excess") return content;
+
+  if (content.includedPax != null && content.includedMinutes == null)
+    return { ...content, extraHourRateMinor: null };
+
+  if (content.includedMinutes != null && content.includedPax == null)
+    return { ...content, extraPaxRateMinor: null };
+
+  return content;
+}
+
 const pesos = (amountMinor: number) =>
   new Intl.NumberFormat("en-PH", {
     style: "currency",
@@ -199,6 +212,14 @@ export function serviceTermsFieldErrors(item: {
       terms.maximumMinutes < terms.includedMinutes
     )
       errors.maximumMinutes = "Must be at least the included time.";
+
+    if (terms.includedPax == null && terms.includedMinutes == null) {
+      if (terms.extraPaxRateMinor != null)
+        errors.includedPax = "Enter included guests for this rate.";
+
+      if (terms.extraHourRateMinor != null)
+        errors.includedMinutes = "Enter included time for this rate.";
+    }
 
     const excessPaxPossible =
       terms.includedPax != null &&

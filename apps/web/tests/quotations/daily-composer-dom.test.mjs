@@ -874,3 +874,85 @@ test("an unpriced extra can be edited, removed and restored on its own day", asy
   assert.equal(line.unitPriceMinor, 65000);
   assert.equal(line.fixedPriceMinor, 195000);
 });
+
+for (const status of ["requested", "scheduled"]) {
+  test(`a revision keeps an untouched ${status} day's edited extras and leaves removed extras available`, async () => {
+    const second = preparation("day-2");
+    const extra = {
+      ...item,
+      id: "extra",
+      part: "hours",
+      name: "Additional DJ hours",
+      quantity: 2,
+      unitPriceMinor: 10000,
+      fixedPriceMinor: 20000,
+      totalHours: null,
+      sortOrder: 1,
+    };
+    const removed = {
+      ...extra,
+      id: "removed",
+      part: "guests",
+      name: "Additional guests",
+      sortOrder: 2,
+    };
+    const edited = {
+      ...extra,
+      quantity: 3,
+      unitPriceMinor: 15000,
+      fixedPriceMinor: 45000,
+      amountMinor: 45000,
+    };
+    second.items.push(
+      { item: extra, amountMinor: 20000, blockers: [] },
+      { item: removed, amountMinor: 20000, blockers: [] },
+    );
+    second.unchangedExtraKeys = [
+      "service:service-1:hours:",
+      "service:service-1:guests:",
+    ];
+    second.unavailablePackageAddonCount = 1;
+
+    if (status === "scheduled") second.agreedAmountMinor = 160000;
+
+    await render(
+      { preparations: { "day-2": second } },
+      {
+        days: [days[0], { ...days[1], status }],
+        referenceOffer: {
+          id: "sent",
+          status: "sent",
+          terms: null,
+          downPaymentMinor: null,
+          expiryDays: 7,
+          days: [
+            {
+              eventDayId: "day-2",
+              items: [{ ...second.items[0].item, amountMinor: 120000 }, edited],
+            },
+          ],
+        },
+      },
+    );
+    const tabs = container.querySelector(".bq-tabs");
+    await act(async () => tabs.querySelectorAll("button")[1].click());
+    assert.match(container.textContent, /3 hr × ₱150/);
+    assert.ok(button("Add back Additional guests"));
+    assert.match(
+      container.textContent,
+      /1 selected add-on is no longer in this package/,
+    );
+    await click("Save draft");
+    const saved = JSON.parse(posts("/draft")[1].body);
+    assert.deepEqual(
+      saved.items.map(({ part, fixedPriceMinor }) => [
+        part ?? null,
+        fixedPriceMinor,
+      ]),
+      [
+        [null, 120000],
+        ["hours", 45000],
+      ],
+    );
+  });
+}

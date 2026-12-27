@@ -320,6 +320,8 @@ export const quotationPreparationSchema = z
     // Total the customer already accepted for a scheduled day.
     agreedAmountMinor: amount.nullable(),
     unpricedVenueExcessMinutes: z.int().nonnegative(),
+    unavailablePackageAddonCount: z.int().nonnegative().optional(),
+    unchangedExtraKeys: z.array(z.string()).optional(),
     draft: quotationDraftSchema.nullable(),
     items: z.array(quotationEstimateItemSchema),
   })

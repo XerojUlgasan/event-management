@@ -1,3 +1,4 @@
+import { packageAddonsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -182,6 +183,12 @@ export async function saveCustomPackageService(
     let content: Content = input;
 
     if (create && source) {
+      const addons = packageAddonsInputSchema.safeParse(
+        input.addons ?? parseAddons(source.addons),
+      );
+
+      if (!addons.success) return error(addons.error.issues[0].message, 400);
+
       try {
         content = await stageSourceMedia(
           db,
@@ -189,7 +196,7 @@ export async function saveCustomPackageService(
           {
             ...input,
             contents: input.contents ?? parseContents(source.contents),
-            addons: input.addons ?? parseAddons(source.addons),
+            addons: addons.data,
             thumbnailMediaId:
               input.thumbnailMediaId === undefined
                 ? source.thumbnail_media_id

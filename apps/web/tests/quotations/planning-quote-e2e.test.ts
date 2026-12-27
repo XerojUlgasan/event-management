@@ -2344,6 +2344,87 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
       "joined-customer-start-only",
       pendingEnd,
     );
+
+    await organizerQuote
+      .getByRole("button", { name: "Revise quotation" })
+      .click();
+    await editor.getByRole("button", { name: "Add fee" }).click();
+    const fee = page.getByRole("dialog", { name: "Add fee" });
+    await fee.getByLabel("Name").fill("Day one staffing");
+    await fee.getByLabel("Amount (₱)").fill("500");
+    await fee.getByRole("button", { name: "Save", exact: true }).click();
+    await editor
+      .getByLabel("Reason for this day’s revision")
+      .fill("Day one staffing changed");
+    await editor.getByRole("button", { name: /^Day 2/ }).click();
+    await expect(editor.getByText("12 × ₱600", { exact: true })).toBeVisible();
+    await expect(
+      editor.getByRole("button", { name: "Add back Venue overtime" }),
+    ).toBeVisible();
+
+    const revisedDelivery = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/quotations/send"),
+    );
+
+    await editor.getByRole("button", { name: "Send quotation" }).click();
+    const revised = bookingQuotationSchema.parse(
+      (await read<{ quotation: unknown }>(await revisedDelivery)).quotation,
+    );
+    expect(
+      revised.days.map(({ totalAmountMinor }) => totalAmountMinor),
+    ).toEqual([20_825_000, 20_120_000, 20_775_000]);
+    expect(revised.days[1]?.items.map(({ id: _id, ...line }) => line)).toEqual(
+      sent.days[1]?.items.map(({ id: _id, ...line }) => line),
+    );
+
+    const workflowUrl = adminApi(
+      `organizer-operations/inquiries/${booking.id}/workflow`,
+    );
+    const workflow = await read<InquiryWorkflow>(
+      await page.request.get(workflowUrl, { headers }),
+    );
+
+    const day = workflow.days.find(
+      ({ id }) => id === booking.eventDays[1]?.id,
+    )!;
+
+    await read(
+      await page.request.post(workflowUrl, {
+        headers,
+        data: {
+          requestId: randomUUID(),
+          expectedRevision: workflow.revision,
+          expectedBookingRevision: workflow.bookingRevision,
+          action: {
+            kind: "save_day",
+            eventDayId: day.id,
+            day: {
+              date: day.date,
+              startsAt: day.startsAt,
+              endsAt: day.endsAt,
+              guestCount: 66,
+              setup: day.setup,
+              notes: day.notes,
+              packageId: day.packageId,
+              venueId: day.venueId,
+            },
+          },
+        },
+      }),
+    );
+    await page.reload();
+    await page
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    await page.getByRole("tab", { name: "Quotes", exact: true }).click();
+    await page.getByRole("button", { name: "Prepare new version" }).click();
+    await editor.getByRole("button", { name: /^Day 2/ }).click();
+    await expect(editor.getByText("16 × ₱650", { exact: true })).toBeVisible();
+    await expect(
+      editor.getByRole("button", { name: "Add back Venue overtime" }),
+    ).toBeVisible();
   } finally {
     await customerContext.close();
   }

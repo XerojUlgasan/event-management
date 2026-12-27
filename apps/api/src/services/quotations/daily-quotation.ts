@@ -12,6 +12,8 @@ import {
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
 import {
+  countUnavailablePackageAddons,
+  defaultServicePax,
   includesService,
   isSeparateVenue,
 } from "@event-management/contracts/booking-day-choices";
@@ -27,6 +29,7 @@ import {
   findAgreedQuotation,
   findLatestDeliveredQuotation,
   findRetainedQuotationSelections,
+  mapQuotationItem,
   quotationItemAmount,
 } from "../../data/quotations/find-quotation.js";
 import type { Database } from "../../data/quotations/quotation-revision.js";
@@ -88,7 +91,11 @@ function serviceBreakdown(
   return {
     pricingMode: service.pricingMode,
     basePriceMinor: base?.unitPriceMinor ?? service.basePriceMinor,
-    pax: service.requestedPax ?? (included ? null : guestCount),
+    pax:
+      service.requestedPax ??
+      (included
+        ? null
+        : (defaultServicePax(guestCount, service.maximumPax) ?? null)),
     minutes:
       service.requestedHours == null
         ? null
@@ -447,6 +454,25 @@ export async function dailyBasis(
     )
     .map(toItem);
 
+  const extraChoices = Object.fromEntries(
+    items.filter(isExtra).map((item) => {
+      const service =
+        item.type === "service"
+          ? selectedServices.get(item.serviceId)
+          : undefined;
+      const choice =
+        item.part === "overtime"
+          ? pricedVenue?.excessMinutes
+          : item.part === "guests"
+            ? (service?.requestedPax ?? day.guest_count)
+            : item.part === "hours" && service
+              ? service.requestedHours
+              : item.quantity;
+
+      return [quotationItemKey(item), choice ?? null];
+    }),
+  );
+
   const serviceBlockers = new Map<string, string>();
 
   for (const problem of price.problems)
@@ -516,6 +542,24 @@ export async function dailyBasis(
   };
 
   const latestDelivered = await findLatestDeliveredQuotation(db, dayId);
+  const deliveredSnapshot = readQuotationSnapshot(
+    latestDelivered?.day_snapshot,
+  );
+
+  const unchangedExtraKeys = items
+    .filter((item) => {
+      if (!isExtra(item)) return false;
+
+      const key = quotationItemKey(item);
+
+      return (
+        deliveredSnapshot.extraQuantities?.[key] === item.quantity &&
+        (!deliveredSnapshot.extraChoices ||
+          deliveredSnapshot.extraChoices[key] === extraChoices[key])
+      );
+    })
+    .map(quotationItemKey);
+
   const agreed =
     day.status === "scheduled"
       ? await findAgreedQuotation(db, dayId)
@@ -600,12 +644,29 @@ export async function dailyBasis(
     packageAddons: catalogPricing.package && [pkg?.max_guests, pkg?.addons],
     venueOvertimeRate: catalogPricing.venue && venue?.overtime_rate_minor,
   };
-  const offerSnapshot = latestDelivered?.day_snapshot as
-    { linePricingVersion?: number } | undefined;
-  // Quotes delivered before itemization still use the revisions they were sent with.
+  const draft = await db
+    .selectFrom("event_days_quotations as q")
+    .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
+    .selectAll("q")
+    .select([
+      "bq.version",
+      "bq.terms",
+      utcTimestampSql("q.updated_at").as("revision_timestamp"),
+    ])
+    .where("q.event_day_id", "=", dayId)
+    .where("bq.status", "=", "draft")
+    .executeTakeFirst();
+
+  const legacySelection = packageAddons.length === 0 && !venue?.excess_minutes;
+
+  const isLegacy = (section: { day_snapshot: unknown } | undefined) =>
+    section &&
+    readQuotationSnapshot(section.day_snapshot).linePricingVersion ===
+      undefined;
+
   let legacyPricingRevision: string | undefined;
 
-  if (latestDelivered && offerSnapshot?.linePricingVersion === undefined) {
+  if (legacySelection && (isLegacy(latestDelivered) || isLegacy(draft))) {
     const legacyFrozen = new Set<string>();
 
     const legacyCatalog = [
@@ -652,30 +713,54 @@ export async function dailyBasis(
     );
   }
 
-  const draft = await db
-    .selectFrom("event_days_quotations as q")
-    .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
-    .selectAll("q")
-    .select([
-      "bq.version",
-      "bq.terms",
-      utcTimestampSql("q.updated_at").as("revision_timestamp"),
-    ])
-    .where("q.event_day_id", "=", dayId)
-    .where("bq.status", "=", "draft")
-    .executeTakeFirst();
+  const legacyScopeRevision = legacySelection ? hash(scope) : undefined;
+  const legacyDraftSnapshot =
+    draft &&
+    matchesLegacyQuotationRevisions(
+      { legacyScopeRevision, legacyPricingRevision },
+      draft.day_snapshot,
+    )
+      ? readQuotationSnapshot(draft.day_snapshot)
+      : undefined;
+
+  // A matching pre-itemization draft can be reviewed with its original
+  // bundled prices. Its saved lines remain the server's pricing authority.
+  const legacyDraftItems =
+    legacyDraftSnapshot && draft
+      ? (
+          await db
+            .selectFrom("event_days_quotations_items")
+            .selectAll()
+            .where("quotation_id", "=", draft.id)
+            .where("item_type", "not in", ["fee", "discount"])
+            .orderBy("sort_order")
+            .orderBy("id")
+            .execute()
+        )
+          .map(mapQuotationItem)
+          .map(({ amountMinor: _amountMinor, ...item }) => item)
+      : undefined;
 
   return {
     day,
-    items: quoteItems,
-    carriedKeys,
+    items: legacyDraftItems ?? quoteItems,
+    carriedKeys: legacyDraftItems
+      ? new Set(legacyDraftItems.map(quotationItemKey))
+      : carriedKeys,
+    legacyDraftSnapshot,
     archivedKeys,
     catalogItems: items,
+    extraChoices,
+    unchangedExtraKeys,
     serviceBlockers,
     pricedPackage,
     pricedServices,
     agreedSnapshot,
     unpricedVenueExcessMinutes,
+    unavailablePackageAddonCount: countUnavailablePackageAddons(
+      packageAddons,
+      pricedPackage?.addons ?? [],
+    ),
     agreed,
     offer: latestDelivered?.status === "sent" ? latestDelivered : undefined,
     latestDelivered,
@@ -685,7 +770,7 @@ export async function dailyBasis(
       packageAddons,
       venueExcessMinutes: venue?.excess_minutes,
     }),
-    legacyScopeRevision: hash(scope),
+    legacyScopeRevision,
     legacyPricingRevision,
     pricingRevision: hash(
       agreed
@@ -699,6 +784,35 @@ export async function dailyBasis(
 }
 
 export type DailyBasis = NonNullable<Awaited<ReturnType<typeof dailyBasis>>>;
+
+type QuotationSnapshot = {
+  extraChoices?: Record<string, number | null>;
+  linePricingVersion?: number;
+  scopeRevision?: string;
+  pricingRevision?: string;
+  extraQuantities?: Record<string, number>;
+};
+
+function readQuotationSnapshot(value: unknown): QuotationSnapshot {
+  return (typeof value === "string" ? JSON.parse(value) : value) ?? {};
+}
+
+export function matchesLegacyQuotationRevisions(
+  basis: { legacyScopeRevision?: string; legacyPricingRevision?: string },
+  value: unknown,
+  ignorePricing = false,
+) {
+  const snapshot = readQuotationSnapshot(value);
+
+  return (
+    snapshot.linePricingVersion === undefined &&
+    basis.legacyScopeRevision !== undefined &&
+    basis.legacyScopeRevision === snapshot.scopeRevision &&
+    (ignorePricing ||
+      (basis.legacyPricingRevision !== undefined &&
+        basis.legacyPricingRevision === snapshot.pricingRevision))
+  );
+}
 
 export function validateBasis(
   basis: DailyBasis,
@@ -821,6 +935,7 @@ export function validateQuotationSelection(
 
     if (
       carried &&
+      !basis.legacyDraftSnapshot &&
       !basis.archivedKeys.has(key) &&
       matches(basis.catalogItems.find((line) => quotationItemKey(line) === key))
     )
@@ -886,7 +1001,7 @@ export async function writeDraft(
         .execute()
     : [];
 
-  const snapshot = {
+  const snapshot = basis.legacyDraftSnapshot ?? {
     eventDate: basis.day.event_date_text,
     guestCount: basis.day.guest_count,
     setup: basis.day.setup,
@@ -895,6 +1010,7 @@ export async function writeDraft(
     linePricingVersion: 1,
     scopeRevision: basis.scopeRevision,
     pricingRevision: basis.pricingRevision,
+    extraChoices: basis.extraChoices,
     extraQuantities: Object.fromEntries(
       basis.catalogItems
         .filter(isExtra)

@@ -140,12 +140,23 @@ export const servicePricingTermsSchema = z
 // Saving only. Services saved before this rule must stay readable.
 export const servicePricingTermsInputSchema =
   servicePricingTermsSchema.superRefine((terms, ctx) => {
-    if (
-      terms.pricingMode !== "base_excess" ||
-      terms.includedPax === null ||
-      terms.includedMinutes === null
-    )
-      return;
+    if (terms.pricingMode !== "base_excess") return;
+
+    if (terms.extraPaxRateMinor !== null && terms.includedPax === null)
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter the included guests for this rate",
+        path: ["includedPax"],
+      });
+
+    if (terms.extraHourRateMinor !== null && terms.includedMinutes === null)
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter the included hours for this rate",
+        path: ["includedMinutes"],
+      });
+
+    if (terms.includedPax === null || terms.includedMinutes === null) return;
 
     if (terms.extraPaxRateMinor === null)
       ctx.addIssue({

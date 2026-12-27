@@ -293,15 +293,56 @@ export function QuotationComposer({
           preparation.agreedAmountMinor == null ||
           (referenceOffer?.status === "outdated" && !!previous);
 
-        const items = (
-          preparation.draft?.items ??
-          (usePreviousAdjustments && previousItems
-            ? [
-                ...prepared.filter((item) => !isAdjustment(item)),
-                ...previousItems.filter(isAdjustment),
-              ]
-            : prepared)
-        ).map((item, sortOrder) => ({ ...item, sortOrder }));
+        const unchangedExtras = new Set(preparation.unchangedExtraKeys);
+
+        const previousExtras = new Map(
+          previousItems
+            ?.filter(isQuotationExtra)
+            .map((item) => [quotationLineKey(item), item]),
+        );
+
+        let prefill = prepared;
+
+        if (
+          previousItems &&
+          (usePreviousAdjustments || unchangedExtras.size > 0)
+        ) {
+          prefill = prepared.flatMap((item) => {
+            if (isAdjustment(item)) return usePreviousAdjustments ? [] : [item];
+
+            const key = quotationLineKey(item);
+
+            if (!isQuotationExtra(item) || !unchangedExtras.has(key))
+              return [item];
+
+            const previousExtra = previousExtras.get(key);
+
+            return previousExtra ? [previousExtra] : [];
+          });
+
+          if (usePreviousAdjustments)
+            prefill.push(...previousItems.filter(isAdjustment));
+
+          // Restored extras can have a different order from the catalog.
+          const priorOrder = new Map(
+            previousItems.map((item, index) => [quotationLineKey(item), index]),
+          );
+
+          if (
+            unchangedExtras.size > 0 &&
+            prefill.length === previousItems.length &&
+            prefill.every((item) => priorOrder.has(quotationLineKey(item)))
+          )
+            prefill.sort(
+              (left, right) =>
+                priorOrder.get(quotationLineKey(left))! -
+                priorOrder.get(quotationLineKey(right))!,
+            );
+        }
+
+        const items = (preparation.draft?.items ?? prefill).map(
+          (item, sortOrder) => ({ ...item, sortOrder }),
+        );
 
         return [
           day.id,
@@ -717,6 +758,8 @@ export function QuotationComposer({
     ) ?? [];
 
   const unpricedMinutes = state?.preparation.unpricedVenueExcessMinutes ?? 0;
+  const unavailableAddons =
+    state?.preparation.unavailablePackageAddonCount ?? 0;
 
   const venueName = state?.preparation.items.find(
     ({ item }) => item.type === "venue",
@@ -889,6 +932,13 @@ export function QuotationComposer({
                     {quotationExcessTime(unpricedMinutes)} extra at{" "}
                     {venueName ?? "the venue"}. This venue has no overtime rate,
                     so nothing was added.
+                  </p>
+                )}
+                {unavailableAddons > 0 && (
+                  <p className="quotation-time-notice">
+                    {unavailableAddons === 1
+                      ? "1 selected add-on is no longer in this package."
+                      : `${unavailableAddons} selected add-ons are no longer in this package.`}
                   </p>
                 )}
                 {availableExtras.length > 0 && (

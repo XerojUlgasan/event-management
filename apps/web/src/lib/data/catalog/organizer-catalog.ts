@@ -1,3 +1,4 @@
+import { serviceContentForSave } from "../../utils/catalog/service-terms";
 import type {
   AdminVenue,
   OrganizerCatalog,
@@ -109,7 +110,7 @@ export const createAdminOrganizerService = (
   request<AdminService>(
     "/admin/organizer-catalog/services",
     {
-      ...content,
+      ...serviceContentForSave(content),
       ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
     },
     undefined,
@@ -127,7 +128,7 @@ export const updateAdminOrganizerService = (
   request<AdminService>(
     `/admin/organizer-catalog/services/${encodeURIComponent(id)}`,
     {
-      ...content,
+      ...serviceContentForSave(content),
       expectedUpdatedAt,
       ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
     },

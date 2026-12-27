@@ -77,11 +77,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       venueMinutes:
         !day.venue_id || day.included_minutes === null
           ? null
-          : day.package_id
-            ? day.included_minutes + (day.excess_minutes ?? 0)
-            : day.starts_at && day.ends_at
-              ? (day.ends_at.getTime() - day.starts_at.getTime()) / 60_000
-              : null,
+          : !day.package_id && day.starts_at && day.ends_at
+            ? (day.ends_at.getTime() - day.starts_at.getTime()) / 60_000
+            : day.included_minutes + (day.excess_minutes ?? 0),
       services: services
         .filter((service) => service.event_day_id === day.id)
         .map((service) => ({
