@@ -499,31 +499,6 @@ test("reply pending is conversation-wide and follows job, reply, and AI eligibil
   );
 });
 
-test("expired guest conversations do not report pending AI replies", async () => {
-  const response = await call("/guest/conversation", "", {
-    organizerSlug: "test-organizer",
-  });
-  const guest = await read(response, 200);
-  const cookie = response.headers.get("set-cookie")!.split(";")[0];
-  const id = guest.conversation.id;
-  const sent = await read(
-    await call(`/guest/conversations/${id}/messages`, cookie, form("guest")),
-  );
-  assert.equal(sent.message.processing.replyPending, true);
-  const { findConversationData } =
-    await import("../src/data/messages/find-conversation.js");
-  assert.equal((await findConversationData(db, id))?.ai_reply_pending, true);
-  await pool.query(
-    "UPDATE messages SET created_at = clock_timestamp() - interval '25 hours' WHERE conversation_id = $1",
-    [id],
-  );
-  assert.equal((await findConversationData(db, id))?.ai_reply_pending, false);
-  await pool.query(
-    "UPDATE background_jobs SET status = 'completed', completed_at = clock_timestamp() WHERE dedupe_key = $1",
-    [sent.message.id],
-  );
-});
-
 test("text follow-up waits for the earlier image job before replying", async () => {
   const id = await conversation(),
     held = gate(),
@@ -613,7 +588,7 @@ test("admin and AI-disabled images are interpreted automatically without trigger
   );
 });
 
-test("message, image metadata, guest quota reservation and durable job roll back together", async () => {
+test("message, image metadata and durable job roll back together", async () => {
   await pool.query(
     "CREATE FUNCTION test_reject_message_job() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.type = 'process_image_message' THEN RAISE EXCEPTION 'fixture enqueue rejection'; END IF; RETURN NEW; END $$",
   );
@@ -623,11 +598,6 @@ test("message, image metadata, guest quota reservation and durable job roll back
   const id = await conversation(),
     requestId = randomUUID(),
     count = objects.size;
-  const bootstrap = await call("/guest/conversation", "", {
-      organizerSlug: "test-organizer",
-    }),
-    guest = await read(bootstrap, 200),
-    cookie = bootstrap.headers.get("set-cookie")!.split(";")[0];
 
   try {
     await read(
@@ -644,31 +614,6 @@ test("message, image metadata, guest quota reservation and durable job roll back
       0,
     );
     assert.equal(objects.size, count);
-    const guestId = randomUUID();
-    await read(
-      await call(
-        `/guest/conversations/${guest.conversation.id}/messages`,
-        cookie,
-        form("rollback", undefined, guestId),
-      ),
-      500,
-    );
-    const row = (
-      await pool.query(
-        "SELECT guest_customer_message_count FROM conversations WHERE id = $1",
-        [guest.conversation.id],
-      )
-    ).rows[0];
-    assert.equal(row.guest_customer_message_count, 0);
-    assert.equal(
-      (
-        await pool.query(
-          "SELECT * FROM guest_message_requests WHERE request_id = $1",
-          [guestId],
-        )
-      ).rowCount,
-      0,
-    );
   } finally {
     await pool.query("DROP TRIGGER test_reject_message_job ON background_jobs");
     await pool.query("DROP FUNCTION test_reject_message_job()");
@@ -1019,64 +964,8 @@ test("a crash after reply commit recovers without another model call or duplicat
   );
 });
 
-test("guest images reserve one allowance and claim revokes reads/retries while preserving worker guest capability", async () => {
-  const response = await call("/guest/conversation", "", {
-      organizerSlug: "test-organizer",
-    }),
-    guest = await read(response, 200),
-    cookie = response.headers.get("set-cookie")!.split(";")[0];
-  const id = guest.conversation.id;
-  const saved = await read(
-    await call(
-      `/guest/conversations/${id}/messages`,
-      cookie,
-      form("guest image"),
-    ),
-  );
-  assert.equal(saved.guest.remainingMessages, 4);
-  const held = gate();
-  beforeVisionReply = held.wait;
-  const running = run();
-  await held.started;
-  await read(
-    await call(
-      `/guest/conversations/${id}/claim`,
-      `${customer.cookie}; ${cookie}`,
-      {},
-    ),
-    200,
-  );
-  beforeVisionReply = undefined;
-  held.release();
-  await running;
-  const final = await current(id, saved.message.id);
-  assert.equal(final.processing.status, "completed");
-  assert.equal(
-    (await app.request(final.images[0].url, { headers: { Cookie: cookie } }))
-      .status,
-    404,
-  );
-  await read(
-    await call(
-      `/guest/conversations/${id}/messages/${saved.message.id}/retry`,
-      cookie,
-      {},
-    ),
-    404,
-  );
-  assert.equal(
-    JSON.stringify(textCalls.at(-1).tools).includes("getMyPackage"),
-    false,
-  );
-});
-
-test("private organizer chat images stay customer-only after guest claim", async () => {
-  const response = await call("/guest/conversation", "", {
-    organizerSlug: "test-organizer",
-  });
-  const guest = await read(response, 200);
-  const cookie = response.headers.get("set-cookie")!.split(";")[0];
-  const id = guest.conversation.id;
+test("private organizer chat images remain customer-only", async () => {
+  const id = await conversation();
   await db
     .updateTable("conversations")
     .set({ ai_handoff: JSON.stringify({ visibility: "customer_only" }) })
@@ -1084,9 +973,9 @@ test("private organizer chat images stay customer-only after guest claim", async
     .execute();
   const saved = await read(
     await call(
-      `/guest/conversations/${id}/messages`,
-      cookie,
-      form("Private organizer image"),
+      "/messages/conversation/messages",
+      customer.cookie,
+      form("Private organizer image", id),
     ),
   );
   assert.equal(await run(), true);
@@ -1095,20 +984,9 @@ test("private organizer chat images stay customer-only after guest claim", async
   const readImage = (session: string) =>
     app.request(url, { headers: { Cookie: session } });
 
-  assert.equal((await readImage(cookie)).status, 200);
-
-  await read(
-    await call(
-      `/guest/conversations/${id}/claim`,
-      `${customer.cookie}; ${cookie}`,
-      {},
-    ),
-    200,
-  );
-
   assert.equal((await readImage(customer.cookie)).status, 200);
-  assert.equal((await readImage(cookie)).status, 404);
   assert.equal((await readImage(team.cookie)).status, 404);
+  assert.equal((await readImage(other.cookie)).status, 404);
 });
 
 test("cancellation fences a model that ignores AbortSignal and a recovered job commits only one reply", async () => {
