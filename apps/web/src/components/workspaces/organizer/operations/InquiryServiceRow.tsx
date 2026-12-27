@@ -21,6 +21,7 @@ export function serviceChoiceSummary(service: Service) {
     (service.included && service.includedMinutes !== null
       ? baseMinutes / 60
       : null);
+
   const extras = (included: number | null, additional: number) =>
     included == null
       ? ""
@@ -52,6 +53,11 @@ export function InquiryServiceRow({
   onRemove: () => void;
 }) {
   const nameId = useId();
+  const maximumHours =
+    service.maximumMinutes == null
+      ? MAX_BOOKING_ADDON_HOURS
+      : Math.min(MAX_BOOKING_ADDON_HOURS, service.maximumMinutes / 60);
+  const maximumPax = service.maximumPax ?? 2147483647;
 
   return (
     <li className="planning-service-row">
@@ -67,15 +73,27 @@ export function InquiryServiceRow({
         <strong id={nameId}>{service.name}</strong>
       </div>
       <div className="planning-service-quantity">
-        <FormField label="Hours">
+        <FormField
+          label="Total hours"
+          description={
+            service.maximumMinutes != null
+              ? `Maximum ${service.maximumMinutes / 60} hr`
+              : undefined
+          }
+        >
           {(field) => (
             <Input
               {...field}
               type="number"
-              min="0"
+              min={Number.MIN_VALUE}
               step="any"
-              max={MAX_BOOKING_ADDON_HOURS}
+              max={maximumHours}
               value={service.requestedHours ?? ""}
+              placeholder={
+                service.included && service.includedMinutes != null
+                  ? String(service.includedMinutes / 60)
+                  : undefined
+              }
               onChange={(event) =>
                 onChange({
                   requestedHours: event.target.value
@@ -86,14 +104,24 @@ export function InquiryServiceRow({
             />
           )}
         </FormField>
-        <FormField label="Guests">
+        <FormField
+          label="Total guests"
+          description={
+            service.maximumPax != null
+              ? `Maximum ${maximumPax} guests`
+              : undefined
+          }
+        >
           {(field) => (
             <Input
               {...field}
               type="number"
               min="1"
-              max="2147483647"
+              max={maximumPax}
               value={service.requestedPax ?? ""}
+              placeholder={
+                service.included ? String(service.includedPax ?? "") : undefined
+              }
               onChange={(event) =>
                 onChange({
                   requestedPax: event.target.value

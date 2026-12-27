@@ -844,7 +844,21 @@ test("inquiry Overview and Planning workflows", async (t) => {
         assert.equal(requests.at(-1).action.eventDayId, null);
 
         await click("Edit", planning());
-        await submit(find(".planning-day-editor"));
+        const editor = find(".planning-day-editor");
+        await act(async () => {
+          for (const [name, value] of [
+            ["start", "10:00"],
+            ["end", "14:00"],
+          ]) {
+            const input = find(`input[name="${name}"]`, editor);
+            Object.getOwnPropertyDescriptor(
+              browser.HTMLInputElement.prototype,
+              "value",
+            ).set.call(input, value);
+            input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+          }
+        });
+        await submit(editor);
         assert.equal(requests.at(-1).action.eventDayId, addedDayId);
 
         await click("Confirm day", planning());

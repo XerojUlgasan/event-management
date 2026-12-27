@@ -40,6 +40,11 @@ export function InquiryDayDetails({
 }) {
   const requested = day.status === "requested";
   const scheduled = day.status === "scheduled";
+  const missingEnd = day.endsAt
+    ? undefined
+    : day.startsAt
+      ? "End time is missing. Set an end time before confirming this day."
+      : "Enter the start time and end time before confirming this day.";
   const editable = requested && canPlanDays(state);
   const movable =
     (scheduled || day.status === "postponed") && canPlanDays(state);
@@ -61,6 +66,7 @@ export function InquiryDayDetails({
     ? day.venueId
     : (day.packageVenueId ?? day.venueId);
   const addons = day.packageAddons ?? [];
+
   const extraHours = additionalPackageHours(
     addons.map(({ id, quantity }) => ({ addonId: id, quantity })),
     addons,
@@ -178,6 +184,7 @@ export function InquiryDayDetails({
       )}
       <InquiryDayDecision
         day={day}
+        blockedReason={missingEnd}
         decision={state.dayDecisions.find(
           ({ eventDayId }) => eventDayId === day.id,
         )}

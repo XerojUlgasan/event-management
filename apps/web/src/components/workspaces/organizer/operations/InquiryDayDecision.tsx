@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 export function InquiryDayDecision({
   day,
   decision,
+  blockedReason,
   pending,
   confirming,
   canDecide,
@@ -16,6 +17,7 @@ export function InquiryDayDecision({
 }: {
   day: BookingEventDay;
   decision?: EventDayDecision;
+  blockedReason?: string;
   pending: boolean;
   confirming: boolean;
   canDecide: boolean;
@@ -34,9 +36,7 @@ export function InquiryDayDecision({
 
   if (day.status !== "requested") return null;
 
-  const blocked = !day.endsAt
-    ? "End time is missing. Set an end time before confirming this day."
-    : decision?.blockedReason;
+  const blocked = blockedReason ?? decision?.blockedReason;
   const confirmed = !!decision?.confirmedAt && !blocked;
 
   return (

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
 
-test("day editor preserves that day's selections when changing its date", async () => {
+test("Planning saves only the edited day and preserves its booking choices", async () => {
   const browser = new Window({ url: "http://localhost/app" });
   const cache = await mkdtemp(join(tmpdir(), "day-editor-"));
   const server = await createServer({
@@ -104,6 +104,14 @@ test("day editor preserves that day's selections when changing its date", async 
         return Response.json({ items: [item], nextCursor: null });
       }
 
+      if (request.pathname.includes("/organizer-catalog/services/")) {
+        return Response.json({
+          id: request.pathname.split("/").at(-1),
+          name: "Lighting",
+          maximumPax: 80,
+        });
+      }
+
       assert.ok(
         [day.id, secondId].includes(
           new URL(url).searchParams.get("eventDayId"),
@@ -127,6 +135,7 @@ test("day editor preserves that day's selections when changing its date", async 
       root.render(
         createElement(InquiryDayEditor, {
           organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+          organizerSlug: "test-organizer",
           inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
           day,
           move: false,
@@ -141,15 +150,27 @@ test("day editor preserves that day's selections when changing its date", async 
       ),
     );
 
-    const setTime = (name, value) =>
+    const setInput = (selector, value) =>
       act(async () => {
-        const input = host.querySelector(`input[name="${name}"]`);
+        const input = host.querySelector(selector);
+        assert.ok(input, selector);
         Object.getOwnPropertyDescriptor(
           browser.HTMLInputElement.prototype,
           "value",
         ).set.call(input, value);
         input.dispatchEvent(new browser.Event("input", { bubbles: true }));
       });
+
+    const setTime = (name, value) => setInput(`input[name="${name}"]`, value);
+
+    const submit = () =>
+      act(async () =>
+        host
+          .querySelector("form")
+          .dispatchEvent(
+            new browser.Event("submit", { bubbles: true, cancelable: true }),
+          ),
+      );
 
     await setTime("start", "12:00");
     await setTime("end", "11:00");
@@ -182,7 +203,7 @@ test("day editor preserves that day's selections when changing its date", async 
       [...host.querySelectorAll(".planning-service-quantity label")].map(
         (label) => label.textContent,
       ),
-      ["Hours", "Guests"],
+      ["Total hours", "Total guests"],
     );
     await choose(2);
     await choose(2);
@@ -263,6 +284,7 @@ test("day editor preserves that day's selections when changing its date", async 
         createElement(InquiryDayEditor, {
           key: secondId,
           organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+          organizerSlug: "test-organizer",
           inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
           day: { ...day, id: secondId, packageId: null, packageName: null },
           move: false,
@@ -291,6 +313,7 @@ test("day editor preserves that day's selections when changing its date", async 
         createElement(InquiryDayEditor, {
           key: "move",
           organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+          organizerSlug: "test-organizer",
           inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
           day: {
             ...day,
@@ -324,6 +347,128 @@ test("day editor preserves that day's selections when changing its date", async 
     const move = inquiryWorkflowActionSchema.parse(saved);
     assert.equal(move.kind, "move_day");
     assert.ok(!("checks" in move));
+
+    const first = { ...day, guestCount: 65 };
+    const second = {
+      ...first,
+      id: secondId,
+      date: "2099-03-02",
+      startsAt: "2099-03-02T04:00:00.000Z",
+      endsAt: "2099-03-02T09:00:00.000Z",
+      packageMaxGuests: 50,
+      packageIncludedMinutes: 240,
+      packageAddons: [
+        {
+          id: "hour",
+          unit: "hour",
+          label: "Overtime",
+          priceMinor: 500,
+          quantity: 1,
+        },
+        {
+          id: "item",
+          unit: "item",
+          label: "Table",
+          priceMinor: 100,
+          quantity: 2,
+        },
+        {
+          id: "guest",
+          unit: "guest",
+          label: "Extra guest",
+          priceMinor: 50,
+          quantity: 15,
+        },
+      ],
+      venueMaxGuests: 66,
+      venueIncludedMinutes: 120,
+      venueExcessMinutes: 60,
+      services: [
+        {
+          ...day.services[0],
+          requestedPax: 45,
+          maximumPax: 60,
+          maximumMinutes: 360,
+        },
+      ],
+    };
+
+    const renderSecond = (key, record) =>
+      act(async () =>
+        root.render(
+          createElement(InquiryDayEditor, {
+            key,
+            organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+            organizerSlug: "test-organizer",
+            inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
+            day: record,
+            move: false,
+            state: {
+              bookingTimeZone: "Asia/Manila",
+              dayDecisions: [],
+              days: [first, record],
+            },
+            pending: false,
+            feedback: null,
+            onSave: (action) => {
+              saved = action;
+            },
+            onCancel() {},
+          }),
+        ),
+      );
+
+    await renderSecond("day-two", second);
+    assert.equal(host.querySelector('[name="additionalGuests"]').value, "15");
+    assert.equal(host.querySelector('[name="venueMinutes"]').value, "180");
+    await setTime("additionalGuests", "20");
+    assert.match(host.textContent, /70 guests.*Venue capacity is 66 guests/);
+    await setTime("start", "13:00");
+    assert.equal(host.querySelector('[name="end"]').value, "18:00");
+    await setTime("addon-hour", "2");
+    assert.equal(host.querySelector('[name="end"]').value, "19:00");
+    await setTime("end", "20:00");
+    assert.equal(host.querySelector('[name="addon-hour"]').value, "2");
+    assert.equal(host.querySelector('[name="venueMinutes"]').value, "180");
+    await setTime("venueMinutes", "240");
+
+    const hours = ".planning-service-quantity input:first-of-type";
+    const pax = ".planning-service-quantity label:nth-child(2) input";
+    saved = undefined;
+    await setInput(pax, "61");
+    await submit();
+    assert.equal(saved, undefined);
+    assert.match(host.textContent, /maximum of 60/);
+    await setInput(pax, "60");
+    await setInput(hours, "7");
+    await submit();
+    assert.equal(saved, undefined);
+    assert.match(host.textContent, /maximum of 360 minutes/);
+    await setInput(hours, "6");
+    await submit();
+    assert.equal(saved.eventDayId, secondId);
+    assert.equal(saved.day.guestCount, 70);
+    assert.equal(first.guestCount, 65);
+    assert.equal(saved.day.endsAt, "2099-03-02T12:00:00.000Z");
+    assert.equal(saved.day.venueMinutes, 240);
+    assert.deepEqual(saved.day.packageAddons, [
+      { addonId: "hour", quantity: 2 },
+      { addonId: "item", quantity: 2 },
+    ]);
+
+    await renderSecond("reopened", {
+      ...second,
+      endsAt: saved.day.endsAt,
+      guestCount: saved.day.guestCount,
+      venueExcessMinutes: 120,
+      packageAddons: second.packageAddons.map((addon) =>
+        addon.id === "hour" ? { ...addon, quantity: 2 } : addon,
+      ),
+    });
+    assert.equal(host.querySelector('[name="additionalGuests"]').value, "20");
+    assert.equal(host.querySelector('[name="addon-hour"]').value, "2");
+    assert.equal(host.querySelector('[name="end"]').value, "20:00");
+    assert.equal(host.querySelector('[name="venueMinutes"]').value, "240");
   } finally {
     if (root) await act(async () => root.unmount());
 
