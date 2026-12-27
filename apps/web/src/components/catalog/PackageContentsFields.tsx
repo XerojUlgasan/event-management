@@ -32,6 +32,7 @@ export type PackageReferenceOption = {
   name: string;
   imageUrl?: string | null;
   location?: string | null;
+  maxGuests?: number | null;
   priceLabel?: string;
   pricingMode?: "fixed" | "base_excess" | "rate" | null;
   includedPax?: number | null;
@@ -286,6 +287,7 @@ export function PackageInclusionsFields({
 
   const venues = references?.venues ?? [];
   const services = references?.services ?? [];
+  const venue = venues.find((item) => item.id === content.venueId);
 
   return (
     <>
@@ -313,6 +315,18 @@ export function PackageInclusionsFields({
             })
           }
         />
+        {venue?.maxGuests != null && content.maxGuests > venue.maxGuests && (
+          <p role="status">
+            Package guests exceed the venue maximum of {venue.maxGuests}.
+          </p>
+        )}
+        {venue?.includedMinutes != null &&
+          content.durationMinutes != null &&
+          content.durationMinutes > venue.includedMinutes && (
+            <p role="status">
+              Package hours exceed the venue’s included hours.
+            </p>
+          )}
         <div className="form-grid">
           {content.venueId && (
             <FormField label="Venue requirement">

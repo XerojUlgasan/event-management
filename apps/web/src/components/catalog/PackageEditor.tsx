@@ -169,15 +169,18 @@ export function PackageEditor({
           name: item.name,
           imageUrl: item.imageUrl,
           location: item.location,
+          maxGuests: item.maxGuests,
           pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
           includedPax:
             item.pricing?.pricingMode === "base_excess"
               ? item.pricing.includedPax
               : null,
           includedMinutes:
-            item.pricing?.pricingMode === "base_excess"
-              ? item.pricing.includedMinutes
-              : null,
+            item.collection === "venues"
+              ? item.includedMinutes
+              : item.pricing?.pricingMode === "base_excess"
+                ? item.pricing.includedMinutes
+                : null,
           rateUnit: item.pricing?.rateUnit ?? item.rateUnit,
           extraPaxRateMinor: item.pricing?.extraPaxRateMinor,
           extraHourRateMinor: item.pricing?.extraHourRateMinor,
