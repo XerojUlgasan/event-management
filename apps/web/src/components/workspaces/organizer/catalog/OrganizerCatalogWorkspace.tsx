@@ -5,6 +5,7 @@ import {
   Button,
   Dialog,
   FormField,
+  notificationErrorMessage,
   Panel,
   Select,
   Tabs,
@@ -17,9 +18,13 @@ import {
   type OrganizerCatalogItem,
 } from "@event-management/contracts/organizer-catalog";
 import {
+  archiveAdminOrganizerPackage,
+  archiveAdminOrganizerService,
   archiveAdminVenue,
   createAdminOrganizerPackage,
   createAdminOrganizerService,
+  deleteAdminOrganizerPackage,
+  deleteAdminOrganizerService,
   getAdminOrganizerPackage,
   getAdminOrganizerService,
   getAdminVenue,
@@ -27,17 +32,10 @@ import {
   updateAdminOrganizerPackage,
   updateAdminOrganizerService,
 } from "../../../../lib/data/catalog/organizer-catalog";
-import {
-  archivePackage,
-  deletePackage,
-  type AdminPackage,
-} from "../../../../lib/data/catalog/packages";
-import {
-  archiveService,
-  deleteService,
-  type AdminService,
-} from "../../../../lib/data/catalog/services";
+import type { AdminPackage } from "../../../../lib/data/catalog/packages";
+import type { AdminService } from "../../../../lib/data/catalog/services";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
+import { ApiError } from "../../../../lib/http/request";
 import {
   capacityLabel,
   organizerListingPrice,
@@ -234,16 +232,21 @@ function OrganizerCatalogContent({
 
     try {
       if (collection === "venues") await archiveAdminVenue(organizerSlug, id);
-      else if (collection === "packages")
-        await (action === "archive" ? archivePackage : deletePackage)(
-          id,
-          organizerSlug,
-        );
-      else
-        await (action === "archive" ? archiveService : deleteService)(
-          id,
-          organizerSlug,
-        );
+      else if (collection === "packages") {
+        const run =
+          action === "archive"
+            ? archiveAdminOrganizerPackage
+            : deleteAdminOrganizerPackage;
+
+        await run(organizerSlug, id);
+      } else {
+        const run =
+          action === "archive"
+            ? archiveAdminOrganizerService
+            : deleteAdminOrganizerService;
+
+        await run(organizerSlug, id);
+      }
 
       setItems(
         (current) =>
@@ -257,7 +260,13 @@ function OrganizerCatalogContent({
         `${singularLabels[collection]} ${action === "archive" ? "archived" : "deleted"}.`,
       );
     } catch (cause) {
-      setActionError(notifyError(cause, `Could not ${action} this listing.`));
+      const fallback = `Could not ${action} this listing.`;
+      const reportError =
+        action === "delete" && cause instanceof ApiError && cause.status === 409
+          ? notificationErrorMessage
+          : notifyError;
+
+      setActionError(reportError(cause, fallback));
     } finally {
       setSavingAction(false);
     }

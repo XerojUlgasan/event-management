@@ -829,7 +829,13 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
   const confirmService = await choose(serviceListing, "Delete");
 
   await click("Delete", confirmService);
-  assert.match(confirmService.querySelector('[role="alert"]').textContent, /Referenced services/);
+
+  const conflictAlerts = [...document.querySelectorAll('[role="alert"]')].filter(
+    (alert) => alert.textContent.includes("Referenced services cannot be deleted"),
+  );
+
+  assert.equal(conflictAlerts.length, 1);
+  assert.ok(confirmService.contains(conflictAlerts[0]));
   assert.ok(cardByTitle(serviceListing.name));
   await click("Delete", confirmService);
   assert.ok(!cardByTitle(serviceListing.name));
@@ -843,3 +849,88 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
     ["POST", `/v1/admin/venues/${venue.id}/archive`],
   ]);
 });
+
+for (const [collection, component, listing] of [
+  ["packages", "PackagesPage", packageWithServiceRecord],
+  ["services", "ServicesPage", { ...serviceListing, ...serviceListing.pricing }],
+]) {
+  test(`legacy ${collection} page archives and deletes through admin endpoints`, async (t) => {
+    const { [component]: Page } = await server.ssrLoadModule(
+      `/src/components/workspaces/admin/catalog/${component}.tsx`,
+    );
+    const path = `/v1/admin/${collection}`;
+    const listingPath = `${path}/${listing.id}`;
+    const writes = [];
+    let row = listing;
+
+    t.mock.method(globalThis, "fetch", async (url, request) => {
+      const { pathname, searchParams } = new URL(String(url));
+
+      assert.equal(request.headers["X-Organizer-Slug"], undefined);
+
+      if (pathname === path && request.method === "GET") {
+        const archived = searchParams.get("archived") === "archived";
+        const rows = row && Boolean(row.archivedAt) === archived ? [row] : [];
+
+        return Response.json({
+          [collection]: rows,
+          nextCursor: null,
+          counts: {
+            active: row && !row.archivedAt ? 1 : 0,
+            archived: row?.archivedAt ? 1 : 0,
+            filtered: rows.length,
+          },
+        });
+      }
+
+      writes.push([request.method, pathname]);
+
+      if (pathname === `${listingPath}/archive` && request.method === "POST") {
+        row = { ...row, archivedAt: publishedAt };
+
+        return Response.json(row);
+      }
+
+      if (pathname === listingPath && request.method === "DELETE") {
+        row = null;
+
+        return new Response(null, { status: 204 });
+      }
+
+      throw new Error(`Unexpected request ${request.method} ${pathname}`);
+    });
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root.render(createElement(Provider, null, createElement(Page))));
+
+    async function remove(action) {
+      const card = cardByTitle(listing.name);
+
+      assert.ok(card);
+      await act(async () => card.querySelector("summary").click());
+      await click(action, card);
+
+      if (collection === "services") {
+        const dialog = document.querySelector("dialog[open]");
+
+        assert.ok(dialog);
+        await click(action, dialog);
+      }
+    }
+
+    await remove("Archive");
+    assert.ok(!cardByTitle(listing.name));
+    const archives = container.querySelector('button[data-tab-value="Archives"]');
+
+    assert.ok(archives);
+    await act(async () => archives.click());
+    await remove("Delete");
+    assert.ok(!cardByTitle(listing.name));
+    assert.deepEqual(writes, [
+      ["POST", `${listingPath}/archive`],
+      ["DELETE", listingPath],
+    ]);
+  });
+}
