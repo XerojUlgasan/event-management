@@ -239,6 +239,7 @@ async function saveDaySelections(
   booking: { id: string; organizerId: string },
   eventDayId: string,
   changes: {
+    endsAt?: string;
     packageId?: string | null;
     services?: { serviceId: string; requestedHours?: number; notes?: string }[];
   },
@@ -2987,6 +2988,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   const content = {
     ...data,
     name: `Original ${randomUUID()}`,
+    durationMinutes: 120,
     thumbnailMediaId: thumbnail.id,
     galleryMediaIds: [media.id],
   };
@@ -3227,7 +3229,10 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     404,
   );
   await saveDaySelections(booking, dayId, { packageId: custom.id });
-  await saveDaySelections(booking, siblingId, { packageId: custom.id });
+  await saveDaySelections(booking, siblingId, {
+    packageId: custom.id,
+    endsAt: bookingInput.requestedDays[1].endsAt,
+  });
   const sibling = await read(
     await call(
       `/booking-requests/${booking.id}/package?eventDayId=${siblingId}`,
@@ -3402,6 +3407,7 @@ test("quotations do not retain removed package media or grant historical media a
   const content = {
     ...data,
     name: `Quotation media ${randomUUID()}`,
+    durationMinutes: 120,
     galleryMediaIds: [media.id],
   };
   const pkg = await read(
@@ -3797,7 +3803,11 @@ test("selected and quoted services cannot be deleted", async () => {
     await call(
       "/admin/packages",
       "POST",
-      { ...data, name: `Service selections ${randomUUID()}` },
+      {
+        ...data,
+        name: `Service selections ${randomUUID()}`,
+        durationMinutes: 120,
+      },
       adminCookie,
     ),
     201,
