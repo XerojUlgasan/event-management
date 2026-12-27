@@ -1,0 +1,497 @@
+.planning-layout {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-rows: min-content 1fr;
+  gap: 24px;
+}
+
+.planning-layout > .planning-day-details {
+  grid-area: 1 / 2 / span 2;
+}
+
+.planning-day-rail,
+.planning-day-details,
+.planning-day-editor {
+  min-width: 0;
+}
+
+/* Headings take focus for screen readers. They are not controls. */
+.planning-day-rail h2:focus,
+.planning-day-editor h2:focus {
+  outline: none;
+}
+
+.planning-day-rail-header,
+.planning-detail-header,
+.planning-detail-actions,
+.planning-decision-actions,
+.planning-decision-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.planning-day-rail-header,
+.planning-detail-header,
+.planning-decision-row {
+  justify-content: space-between;
+}
+
+.planning-day-list,
+.planning-service-cards,
+.planning-editor-services,
+.inquiry-planning-picker-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.planning-day-list {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+
+.planning-day-list .planning-day-choice {
+  display: flex;
+  width: 100%;
+  min-height: 76px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 10px;
+  text-align: start;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+}
+
+.planning-day-list .planning-day-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--surface-subtle);
+}
+
+.booking-day-tile {
+  display: grid;
+  flex: none;
+  place-content: center;
+  justify-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.booking-day-tile strong {
+  font-size: 19px;
+}
+
+.planning-day-choice[aria-pressed="true"] .booking-day-tile,
+.planning-scheduled-badge.badge {
+  color: var(--surface-base);
+  background: var(--accent);
+}
+
+.planning-day-choice-copy {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.planning-muted,
+.planning-catalog-card small,
+.planning-day-choice small {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.planning-layout p,
+.planning-day-editor p,
+.planning-day-dialog p {
+  margin: 0;
+}
+
+.planning-past-days {
+  margin-block: 12px;
+}
+
+.planning-past-days > summary {
+  align-content: center;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.planning-cancel-booking {
+  border-top: 1px solid var(--border-default);
+  grid-area: 2 / 1;
+  align-self: start;
+  padding-top: 8px;
+}
+
+.planning-cancel-booking .button {
+  color: var(--status-danger-text);
+}
+
+.planning-day-details,
+.planning-day-editor,
+.planning-editor-fields {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+}
+
+.planning-detail-header {
+  align-items: start;
+  flex-wrap: wrap;
+}
+
+.planning-detail-header p {
+  margin-top: 4px;
+}
+
+.planning-decision {
+  border: 1px solid var(--planning-decision-border);
+  background: var(--planning-decision-surface);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.planning-decision-warning {
+  --planning-decision-border: var(--status-warning-border);
+  --planning-decision-surface: var(--status-warning-surface);
+}
+
+.planning-decision-success {
+  --planning-decision-border: var(--status-success-border);
+  --planning-decision-surface: var(--status-success-surface);
+}
+
+.planning-decision-danger {
+  --planning-decision-border: var(--status-danger-border);
+  --planning-decision-surface: var(--status-danger-surface);
+}
+
+.planning-decision-row {
+  flex-wrap: wrap;
+}
+
+.planning-decision p {
+  font-size: 13px;
+}
+
+.planning-decision-actions {
+  flex: none;
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+}
+
+.planning-decision .inquiry-workflow-error {
+  margin-top: 8px;
+}
+
+.planning-schedule-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.7fr;
+  margin: 0;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+}
+
+.planning-schedule-summary > div {
+  padding: 12px;
+}
+
+.planning-schedule-summary > div + div {
+  border-inline-start: 1px solid var(--border-default);
+}
+
+.planning-schedule-summary dt {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.planning-schedule-summary dd {
+  margin: 0;
+}
+
+.planning-schedule-summary dd:first-of-type {
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.planning-next-day {
+  display: block;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.planning-catalog-pair > section {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+}
+
+.planning-catalog-pair,
+.planning-service-cards,
+.planning-editor-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.planning-day-details h3,
+.planning-editor-fields h3 {
+  font-size: 15px;
+}
+
+.planning-layout .planning-day-details section > h3 {
+  margin: 0 0 10px;
+}
+
+.planning-day-details h3 small {
+  font-weight: 400;
+}
+
+.planning-catalog-card,
+.planning-service-row {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.planning-catalog-card {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.planning-catalog-card .ui-catalog-thumbnail,
+.planning-service-row .ui-catalog-thumbnail {
+  width: 64px;
+  height: 56px;
+  border-radius: 8px;
+}
+
+.planning-catalog-card small {
+  display: block;
+}
+
+.planning-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.planning-layout :is(.button, .customer-day-menu summary),
+.planning-day-editor .button {
+  min-height: 42px;
+}
+
+.planning-layout .button-size-icon,
+.planning-day-editor .button-size-icon {
+  min-width: 42px;
+}
+
+.planning-detail-actions .customer-day-menu > summary {
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-button);
+}
+
+.planning-detail-actions .customer-day-menu > summary > svg {
+  margin: 0;
+}
+
+.inquiry-planning-picker > .modal-intro {
+  margin: 4px 0 16px;
+}
+
+.inquiry-planning-picker > .modal-title + .inquiry-catalog {
+  margin-block-start: 16px;
+}
+
+.inquiry-planning-picker > .form-actions {
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.inquiry-planning-picker > .modal-close {
+  min-width: 42px;
+  min-height: 42px;
+}
+
+.planning-picker-search .search-field {
+  min-inline-size: 0;
+  height: 42px;
+}
+
+.planning-picker-search .search-field .ui-control-plain {
+  font-size: 15px;
+}
+
+.inquiry-planning-picker-results {
+  display: grid;
+  gap: 8px;
+}
+
+.inquiry-planning-picker-results .inquiry-planning-picker-result {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) 20px;
+  justify-items: start;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 88px;
+  padding: 12px;
+  text-align: start;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+}
+
+.inquiry-planning-picker-result .ui-catalog-thumbnail {
+  width: 80px;
+  height: 64px;
+  border-radius: 8px;
+}
+
+.inquiry-planning-picker-result small {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.inquiry-planning-picker-results
+  .inquiry-planning-picker-result:is(:hover, [aria-pressed="true"]):enabled {
+  border-color: var(--accent);
+  background: var(--surface-subtle);
+}
+
+.planning-day-dialog {
+  display: grid;
+  gap: 12px;
+}
+
+.planning-day-dialog:not(:empty) {
+  margin-top: 16px;
+}
+
+@media (max-width: 760px) {
+  .planning-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .planning-layout > .planning-day-details,
+  .planning-layout > .planning-cancel-booking {
+    grid-area: auto;
+  }
+
+  .planning-day-list {
+    --day-rail-gutter: var(--event-drawer-gutter, 16px);
+
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: inline mandatory;
+    scroll-padding-inline: var(--day-rail-gutter);
+    padding: 4px var(--day-rail-gutter);
+    margin-inline: calc(-1 * var(--day-rail-gutter));
+  }
+
+  .planning-day-list li {
+    flex: 0 0 min(100%, 244px);
+    scroll-snap-align: start;
+  }
+
+  .planning-cancel-booking .button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 530px) {
+  .planning-detail-header-editable {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .planning-detail-actions :is(.planning-detail-edit, .button-size-icon) {
+    width: 42px;
+    padding: 0;
+  }
+
+  .planning-detail-actions > .button > svg {
+    flex: none;
+  }
+
+  .planning-detail-edit > span {
+    display: none;
+  }
+
+  .planning-decision-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .planning-decision-actions {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  .planning-decision-actions > .button {
+    justify-self: stretch;
+    min-height: 44px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+
+  .planning-decision-actions-blocked {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+
+  .planning-decision-actions-blocked > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .planning-service-cards,
+  .planning-catalog-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .planning-schedule-summary > div {
+    padding: 8px;
+  }
+
+  .planning-schedule-summary dd:first-of-type {
+    font-size: 16px;
+  }
+}
+
+.planning-picker-empty {
+  display: grid;
+  min-height: 88px;
+  place-items: center;
+  padding: 12px;
+  border: 1px dashed var(--border-default);
+  border-radius: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.inquiry-planning-picker-result strong {
+  display: block;
+  overflow-wrap: anywhere;
+}

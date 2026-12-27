@@ -203,6 +203,16 @@ test("My events shows public day arrangements and restores focus after viewing d
         service("photography", "Photography", 4, false, "PRIVATE_SERVICE_NOTE"),
       ],
     });
+    confirmed.eventDays.push({
+      ...eventDay,
+      id: "declined-day",
+      date: "2027-01-22",
+      startsAt: null,
+      endsAt: null,
+      status: "declined",
+      declineReason: "The venue is already booked that Friday.",
+    });
+
     const pages = [];
     const offer = Promise.withResolvers();
     globalThis.fetch = async (input) => {
@@ -480,7 +490,7 @@ test("My events shows public day arrangements and restores focus after viewing d
     const days = [...schedule.querySelectorAll("article")];
     assert.deepEqual(
       days.map((day) => day.querySelector(".badge").textContent),
-      ["Scheduled", "Moved", "Postponed", "Cancelled"],
+      ["Scheduled", "Moved", "Postponed", "Cancelled", "Declined"],
     );
     assert.match(days[0].textContent, /Bay Pavilion/);
     assert.match(days[0].textContent, /Banquet setup/);
@@ -488,6 +498,10 @@ test("My events shows public day arrangements and restores focus after viewing d
     assert.match(days[1].textContent, /Replacement date · Jan 21, 2027/);
     assert.match(days[2].textContent, /Tuesday, January 19, 2027/);
     assert.match(days[3].textContent, /Wednesday, January 20, 2027/);
+    assert.match(
+      days[4].textContent,
+      /The venue is already booked that Friday/,
+    );
     assert.doesNotMatch(current.textContent, /PRIVATE_/);
     assert.doesNotMatch(
       current.querySelector(".booking-details-more details").textContent,

@@ -1,13 +1,15 @@
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
-/** Decorative catalog artwork; a missing or failed image reveals the brand. */
+/** Decorative catalog artwork with an icon for missing or failed images. */
 export function CatalogThumbnail({
   src,
   className = "",
+  fallbackIcon = "spark",
   onImageError,
 }: {
   src?: string | null;
   className?: string;
+  fallbackIcon?: IconName;
   onImageError?: () => void;
 }) {
   return (
@@ -16,7 +18,7 @@ export function CatalogThumbnail({
       aria-hidden="true"
     >
       <span className="ui-catalog-thumbnail-brand">
-        <Icon name="spark" />
+        <Icon name={fallbackIcon} />
       </span>
       {src && (
         <img

@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { testOrganizerId } from "../helpers/test-organizer.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
@@ -419,6 +420,11 @@ test("booking facts omit private service notes and read each day's saved quotati
       })
       .execute();
   }
+
+  await sql`update event_days set decision_at=now(), decision_by=${otherId}::uuid,
+    decision_snapshot=public.event_day_decision_scope(id) where booking_request_id=${bookingId}::uuid`.execute(
+    db,
+  );
 
   await db
     .updateTable("booking_quotations")

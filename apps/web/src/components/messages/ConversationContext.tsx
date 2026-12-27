@@ -240,9 +240,9 @@ export function ConversationContext({
               />
             ) : (
               <Quotations
-                key={day.id}
                 bookingId={bookingId}
-
+                days={booking.eventDays}
+                timeZone={booking.timeZone}
                 admin={admin}
                 readOnly
                 organizerId={organizerId}

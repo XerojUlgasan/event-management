@@ -3,9 +3,9 @@ datasource db {
 }
 
 model User {
+  eventDayDecisions EventDay[] @relation("EventDayDecision")
   decidedDayChanges EventDayChangeRequest[]
   confirmedInquiryBriefs InquiryEventBrief[]
-  feasibilityChecks InquiryFeasibilityCheck[]
   createdConsultations InquiryConsultation[]
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   firebaseUid  String?   @unique @map("firebase_uid")
@@ -538,7 +538,6 @@ model BookingRequest {
   customPackage Package? @relation("CustomBookingPackage")
   inquiryWorkflow InquiryWorkflow?
   inquiryEventBriefs InquiryEventBrief[]
-  feasibilityChecks InquiryFeasibilityCheck[]
   consultations InquiryConsultation[]
   history BookingRequestStatusHistory[]
   conversation Conversation? @relation("BookingRequestConversation")
@@ -578,6 +577,11 @@ model EventDay {
   setup String?
   notes String?
   status EventDayStatus @default(requested)
+  declineReason String? @map("decline_reason")
+  decisionAt DateTime? @map("decision_at") @db.Timestamptz(6)
+  decisionBy String? @map("decision_by") @db.Uuid
+  decisionSnapshot Json? @map("decision_snapshot") @db.JsonB
+  decider User? @relation("EventDayDecision", fields: [decisionBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   replacementEventDayId String? @map("replacement_event_day_id") @db.Uuid
   staffLinkToken String? @unique @map("staff_link_token")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -593,7 +597,6 @@ model EventDay {
   services EventDayService[]
   quotations EventDayQuotation[]
   confirmations InquiryEventBrief[]
-  feasibilityChecks InquiryFeasibilityCheck[]
 
   @@unique([id, bookingRequestId])
   @@index([bookingRequestId, eventDate, createdAt, id], map: "event_days_booking_date_created_id_idx")
@@ -688,6 +691,7 @@ model BookingQuotation {
   createdBy String @map("created_by") @db.Uuid
   sentAt DateTime? @map("sent_at") @db.Timestamptz(6)
   supersededAt DateTime? @map("superseded_at") @db.Timestamptz(6)
+  expiredAt DateTime? @map("expired_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   booking BookingRequest @relation(fields: [bookingRequestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -789,6 +793,8 @@ enum EventDayStatus {
   moved
   cancelled
 
+  declined
+
   @@map("event_day_status")
 }
 
@@ -818,6 +824,7 @@ enum QuotationStatus {
   draft
   sent
   superseded
+  outdated
 
   @@map("quotation_status")
 }
@@ -1012,28 +1019,6 @@ model InquiryWorkflow {
   @@map("inquiry_workflows")
 }
 
-model InquiryFeasibilityCheck {
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  organizerId String @map("organizer_id") @db.Uuid
-  bookingRequestId String @map("booking_request_id") @db.Uuid
-  eventDayId String @map("event_day_id") @db.Uuid
-  checkType InquiryFeasibilityType @map("check_type")
-  status InquiryFeasibilityStatus @default(unchecked)
-  note String?
-  checkedBy String? @map("checked_by") @db.Uuid
-  checkedAt DateTime? @map("checked_at") @db.Timestamptz(6)
-  scopeSnapshot Json @default("[]") @map("scope_snapshot") @db.JsonB
-  isStale Boolean @default(false) @map("is_stale")
-  bookingRequest BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction)
-  eventDay EventDay @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "inquiry_feasibility_checks_day_booking_fkey")
-  checker User? @relation(fields: [checkedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@unique([eventDayId, checkType])
-  @@index([bookingRequestId])
-  @@index([organizerId, status, checkType])
-  @@map("inquiry_feasibility_checks")
-}
-
 model InquiryConsultation {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
@@ -1060,7 +1045,8 @@ model InquiryEventBrief {
   eventDay EventDay @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "inquiry_event_briefs_day_booking_fkey")
   quotation EventDayQuotation @relation(fields: [eventDayId, quotationId], references: [eventDayId, id], onDelete: Restrict, onUpdate: NoAction, map: "inquiry_event_briefs_day_quotation_fkey")
   confirmer User @relation(fields: [confirmedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  eventDayId String @id @map("event_day_id") @db.Uuid
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventDayId String @map("event_day_id") @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   quotationId String @map("quotation_id") @db.Uuid
@@ -1072,6 +1058,8 @@ model InquiryEventBrief {
 
   @@index([bookingRequestId])
   @@index([organizerId, confirmedAt(sort: Desc)], map: "inquiry_event_briefs_organizer_idx")
+  @@unique([eventDayId, quotationId], map: "inquiry_event_briefs_day_section_key")
+  @@index([eventDayId, confirmedAt(sort: Desc), id(sort: Desc)], map: "inquiry_event_briefs_current_day_idx")
   @@map("inquiry_event_briefs")
 }
 
@@ -1104,12 +1092,17 @@ enum NotificationType {
   booking_status_updated
   quotation_sent
   human_review_requested
+  /// Retired: no longer sent. Kept because PostgreSQL cannot drop enum values.
+  day_change_decided
   event_day_updated
   consultation_updated
   day_change_declined
   day_change_requested
   booking_cancelled_by_customer
   quotation_responded
+
+  event_day_declined
+  booking_confirmed
 
   @@map("notification_type")
 }
@@ -1162,22 +1155,6 @@ enum DocumentExtractionStatus {
   failed
 
   @@map("document_extraction_status")
-}
-
-enum InquiryFeasibilityType {
-  date_and_crew
-  venue_and_setup
-  services
-
-  @@map("inquiry_feasibility_type")
-}
-
-enum InquiryFeasibilityStatus {
-  unchecked
-  works
-  issue
-
-  @@map("inquiry_feasibility_status")
 }
 
 enum InquiryConsultationType {

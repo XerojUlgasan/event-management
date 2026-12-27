@@ -226,6 +226,9 @@ export function CustomerEventTimeline({
                           >
                             <time dateTime={day.date}>{dayLabel}</time>
                           </Button>
+                          {day.status === "declined" && day.declineReason && (
+                            <p>{day.declineReason}</p>
+                          )}
                           {day.startsAt && (
                             <span>
                               {bookingEventDayTime(day, item.timeZone)}
@@ -238,7 +241,9 @@ export function CustomerEventTimeline({
                               ? "warning"
                               : day.status === "scheduled"
                                 ? "success"
-                                : "neutral"
+                                : day.status === "declined"
+                                  ? "danger"
+                                  : "neutral"
                           }
                         >
                           {pending

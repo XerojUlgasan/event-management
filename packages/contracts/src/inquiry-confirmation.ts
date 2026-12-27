@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { bookingEventDaySchema } from "./booking-requests.js";
-import { quotationSchema } from "./quotations.js";
+import { bookingQuotationSchema } from "./quotations.js";
 
 const id = z.uuid().toLowerCase();
 
@@ -9,60 +8,52 @@ const taskSchema = z.strictObject({
   dueOn: z.iso.date().nullable(),
 });
 
+// Confirms the whole booking against one accepted quotation version.
 export const confirmInquirySchema = z.strictObject({
-  eventDayId: id,
   quotationId: id,
 });
 
-const confirmedDaySchema = bookingEventDaySchema
-  .pick({
-    id: true,
-    date: true,
-    startsAt: true,
-    endsAt: true,
-    endDate: true,
-    status: true,
-  })
-  .strict();
-
 export const confirmationStateSchema = z
   .strictObject({
-    eventDayId: id,
+    bookingRequestId: id,
+    timeZone: z.string(),
     canConfirm: z.boolean(),
+    // The booking is closed, or every open day is already on this version.
     readOnly: z.boolean(),
     blockers: z.array(
       z.strictObject({
         kind: z.enum(["day", "planning", "quote", "review"]),
+        eventDayId: id.nullable(),
         message: z.string(),
       }),
     ),
-    currentQuote: quotationSchema.nullable(),
-    brief: z
+    // Latest sent version, whether or not the customer has answered it.
+    currentQuotation: bookingQuotationSchema.nullable(),
+    // Version the scheduled days are currently held to.
+    confirmed: z
       .strictObject({
         confirmedAt: z.iso.datetime({ offset: true }),
-        timeZone: z.string(),
-        day: confirmedDaySchema,
-        quotation: quotationSchema,
+        quotation: bookingQuotationSchema,
         tasks: z.array(taskSchema),
       })
       .nullable(),
   })
   .refine(
-    ({ eventDayId, currentQuote, brief }) =>
-      (!currentQuote ||
-        (currentQuote.eventDayId === eventDayId &&
-          currentQuote.status === "sent")) &&
-      (!brief ||
-        (brief.day.id === eventDayId &&
-          brief.quotation.eventDayId === eventDayId)),
-    "Quotation and brief must belong to the selected day",
+    ({ bookingRequestId, currentQuotation, confirmed }) =>
+      (!currentQuotation ||
+        (currentQuotation.bookingRequestId === bookingRequestId &&
+          currentQuotation.status === "sent")) &&
+      (!confirmed || confirmed.quotation.bookingRequestId === bookingRequestId),
+    "Quotations must belong to the selected booking",
   )
   .refine(
-    ({ canConfirm, readOnly, blockers, currentQuote, brief }) =>
+    ({ canConfirm, readOnly, blockers, currentQuotation }) =>
       !canConfirm ||
-      (!readOnly && blockers.length === 0 && currentQuote !== null && !brief),
+      (!readOnly &&
+        blockers.length === 0 &&
+        currentQuotation?.customerResponse === "accepted"),
     {
-      message: "Confirmation requires a current quote and no blockers",
+      message: "Confirmation requires an accepted quotation and no blockers",
       path: ["canConfirm"],
     },
   );

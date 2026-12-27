@@ -1,5 +1,4 @@
-.booking-note-row,
-.planning-move-check.booking-note-row {
+.booking-note-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;

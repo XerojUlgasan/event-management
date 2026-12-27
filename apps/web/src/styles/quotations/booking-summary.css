@@ -1,0 +1,397 @@
+.modal.message-quote-dialog {
+  width: min(100%, 960px);
+}
+
+.booking-details-dialog > .modal:has(.quotation-offer) {
+  width: min(100%, 960px);
+}
+
+.booking-summary-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  align-items: start;
+  gap: 24px;
+  min-width: 0;
+}
+
+.booking-side-summary.ui-price-card {
+  background: var(--surface-subtle);
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.booking-side-summary.ui-price-card > :is(h2, h3) {
+  margin: 0;
+  font: 650 1rem/1.4 var(--font-sans);
+}
+
+.booking-summary-total {
+  font-size: 28px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.booking-side-summary .button {
+  width: 100%;
+  min-height: 42px;
+}
+
+.booking-side-summary .ui-price-card-action {
+  display: grid;
+  gap: 8px;
+}
+
+.booking-side-summary p {
+  margin: 0;
+}
+
+.quotation-offer-main,
+.quotation-customer-actions {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.quotation-offer-main {
+  gap: 16px;
+}
+
+.quotation-offer-header,
+.quotation-offer-header > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.quotation-offer-header {
+  justify-content: space-between;
+}
+
+.quotation-offer-header .ui-control {
+  width: auto;
+  min-height: 42px;
+}
+
+.quotation-day-list {
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+}
+
+.quotation-day-list > * + * {
+  border-block-start: 1px solid var(--border-default);
+}
+
+.quotation-day-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 16px;
+}
+
+.bq-day .quotation-day-row {
+  grid-template-columns: 48px minmax(0, 1fr) auto 17px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.bq-day .quotation-day-row::-webkit-details-marker {
+  display: none;
+}
+
+.bq-day .quotation-day-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.bq-day[open] .quotation-day-row,
+.bq-day .quotation-day-row:hover {
+  background: var(--surface-subtle);
+}
+
+.bq-day[open] .quotation-day-row > svg {
+  transform: rotate(90deg);
+}
+
+.quotation-day-date {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.quotation-day-date b {
+  color: var(--text-primary);
+  font-size: 19px;
+}
+
+.quotation-day-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.quotation-day-copy > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-weight: 650;
+}
+
+.quotation-day-row .quotation-day-copy small {
+  display: block;
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.quotation-day-amount {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.quotation-day-amount small {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.quotation-day-lines {
+  padding: 0 16px;
+}
+
+.quotation-changes-copy {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.quotation-outdated-notice {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.quotation-changes-copy p,
+.quotation-offer-main .bq-terms p {
+  margin: 4px 0 0;
+}
+
+.quotation-day-blockers,
+.quotation-agreed-price {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.quotation-day-blockers {
+  list-style: none;
+}
+
+.quotation-day-blockers .button {
+  margin-inline-start: 8px;
+}
+
+@media (max-width: 740px) {
+  .booking-summary-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .quotation-offer .booking-side-summary {
+    grid-row: 1;
+  }
+}
+
+@media (max-width: 450px) {
+  .quotation-day-row,
+  .bq-day .quotation-day-row {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 12px;
+  }
+
+  .quotation-day-date {
+    width: 40px;
+    grid-row: span 2;
+  }
+
+  .quotation-day-amount {
+    grid-column: 2;
+    text-align: start;
+  }
+
+  .quotation-day-row > svg {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+
+@container (max-width: 680px) {
+  .quotation-offer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quotation-offer .booking-side-summary {
+    grid-row: 1;
+  }
+}
+
+.bq[aria-label="Booking quotation"] {
+  container-type: inline-size;
+}
+
+.quotation-composer-days {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.quotation-send-fields {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.quotation-send-fields .ui-control:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+}
+
+.quotation-fee-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+@media (max-width: 450px) {
+  .quotation-fee-actions .button {
+    gap: 4px;
+    padding-inline: 10px;
+  }
+}
+
+.quotation-send-blockers {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.quotation-composer {
+  container-type: inline-size;
+}
+
+.quotation-composer-side {
+  position: sticky;
+  inset-block-start: 0;
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.quotation-send-summary.ui-price-card {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.quotation-composer-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  background: var(--surface-subtle);
+  border-end-start-radius: 12px;
+  border-end-end-radius: 12px;
+}
+
+.quotation-composer-actions .button {
+  min-height: 44px;
+}
+
+.quotation-composer-mobile-total {
+  display: none;
+}
+
+@container (max-width: 680px) {
+  .quotation-composer-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quotation-composer-side {
+    display: contents;
+  }
+
+  .quotation-send-summary.ui-price-card {
+    border-radius: 12px;
+  }
+
+  .quotation-composer-actions {
+    position: sticky;
+    z-index: 1;
+    inset-block-end: 0;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--border-default);
+    border-radius: 0;
+    background: var(--surface-base);
+  }
+
+  .quotation-composer-actions .button {
+    padding-inline: 8px;
+  }
+
+  .quotation-composer-mobile-total {
+    display: block;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (max-width: 740px) {
+  .event-drawer-panel:has(.quotation-composer) {
+    padding-block-end: 0;
+    scroll-padding-block-end: calc(
+      57px + max(12px, env(safe-area-inset-bottom))
+    );
+  }
+}
+
+@media (min-width: 741px) {
+  .booking-side-summary.ui-price-card {
+    padding: 20px;
+  }
+
+  .quotation-composer-actions {
+    padding-inline: 20px;
+  }
+
+  .quotation-offer-main {
+    gap: 24px;
+  }
+}

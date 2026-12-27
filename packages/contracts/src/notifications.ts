@@ -24,6 +24,7 @@ const bookingStatusUpdated = z.strictObject({
   payload: z.strictObject({
     ...bookingPayload,
     status: bookingStatusSchema,
+    reason: dayChangeDeclineReasonSchema.optional(),
   }),
 });
 
@@ -54,6 +55,25 @@ const eventDayUpdated = z.strictObject({
     change: z.enum(["confirmed", "moved", "postponed", "cancelled"]),
     date: z.iso.date(),
     previousDate: z.iso.date().nullable(),
+  }),
+});
+
+const eventDayDeclined = z.strictObject({
+  type: z.literal("event_day_declined"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    eventDayId: z.uuid(),
+    date: z.iso.date(),
+    reason: dayChangeDeclineReasonSchema,
+  }),
+});
+
+const bookingConfirmed = z.strictObject({
+  type: z.literal("booking_confirmed"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    quotationId: z.uuid(),
+    dates: z.array(z.iso.date()).min(1),
   }),
 });
 
@@ -118,6 +138,8 @@ export const notificationContentSchema = z.discriminatedUnion("type", [
   quotationSent,
   humanReviewRequested,
   eventDayUpdated,
+  eventDayDeclined,
+  bookingConfirmed,
   consultationUpdated,
   dayChangeDeclined,
   dayChangeRequested,
@@ -147,6 +169,8 @@ export const notificationSchema = z.discriminatedUnion("type", [
   quotationSent.extend(bookingNotificationFields),
   humanReviewRequested.extend(notificationFields),
   eventDayUpdated.extend(bookingNotificationFields),
+  eventDayDeclined.extend(bookingNotificationFields),
+  bookingConfirmed.extend(bookingNotificationFields),
   consultationUpdated.extend(bookingNotificationFields),
   dayChangeDeclined.extend(bookingNotificationFields),
   dayChangeRequested.extend(bookingNotificationFields),

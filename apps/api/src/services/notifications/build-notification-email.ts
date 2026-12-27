@@ -159,7 +159,9 @@ export async function buildNotificationEmail(
       const input = {
         ...customer,
         date: eventDates(days.map(({ date }) => date)),
-        reason: await statusReason(db, notification.source_event_id),
+        reason:
+          content.payload.reason ??
+          (await statusReason(db, notification.source_event_id)),
       };
 
       const message = {
@@ -227,8 +229,30 @@ export async function buildNotificationEmail(
       );
     }
 
+    case "booking_confirmed":
+      return toCustomer(
+        messages.bookingConfirmed({
+          ...customer,
+          date: eventDates(content.payload.dates),
+        }),
+      );
+
+    case "event_day_declined":
+      return toCustomer(
+        messages.eventDayDeclined({
+          ...customer,
+          date: longDate(content.payload.date),
+          shortDate: shortDate(content.payload.date),
+          reason: content.payload.reason,
+        }),
+      );
+
     case "event_day_updated": {
       const { change, date, eventDayId, previousDate } = content.payload;
+
+      // Legacy confirmations remain visible in the notification list.
+      if (change === "confirmed") return null;
+
       const input = {
         ...customer,
         date: longDate(date),
@@ -256,19 +280,13 @@ export async function buildNotificationEmail(
       };
 
       return toCustomer(
-        change === "confirmed"
-          ? messages.eventDayConfirmed({
-              ...input,
-              ...schedule,
-              packageName: day.packageName,
-            })
-          : messages.eventDayMoved({
-              ...customer,
-              ...schedule,
-              date: previousDate && longDate(previousDate),
-              newDate: input.date,
-              newShortDate: input.shortDate,
-            }),
+        messages.eventDayMoved({
+          ...customer,
+          ...schedule,
+          date: previousDate && longDate(previousDate),
+          newDate: input.date,
+          newShortDate: input.shortDate,
+        }),
       );
     }
 

@@ -18,5 +18,5 @@ export const listResult = {
 
 export const preparationResult = {
   content: json(z.object({ preparation: quotationPreparationSchema })),
-  description: "Daily quotation preparation",
+  description: "Day section preparation for the whole-booking quotation",
 };

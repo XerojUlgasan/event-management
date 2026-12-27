@@ -96,7 +96,9 @@ function presentation(content: Notification): NotificationPresentation {
     case "booking_status_updated":
       return {
         title: statusTitles[content.payload.status],
-        details: eventDetails.join(" · "),
+        details: [...eventDetails, content.payload.reason]
+          .filter(Boolean)
+          .join(" · "),
         icon: "refresh",
         action: "View request",
         path: customerBookingRequestPath(content.payload.bookingRequestId),
@@ -146,6 +148,30 @@ function presentation(content: Notification): NotificationPresentation {
         path: customerBookingRequestPath(content.payload.bookingRequestId),
       };
     }
+    case "event_day_declined":
+      return {
+        title: "Event day declined",
+        details: [
+          eventType,
+          bookingDate(content.payload.date),
+          content.payload.reason,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        icon: "calendar",
+        action: "View booking",
+        path: customerBookingRequestPath(content.payload.bookingRequestId),
+      };
+    case "booking_confirmed":
+      return {
+        title: "Booking confirmed",
+        details: [eventType, ...content.payload.dates.map(bookingDate)]
+          .filter(Boolean)
+          .join(" · "),
+        icon: "calendar",
+        action: "View booking",
+        path: customerBookingRequestPath(content.payload.bookingRequestId),
+      };
     case "consultation_updated":
       return {
         title: `Consultation ${content.payload.change}`,

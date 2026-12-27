@@ -6,6 +6,7 @@ import { findConversationData } from "../../data/messages/find-conversation.js";
 
 import { latestStatusHistoryData } from "../../data/booking-requests/list-status-history.js";
 import { bookingQuotationDto } from "../quotations/booking-quotation.js";
+import { findAgreedQuotation } from "../../data/quotations/find-quotation.js";
 import { centavosToPesos } from "@event-management/contracts/money";
 
 export const getMyBookingFactInputSchema = z.strictObject({});
@@ -112,6 +113,7 @@ export async function getLatestQuotationService({
             ? "withdrawn"
             : offer.customerResponse,
           canRespond: offer.canRespond,
+          canWithdraw: offer.canWithdraw,
           totalAmountPesos: centavosToPesos(offer.totalAmountMinor),
           days: offer.days.map((day) => ({
             date: day.eventDate,
@@ -163,34 +165,52 @@ export async function getBookingDetailsService({
           timeZone: plan.booking.time_zone,
           budget: plan.booking.budget,
           notes: plan.booking.notes,
-          eventDays: plan.days.map(
-            ({
-              date,
-              status,
-              guestCount,
-              startsAt,
-              endsAt,
-              setup,
-              venueName,
-              packageName,
-              services,
-            }) => ({
-              date,
-              status,
-              guestCount,
-              startsAt,
-              endsAt,
-              setup,
-              venueName,
-              packageName,
-              services: services.map(
-                ({ name, requestedHours, requestedPax }) => ({
-                  name,
-                  requestedHours,
-                  requestedPax,
-                }),
-              ),
-            }),
+          eventDays: await Promise.all(
+            plan.days.map(
+              async ({
+                id,
+                date,
+                status,
+                declineReason,
+                guestCount,
+                startsAt,
+                endsAt,
+                setup,
+                venueName,
+                packageName,
+                services,
+              }) => {
+                const agreed =
+                  status === "scheduled"
+                    ? await findAgreedQuotation(trx, id)
+                    : undefined;
+
+                return {
+                  date,
+                  status,
+                  declineReason,
+                  guestCount,
+                  startsAt,
+                  endsAt,
+                  setup,
+                  venueName,
+                  packageName,
+                  agreedQuotation: agreed
+                    ? {
+                        version: agreed.version,
+                        amountPesos: centavosToPesos(agreed.total_amount_minor),
+                      }
+                    : null,
+                  services: services.map(
+                    ({ name, requestedHours, requestedPax }) => ({
+                      name,
+                      requestedHours,
+                      requestedPax,
+                    }),
+                  ),
+                };
+              },
+            ),
           ),
         },
         latestChange: latest

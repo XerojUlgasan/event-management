@@ -22,7 +22,13 @@ const uniqueIds = z
   .array(id)
   .refine((ids) => new Set(ids).size === ids.length, "IDs must be unique");
 
-export const quotationStatusSchema = z.enum(["draft", "sent", "superseded"]);
+export const quotationStatusSchema = z.enum([
+  "draft",
+  "sent",
+  "superseded",
+  // A sent quote whose event days changed; the customer can no longer respond.
+  "outdated",
+]);
 
 export const quotationItemTypeSchema = z.enum([
   "package",
@@ -228,6 +234,8 @@ export const quotationPreparationSchema = z
     ...sourceFields,
     bookingRequestId: id,
     blockers: z.array(z.string()),
+    // Total the customer already accepted for a scheduled day.
+    agreedAmountMinor: amount.nullable(),
     draft: quotationDraftSchema.nullable(),
     items: z.array(quotationEstimateItemSchema),
   })
@@ -256,7 +264,7 @@ export const quotationSchema = z.strictObject({
   eventDayId: id,
   version: z.number().int().positive(),
   currency: z.literal("PHP"),
-  status: z.enum(["sent", "superseded"]),
+  status: z.enum(["sent", "superseded", "outdated"]),
   terms: z.string().nullable(),
   previousQuotationId: id.nullable(),
   revisionReason: z.string().nullable(),
@@ -271,7 +279,9 @@ export const quotationSchema = z.strictObject({
 export const bookingQuotationSchema = quotationSchema
   .omit({ eventDayId: true, revisionReason: true, items: true })
   .extend({
+    status: z.enum(["sent", "superseded", "outdated"]),
     bookingRequestId: id,
+    expiredAt: timestamp.nullable(),
     days: z
       .array(
         quotationSchema.extend({
@@ -280,6 +290,8 @@ export const bookingQuotationSchema = quotationSchema
           startsAt: timestamp.nullable(),
           endsAt: timestamp.nullable(),
           setup: z.string().nullable(),
+          // An unconfirmed offer can propose a different price for a scheduled day.
+          agreedAmountMinor: amount.optional(),
         }),
       )
       .min(1),
@@ -292,7 +304,11 @@ export const bookingQuotationSchema = quotationSchema
     withdrawnAt: timestamp.nullable(),
     canRespond: z.boolean(),
     canWithdraw: z.boolean(),
-  });
+  })
+  .refine(
+    ({ status, expiredAt }) => (status === "outdated") === (expiredAt !== null),
+    "Only outdated quotations have an expiry time",
+  );
 
 export type BookingQuotation = z.infer<typeof bookingQuotationSchema>;
 

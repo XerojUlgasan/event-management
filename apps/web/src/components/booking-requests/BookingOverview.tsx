@@ -4,6 +4,7 @@ import type { BookingRequest } from "@event-management/contracts/booking-request
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import { getPackage } from "../../lib/data/catalog/packages";
 import { getService } from "../../lib/data/catalog/services";
+import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
 import { formatBudget } from "../../lib/utils/formatting/money";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 
@@ -34,7 +35,12 @@ function CatalogPhoto({
     };
   }, [kind, id]);
 
-  return photo ? <CatalogThumbnail src={photo} /> : null;
+  return photo ? (
+    <CatalogThumbnail
+      src={photo}
+      fallbackIcon={catalogPlaceholderIcons[kind]}
+    />
+  ) : null;
 }
 
 function ServiceGroup({

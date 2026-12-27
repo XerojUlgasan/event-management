@@ -245,7 +245,7 @@ export async function decideDayChangeRequest(
         (await listBookingEventDaysData(trx, [booking.id])).get(booking.id) ??
         [];
       const at = new Date().toISOString();
-      const state = { days, bookingTimeZone: zone };
+      const state = { days, dayDecisions: [], bookingTimeZone: zone };
       let action: Parameters<typeof recordApprovedChange>[4];
 
       if (request.kind === "reschedule") {
@@ -269,7 +269,6 @@ export async function decideDayChangeRequest(
           venueId: original.venueId,
           packageId: original.packageId,
         };
-        const check = { status: "works", note: null } as const;
         action = {
           kind: "move_day",
           eventDayId: original.id,
@@ -280,13 +279,6 @@ export async function decideDayChangeRequest(
             setup: original.setup,
             notes: original.notes,
             ...selections,
-          },
-          checks: {
-            date_and_crew: check,
-            ...(selections.venueId !== null && { venue_and_setup: check }),
-            ...(original.services.length > 0 && {
-              services: check,
-            }),
           },
         };
       } else {

@@ -1,5 +1,8 @@
 import "dotenv/config";
-import type { NotificationContent } from "@event-management/contracts/notifications";
+import {
+  notificationContentSchema,
+  type NotificationContent,
+} from "@event-management/contracts/notifications";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -146,14 +149,39 @@ async function fixture() {
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const confirmed = (f: Fixture): NotificationContent => ({
-  type: "event_day_updated",
+  type: "booking_confirmed",
   payload: {
     bookingRequestId: f.id,
-    eventDayId: f.day,
-    change: "confirmed",
-    date: "2027-02-13",
-    previousDate: null,
+    quotationId: randomUUID(),
+    dates: ["2027-02-13"],
   },
+});
+
+test("notification contract reads historical day and whole-booking confirmations", () => {
+  assert.equal(
+    notificationContentSchema.safeParse({
+      type: "event_day_updated",
+      payload: {
+        bookingRequestId: randomUUID(),
+        eventDayId: randomUUID(),
+        change: "confirmed",
+        date: "2027-02-13",
+        previousDate: null,
+      },
+    }).success,
+    true,
+  );
+  assert.equal(
+    notificationContentSchema.safeParse({
+      type: "booking_confirmed",
+      payload: {
+        bookingRequestId: randomUUID(),
+        quotationId: randomUUID(),
+        dates: ["2027-02-13", "2027-02-14"],
+      },
+    }).success,
+    true,
+  );
 });
 
 const notifyCustomer = (f: Fixture) =>
@@ -364,12 +392,9 @@ test("the worker sends once through Resend and saves the receipt", async () => {
     '"Lumina  Best  Events via SALIKHA" <notify@example.test>',
   );
   assert.equal(sent[0]!.to, f.customer.email);
-  assert.equal(
-    sent[0]!.subject,
-    "Confirmed: your Wedding on February 13, 2027",
-  );
+  assert.equal(sent[0]!.subject, "Confirmed: your Wedding booking");
   assert.match(sent[0]!.text, /Hi Maria,/);
-  assert.match(sent[0]!.text, /2:00 PM to 10:00 PM \(Asia\/Manila\)/);
+  assert.match(sent[0]!.text, /February 13, 2027/);
   assert.match(
     sent[0]!.text,
     new RegExp(

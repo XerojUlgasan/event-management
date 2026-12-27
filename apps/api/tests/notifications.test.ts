@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { notificationPageSchema } from "@event-management/contracts/notifications";
+import {
+  notificationPageSchema,
+  type Notification,
+} from "@event-management/contracts/notifications";
 import { sql } from "kysely";
 import { Pool } from "pg";
 import { matchRouteFamily } from "../src/edge/match-route.js";
@@ -306,7 +309,16 @@ test("booking creation fans out private notifications and status changes notify 
     }),
     200,
   );
-  assert.deepEqual(await notifications(customer), customerPage);
+
+  const withNoActiveDate = (notice: Notification) => ({
+    ...notice,
+    booking: { eventType: bookingInput.eventType, preferredDate: null },
+  });
+
+  assert.deepEqual(await notifications(customer), {
+    ...customerPage,
+    notifications: customerPage.notifications.map(withNoActiveDate),
+  });
   await expectStatus(
     await call(`/booking-requests/${booking.id}/cancel`, customer, "PATCH", {
       reason: "Again",
@@ -319,7 +331,7 @@ test("booking creation fans out private notifications and status changes notify 
     bookingRequestId: booking.id,
     organizerId: testOrganizerId,
   });
-  assert.deepEqual(earlier, secondPage.notifications);
+  assert.deepEqual(earlier, secondPage.notifications.map(withNoActiveDate));
   assert.deepEqual(
     (await organizerNotifications(second)).map(({ type }) => type),
     ["booking_cancelled_by_customer"],
@@ -365,6 +377,32 @@ test("older booking notifications without an accessible booking still load", asy
     .where("recipient_user_id", "=", admin.id)
     .executeTakeFirstOrThrow();
   assert.deepEqual(persisted.payload, references[0]);
+});
+
+test("stored per-day confirmations remain readable in the notification list", async () => {
+  const viewer = await account("customer");
+  const payload = {
+    bookingRequestId: randomUUID(),
+    eventDayId: randomUUID(),
+    change: "confirmed" as const,
+    date: "2027-02-13",
+    previousDate: null,
+  };
+
+  await db.transaction().execute((trx) =>
+    createNotificationData(trx, { userId: viewer.id }, randomUUID(), {
+      type: "event_day_updated",
+      payload,
+    }),
+  );
+
+  for (const application of [app, edge]) {
+    const result = await notifications(viewer, undefined, application);
+
+    assert.equal(result.notifications.length, 1);
+    assert.equal(result.notifications[0]?.type, "event_day_updated");
+    assert.deepEqual(result.notifications[0]?.payload, payload);
+  }
 });
 
 test("Node and Edge paginate an account's own notifications and keep exact ordering for timestamp ties", async () => {
@@ -536,6 +574,13 @@ test("booking quotation notifications correlate historical versions and exclude 
       );
     }
 
+    await pool.query(
+      `update event_days d set decision_at=now(), decision_by=q.created_by,
+        decision_snapshot=public.event_day_decision_scope(d.id)
+        from booking_quotations q join event_days_quotations s on s.booking_quotation_id=q.id
+        where q.id=$1 and d.id=s.event_day_id`,
+      [quote.id],
+    );
     await pool.query(
       "update booking_quotations set status = 'sent', sent_at = now() where id = $1",
       [quote.id],

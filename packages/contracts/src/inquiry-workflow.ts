@@ -5,6 +5,7 @@ import {
 } from "./booking-draft.js";
 import {
   bookingEventDaySchema,
+  dayChangeDeclineReasonSchema,
   inquiryTerminalStateSchema,
 } from "./booking-requests.js";
 import { MAX_BOOKING_REASON_LENGTH } from "./limits/booking-requests.js";
@@ -33,14 +34,6 @@ const timeZone = bookingDraftFieldsSchema.shape.timeZone.unwrap();
 
 const limits = INQUIRY_WORKFLOW_LIMITS;
 
-export const inquiryDayCheckGroups = [
-  "date_and_crew",
-  "venue_and_setup",
-  "services",
-] as const;
-
-export type InquiryDayCheckGroup = (typeof inquiryDayCheckGroups)[number];
-
 export const noInquiryPlanning = "No planning and quotations";
 
 type PlanningDay = {
@@ -59,21 +52,6 @@ export function inquiryPlanningScope(day: PlanningDay) {
       day.packageId !== null || hasDayVenue(day) || day.services.length > 0,
   };
 }
-
-export function applicableInquiryDayChecks(
-  day: Pick<PlanningDay, "venueId" | "services">,
-): InquiryDayCheckGroup[] {
-  return inquiryDayCheckGroups.filter(
-    (group) =>
-      group === "date_and_crew" ||
-      (group === "venue_and_setup" && hasDayVenue(day)) ||
-      (group === "services" && day.services.length > 0),
-  );
-}
-
-export const inquiryCheckGroupSchema = z.enum(inquiryDayCheckGroups);
-
-export const inquiryCheckStatusSchema = z.enum(["unchecked", "works", "issue"]);
 
 const dayFields = requestedDaySchema.shape;
 
@@ -114,17 +92,14 @@ const detailSchema = z.object({
 
 const detailsSchema = z.array(detailSchema);
 
-export const inquiryCheckSchema = z.object({
+// The organizer confirms that a requested day can be delivered as planned.
+// Editing the plan clears the confirmation.
+export const eventDayDecisionSchema = z.object({
   eventDayId: z.uuid(),
-  group: inquiryCheckGroupSchema,
-  status: inquiryCheckStatusSchema,
-  note: z.string().nullable(),
-  checkedBy: z.uuid().nullable(),
-  checkedAt: z.iso.datetime().nullable(),
-  stale: z.boolean(),
-  scope: detailsSchema,
-  currentScope: detailsSchema.optional(),
-  blockedReason: z.string().optional(),
+  confirmedAt: z.iso.datetime().nullable(),
+  confirmedBy: z.uuid().nullable(),
+  // Why the day cannot be confirmed yet, such as a missing time.
+  blockedReason: z.string().nullable(),
 });
 
 export const inquiryConsultationSchema = z.object({
@@ -155,7 +130,8 @@ export const inquiryWorkflowSchema = z.object({
   bookingTimeZone: timeZone,
   canManageDays: z.boolean(),
   days: z.array(bookingEventDaySchema),
-  checks: z.array(inquiryCheckSchema),
+  // One entry for each requested day.
+  dayDecisions: z.array(eventDayDecisionSchema),
   followUp: z
     .object({ action: z.string(), dueOn: date.nullable(), timeZone })
     .nullable(),
@@ -165,8 +141,6 @@ export const inquiryWorkflowSchema = z.object({
 });
 
 const note = text(limits.staffNote).nullable();
-
-const successfulCheck = z.strictObject({ status: z.literal("works"), note });
 
 const followUp = {
   action: text(limits.nextAction),
@@ -199,11 +173,13 @@ const isMeetingLink = (value: string) => {
 export const inquiryWorkflowActionSchema = z
   .discriminatedUnion("kind", [
     z.strictObject({
-      kind: z.literal("record_check"),
+      kind: z.literal("confirm_day"),
       eventDayId,
-      group: inquiryCheckGroupSchema,
-      status: inquiryCheckStatusSchema,
-      note,
+    }),
+    z.strictObject({
+      kind: z.literal("decline_day"),
+      eventDayId,
+      reason: dayChangeDeclineReasonSchema,
     }),
     z.strictObject({
       kind: z.literal("save_day"),
@@ -226,11 +202,6 @@ export const inquiryWorkflowActionSchema = z
       kind: z.literal("move_day"),
       eventDayId,
       day: eventDayPlanSchema,
-      checks: z.strictObject({
-        date_and_crew: successfulCheck,
-        venue_and_setup: successfulCheck.optional(),
-        services: successfulCheck.optional(),
-      }),
     }),
     z.strictObject({
       kind: z.literal("cancel_booking"),
@@ -320,9 +291,7 @@ export type InquiryWorkflow = z.infer<typeof inquiryWorkflowSchema>;
 
 export type EventDayPlan = z.infer<typeof eventDayPlanSchema>;
 
-export type InquiryCheckGroup = z.infer<typeof inquiryCheckGroupSchema>;
-
-export type InquiryCheck = z.infer<typeof inquiryCheckSchema>;
+export type EventDayDecision = z.infer<typeof eventDayDecisionSchema>;
 
 export type InquiryConsultation = z.infer<typeof inquiryConsultationSchema>;
 

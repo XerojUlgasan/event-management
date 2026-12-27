@@ -8,6 +8,7 @@ import { findBookingRequestData } from "../../data/booking-requests/find-booking
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
+import { outdateBookingQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
 import { findCustomPackageData } from "../../data/booking-requests/find-custom-package.js";
 import { findAnyPackageData } from "../../data/booking-requests/find-any-package.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
@@ -29,6 +30,7 @@ import {
   nextUpdate,
   validateIncludedServices,
 } from "../packages/package-rules.js";
+import { bookingRequestDtos } from "./booking-request-response.js";
 import { customPackageResult } from "./custom-package-result.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { pendingCatalogMediaKey } from "../../utils/catalog-media-paths.js";
@@ -36,7 +38,6 @@ import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalo
 import { readCatalogMediaService } from "../catalog-media/read-catalog-media.js";
 import { putCatalogMedia } from "../../utils/catalog-media-storage.js";
 import { serviceError } from "../../utils/service-result.js";
-import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 
 const error = (message: string, status: 400 | 404 | 409 | 502) =>
   serviceError(message, status);
@@ -313,10 +314,31 @@ export async function saveCustomPackageService(
             `private:${randomUUID()}`,
           )
         : current
-          ? await updatePackageData(trx, current.id, content, current.slug, now)
+          ? await updatePackageData(
+              trx,
+              current.id,
+              content,
+              current.slug,
+              now,
+              undefined,
+              current,
+            )
           : undefined;
 
       if (!saved) throw new Error("Custom package state is unavailable");
+
+      if (saved === current) {
+        const [bookingRequest] = await bookingRequestDtos(
+          trx,
+          [currentBooking],
+          true,
+        );
+
+        return {
+          package: await packageDto(trx, saved, { resolveReferences: true }),
+          bookingRequest: bookingRequest!,
+        };
+      }
 
       if (!create && current?.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
@@ -344,6 +366,10 @@ export async function saveCustomPackageService(
           "gallery",
           "imageUrl",
           "eventType",
+          "durationMinutes",
+          "defaultDownPaymentMinor",
+          "venueId",
+          "venueIsOptional",
         ] as const;
 
         const changed = fields.filter(
@@ -359,9 +385,11 @@ export async function saveCustomPackageService(
             changed.map((field) => [field, result.package[field]]),
           );
 
-          for (const day of affectedDays) {
-            if (day.package_id !== saved.id) continue;
+          const selectedDays = affectedDays.filter(
+            (day) => day.package_id === saved.id,
+          );
 
+          for (const day of selectedDays)
             await recordDayQuotationReviews(trx, {
               bookingId: id,
               eventDayId: day.id,
@@ -374,9 +402,8 @@ export async function saveCustomPackageService(
                 },
               ],
             });
-          }
 
-          await refreshInquiryCheckStaleness(trx, id);
+          if (selectedDays.length) await outdateBookingQuotationData(trx, id);
         }
       }
 

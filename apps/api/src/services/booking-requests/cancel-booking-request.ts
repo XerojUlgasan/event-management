@@ -7,7 +7,7 @@ import { updateBookingStatusData } from "../../data/booking-requests/update-book
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { error } from "./booking-request-rules.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
-import { cancelScheduledEventDaysService } from "./cancel-scheduled-event-days.js";
+import { cancelBookingEventDaysService } from "./cancel-booking-event-days.js";
 
 export async function cancelBookingRequestService(
   db: Kysely<DB>,
@@ -24,7 +24,7 @@ export async function cancelBookingRequestService(
     if (await getInquiryTerminalState(trx, row))
       return error("Invalid status transition", 409);
 
-    await cancelScheduledEventDaysService(trx, id);
+    await cancelBookingEventDaysService(trx, id);
     const updated = await updateBookingStatusData(trx, id, "cancelled");
     const event = await addStatusHistoryData(
       trx,

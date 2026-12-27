@@ -149,7 +149,7 @@ async function fixture(withConversation = true) {
     [bookingId, testOrganizerId, customerId],
   );
   await pool.query(
-    "insert into event_days (id, booking_request_id, event_date) values ($1,$3,'2099-01-01'),($2,$3,'2099-01-02')",
+    "insert into event_days (id, booking_request_id, event_date, starts_at, ends_at) values ($1,$3,'2099-01-01','2099-01-01 08:00Z','2099-01-01 10:00Z'),($2,$3,'2099-01-02','2099-01-02 08:00Z','2099-01-02 10:00Z')",
     [friday, saturday, bookingId],
   );
   await pool.query(
@@ -214,6 +214,16 @@ async function sendInput(
   dayIds: string[],
   reviews: Record<string, string[]> = {},
 ) {
+  // The booking quotation suite exercises day confirmation through the API.
+  await pool.query(
+    `update event_days d set decision_at=now(), decision_by=(
+       select user_id from organizer_memberships where organizer_id=b.organizer_id and role='admin' limit 1
+     ), decision_snapshot=public.event_day_decision_scope(d.id)
+     from booking_requests b where b.id=d.booking_request_id and d.id=any($1::uuid[])
+       and d.status='requested' and d.decision_at is null`,
+    [dayIds],
+  );
+
   const days = await Promise.all(
     dayIds.map(async (eventDayId) => {
       const preparation = await prepare(bookingId, eventDayId);
@@ -607,6 +617,24 @@ test("pending reviews survive draft save, stale keep and failed revision deliver
     )
   ).rows[0];
   assert.ok(later);
+  const outdated = await read(
+    await call(`${prefix(bookingId)}/comparison?eventDayId=${friday}`),
+    200,
+  );
+  assert.equal(outdated.quotation.status, "outdated");
+  assert.deepEqual(
+    outdated.reviews.map(({ id }: { id: string }) => id).sort(),
+    [reviewId, later.id].sort(),
+  );
+  await read(
+    await call(`${prefix(bookingId)}/keep`, "POST", {
+      eventDayId: friday,
+      quotationId: originalDay.id,
+      expectedQuotationUpdatedAt: outdated.quotation.updatedAt,
+      expectedPendingReviewIds: [reviewId, later.id],
+    }),
+    409,
+  );
   await read(
     await call(`${prefix(bookingId)}/keep`, "POST", {
       eventDayId: friday,
@@ -825,7 +853,7 @@ test("customer response is owned, one-time, withdrawable before confirmation and
   assert.ok(stored.withdrawn_at);
 });
 
-test("stale and superseded offers reject customer responses", async () => {
+test("outdated and replaced offers reject customer responses", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const quotation = (
     await read(
@@ -889,6 +917,280 @@ test("stale and superseded offers reject customer responses", async () => {
   assert.equal(changed.customerResponse, "changes_requested");
   assert.equal(changed.responseMessage, "Adjust the menu");
 });
+
+test("cancelling a quoted event day outdates it, clears stale drafts, and allows a fresh quote", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const { quotation } = await read(
+    await call(
+      `${prefix(bookingId)}/send`,
+      "POST",
+      await ready(bookingId, [friday, saturday]),
+    ),
+    200,
+  );
+  await saveDay(bookingId, friday, false);
+  const before = await persistedState(bookingId);
+
+  const draftHeader = before.headers.find(
+    (header) => header.status === "draft",
+  );
+
+  const sentSectionIds = before.days
+    .filter((day) => day.booking_quotation_id === quotation.id)
+    .map((day) => day.id);
+
+  const sentItemIds = before.items
+    .filter((item) => sentSectionIds.includes(item.quotation_id))
+    .map((item) => item.id)
+    .sort();
+
+  assert.ok(draftHeader);
+  assert.ok(
+    before.days.some(
+      (day) =>
+        day.booking_quotation_id === draftHeader.id &&
+        day.event_day_id === friday,
+    ),
+  );
+  const { endEventDayData } =
+    await import("../src/data/event-days/end-event-day.js");
+
+  await db
+    .transaction()
+    .execute((trx) => endEventDayData(trx, friday, "cancelled", null));
+
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const outdated = await bookingQuotationDto(db, quotation.id);
+  const after = await persistedState(bookingId);
+
+  assert.equal(outdated?.status, "outdated");
+  assert.ok(outdated?.expiredAt);
+  const organizerPage = await read(
+    await call("/organizer-operations/quotations"),
+    200,
+  );
+
+  const listed = organizerPage.quotations.find(
+    (quote: { id: string }) => quote.id === quotation.id,
+  );
+
+  assert.equal(listed?.status, "outdated");
+  assert.ok(listed?.expiredAt);
+  const organizerDetail = await read(
+    await call(`/organizer-operations/quotations/${quotation.id}`),
+    200,
+  );
+  assert.equal(organizerDetail.status, "outdated");
+  assert.equal(organizerDetail.days.length, quotation.days.length);
+  assert.deepEqual(
+    after.days
+      .filter((day) => day.booking_quotation_id === quotation.id)
+      .map((day) => day.id)
+      .sort(),
+    sentSectionIds.sort(),
+  );
+  assert.equal(
+    after.days.some(
+      (day) =>
+        day.booking_quotation_id === draftHeader.id &&
+        day.event_day_id === friday,
+    ),
+    false,
+  );
+  assert.deepEqual(
+    after.items
+      .filter((item) => sentSectionIds.includes(item.quotation_id))
+      .map((item) => item.id)
+      .sort(),
+    sentItemIds,
+  );
+  assert.equal(after.delivery.messages, before.delivery.messages);
+  await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "accepted", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+
+  const fresh = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [saturday]),
+      ),
+      200,
+    )
+  ).quotation;
+  assert.equal(fresh.status, "sent");
+  assert.deepEqual(
+    fresh.days.map((day: { eventDayId: string }) => day.eventDayId),
+    [saturday],
+  );
+  const history = await read(
+    await call(
+      `/booking-requests/${bookingId}/quotations`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(history.currentOffer.id, fresh.id);
+  assert.equal(
+    history.quotations.find(
+      (quote: { id: string }) => quote.id === quotation.id,
+    )?.status,
+    "outdated",
+  );
+});
+
+test("customer cancellation of a requested quoted day outdates the quote", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const { quotation } = await read(
+    await call(
+      `${prefix(bookingId)}/send`,
+      "POST",
+      await ready(bookingId, [friday, saturday]),
+    ),
+    200,
+  );
+  const booking = (
+    await read(
+      await call(
+        `/booking-requests/${bookingId}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest;
+
+  await read(
+    await call(
+      `/booking-requests/${bookingId}/days/${friday}/requested-change`,
+      "POST",
+      {
+        kind: "cancel",
+        proposedDate: null,
+        expectedUpdatedAt: booking.updatedAt,
+      },
+      customerCookie,
+    ),
+    200,
+  );
+
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const outdated = await bookingQuotationDto(db, quotation.id);
+
+  assert.equal(outdated?.status, "outdated");
+  assert.ok(outdated?.expiredAt);
+});
+
+test("customer reschedule of a requested quoted day keeps the review gate", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const { quotation } = await read(
+    await call(
+      `${prefix(bookingId)}/send`,
+      "POST",
+      await ready(bookingId, [friday, saturday]),
+    ),
+    200,
+  );
+  const booking = (
+    await read(
+      await call(
+        `/booking-requests/${bookingId}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest;
+
+  await read(
+    await call(
+      `/booking-requests/${bookingId}/days/${friday}/requested-change`,
+      "POST",
+      {
+        kind: "reschedule",
+        proposedDate: "2099-01-03",
+        expectedUpdatedAt: booking.updatedAt,
+      },
+      customerCookie,
+    ),
+    200,
+  );
+
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const current = await bookingQuotationDto(db, quotation.id);
+
+  assert.equal(current?.status, "outdated");
+  assert.ok(current?.expiredAt);
+  assert.equal(current?.canRespond, false);
+  await read(
+    await call(
+      `/quotations/${quotation.id}/response`,
+      "POST",
+      { action: "accepted", message: null },
+      customerCookie,
+    ),
+    409,
+  );
+});
+
+for (const status of ["moved", "postponed"] as const) {
+  test(`marking a quoted event day ${status} outdates the booking offer`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+    const { quotation } = await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    );
+    await pool.query(
+      "update event_days set status='scheduled', starts_at='2099-01-01T10:00:00+08:00', ends_at='2099-01-01T18:00:00+08:00' where id=$1",
+      [friday],
+    );
+
+    if (status === "moved")
+      await pool.query(
+        "update event_days set status='scheduled', starts_at='2099-01-02T10:00:00+08:00', ends_at='2099-01-02T18:00:00+08:00' where id=$1",
+        [saturday],
+      );
+
+    const { endEventDayData } =
+      await import("../src/data/event-days/end-event-day.js");
+
+    await db
+      .transaction()
+      .execute((trx) =>
+        endEventDayData(
+          trx,
+          friday,
+          status,
+          status === "moved" ? saturday : null,
+        ),
+      );
+
+    const { bookingQuotationDto } =
+      await import("../src/services/quotations/booking-quotation.js");
+    const outdated = await bookingQuotationDto(db, quotation.id);
+
+    assert.equal(outdated?.status, "outdated");
+    assert.ok(outdated?.expiredAt);
+  });
+}
 
 test("revised lines require a reason and allow named fees and discounts", async () => {
   const { bookingId, friday, saturday } = await fixture();
