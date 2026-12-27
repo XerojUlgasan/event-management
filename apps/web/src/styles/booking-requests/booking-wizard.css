@@ -219,13 +219,9 @@
   padding: 8px 16px 16px;
 }
 .wizard-review article p {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
   margin-bottom: 6px;
-}
-.wizard-review article p svg {
-  flex: none;
 }
 .wizard-review h3 {
   font-size: 17px;
@@ -355,4 +351,22 @@
 .wizard-kept-estimate p {
   color: var(--text-secondary);
   font-size: 14px;
+}
+
+@media (max-width: 600px) {
+  .wizard-actions {
+    flex-wrap: wrap;
+  }
+  .wizard-estimate {
+    order: -1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    width: 100%;
+    margin: 0;
+    text-align: start;
+  }
+  .wizard-actions .wizard-estimate + button {
+    margin-inline-start: auto;
+  }
 }

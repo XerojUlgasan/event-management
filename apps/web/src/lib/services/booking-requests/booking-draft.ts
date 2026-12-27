@@ -40,6 +40,7 @@ export type BookingDraft = {
 };
 
 const KEY = "clemora-booking-draft-v2";
+
 const draftKey = (conversationId?: string) =>
   conversationId ? `${KEY}:${conversationId}` : KEY;
 

@@ -69,6 +69,7 @@ export function scheduleLabel(day: Day): string {
 
   const endDate =
     day.endDate !== day.startDate ? `${dateLabel(day.endDate)}, ` : "";
+
   return `${start} – ${endDate}${formatClockTime(day.endTime)}`;
 }
 
@@ -200,6 +201,7 @@ function Editor({
   }
   function chooseTime(time: string) {
     update({ startTime: time });
+
     if (!day.startDate) startButton.current?.focus();
     else document.getElementById("finish-day")?.focus();
   }
@@ -273,7 +275,7 @@ function Editor({
           </div>
         </div>
       </div>
-      <p role="status">
+      <p className="schedule-status" role="status">
         {day.endTime
           ? `Ends at ${formatClockTime(day.endTime)}${day.endDate !== day.startDate ? ` on ${dateLabel(day.endDate)}` : ""} (PHT).`
           : "End time is set from your selections. The organizer will confirm it if there’s no duration."}

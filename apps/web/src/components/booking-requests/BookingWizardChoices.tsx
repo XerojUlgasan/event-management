@@ -13,6 +13,7 @@ import {
   chargesPerGuest,
   includesService,
   isSeparateVenue,
+  packageEventMinutes,
   type PackageAddonChoice,
 } from "@event-management/contracts/booking-day-choices";
 import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
@@ -31,6 +32,7 @@ import {
   type InquirySelection,
   type InquirySelections,
 } from "../../lib/services/salikha/storefront-intent";
+import { formatClockTime } from "../../lib/utils/formatting/dates";
 import { organizerListingPrice } from "../../lib/utils/catalog/organizer-catalog";
 import { CatalogChoiceGrid } from "../catalog/CatalogChoiceGrid";
 import { BookingNoteField } from "./BookingNoteField";
@@ -70,8 +72,10 @@ function ListingPicker({
 }) {
   const id = useId();
   const [search, setSearch] = useState("");
+
   const selected = (item: StorefrontListing) =>
     picked.some((entry) => entry.id === item.id);
+
   const matches = items.filter(
     (item) =>
       selected(item) ||
@@ -106,6 +110,7 @@ function ListingPicker({
                 : collection === "venues" && item.maxGuests != null
                   ? `Up to ${item.maxGuests} guests`
                   : item.location;
+
             return {
               ...listingChoice(item),
               icon: groupIcons[collection],
@@ -117,6 +122,7 @@ function ListingPicker({
           })}
           onSelect={(itemId, checked) => {
             const item = findListing(matches, collection, itemId);
+
             if (item) onSelect(item, checked);
           }}
         />
@@ -230,9 +236,11 @@ function ServicePanel({
   const { item, entry, terms } = service;
   const { pkg, estimate, normalized } = model;
   const included = includesService(pkg, item.id);
+
   const pax = normalized.services.find(
     ({ serviceId }) => serviceId === item.id,
   )?.requestedPax;
+
   const guestField = chargesPerGuest(terms);
   const hourField =
     (terms.pricingMode === "base_excess" && terms.includedMinutes !== null) ||
@@ -263,10 +271,12 @@ function ServicePanel({
         ? "Enter valid hours for this service."
         : undefined))
     : undefined;
+
   const price = estimate?.lines.find(
     ({ source, sourceId, part }) =>
       source === "service" && sourceId === item.id && part === "base",
   );
+
   const base = [
     guestField && !extraGuests && terms.includedPax != null
       ? `${terms.includedPax} guests included`
@@ -428,6 +438,7 @@ export function BookingWizardChoices({
   onChange,
   issue,
   sharedItems,
+  endTime,
 }: {
   items: readonly StorefrontListing[];
   day: InquiryDay;
@@ -435,15 +446,20 @@ export function BookingWizardChoices({
   onChange: (day: InquiryDay) => void;
   issue: string;
   sharedItems?: boolean;
+  endTime?: string;
 }) {
   const venueMode = useId();
   const [changePackage, setChangePackage] = useState(false);
   const choice = day.selections;
   const { pkg, packageItem, venueItem, keptVenue, normalized, estimate } =
     model;
+  const eventMinutes = pkg
+    ? packageEventMinutes(pkg, normalized.packageAddons)
+    : null;
   const separate = Boolean(normalized.venueId);
   const chooseSeparate = separate || choice.chooseVenue;
   const actualVenue = separate ? venueItem : keptVenue;
+
   const available = (collection: InquiryCollection) =>
     items.filter((item) => item.collection === collection);
 
@@ -456,6 +472,7 @@ export function BookingWizardChoices({
 
   function pickPackage(item: StorefrontListing | null) {
     setChangePackage(false);
+
     if (item?.id === choice.package?.id) return;
 
     const nextPackage = item ? packageTerms(item) : null;
@@ -489,7 +506,9 @@ export function BookingWizardChoices({
     const addons: PackageAddonChoice[] = (choice.packageAddons ?? []).filter(
       (addon) => addon.addonId !== addonId,
     );
+
     if (quantity) addons.push({ addonId, quantity });
+
     update({ packageAddons: addons });
   }
 
@@ -564,7 +583,20 @@ export function BookingWizardChoices({
                   label={
                     addon.unit === "hour" ? "Additional hours" : addon.label
                   }
-                  description={`${moneyLabel(addon.priceMinor)}${addon.priceMinor == null ? "" : addon.unit === "hour" ? " per hour" : " each"}${sharedItems && addon.unit === "item" ? " · Added to Day 1 only" : ""}`}
+                  description={[
+                    `${moneyLabel(addon.priceMinor)}${addon.priceMinor == null ? "" : addon.unit === "hour" ? " per hour" : " each"}`,
+                    addon.unit === "hour" &&
+                      eventMinutes != null &&
+                      `${hoursLabel(eventMinutes)} total`,
+                    addon.unit === "hour" &&
+                      endTime &&
+                      `Ends at ${formatClockTime(endTime)}`,
+                    sharedItems &&
+                      addon.unit === "item" &&
+                      "Added to Day 1 only",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                   value={
                     choice.packageAddons?.find(
                       ({ addonId }) => addonId === addon.id,

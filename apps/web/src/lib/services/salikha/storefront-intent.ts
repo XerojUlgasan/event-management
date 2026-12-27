@@ -195,6 +195,7 @@ export function applyStorefrontEstimate(
         ),
       };
   }
+
   return next;
 }
 

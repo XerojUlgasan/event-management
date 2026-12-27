@@ -139,7 +139,9 @@ export function BookingWizard({
   const next = useRef<HTMLButtonElement>(null);
   const title = useId();
   const days = draft.days;
+
   const models = days.map((day) => bookingWizardDay(day, items));
+
   const schedule = days.map((day, index) =>
     scheduleOf(
       readOnly
@@ -147,10 +149,12 @@ export function BookingWizard({
         : { ...day, endsAt: models[index].normalized.endsAt ?? undefined },
     ),
   );
+
   const estimateMinor = models.reduce(
     (sum, { estimate }) => sum + (estimate?.totalMinor ?? 0),
     0,
   );
+
   const firstChoice = days[0].selections;
 
   const shared =
@@ -239,6 +243,7 @@ export function BookingWizard({
     saveDays(
       days.map((day, index) => {
         if (index === currentIndex) return { ...choice, endsAt: undefined };
+
         return shared ? shareInquiryDay(choice, day, items) : day;
       }),
     );
@@ -248,6 +253,7 @@ export function BookingWizard({
 
     if (value) {
       setConfirmShared(true);
+
       return;
     }
 
@@ -349,13 +355,16 @@ export function BookingWizard({
 
     if (missing >= 0) {
       if (shared) onChange({ ...draft, applyToAll: false });
+
       selectChoiceDay(missing);
+
       return fail(models[missing].error);
     }
 
     saveDays(
       days.map((day, index) => {
         const { normalized, serviceEntries } = models[index];
+
         return {
           ...day,
           guestCount: normalized.guestCount?.toString() ?? "",
@@ -685,6 +694,11 @@ export function BookingWizard({
                 onChange={updateChoice}
                 issue={issue}
                 sharedItems={shared && days.length > 1}
+                endTime={
+                  !shared || days.length === 1
+                    ? schedule[currentIndex].endTime
+                    : undefined
+                }
               />
             )}
           </>
@@ -707,7 +721,8 @@ export function BookingWizard({
           >
             <p>
               This replaces the guests, hours, package, venue and services on
-              the other days. Their schedules and notes stay as entered.
+              the other days. Their dates, start times and day notes stay as
+              entered.
             </p>
           </Dialog>
         )}
@@ -856,6 +871,7 @@ export function BookingWizard({
                       const service = normalized.services.find(
                         ({ serviceId }) => serviceId === entry.id,
                       );
+
                       const details = [
                         service?.requestedPax != null
                           ? `${service.requestedPax} guests`
@@ -865,6 +881,7 @@ export function BookingWizard({
                           : null,
                         entry.notes,
                       ].filter(Boolean);
+
                       return (
                         details.length > 0 && (
                           <p key={entry.id}>

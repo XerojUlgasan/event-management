@@ -47,6 +47,7 @@ const priceMinor = ({ pricePesos }: StorefrontListing) =>
 
 const positiveNumber = (value: string | undefined, max: number) => {
   const number = Number(value);
+
   return Number.isFinite(number) && number > 0 && number <= max ? number : null;
 };
 
@@ -110,8 +111,10 @@ export function bookingWizardDay(
     items,
     pkg,
   );
+
   const services = serviceEntries.flatMap((entry) => {
     const item = findListing(items, "services", entry.id);
+
     return item ? [{ item, entry, terms: serviceTerms(item) }] : [];
   });
 
@@ -123,6 +126,7 @@ export function bookingWizardDay(
   const parsedAddons = packageAddonChoicesSchema.safeParse(
     selections.packageAddons ?? [],
   );
+
   const normalized = normalizeCustomerDay(
     {
       startsAt:
@@ -192,6 +196,7 @@ export function bookingWizardDay(
   }
 
   const selectionError = Object.values(inquirySelectionErrors(selections))[0];
+
   const belowBase = services.find(
     ({ entry, terms }) =>
       includesService(pkg, terms.id) &&
@@ -201,6 +206,7 @@ export function bookingWizardDay(
         (entry.requestedHours &&
           Number(entry.requestedHours) < (terms.includedMinutes ?? 0) / 60)),
   );
+
   const serviceProblem = estimate?.problems.find(
     ({ source }) => source === "service",
   );
@@ -245,6 +251,7 @@ export function bookingWizardDay(
     const service = services.find(
       ({ item }) => item.id === serviceProblem.sourceId,
     );
+
     error = `${service?.item.name}: ${serviceProblem.message}`;
   }
 
@@ -270,6 +277,7 @@ export type BookingWizardDay = ReturnType<typeof bookingWizardDay>;
 
 function itemAddons(day: InquiryDay, items: readonly StorefrontListing[]) {
   const pkg = findListing(items, "packages", day.selections.package?.id);
+
   return (day.selections.packageAddons ?? []).filter(({ addonId }) =>
     pkg?.packageAddons?.some(
       ({ id, unit }) => id === addonId && unit === "item",
@@ -282,6 +290,7 @@ export function copyInquiryDay(
   items: readonly StorefrontListing[],
 ): InquiryDay {
   const itemsToSkip = itemAddons(previous, items);
+
   return {
     ...newInquiryDay(),
     guestCount: previous.guestCount,
