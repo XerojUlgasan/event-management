@@ -1,3 +1,4 @@
+import { additionalGuests } from "@event-management/contracts/booking-day-choices";
 import { useId } from "react";
 import { Button, FormField, Input, Textarea } from "@event-management/ui";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
@@ -9,6 +10,31 @@ import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-des
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 
 type Service = BookingEventDay["services"][number];
+
+export function serviceChoiceSummary(service: Service) {
+  const basePax = service.includedPax ?? 0;
+  const baseMinutes = service.includedMinutes ?? 0;
+  const pax =
+    service.requestedPax ?? (service.included ? service.includedPax : null);
+  const hours =
+    service.requestedHours ??
+    (service.included && service.includedMinutes !== null
+      ? baseMinutes / 60
+      : null);
+  const extras = (included: number | null, additional: number) =>
+    included == null
+      ? ""
+      : ` (${included} included + ${additional} additional)`;
+
+  return [
+    pax != null &&
+      `${pax} guests${extras(service.includedPax, additionalGuests(pax, basePax))}`,
+    hours != null &&
+      `${hours} ${hours === 1 ? "hour" : "hours"}${extras(service.includedMinutes == null ? null : baseMinutes / 60, Math.max(0, hours - baseMinutes / 60))}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function InquiryServiceRow({
   service,

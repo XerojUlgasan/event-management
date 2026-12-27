@@ -34,7 +34,9 @@ export function InquiryDayDecision({
 
   if (day.status !== "requested") return null;
 
-  const blocked = decision?.blockedReason;
+  const blocked = !day.endsAt
+    ? "End time is missing. Set an end time before confirming this day."
+    : decision?.blockedReason;
   const confirmed = !!decision?.confirmedAt && !blocked;
 
   return (
