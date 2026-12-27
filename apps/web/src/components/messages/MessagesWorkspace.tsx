@@ -17,13 +17,11 @@ import {
   type ReactNode,
 } from "react";
 import {
-  AssistantTyping,
   Avatar,
   Badge,
   Button,
   Dialog,
   Icon,
-  InfoDisclosure,
   Markdown,
   Textarea,
   useNotifications,
@@ -97,12 +95,6 @@ function conversationHost(conversation: ChatConversation | null) {
     : (conversation?.organizerName ?? "Organizer");
 }
 
-const handoffReason = {
-  customer_requested: "Customer requested a person",
-  needs_admin_review: "Requires an admin decision",
-  cannot_answer: "AI could not answer with available information",
-} as const;
-
 export function MessagesWorkspace({
   viewerRole,
   modernWorkspace = false,
@@ -122,8 +114,6 @@ export function MessagesWorkspace({
   failedMessageErrors = {},
   onRetryMessage,
   onRetryProcessing,
-  onToggleAi,
-  pendingAiToggle = false,
   onBack,
   conversationOpen,
   listEmpty,
@@ -749,9 +739,6 @@ export function MessagesWorkspace({
                     : conversation.unreadCount}
                 </Badge>
               )}
-              {viewerRole === "admin" && conversation.aiHandoff?.pending && (
-                <Badge tone="warning">Needs attention</Badge>
-              )}
             </span>
           </Button>
         );
@@ -828,77 +815,12 @@ export function MessagesWorkspace({
               onClick={() => setBookingConversationId(active.id)}
             />
           )}
-          {active && (active.bookingRequestId || onToggleAi) && (
+          {active && active.bookingRequestId && (
             <div
               className="message-head-actions"
               role="group"
               aria-label="Conversation controls"
             >
-              {viewerRole === "admin" && onToggleAi && (
-                <>
-                  <Button
-                    variant="plain"
-                    className="message-ai-switch"
-                    role="switch"
-                    aria-label="AI replies"
-                    aria-checked={active.aiEnabled}
-                    aria-busy={pendingAiToggle}
-                    title={
-                      active.aiEnabled ? "AI replies on" : "AI replies off"
-                    }
-                    disabled={pendingAiToggle}
-                    onClick={() =>
-                      onToggleAi(active.id, !active.aiEnabled, active.aiVersion)
-                    }
-                  >
-                    <span aria-hidden="true">AI</span>
-                    <span className="message-ai-switch-track">
-                      <span className="message-ai-switch-thumb">
-                        <Icon
-                          name={pendingAiToggle ? "spinner" : "spark"}
-                          size={14}
-                        />
-                      </span>
-                    </span>
-                  </Button>
-                  {active.aiHandoff && (
-                    <div
-                      className="message-handoff"
-                      data-pending={active.aiHandoff.pending}
-                    >
-                      <InfoDisclosure
-                        key={active.id}
-                        icon={active.aiHandoff.pending ? "alert" : "users"}
-                        label={
-                          active.aiHandoff.pending
-                            ? "Needs attention: View AI handoff details"
-                            : "View AI handoff details"
-                        }
-                        hint={handoffReason[active.aiHandoff.reason]}
-                      >
-                        <div className="message-handoff-details">
-                          <strong>
-                            {handoffReason[active.aiHandoff.reason]}
-                          </strong>
-                          <div className="message-handoff-summary-label">
-                            AI summary
-                          </div>
-                          <p>{active.aiHandoff.summary}</p>
-                          <Badge
-                            tone={
-                              active.aiHandoff.pending ? "warning" : "neutral"
-                            }
-                          >
-                            {active.aiHandoff.pending
-                              ? "Needs attention"
-                              : "Taken over"}
-                          </Badge>
-                        </div>
-                      </InfoDisclosure>
-                    </div>
-                  )}
-                </>
-              )}
               {active.bookingRequestId && (
                 <Button
                   variant="secondary"
@@ -1128,11 +1050,6 @@ export function MessagesWorkspace({
               </Fragment>
             );
           })}
-          {aiReplyPending && (
-            <div className="message bot message-typing">
-              <AssistantTyping />
-            </div>
-          )}
         </MessageHistory>
       </>
     );

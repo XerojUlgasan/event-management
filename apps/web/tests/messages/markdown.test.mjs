@@ -317,53 +317,6 @@ for (const viewerRole of ["customer", "admin"]) {
   });
 }
 
-test("assistant typing status is accessible and decorative dots are hidden", () => {
-  const html = renderToStaticMarkup(createElement(ui.AssistantTyping));
-  assert.match(html, /role="status"/);
-  assert.match(html, /aria-label="AI is preparing a reply"/);
-  assert.match(html, /aria-hidden="true"/);
-  assert.equal((html.match(/<i>/g) ?? []).length, 3);
-});
-
-for (const viewerRole of ["customer", "admin"]) {
-  test(`${viewerRole} sees one typing indicator only when AI reply is pending`, () => {
-    const render = (active) =>
-      renderToStaticMarkup(
-        createElement(
-          ui.NotificationProvider,
-          null,
-          createElement(MessagesWorkspace, {
-            viewerRole,
-            conversations: [active],
-            activeConversation: active,
-            activeId: active.id,
-            onSelect() {},
-            messages,
-            loading: false,
-            error: null,
-            async onSend() {},
-            conversationOpen: true,
-            listEmpty: { title: "Empty", body: "Empty" },
-            threadEmpty: { title: "Empty", body: "Empty" },
-          }),
-        ),
-      );
-
-    assert.equal(
-      (
-        render({ ...conversation, aiReplyPending: true }).match(
-          /AI is preparing a reply/g,
-        ) ?? []
-      ).length,
-      1,
-    );
-    assert.doesNotMatch(
-      render({ ...conversation, aiReplyPending: true, aiEnabled: false }),
-      /AI is preparing a reply/,
-    );
-  });
-}
-
 for (const viewerRole of ["customer", "admin"]) {
   test(`${viewerRole} can use a booking conversation without lifecycle fields`, () => {
     const bookingConversation = {
@@ -396,10 +349,7 @@ for (const viewerRole of ["customer", "admin"]) {
     assert.match(html, /aria-label="Write a message"/);
     assert.doesNotMatch(html, /conversation is closed|>Closed</);
 
-    if (viewerRole === "admin") {
-      assert.match(html, /aria-label="AI replies"/);
-      assert.doesNotMatch(html, /aria-label="AI replies"[^>]*disabled/);
-    }
+    assert.doesNotMatch(html, /aria-label="AI replies"/);
   });
 }
 
