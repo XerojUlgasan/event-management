@@ -140,6 +140,7 @@ export type CatalogPackage = PackageContent & {
     name: string;
     slug: string;
     imageUrl: string | null;
+    standalone: ServicePricingTerms;
   })[];
   /** Resolved inclusion names and linked venue for public rendering. */
   details?: PackageDetails;
