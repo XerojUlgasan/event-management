@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Database } from "../catalog/catalog-types.js";
@@ -5,7 +6,7 @@ import { catalogOwnerContainsMedia } from "../catalog-media/media-reference.js";
 
 export const activeVenues = (db: Database, organizerId: string) =>
   db
-    .selectFrom("venues")
+    .selectFrom(currentCatalog("venues", "venues"))
     .where("organizer_id", "=", organizerId)
     .where("archived_at", "is", null);
 
@@ -50,7 +51,8 @@ export const lockVenueData = (
 
 export const findVenueMediaOwnersData = (db: Database, mediaId: string) =>
   db
-    .selectFrom("venues as v")
+    .selectFrom(currentCatalog("venues", "v"))
     .select("v.id")
+    .where("v.deleted_at", "is", null)
     .where(catalogOwnerContainsMedia("v", sql`${mediaId}`))
     .execute();

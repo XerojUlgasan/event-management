@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import {
   businessInformationSchema,
   legacyBusinessInformation,
@@ -17,7 +18,7 @@ export async function listOrganizerDirectoryData(
     .select(["o.id", "o.slug", "o.name", "o.published_at", "b.information"])
     .select((eb) =>
       eb
-        .selectFrom("venues as v")
+        .selectFrom(currentCatalog("venues", "v"))
         .select("v.thumbnail_media_id")
         .whereRef("v.organizer_id", "=", "o.id")
         .where("v.published_at", "is not", null)

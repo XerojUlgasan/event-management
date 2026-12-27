@@ -1,3 +1,4 @@
+import { currentCatalog } from "../../data/catalog/catalog-version.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -170,7 +171,7 @@ async function savePlan(
   const [venues, packages, services] = await Promise.all([
     venueIds.length
       ? trx
-          .selectFrom("venues")
+          .selectFrom(currentCatalog("venues", "venues"))
           .select([
             "id",
             "name",
@@ -186,7 +187,7 @@ async function savePlan(
       : [],
     packageIds.length
       ? trx
-          .selectFrom("packages")
+          .selectFrom(currentCatalog("packages", "packages"))
           .select([
             "id",
             "name",
@@ -205,7 +206,7 @@ async function savePlan(
       : [],
     serviceIds.length
       ? trx
-          .selectFrom("services")
+          .selectFrom(currentCatalog("services", "services"))
           .select([
             "id",
             "name",

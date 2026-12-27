@@ -21,7 +21,6 @@ import {
 } from "../catalog-media/validate-catalog-images.js";
 import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
-import { replacePackageServices } from "../../data/packages/replace-package-services.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
 import {
   packageDto,
@@ -315,64 +314,12 @@ export async function saveCustomPackageService(
         currentBooking.organizer_id,
       );
 
-      let saved = create
+      const versionContent = { ...content, services: requestedServices };
+      const saved = create
         ? await createCustomPackageData(
-            trx,
-            id,
-            currentBooking.organizer_id,
-            content,
-            now,
-            `private:${randomUUID()}`,
+            trx, id, currentBooking.organizer_id, versionContent, now, `private:${randomUUID()}`,
           )
-        : current
-          ? await updatePackageData(
-              trx,
-              current.id,
-              content,
-              current.slug,
-              now,
-              undefined,
-              current,
-            )
-          : undefined;
-
-      if (!saved) throw new Error("Custom package state is unavailable");
-
-      const serviceRowsChanged =
-        requestedServices !== undefined &&
-        !isDeepStrictEqual(
-          existingServices.map(
-            ({ name, slug, imageUrl, standalone, ...row }) => row,
-          ),
-          requestedServices,
-        );
-      if (requestedServices && (create || serviceRowsChanged))
-        await replacePackageServices(
-          trx,
-          currentBooking.organizer_id,
-          saved.id,
-          requestedServices,
-        );
-      if (saved === current && serviceRowsChanged)
-        saved = await trx
-          .updateTable("packages")
-          .set({ updated_at: now })
-          .where("id", "=", saved.id)
-          .returningAll()
-          .executeTakeFirstOrThrow();
-
-      if (saved === current && !serviceRowsChanged) {
-        const [bookingRequest] = await bookingRequestDtos(
-          trx,
-          [currentBooking],
-          true,
-        );
-
-        return {
-          package: await packageDto(trx, saved, { resolveReferences: true }),
-          bookingRequest: bookingRequest!,
-        };
-      }
+        : await updatePackageData(trx, current!, versionContent, current!.slug, now);
 
       if (!create && current?.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);

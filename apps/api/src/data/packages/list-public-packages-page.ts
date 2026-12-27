@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import type { Kysely, Transaction } from "kysely";
 import { packageGuestFilter } from "./package-guest-filter.js";
 import type { DB } from "../../db/types.js";
@@ -20,7 +21,7 @@ export function listPublicPackagesPageData(
   organizerId?: string,
 ) {
   let query = db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .where((eb) =>
       eb.exists(
         eb

@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { centavosToPesos } from "@event-management/contracts/money";
 import { sql, type Transaction } from "kysely";
 import type { DB, JsonValue } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
-import { replacePackageServices } from "./replace-package-services.js";
+import { insertPackageVersionServices } from "./replace-package-services.js";
 import { galleryIds } from "../../utils/catalog-gallery.js";
 
 export const packageColumns = (content: Content, slug: string) => ({
@@ -42,30 +43,68 @@ export const packageColumns = (content: Content, slug: string) => ({
     : {}),
 });
 
+export async function currentVenueVersionId(
+  db: Transaction<DB>,
+  organizerId: string,
+  venueId: string | null,
+) {
+  if (!venueId) return null;
+
+  const venue = await db
+    .selectFrom("venues")
+    .select("current_version_id")
+    .where("organizer_id", "=", organizerId)
+    .where("id", "=", venueId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirstOrThrow();
+
+  return venue.current_version_id;
+}
+
 export async function createPackageData(
   db: Transaction<DB>,
   content: Content,
   slug: string,
   now: Date,
   organizerId?: string,
+  bookingId?: string,
 ) {
+  const { thumbnail_media_id, gallery_media_ids, slug: listingSlug, ...details } =
+    packageColumns(content, slug);
+  const versionId = randomUUID();
   const row = await db
     .insertInto("packages")
     .values({
-      ...packageColumns(content, slug),
+      slug: listingSlug,
+      thumbnail_media_id,
+      gallery_media_ids,
       ...(organizerId ? { organizer_id: organizerId } : {}),
+      ...(bookingId ? { package_type: "custom", custom_for_booking_request_id: bookingId } : {}),
+      current_version_id: versionId,
       created_at: now,
       updated_at: now,
-      published_at: now,
     })
     .returningAll()
     .executeTakeFirstOrThrow();
-  if (content.services)
-    await replacePackageServices(
-      db,
-      row.organizer_id,
-      row.id,
-      content.services,
-    );
-  return row;
+  const version = await db
+    .insertInto("package_versions")
+    .values({
+      ...details,
+      id: versionId,
+      package_id: row.id,
+      organizer_id: row.organizer_id,
+      published_at: bookingId ? null : now,
+      venue_version_id: await currentVenueVersionId(db, row.organizer_id, details.venue_id ?? null),
+      version_no: 1,
+      created_at: now,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  if (content.services?.length)
+    await insertPackageVersionServices(db, row.organizer_id, row.id, versionId, content.services);
+
+  const { id: version_id, package_id: _packageId, ...fields } = version;
+  return { ...fields, ...row, version_id };
 }

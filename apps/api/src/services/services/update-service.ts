@@ -1,3 +1,4 @@
+import { currentCatalog } from "../../data/catalog/catalog-version.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
@@ -61,8 +62,8 @@ export async function updateServiceService(
         );
 
       const allPackageTerms = await trx
-        .selectFrom("package_services as ps")
-        .innerJoin("packages as p", "p.id", "ps.package_id")
+        .selectFrom("package_version_services as ps")
+        .innerJoin(currentCatalog("packages", "p"), "p.version_id", "ps.package_version_id")
         .selectAll("ps")
         .select(["p.id", "p.name"])
         .where("ps.organizer_id", "=", current.organizer_id)
@@ -117,11 +118,10 @@ export async function updateServiceService(
       await validateCatalogImages(trx, actorId, data, current, organizerId);
       const row = await updateServiceData(
         trx,
-        id,
+        current,
         content,
         title.slug,
         now,
-        organizerId,
       );
 
       if (current.thumbnail_media_id)

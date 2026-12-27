@@ -1,9 +1,10 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
 export function findPublicPackageBySlugData(db: Kysely<DB>, slug: string) {
   return db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .where((eb) =>
       eb.exists(
         eb

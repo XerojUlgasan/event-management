@@ -18,6 +18,6 @@ export async function archivePackageService(db: Kysely<DB>, id: string) {
       nextUpdate(current.updated_at),
     );
 
-    return packageDto(trx, row);
+    return packageDto(trx, { ...current, ...row });
   });
 }

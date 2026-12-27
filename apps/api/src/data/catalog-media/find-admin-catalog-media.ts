@@ -28,6 +28,7 @@ export const findAdminCatalogMediaData = (
           eb
             .selectFrom("venues as v")
             .select("v.id")
+    .where("v.deleted_at", "is", null)
             .whereRef("v.organizer_id", "=", "m.organizer_id")
             .where(catalogOwnerContainsMedia("v", sql.ref("m.id"))),
         ),

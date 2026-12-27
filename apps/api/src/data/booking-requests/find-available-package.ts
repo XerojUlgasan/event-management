@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import { initialOrganizerId } from "../../constants/organizers.js";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -9,7 +10,7 @@ export const findAvailablePackageData = (
   publishedOnly = false,
 ) =>
   db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .selectAll()
     .where("id", "=", packageId)
     .where("organizer_id", "=", organizerId)

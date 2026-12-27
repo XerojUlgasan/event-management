@@ -1,3 +1,4 @@
+import type { CatalogItem } from "../../data/catalog/catalog-version.js";
 import type { Selectable } from "kysely";
 import type { Services } from "../../db/types.js";
 import type { EventType } from "@event-management/contracts/catalog-filters";
@@ -8,7 +9,7 @@ import {
 } from "@event-management/contracts/catalog-service-terms";
 import { galleryDto } from "../../utils/catalog-gallery.js";
 
-export function serviceDto(s: Selectable<Services>) {
+export function serviceDto(s: CatalogItem<"services">) {
   const thumbnailUrl = s.thumbnail_media_id
     ? `/v1/catalog-media/${s.thumbnail_media_id}`
     : null;
