@@ -12,8 +12,8 @@ function row(
     id,
     createdAt,
     readAt,
-    type: "human_review_requested",
-    payload: { conversationId: "conversation" },
+    type: "booking_request_created",
+    payload: { bookingRequestId: "booking" },
   };
 }
 

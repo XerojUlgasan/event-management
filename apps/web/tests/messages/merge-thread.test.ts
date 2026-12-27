@@ -71,14 +71,6 @@ test("an admin retry after polling keeps one image message and the newer latest 
         url: "/v1/message-images/image-1",
         mimeType: "image/png",
         byteSize: 1,
-        interpretation: {
-          summary: "Photo",
-          objects: [],
-          colors: [],
-          styles: [],
-          visibleText: null,
-          uncertainty: [],
-        },
       },
     ],
   };

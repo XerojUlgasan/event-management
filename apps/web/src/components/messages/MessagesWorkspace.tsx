@@ -214,6 +214,7 @@ export function MessagesWorkspace({
   const setDraft = (value: string) => {
     if (draftKey === null) return;
 
+    setSendError("");
     setDrafts((previous) => ({ ...previous, [draftKey]: value }));
   };
 
