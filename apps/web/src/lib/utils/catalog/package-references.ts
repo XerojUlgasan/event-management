@@ -1,5 +1,26 @@
 import type { OrganizerCatalogItem } from "@event-management/contracts/organizer-catalog";
-import type { PackageReferences } from "../../../components/catalog/PackageContentsFields";
+import type { ServicePricingTerms } from "@event-management/contracts/catalog-service-terms";
+
+export type PackageReferenceOption = {
+  id: string;
+  name: string;
+  imageUrl?: string | null;
+  location?: string | null;
+  maxGuests?: number | null;
+  priceLabel?: string;
+  includedMinutes?: number | null;
+};
+
+export type PackageServiceReference = PackageReferenceOption & {
+  /** Latest version. A newly added service pins it. */
+  serviceVersionId: string;
+  standalone: ServicePricingTerms;
+};
+
+export type PackageReferences = {
+  services: PackageServiceReference[];
+  venues: PackageReferenceOption[];
+};
 
 /** Service and venue choices for the package editor. */
 export function packageReferenceOptions(

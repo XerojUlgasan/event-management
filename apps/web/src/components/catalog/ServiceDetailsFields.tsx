@@ -14,6 +14,7 @@ import { FormField, Input, Select, Textarea } from "@event-management/ui";
 import { serviceTermsFieldErrors } from "../../lib/utils/catalog/service-terms";
 
 import { NumberField, PricingFields, type ServiceDraft } from "./PricingFields";
+
 export type { ServiceDraft } from "./PricingFields";
 
 type Change = (content: ServiceDraft) => void;

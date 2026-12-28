@@ -11,7 +11,6 @@ import {
   PackageAddonsFields,
   PackageExclusionsFields,
   PackageInclusionsFields,
-  type PackageReferences,
 } from "./PackageContentsFields";
 import { PackageDetailsFields } from "./PackageDetailsFields";
 import { CatalogPhotosField } from "./CatalogPhotosField";
@@ -26,7 +25,10 @@ import {
 } from "../../lib/data/catalog/packages";
 import { priceLabel } from "../../lib/utils/formatting/money";
 import { PackageDetail } from "./CatalogContent";
-import { packageReferenceOptions } from "../../lib/utils/catalog/package-references";
+import {
+  packageReferenceOptions,
+  type PackageReferences,
+} from "../../lib/utils/catalog/package-references";
 import { pinnedService } from "../../lib/utils/catalog/package-service-settings";
 import { serviceTerms } from "../../lib/utils/catalog/service-terms";
 import { useGallery } from "../../lib/services/catalog/use-gallery";

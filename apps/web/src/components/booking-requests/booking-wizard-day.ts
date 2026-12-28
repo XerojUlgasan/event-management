@@ -309,9 +309,11 @@ export function bookingWizardDay(
   if (!error) {
     for (const service of services) {
       if (!service.packageRow) continue;
+
       const request = normalized.services.find(
         ({ serviceId }) => serviceId === service.item.id,
       );
+
       const problem = packageServiceRequestProblems(
         resolvePackageServiceTerms(
           service.packageRow.standalone,
@@ -319,6 +321,7 @@ export function bookingWizardDay(
         ),
         request ?? {},
       )[0];
+
       if (problem) {
         error = `${service.item.name}: ${problem}`;
         break;

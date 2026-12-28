@@ -9,7 +9,6 @@ import {
   PACKAGE_INCLUSION_UNITS,
   type PackageAddon,
   type PackageAddonUnit,
-  type ServicePricingTerms,
 } from "@event-management/contracts/catalog-service-terms";
 import { MAX_PACKAGE_ADDONS } from "@event-management/contracts/limits/catalog";
 import {
@@ -31,29 +30,12 @@ import {
   addedRow,
   pinnedService,
 } from "../../lib/utils/catalog/package-service-settings";
+import type {
+  PackageReferenceOption,
+  PackageReferences,
+} from "../../lib/utils/catalog/package-references";
 import { CatalogChoiceGrid } from "./CatalogChoiceGrid";
 import { PackageServiceSettings } from "./PackageServiceSettings";
-
-export type PackageReferenceOption = {
-  id: string;
-  name: string;
-  imageUrl?: string | null;
-  location?: string | null;
-  maxGuests?: number | null;
-  priceLabel?: string;
-  includedMinutes?: number | null;
-};
-
-export type PackageServiceReference = PackageReferenceOption & {
-  /** Latest version. A newly added service pins it. */
-  serviceVersionId: string;
-  standalone: ServicePricingTerms;
-};
-
-export type PackageReferences = {
-  services: PackageServiceReference[];
-  venues: PackageReferenceOption[];
-};
 
 type FieldsProps = {
   content: PackageContent;

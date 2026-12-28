@@ -197,6 +197,7 @@ test("included service terms resolve for checked, own and rate-only packages", (
       ],
     },
   };
+
   const listing = (row: typeof base): StorefrontListing => ({
     id: "package",
     slug: "package",
@@ -206,6 +207,7 @@ test("included service terms resolve for checked, own and rate-only packages", (
     pricePesos: 100000,
     packageServices: [row],
   });
+
   const own = bookingWizardDay(day, [listing(base)]);
   assert.equal(own.estimate?.totalMinor, 12500000);
   const checked = {

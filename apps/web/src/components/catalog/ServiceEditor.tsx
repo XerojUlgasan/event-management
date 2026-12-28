@@ -123,6 +123,7 @@ export function ServiceEditor({
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+
     return () => {
       mounted.current = false;
       pending.current?.reject(
@@ -131,18 +132,23 @@ export function ServiceEditor({
       pending.current = null;
     };
   }, []);
+
   const cancelConfirmation = () => {
     if (sending.current) return;
+
     pending.current?.reject(
       new Error("Not saved. Your changes are still here."),
     );
     pending.current = null;
     setPackages(null);
   };
+
   const confirm = async () => {
     if (!pending.current || !packages || sending.current) return;
+
     sending.current = true;
     setConfirming(true);
+
     try {
       await pending.current.save(packages.map((pkg) => pkg.id));
       pending.current?.resolve();
@@ -183,6 +189,7 @@ export function ServiceEditor({
         onSave={async (form) => {
           const values = writable(form, gallery.galleryMediaIds);
           const photo = gallery.mediaId;
+
           try {
             await onSave(values, photo);
           } catch (error) {
@@ -192,8 +199,10 @@ export function ServiceEditor({
               !error.packages
             )
               throw error;
+
             if (!mounted.current)
               throw new Error("Not saved. Your changes are still here.");
+
             setChanged(false);
             setPackages(error.packages);
             await new Promise<void>((resolve, reject) => {

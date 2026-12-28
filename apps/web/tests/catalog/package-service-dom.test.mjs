@@ -459,7 +459,9 @@ const newer = (changes) => ({
 /** Opens the Inclusions tab and collects what each save sends. */
 async function editServices({ services = [], references, custom = false }) {
   const saves = [];
+
   const save = async (content) => void saves.push(content.services);
+
   await render(PackageEditor, {
     initial: { ...packageItem, gallery: [], services },
     references: {
@@ -487,10 +489,12 @@ const toggle = async (label) => {
 };
 
 const standalone = "Use service’s standalone configuration";
+
 const hasField = (label) =>
   [...document.querySelectorAll("label")].some((node) =>
     node.textContent.includes(label),
   );
+
 const fieldError = (label) => {
   const id = input(label).getAttribute("aria-describedby");
 
@@ -972,6 +976,7 @@ test("every pricing choice leaves a row the server accepts", async () => {
           extraPaxRateMinor: 100,
           extraHourRateMinor: 200,
         });
+
         const start = applyPricing(
           ownRow,
           "both",

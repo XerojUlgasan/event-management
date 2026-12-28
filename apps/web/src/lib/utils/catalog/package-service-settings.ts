@@ -39,6 +39,7 @@ export function ownRow(
 ): PackageServiceInput {
   const base = terms.pricingMode === "base_excess";
   const rate = terms.pricingMode === "rate";
+
   return {
     ...row,
     useStandaloneConfig: false,
@@ -71,6 +72,7 @@ export function addedRow(
     reference.serviceVersionId,
     sortOrder,
   );
+
   return reference.standalone.pricingMode === "rate"
     ? ownRow(row, reference.standalone)
     : row;
@@ -81,6 +83,7 @@ export function updateToLatest(
   latest: { serviceVersionId: string; standalone: ServicePricingTerms },
 ): PackageServiceInput {
   const moved = { ...row, serviceVersionId: latest.serviceVersionId };
+
   return row.useStandaloneConfig && latest.standalone.pricingMode === "rate"
     ? ownRow(moved, latest.standalone)
     : moved;

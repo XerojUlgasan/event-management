@@ -261,6 +261,7 @@ async function change(label, value) {
 
 async function apiError(packages) {
   const { ApiError } = await server.ssrLoadModule("/src/lib/http/request.ts");
+
   return new ApiError(
     "Confirm",
     409,
@@ -333,8 +334,10 @@ test("confirmation sends displayed ids and handles a changed list", async () => 
     },
     onSave: async (...args) => {
       calls.push(args);
+
       if (calls.length === 1)
         throw await apiError([{ id: "1", name: "Wedding" }]);
+
       if (calls.length === 2)
         throw await apiError([{ id: "2", name: "Birthday" }]);
     },
@@ -395,8 +398,10 @@ test("both update clients send confirmed package ids", async () => {
       method: options.method,
       body: JSON.parse(options.body),
     });
+
     return json(service);
   };
+
   try {
     await updateService(service.id, service, "date", null, ["package-id"]);
     await updateAdminOrganizerService(
@@ -428,7 +433,9 @@ test("confirmation ignores a second click while saving", async () => {
     onSaved() {},
     onSave: async () => {
       calls++;
+
       if (calls === 1) throw await apiError([{ id: "1", name: "Wedding" }]);
+
       await new Promise((resolve) => {
         release = resolve;
       });
@@ -468,8 +475,11 @@ test("Escape cancels confirmation and keeps the editor usable", async () => {
 
 test("unmount settles a pending confirmation without an unhandled rejection", async () => {
   const errors = [];
+
   const handle = (error) => errors.push(error);
+
   process.on("unhandledRejection", handle);
+
   try {
     await render(ServiceEditor, {
       initial: service,
