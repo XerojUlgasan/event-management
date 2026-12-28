@@ -1,4 +1,7 @@
-import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-service-terms";
+import {
+  packageServiceRequestProblems,
+  resolvePackageServiceTerms,
+} from "@event-management/contracts/catalog-service-terms";
 import {
   additionalGuests,
   chargesPerGuest,
@@ -193,16 +196,18 @@ export function bookingWizardDay(
       packageAddons: parsedAddons.data ?? [],
       venueId: selections.venue?.id ?? null,
       venueMinutes: venueMinutes || null,
-      services: services.map(({ entry, packageRow }) => ({
+      services: services.map(({ entry, terms, packageRow }) => ({
         serviceId: entry.id,
         requestedPax: /^\d+$/.test(entry.requestedPax ?? "")
           ? (positiveNumber(entry.requestedPax, maxInquiryGuests) ?? undefined)
-          : (packageRow?.includedPax ?? undefined),
+          : packageRow
+            ? (terms.includedPax ?? undefined)
+            : undefined,
         requestedHours:
           positiveNumber(entry.requestedHours, MAX_BOOKING_ADDON_HOURS) ??
-          (packageRow?.includedMinutes == null
+          (!packageRow || terms.includedMinutes == null
             ? null
-            : packageRow.includedMinutes / 60),
+            : terms.includedMinutes / 60),
       })),
     },
     { package: pkg, venue, services: services.map(({ terms }) => terms) },
@@ -300,6 +305,23 @@ export function bookingWizardDay(
 
   if (!error && belowBase)
     error = `${belowBase.item.name}: use at least the included guests and hours.`;
+
+  if (!error) {
+    for (const service of services) {
+      if (!service.packageRow) continue;
+      const request = normalized.services.find(
+        ({ serviceId }) => serviceId === service.item.id,
+      );
+      const problem = packageServiceRequestProblems(
+        service.terms.packageTerms!,
+        request ?? {},
+      )[0];
+      if (problem) {
+        error = `${service.item.name}: ${problem}`;
+        break;
+      }
+    }
+  }
 
   if (!error && serviceProblem) {
     const service = services.find(

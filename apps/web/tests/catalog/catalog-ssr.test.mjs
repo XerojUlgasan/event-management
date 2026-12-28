@@ -742,7 +742,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
   );
 });
 
-test("package service cards compare only better terms and rate-only prices", () => {
+test("package service cards show resolved terms and rate-only prices", () => {
   const standalone = {
     pricingMode: "base_excess",
     rateUnit: null,
@@ -757,10 +757,14 @@ test("package service cards compare only better terms and rate-only prices", () 
     name: "Photo booth",
     slug: "photo",
     imageUrl: null,
+    useStandaloneConfig: false,
+    pricingMode: "base_excess",
+    rateUnit: null,
+    basePriceMinor: 400000,
     includedPax: 50,
     includedMinutes: 180,
     allowExtraGuests: true,
-    extraPaxRateMinor: null,
+    extraPaxRateMinor: 5000,
     allowExtraHours: true,
     extraHourRateMinor: 120000,
     sortOrder: 0,
@@ -770,13 +774,7 @@ test("package service cards compare only better terms and rate-only prices", () 
     item: { ...packageItem, services: [row] },
   });
 
-  for (const pattern of [
-    /<del>₱4,000<\/del>/,
-    /<del>30 guests/,
-    /<del>2 hours/,
-    /<del>₱1,500/,
-    /₱1,200/,
-  ])
+  for (const pattern of [/<del>₱4,000<\/del>/, /₱1,200/])
     assert.match(html, pattern);
 
   const ordered = render(content.PackageDetail, {
@@ -792,7 +790,7 @@ test("package service cards compare only better terms and rate-only prices", () 
   const fewer = render(content.PackageDetail, {
     item: { ...packageItem, services: [{ ...row, includedPax: 20 }] },
   });
-  assert.doesNotMatch(fewer, /<del>₱4,000|<del>30 guests/);
+  assert.match(fewer, /<del>₱4,000<\/del>/);
   const rate = render(content.PackageDetail, {
     item: {
       ...packageItem,
@@ -807,6 +805,12 @@ test("package service cards compare only better terms and rate-only prices", () 
             includedPax: null,
             includedMinutes: null,
           },
+          pricingMode: "rate",
+          rateUnit: "pax",
+          basePriceMinor: 30000,
+          extraPaxRateMinor: null,
+          allowExtraHours: false,
+          extraHourRateMinor: null,
           includedMinutes: null,
         },
       ],

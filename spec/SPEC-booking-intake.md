@@ -105,7 +105,7 @@ Follow `/home/zxero/.codex/testing.md`.
 ## Out of Scope (Deferred)
 
 - **Hard concurrency availability lock on venue/service booking dates** — Feasibility review only; no reservation locking redesign.
-- **Rate-only service selection rules** — `pricing_mode = 'rate'` remains disabled until confirmed.
+- **Rate-only service selection rules** — Standalone services charge per unit; package inclusions use their own rate and included amount, charging allowed extras at that rate.
 - **Quotation price math & sending** — Owned by [SPEC-quotations.md](SPEC-quotations.md).
 
 ## Open Questions

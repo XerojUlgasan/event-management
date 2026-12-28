@@ -117,10 +117,14 @@ test("package service extras use the package amounts and rates", () => {
         name: "Booth",
         slug: "booth",
         imageUrl: null,
+        useStandaloneConfig: false,
+        pricingMode: "base_excess",
+        rateUnit: null,
+        basePriceMinor: 400000,
         includedPax: 50,
         includedMinutes: 180,
         allowExtraGuests: true,
-        extraPaxRateMinor: null,
+        extraPaxRateMinor: 5000,
         allowExtraHours: true,
         extraHourRateMinor: 120000,
         sortOrder: 0,
@@ -148,4 +152,103 @@ test("package service extras use the package amounts and rates", () => {
   const result = bookingWizardDay(day, [packageItem]);
   assert.equal(result.estimate?.totalMinor, 15945000);
   assert.equal(result.services[0].terms.includedPax, 50);
+});
+
+test("included service terms resolve for checked, own and rate-only packages", () => {
+  const standalone = {
+    pricingMode: "base_excess" as const,
+    rateUnit: null,
+    basePriceMinor: 2500000,
+    includedPax: 50,
+    includedMinutes: 300,
+    extraPaxRateMinor: 10000,
+    extraHourRateMinor: 1000000,
+  };
+  const base = {
+    serviceId: "service",
+    name: "Service",
+    slug: "service",
+    imageUrl: null,
+    useStandaloneConfig: false,
+    pricingMode: "base_excess" as const,
+    rateUnit: null,
+    basePriceMinor: 2500000,
+    includedPax: 50,
+    includedMinutes: 300,
+    allowExtraGuests: true,
+    extraPaxRateMinor: 50000,
+    allowExtraHours: true,
+    extraHourRateMinor: 1000000,
+    sortOrder: 0,
+    standalone,
+  };
+  const day: InquiryDay = {
+    ...newInquiryDay(),
+    guestCount: "60",
+    selections: {
+      package: { id: "package", name: "Package" },
+      services: [
+        {
+          id: "service",
+          name: "Service",
+          requestedPax: "60",
+          requestedHours: "7",
+        },
+      ],
+    },
+  };
+  const listing = (row: typeof base): StorefrontListing => ({
+    id: "package",
+    slug: "package",
+    name: "Package",
+    collection: "packages",
+    maxGuests: 60,
+    pricePesos: 100000,
+    packageServices: [row],
+  });
+  const own = bookingWizardDay(day, [listing(base)]);
+  assert.equal(own.estimate?.totalMinor, 12500000);
+  const checked = {
+    ...base,
+    useStandaloneConfig: true,
+    pricingMode: null,
+    basePriceMinor: null,
+    includedPax: null,
+    includedMinutes: null,
+    allowExtraGuests: false,
+    extraPaxRateMinor: null,
+    allowExtraHours: false,
+    extraHourRateMinor: null,
+  };
+  const followed = bookingWizardDay(day, [
+    listing(checked as unknown as typeof base),
+  ]);
+  assert.equal(followed.estimate?.totalMinor, 12100000);
+  assert.equal(followed.services[0].terms.packageTerms?.allowExtraGuests, true);
+  const rate = {
+    ...base,
+    pricingMode: "rate" as const,
+    rateUnit: "pax" as const,
+    basePriceMinor: 30000,
+    includedMinutes: null,
+    allowExtraHours: false,
+    extraPaxRateMinor: null,
+    extraHourRateMinor: null,
+  };
+  const rateDay = {
+    ...day,
+    selections: {
+      ...day.selections,
+      services: [{ id: "service", name: "Service", requestedPax: "60" }],
+    },
+  };
+  assert.equal(
+    bookingWizardDay(rateDay, [listing(rate as unknown as typeof base)])
+      .estimate?.totalMinor,
+    10300000,
+  );
+  const disabled = bookingWizardDay(rateDay, [
+    listing({ ...base, allowExtraGuests: false, extraPaxRateMinor: null } as unknown as typeof base),
+  ]);
+  assert.match(disabled.error, /Extra guests are not available/);
 });

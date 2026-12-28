@@ -6,7 +6,7 @@
 
 Catalog saves create a complete package, service, or venue version and update the listing’s current version in the same transaction. The listing keeps its identity, slug, media, and lifecycle timestamps. Catalog pages read the current version.
 
-A package version pins its venue version and the service versions used by `package_version_services`. Omitted override rates use the pinned service’s extra rate or base rate. Editing a service or venue leaves those package terms fixed until the package is saved again.
+A package version pins its venue version and the service versions used by `package_version_services`. Each included service either follows its pinned service version’s standalone configuration or uses its own complete pricing settings, without falling back to the service. Saving a package preserves its service pins until the organizer explicitly updates them. New inclusions use the latest service version. A rate-only service requires its own settings. Saving a service prompts confirmation listing current non-archived packages that follow it; a changed list requires confirmation again.
 
 Packages and services can be soft-deleted when no booking, quotation, or other catalog item’s version references them. Venues use archive as their removal action. Archived items and old versions continue to resolve for existing selections.
 
@@ -80,7 +80,7 @@ Success means:
 ```
 - Allowed item inclusion `unit` values: `pax | hour | item | team | event`.
 - Whole positive integers for count units (`pax`, `item`, `team`, `event`); positive finite decimal allowed for `hour` (e.g. `1.5`).
-- `package_version_services` links a service to a package owned by the same organizer. Each row stores included guests and minutes, extra guest and hour toggles, optional override rates, and sort order. Included amounts must match the service units and not exceed its maximums. Service deletion and archival guards use these rows.
+- `package_version_services` links a service to a package owned by the same organizer. Each row selects standalone or own settings, including pricing mode, price, included guests and minutes, extra permissions and rates, and sort order. Own rate-only settings require an included amount and charge allowed extras at their own rate. Service deletion and archival guards use these rows.
 
 ### 2. Service version fields
 

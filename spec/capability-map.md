@@ -70,7 +70,7 @@ Tests are intentionally **grouped at three major checkpoints** instead of redund
 
 ## Out of Scope (Deferred)
 
-- **`rate` pricing mode** — Enum value reserved in DB, rejected/disabled in forms, API, and quotes until the user confirms exact rate-only rules.
+- **`rate` pricing mode** — Available for standalone services and package-owned settings. Included services charge permitted extras at the package rate above the included amount.
 - **Payment collection / proof-of-payment confirmation gate** — `default_down_payment_minor` only stores a catalog default; no change to confirmation gates or Xendit flows.
 - **Database-level hard concurrency locking for venue buffers** — `setup_minutes` and `cleanup_minutes` inform feasibility review only; no exclusion constraints or booking-lock concurrency redesign in V1.
 

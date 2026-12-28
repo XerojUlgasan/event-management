@@ -433,17 +433,9 @@ export function PackageDetail({
 
                     const standalone = row.standalone;
                     const terms = resolvePackageServiceTerms(standalone, row);
-                    const coversBase =
-                      (standalone.includedPax == null ||
-                        (terms.includedPax != null &&
-                          terms.includedPax >= standalone.includedPax)) &&
-                      (standalone.includedMinutes == null ||
-                        (terms.includedMinutes != null &&
-                          terms.includedMinutes >= standalone.includedMinutes));
                     const oldPrice =
-                      standalone.basePriceMinor > 0 &&
-                      (standalone.pricingMode === "rate" || coversBase)
-                        ? `${peso(standalone.basePriceMinor)}${standalone.pricingMode === "rate" ? ` per ${standalone.rateUnit === "hour" ? "hour" : "guest"}` : ""}`
+                      terms.basePriceMinor > 0
+                        ? `${peso(terms.basePriceMinor)}${terms.pricingMode === "rate" ? ` per ${terms.rateUnit === "hour" ? "hour" : "guest"}` : ""}`
                         : null;
 
                     return (
@@ -458,74 +450,29 @@ export function PackageDetail({
                             <p>{oldPrice && <del>{oldPrice}</del>} Included</p>
                             {terms.includedPax != null && (
                               <p>
-                                {standalone.includedPax != null &&
-                                  terms.includedPax >
-                                    standalone.includedPax && (
-                                    <del>
-                                      {count(
-                                        standalone.includedPax,
-                                        "guest",
-                                      )}{" "}
-                                    </del>
-                                  )}
                                 {count(terms.includedPax, "guest")} included
                               </p>
                             )}
                             {terms.includedMinutes != null && (
-                              <p>
-                                {standalone.includedMinutes != null &&
-                                  terms.includedMinutes >
-                                    standalone.includedMinutes && (
-                                    <del>
-                                      {duration(
-                                        standalone.includedMinutes,
-                                      )}{" "}
-                                    </del>
-                                  )}
-                                {duration(terms.includedMinutes)} included
-                              </p>
+                              <p>{duration(terms.includedMinutes)} included</p>
                             )}
                             {(terms.includedPax != null ||
-                              standalone.rateUnit === "pax") && (
+                              terms.rateUnit === "pax") && (
                               <p>
                                 Extra guest:{" "}
                                 {terms.allowExtraGuests ? (
-                                  <>
-                                    {standalone.extraPaxRateMinor != null &&
-                                      terms.extraPaxRateMinor != null &&
-                                      terms.extraPaxRateMinor <
-                                        standalone.extraPaxRateMinor && (
-                                        <del>
-                                          {peso(
-                                            standalone.extraPaxRateMinor,
-                                          )}{" "}
-                                        </del>
-                                      )}
-                                    {amountLabel(terms.extraPaxRateMinor)}
-                                  </>
+                                  <>{amountLabel(terms.extraPaxRateMinor)}</>
                                 ) : (
                                   "Not available"
                                 )}
                               </p>
                             )}
                             {(terms.includedMinutes != null ||
-                              standalone.rateUnit === "hour") && (
+                              terms.rateUnit === "hour") && (
                               <p>
                                 Extra hour:{" "}
                                 {terms.allowExtraHours ? (
-                                  <>
-                                    {standalone.extraHourRateMinor != null &&
-                                      terms.extraHourRateMinor != null &&
-                                      terms.extraHourRateMinor <
-                                        standalone.extraHourRateMinor && (
-                                        <del>
-                                          {peso(
-                                            standalone.extraHourRateMinor,
-                                          )}{" "}
-                                        </del>
-                                      )}
-                                    {amountLabel(terms.extraHourRateMinor)}
-                                  </>
+                                  <>{amountLabel(terms.extraHourRateMinor)}</>
                                 ) : (
                                   "Not available"
                                 )}

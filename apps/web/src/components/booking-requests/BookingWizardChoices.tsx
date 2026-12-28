@@ -228,7 +228,7 @@ function ServicePanel({
   model: BookingWizardDay;
   onChange: (entry: InquirySelections["services"][number]) => void;
 }) {
-  const { item, entry, terms, packageRow } = service;
+  const { item, entry, terms } = service;
   const { pkg, estimate, normalized } = model;
   const included = includesService(pkg, item.id);
 
@@ -255,7 +255,9 @@ function ServicePanel({
     (!/^\d+$/.test(entry.requestedPax) ||
       Number(entry.requestedPax) < (extraGuests ? basePax : 1) ||
       Number(entry.requestedPax) > maxInquiryGuests)
-      ? `Enter ${extraGuests ? "additional " : ""}guests for ${item.name}, up to ${maxInquiryGuests} total guests.`
+      ? Number(entry.requestedPax) < (extraGuests ? basePax : 1)
+        ? `Enter at least ${extraGuests ? basePax : 1} guests for ${item.name}.`
+        : `Enter a valid number of guests for ${item.name}.`
       : undefined;
   const hourError =
     entry.requestedHours &&
@@ -291,7 +293,7 @@ function ServicePanel({
     >
       {(guestField || hourField) && (
         <div className="choice-service-fields">
-          {guestField && (!included || packageRow?.allowExtraGuests) && (
+          {guestField && (!included || terms.packageTerms?.allowExtraGuests) && (
             <FormField
               label={`${extraGuests ? "Additional guests" : "Guests"} for ${item.name}`}
               description={
@@ -331,7 +333,7 @@ function ServicePanel({
               )}
             </FormField>
           )}
-          {hourField && (!included || packageRow?.allowExtraHours) && (
+          {hourField && (!included || terms.packageTerms?.allowExtraHours) && (
             <FormField
               label={`${extraHours ? "Additional hours" : "Hours"} for ${item.name}`}
               description={
@@ -388,7 +390,7 @@ function ServicePanel({
             <p>
               {item.name} covers {effectiveGuests} of your {dayGuests} guests.
             </p>
-            {moreGuests > 0 && (!included || packageRow?.allowExtraGuests) && (
+            {moreGuests > 0 && (!included || terms.packageTerms?.allowExtraGuests) && (
               <Button
                 variant="secondary"
                 onClick={() =>

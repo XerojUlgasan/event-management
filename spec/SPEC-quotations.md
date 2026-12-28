@@ -47,13 +47,13 @@ Update quotation calculation, draft revision hashing, and send checks so they re
 
 ## Pricing & Snapshot Rules
 
-1. **Inclusion lookup (no double-charging):** Load `package_version_services` rows for the selected package. Included service bases are covered; extras use the package’s included guests, duration, allow flags and resolved rates. Empty package rates follow the service rate, or are price on request if no rate exists.
+1. **Inclusion lookup (no double-charging):** Load `package_version_services` rows for the selected package. Included service bases are covered; extras use the package’s included guests, duration, allow flags and resolved rates. Follow the pinned service configuration when selected, otherwise use only the package’s own settings.
 2. **Service line pricing (delegated to shared `catalog-data` helper):**
    - For `pricing_mode === "fixed"`: charge `base_price_minor`.
    - For `pricing_mode === "base_excess"`: use `pax = sel.requested_pax ?? day.guest_count` and `minutes = sel.requested_hours !== null ? Math.round(Number(sel.requested_hours) * 60) : null`. Compute:
      `total = base_price_minor + max(0, pax - included_pax) * extra_pax_rate_minor + ceil(max(0, minutes - included_minutes) / 60) * extra_hour_rate_minor`
      (applying each excess term only when its `included_*` is non-null).
-   - For `pricing_mode === "rate"`: reject draft/send until `rate` rules are confirmed.
+   - For `pricing_mode === "rate"`: charge standalone requested units at the rate; for an included service, charge only allowed units above the package’s included amount at its own rate.
    - Store the computed line amount and full breakdown (`pricingMode`, `basePriceMinor`, `pax`, `minutes`, `includedPax`, `includedMinutes`, `extraPax`, `extraHours`, `extraPaxRateMinor`, `extraHourRateMinor`) inside the existing quotation item / `day_snapshot` structure.
 3. **Stale-draft hash updates:**
    - Include `s.requested_pax` in `scopeRevision`.
@@ -105,7 +105,7 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification).
 
 - **Payment collection & proof-of-receipt confirmation gate** — Confirmation still requires existing accepted-quote + organizer checks.
 - **Automatic multi-day deposit aggregation rules** — Organizer edits `down_payment_minor` explicitly on the quote.
-- **`rate` pricing mode billing** — Rejected until user confirms semantics.
+- **`rate` pricing mode billing** — Charges per guest or hour; included services charge only permitted extras above their included amount.
 
 ## Open Questions
 

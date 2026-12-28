@@ -51,7 +51,7 @@ Success means:
 
 - **Package Studio:** Add optional dual `pax` and `minutes` inputs on linked service inclusions (`{ type: "service", service_id, pax?, minutes? }`), keep `quantity` + `unit` (`pax | hour | item | team | event`) on plain item inclusions, keep plain-text notes and exclusions, add `duration_minutes`, `default_down_payment_minor`, linked `venue_id` (same-organizer dropdown) + `venue_is_optional` checkbox. Reconcile `Salikha-Package-Studio.html` and `classic-debut-package.html` into one editor layout.
 - **Package Public (`Classic-Debut-Public-Preview.html`):** Render hero/description, "What's included" (resolving linked `service_id` names and `pax`/`minutes` quantities from `services`), "What's excluded", optional add-ons, linked venue details (`venue_id`, optional flag), pricing (`price` in whole pesos + `default_down_payment_minor`), and the inquiry CTA. Keep `custom` packages hidden.
-- **Service Organizer & Public:** Show `category`, `provider_type` (`in_house | supplier`), `available_quantity` + `available_unit`, `minimum_lead_days`, `pricing_mode` (`fixed` or `base_excess` only — hide/disable `rate`), `base_price_minor`, `included_pax`, `included_minutes`, `extra_pax_rate_minor`, `extra_hour_rate_minor`. Services have no minimum or maximum guests or hours; included values only mark where excess charges start.
+- **Service Organizer & Public:** Show `category`, `provider_type` (`in_house | supplier`), `available_quantity` + `available_unit`, `minimum_lead_days`, `pricing_mode` (`fixed`, `base_excess`, or `rate`), `base_price_minor`, `included_pax`, `included_minutes`, `extra_pax_rate_minor`, `extra_hour_rate_minor`. Services have no minimum or maximum guests or hours; included values only mark where excess charges start.
 - **Venue Organizer & Public:** Show `location`, `max_guests`, `fixed_price_pesos`, `included_minutes`, `overtime_rate_minor`, `setup_minutes`, `cleanup_minutes`, and ordered `house_rules` (`title` + `rule` add/edit/reorder/remove list).
 
 ## Code Style
@@ -76,7 +76,7 @@ Follow `/home/zxero/.codex/testing.md`.
 
 ## Boundaries
 
-- **Always:** Perform the frontend/packages reuse audit before writing new UI components. Preserve uploaded thumbnails, non-canvas galleries, and media references. Keep `pricing_mode = 'rate'` disabled/hidden until confirmed. Enforce organizer scoping on linked venue and service pickers. Keep `custom` packages excluded from public routes.
+- **Always:** Perform the frontend/packages reuse audit before writing new UI components. Preserve uploaded thumbnails, non-canvas galleries, and media references. Offer rate-only pricing and require own package settings when a service is rate-only. Enforce organizer scoping on linked venue and service pickers. Keep `custom` packages excluded from public routes.
 - **Ask first:** Introducing new `@event-management/ui` packages/dependencies, changing public URL slug structures, or deviating from the approved mockups (`Classic-Debut-Public-Preview.html` for Package Public) without confirmation.
 - **Never:** Re-introduce `react-grid-layout` or freeform widget editing, expose private/custom packages on public endpoints, or accept negative/floating centavo values from forms.
 
@@ -90,7 +90,7 @@ Follow `/home/zxero/.codex/testing.md`.
 
 ## Out of Scope (Deferred)
 
-- **`rate` pricing mode UI controls** — Deferred until user confirms `rate` semantics.
+- **Package service settings** — Follow the pinned standalone configuration or use own settings. Explicitly update a service pin to move it to the latest version; show the resolved base price crossed out and never add it to the package total.
 - **Gallery/media redesign beyond preserving existing thumbnails & uploads** — Keep existing upload/thumbnail flows working; full DAM redesign is out of scope.
 - **Drag-and-drop file deletion & legacy package removal** — Owned by [SPEC-canvas-cleanup.md](SPEC-canvas-cleanup.md) after all readers migrate.
 
