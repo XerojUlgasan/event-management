@@ -213,3 +213,253 @@ test("an open catalog editor keeps typed text and stops saving", async () => {
   assert.deepEqual(requests, []);
   await view.close();
 });
+
+const profileOf = (membership) => {
+  const profile = {
+    organizerMemberships: [membership],
+    organizerInquiryMemberships: [],
+  };
+
+  return Response.json({ ...profile, profile });
+};
+
+const settle = () =>
+  React.act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+
+async function watch(initial) {
+  let value;
+  const view = await render(
+    provide(
+      initial,
+      React.createElement(() => {
+        value = context.useSubscription();
+
+        return null;
+      }),
+    ),
+  );
+
+  return { ...view, value: () => value };
+}
+
+test("boundary timers, 30 s retry, stale responses and focus", async () => {
+  const originalSet = window.setTimeout;
+  const originalClear = window.clearTimeout;
+  const originalFetch = globalThis.fetch;
+  const timers = new Map();
+  const replies = [];
+  let next = 0;
+
+  window.setTimeout = (run, delay) => {
+    timers.set(++next, { run, delay });
+
+    return next;
+  };
+
+  window.clearTimeout = (id) => timers.delete(id);
+  globalThis.fetch = () =>
+    new Promise((resolve) => {
+      replies.push(resolve);
+    });
+
+  const soon = (ms) => new Date(Date.now() + ms).toISOString();
+  const start = {
+    ...active,
+    expiresAt: soon(60_000),
+    graceEndsAt: soon(120_000),
+  };
+  const view = await watch(start);
+  const only = () => {
+    assert.equal(timers.size, 1);
+
+    return [...timers.values()][0];
+  };
+  const near = (delay, expected) =>
+    assert.ok(Math.abs(delay - expected) < 2000, `${delay} != ${expected}`);
+  const answer = async (membership) => {
+    replies.shift()(profileOf(membership));
+    await settle();
+  };
+
+  near(only().delay, 60_000);
+  await React.act(async () => only().run());
+  await answer({ ...start, status: "grace" });
+  assert.equal(view.value().status, "grace");
+  near(only().delay, 120_000);
+
+  const overdue = { ...start, status: "grace", graceEndsAt: soon(-1000) };
+
+  await React.act(async () => only().run());
+  await answer(overdue);
+  assert.equal(only().delay, 30_000);
+  await React.act(async () => only().run());
+  replies.shift()(new Response("{}", { status: 500 }));
+  await settle();
+  assert.equal(view.value().status, "grace");
+  assert.equal(only().delay, 30_000);
+
+  await React.act(async () => window.dispatchEvent(new window.Event("focus")));
+  await React.act(async () => window.dispatchEvent(new window.Event("focus")));
+  assert.equal(replies.length, 2);
+  const [older, newer] = replies.splice(0);
+
+  newer(profileOf({ ...start, status: "expired" }));
+  await settle();
+  older(profileOf({ ...start, status: "active" }));
+  await settle();
+  assert.equal(view.value().status, "expired");
+
+  await view.close();
+  window.setTimeout = originalSet;
+  window.clearTimeout = originalClear;
+  globalThis.fetch = originalFetch;
+});
+
+test("a refused write refreshes the status and keeps typed text", async () => {
+  const originalFetch = globalThis.fetch;
+  const { decideDayChange } = await server.ssrLoadModule(
+    "/src/lib/data/booking-requests/change-requests.ts",
+  );
+
+  globalThis.fetch = async (input) =>
+    String(input).endsWith("/me")
+      ? profileOf(member("expired"))
+      : Response.json(
+          { code: "subscription_inactive", error: "Subscription inactive." },
+          { status: 403 },
+        );
+  let value;
+  const view = await render(
+    provide(
+      active,
+      React.createElement(() => {
+        value = context.useSubscription();
+
+        return React.createElement("input", { defaultValue: "Kept" });
+      }),
+    ),
+  );
+
+  await React.act(async () => {
+    await decideDayChange("org-1", "request-1", {
+      decision: "approve",
+    }).catch(() => {});
+  });
+  await settle();
+  assert.equal(value.status, "expired");
+  assert.equal(view.container.querySelector("input").value, "Kept");
+  await view.close();
+  globalThis.fetch = originalFetch;
+});
+
+test("billing refreshes the status after reading the subscription", async () => {
+  const originalFetch = globalThis.fetch;
+  const { OrganizerBilling } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/settings/OrganizerBilling.tsx",
+  );
+  const seen = [];
+
+  globalThis.fetch = async (input) => {
+    seen.push(String(input));
+
+    return String(input).endsWith("/me")
+      ? profileOf(member("active"))
+      : Response.json({ subscription: null, payments: [] });
+  };
+
+  const view = await render(
+    provide(
+      member("expired"),
+      React.createElement(OrganizerBilling, {
+        organizerSlug: "org-1",
+        organizerName: "Synthetic Organizer",
+      }),
+    ),
+  );
+
+  await settle();
+  assert.ok(seen.some((url) => url.endsWith("/me")), seen.join(" "));
+  await view.close();
+  globalThis.fetch = originalFetch;
+});
+
+test("change requests turn off decisions, in the list and an open dialog", async () => {
+  const { OrganizerChangeRequestsPage } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/OrganizerChangeRequestsPage.tsx",
+  );
+  const originalFetch = globalThis.fetch;
+  const writes = [];
+  let status = "active";
+
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/me")) return profileOf(member(status));
+
+    writes.push(`${init?.method} ${String(input)}`);
+
+    return Response.json({});
+  };
+
+  const view = await render(
+    provide(
+      active,
+      React.createElement(OrganizerChangeRequestsPage, {
+        slug: "org-1",
+        workspaceHref: "/app/organizers/org-1",
+        error: "",
+        loading: false,
+        setRequests: () => {},
+        requests: [
+          {
+            id: "request-1",
+            bookingId: "booking-1",
+            eventDayId: "day-1",
+            customerName: "Ana",
+            eventType: "Wedding",
+            kind: "cancel",
+            status: "pending",
+            date: "2099-01-02",
+            currentDate: "2099-01-02",
+            eventDate: "2099-01-02",
+            proposedDate: null,
+            reason: "Plans changed",
+            declineReason: null,
+            createdAt: "2026-12-01T00:00:00Z",
+            decidedAt: null,
+          },
+        ],
+      }),
+    ),
+  );
+  const approve = view.container.querySelector(".change-approve");
+  const confirm = () =>
+    [...document.querySelectorAll("dialog button")].find(
+      (button) => button.textContent === "Cancel",
+    )?.parentElement;
+  const submit = () => [...confirm().querySelectorAll("button")].at(-1);
+
+  await React.act(async () => approve.click());
+  assert.equal(submit().disabled, false);
+  status = "expired";
+  await React.act(async () =>
+    window.dispatchEvent(new window.Event("clemora:subscription-inactive")),
+  );
+  await settle();
+
+  for (const control of [approve, submit()]) {
+    assert.equal(control.disabled, true);
+    assert.equal(
+      document.getElementById(control.getAttribute("aria-describedby"))
+        .textContent,
+      "Renew to continue.",
+    );
+    await React.act(async () => control.click());
+  }
+
+  assert.notEqual(
+    approve.getAttribute("aria-describedby"),
+    submit().getAttribute("aria-describedby"),
+  );
+  assert.deepEqual(writes, []);
+  await view.close();
+  globalThis.fetch = originalFetch;
+});

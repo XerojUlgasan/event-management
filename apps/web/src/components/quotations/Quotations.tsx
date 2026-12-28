@@ -1,5 +1,5 @@
 import "../../styles/booking-requests/booking-flow-dialog.css";
-import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { useId, useEffect, useState, type ReactNode, type Ref } from "react";
 import {
   Badge,
   Button,
@@ -83,6 +83,7 @@ function History({
   onEditingChange,
   draftNavigationRef,
 }: Props) {
+  const lineId = useId();
   const [versions, setVersions] = useState<BookingQuotation[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, select] = useState(quotationId);
@@ -218,24 +219,20 @@ function History({
         {editable && (
           <Button
             disabled={!!blockedReason}
-            aria-describedby={blockedReason ? "quotation-blocked" : undefined}
+            aria-describedby={blockedReason ? lineId : undefined}
             onClick={() => edit(true)}
           >
             Prepare quotation
           </Button>
         )}
-        {editable && blockedReason && (
-          <p id="quotation-blocked">{blockedReason}</p>
-        )}
+        {editable && blockedReason && <p id={lineId}>{blockedReason}</p>}
       </section>
     );
   }
 
   return (
     <section className="bq" aria-label="Booking quotation">
-      {editable && blockedReason && (
-        <p id="quotation-blocked">{blockedReason}</p>
-      )}
+      {editable && blockedReason && <p id={lineId}>{blockedReason}</p>}
       <Offer
         key={quote.id}
         quote={quote}
@@ -272,7 +269,7 @@ function History({
             <Button
               icon="edit"
               disabled={!!blockedReason}
-              aria-describedby={blockedReason ? "quotation-blocked" : undefined}
+              aria-describedby={blockedReason ? lineId : undefined}
               onClick={() => edit(true)}
             >
               {latest?.status === "outdated"

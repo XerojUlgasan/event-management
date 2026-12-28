@@ -154,6 +154,7 @@ export function QuotationComposer({
   onSent,
   blockedReason,
 }: Props) {
+  const lineId = useId();
   const [loadedDecisions, setLoadedDecisions] = useState<{
     decisions?: EventDayDecision[];
     error?: string;
@@ -1143,14 +1144,14 @@ export function QuotationComposer({
             }}
           />
           <div className="quotation-composer-actions">
-            {blockedReason && <p id="composer-blocked">{blockedReason}</p>}
+            {blockedReason && <p id={lineId}>{blockedReason}</p>}
             <strong className="quotation-composer-mobile-total">
               {formatQuotationMoney(grandTotal)}
             </strong>
             <Button
               variant="secondary"
               disabled={busy || !prepared || !!blockedReason}
-              aria-describedby={blockedReason ? "composer-blocked" : undefined}
+              aria-describedby={blockedReason ? lineId : undefined}
               onClick={() => void persist(false)}
             >
               Save draft
@@ -1158,7 +1159,7 @@ export function QuotationComposer({
             <Button
               pending={busy}
               disabled={!canSend || !!blockedReason}
-              aria-describedby={blockedReason ? "composer-blocked" : undefined}
+              aria-describedby={blockedReason ? lineId : undefined}
               onClick={() => void persist(true)}
             >
               Send quotation

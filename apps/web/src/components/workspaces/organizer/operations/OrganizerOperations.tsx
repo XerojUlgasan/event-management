@@ -1161,7 +1161,11 @@ function OrganizerThreadContent({
               </Button>
             </div>
           )}
-          {manageBlocked && <p id={blockedId}>{manageBlocked}</p>}
+          {manageBlocked &&
+            (messageBlocked ||
+              (attention?.waitingMessageId && canWorkInquiry)) && (
+              <p id={blockedId}>{manageBlocked}</p>
+            )}
           <div className="organizer-reply-row">
             {canWorkInquiry && (
               <MessageOptions

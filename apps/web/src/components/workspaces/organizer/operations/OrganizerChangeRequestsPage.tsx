@@ -1,5 +1,6 @@
 import "../../../../styles/workspaces/organizer/change-requests.css";
 import {
+  useId,
   useEffect,
   useRef,
   useState,
@@ -87,6 +88,8 @@ export function OrganizerChangeRequestsPage({
     }
   }
   const { manageBlocked } = useWriteAccess();
+  const pageLine = useId();
+  const dialogLine = useId();
 
   async function submit() {
     if (
@@ -216,9 +219,7 @@ export function OrganizerChangeRequestsPage({
                       size="icon"
                       className="change-approve"
                       disabled={!!manageBlocked}
-                      aria-describedby={
-                        manageBlocked ? "change-blocked" : undefined
-                      }
+                      aria-describedby={manageBlocked ? pageLine : undefined}
                       aria-label={`Approve request from ${request.customerName}`}
                       onClick={() => {
                         setSelected(request);
@@ -232,9 +233,7 @@ export function OrganizerChangeRequestsPage({
                       size="icon"
                       className="change-decline"
                       disabled={!!manageBlocked}
-                      aria-describedby={
-                        manageBlocked ? "change-blocked" : undefined
-                      }
+                      aria-describedby={manageBlocked ? pageLine : undefined}
                       aria-label={`Decline request from ${request.customerName}`}
                       onClick={() => {
                         setSelected(request);
@@ -289,7 +288,7 @@ export function OrganizerChangeRequestsPage({
           ))}
         </div>
       )}
-      {manageBlocked && <p id="change-blocked">{manageBlocked}</p>}
+      {manageBlocked && <p id={pageLine}>{manageBlocked}</p>}
       {selected && (
         <Dialog
           className="change-request-dialog"
@@ -299,26 +298,20 @@ export function OrganizerChangeRequestsPage({
               : "Request details"
           }
           onClose={close}
-          intro={
-            manageBlocked && decision ? (
-              <span id="change-dialog-blocked">{manageBlocked}</span>
-            ) : undefined
-          }
           actions={
             decision ? (
               <>
                 <Button variant="secondary" disabled={busy} onClick={close}>
                   Cancel
                 </Button>
+                {manageBlocked && <p id={dialogLine}>{manageBlocked}</p>}
                 <Button
                   variant={
                     decision === "decline" || selected.kind === "cancel"
                       ? "danger"
                       : "primary"
                   }
-                  aria-describedby={
-                    manageBlocked ? "change-dialog-blocked" : undefined
-                  }
+                  aria-describedby={manageBlocked ? dialogLine : undefined}
                   disabled={
                     !!manageBlocked ||
                     busy ||

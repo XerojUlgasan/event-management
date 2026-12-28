@@ -12,7 +12,7 @@ import {
   can,
   type SubscriptionStatus,
 } from "@event-management/contracts/subscription-status";
-import { ActionLink, Panel } from "@event-management/ui";
+import { ActionLink, Button, Panel } from "@event-management/ui";
 import {
   getMe,
   type OrganizerMembership,
@@ -26,12 +26,19 @@ type SubscriptionContextValue = {
   canManage: boolean;
   canMessage: boolean;
   canRenew: boolean;
+  /** The status has never loaded. */
+  failed: boolean;
   refresh: () => Promise<void>;
 };
 
 const Context = createContext<SubscriptionContextValue | null>(null);
 
 const SetupContext = createContext(false);
+
+/** For controls that also render outside the workspace (platform admin). */
+export function useOptionalSubscription() {
+  return useContext(Context);
+}
 
 export function useSubscription() {
   const value = useContext(Context);
@@ -55,6 +62,7 @@ export function SubscriptionProvider({
   );
   const sequence = useRef(0);
   const [retry, setRetry] = useState(0);
+  const [errored, setErrored] = useState(false);
 
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
@@ -64,6 +72,8 @@ export function SubscriptionProvider({
 
       if (request !== sequence.current) return;
 
+      setErrored(false);
+
       setMembership(
         [
           ...profile.organizerMemberships,
@@ -71,6 +81,8 @@ export function SubscriptionProvider({
         ].find((item) => item.id === organizerId),
       );
     } catch {
+      if (request === sequence.current) setErrored(true);
+
       /* Keep the last confirmed status until the next refresh. */
     } finally {
       if (request === sequence.current) setRetry((value) => value + 1);
@@ -134,9 +146,10 @@ export function SubscriptionProvider({
         status !== null &&
         membership?.role !== "customer" &&
         can(status, "renew"),
+      failed: errored && !membership,
       refresh,
     };
-  }, [membership, expiresAt, graceEndsAt, refresh]);
+  }, [membership, expiresAt, graceEndsAt, errored, refresh]);
 
   return (
     <Context.Provider value={value}>
@@ -148,8 +161,18 @@ export function SubscriptionProvider({
 }
 
 export function SubscriptionNotice({ organizerId }: { organizerId: string }) {
-  const { status, graceEndsAt, canRenew } = useSubscription();
+  const { status, graceEndsAt, canRenew, failed, refresh } = useSubscription();
   const setupRequired = useContext(SetupContext);
+
+  if (failed)
+    return (
+      <Panel role="alert">
+        <p>Unable to check your subscription.</p>
+        <Button variant="secondary" onClick={() => void refresh()}>
+          Retry
+        </Button>
+      </Panel>
+    );
 
   if (!status || status === "active" || setupRequired) return null;
 

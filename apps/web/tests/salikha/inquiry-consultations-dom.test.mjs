@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { subscriptionHarness } from "../support/subscription-access.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,6 +96,8 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
     let error = null;
     let fail = false;
 
+    const access = await subscriptionHarness(server, { createElement, act });
+
     const render = () =>
       root.render(
         createElement(
@@ -103,6 +106,7 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
             title: "Inquiry Overview",
             onClose: () => assert.fail("Outer dialog dismissed"),
           },
+          access.wrap(
           createElement(InquiryConsultations, {
             state: { ...state },
             pending,
@@ -112,6 +116,7 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
                 ? createElement("p", { role: "alert" }, error.message)
                 : null,
           }),
+          ),
         ),
       );
 
@@ -369,6 +374,22 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
     assert.equal(section().querySelectorAll("button").length, 0);
     assert.ok(document.activeElement === section().querySelector("h2"));
     assert.equal(container.querySelector("dialog").open, true);
+
+  // An appointment form opened before the subscription ended.
+  pending = false;
+  state.terminalState = null;
+  state.consultations = [];
+  await act(async () => render());
+  await act(async () =>
+    section().querySelector('button[aria-haspopup="dialog"]').click(),
+  );
+  const submitForm = () => dialog().querySelector('button[type="submit"]');
+  const sent = actions.length;
+
+  await access.set("expired");
+  access.blocked(submitForm());
+  await access.noWrite(submitForm());
+  assert.equal(actions.length, sent);
   } finally {
     await unmount?.();
     await server.close();

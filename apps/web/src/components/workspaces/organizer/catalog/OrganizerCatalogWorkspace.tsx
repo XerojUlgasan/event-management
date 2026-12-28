@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
 import {
   ActionLink,
   Badge,
@@ -196,6 +196,8 @@ function OrganizerCatalogContent({
   }
 
   const { manageBlocked } = useWriteAccess();
+  const lineId = useId();
+  const dialogLine = useId();
 
   async function applyListingAction() {
     if (!confirmation || savingAction || manageBlocked) return;
@@ -283,7 +285,7 @@ function OrganizerCatalogContent({
           onChange={setCategory}
           items={categories}
         />
-        {manageBlocked && <p id="catalog-blocked">{manageBlocked}</p>}
+        {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
         {visibleCreateActions.length > 0 && (
           <div className="organizer-catalog-toolbar-actions">
             {visibleCreateActions.map(({ collection, label }) => (
@@ -291,7 +293,7 @@ function OrganizerCatalogContent({
                 key={collection}
                 icon="plus"
                 disabled={!items || !!openingKey || !!error || !!manageBlocked}
-                aria-describedby={manageBlocked ? "catalog-blocked" : undefined}
+                aria-describedby={manageBlocked ? lineId : undefined}
                 onClick={() => setEdit({ collection, record: null })}
               >
                 {label}
@@ -438,7 +440,7 @@ function OrganizerCatalogContent({
                                 (!!openingKey && !opening) || !!manageBlocked
                               }
                               aria-describedby={
-                                manageBlocked ? "catalog-blocked" : undefined
+                                manageBlocked ? lineId : undefined
                               }
                               onClick={() => void openListing(item)}
                             >
@@ -446,6 +448,7 @@ function OrganizerCatalogContent({
                             </Button>
                           )}
                           <CatalogCardMenu
+                            describedBy={manageBlocked ? lineId : undefined}
                             name={item.name}
                             actions={listingActions}
                             disabled={
@@ -509,13 +512,14 @@ function OrganizerCatalogContent({
               >
                 Cancel
               </Button>
+              {manageBlocked && <p id={dialogLine}>{manageBlocked}</p>}
               <Button
                 variant={
                   confirmation.action === "delete" ? "danger" : "primary"
                 }
                 pending={savingAction}
                 disabled={!!manageBlocked}
-                aria-describedby={manageBlocked ? "catalog-blocked" : undefined}
+                aria-describedby={manageBlocked ? dialogLine : undefined}
                 onClick={() => void applyListingAction()}
               >
                 {confirmation.action === "archive" ? "Archive" : "Delete"}

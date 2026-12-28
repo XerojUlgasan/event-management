@@ -2,7 +2,7 @@ import type { BookingEventDay } from "@event-management/contracts/booking-reques
 import type { EventDayDecision } from "@event-management/contracts/inquiry-workflow";
 import { Button } from "@event-management/ui";
 import type { ReactNode } from "react";
-import { useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../write-access";
 
 export function InquiryDayDecision({
   day,
@@ -27,6 +27,7 @@ export function InquiryDayDecision({
   onConfirm: () => void;
   onDecline: (trigger: HTMLButtonElement) => void;
 }) {
+  const lineId = useBlockedLineId();
   const { manageBlocked } = useWriteAccess();
 
   if (day.status === "declined")
@@ -67,26 +68,26 @@ export function InquiryDayDecision({
           >
             {blocked && (
               <Button
+                aria-describedby={manageBlocked ? lineId : undefined}
                 icon="edit"
                 data-planning-action="edit-decision"
-                disabled={pending}
+                disabled={!!manageBlocked || pending}
                 onClick={(event) => onEdit(event.currentTarget)}
               >
                 Edit day
               </Button>
             )}
             <Button
+              aria-describedby={manageBlocked ? lineId : undefined}
               variant="secondary"
-              disabled={pending}
+              disabled={!!manageBlocked || pending}
               onClick={(event) => onDecline(event.currentTarget)}
             >
               Decline
             </Button>
             {!confirmed && (
               <Button
-                aria-describedby={
-                  manageBlocked ? "workflow-blocked" : undefined
-                }
+                aria-describedby={manageBlocked ? lineId : undefined}
                 icon="check"
                 variant={blocked ? "secondary" : "primary"}
                 disabled={!!manageBlocked || pending || !decision || !!blocked}

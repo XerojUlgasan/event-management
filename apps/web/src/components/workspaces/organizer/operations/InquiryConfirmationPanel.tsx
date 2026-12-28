@@ -1,3 +1,4 @@
+import { useId } from "react";
 import {
   ActionLink,
   Badge,
@@ -28,6 +29,7 @@ export default function InquiryConfirmationPanel({
   onOpenPlanning: (dayId?: string) => void;
   onOpenQuotes: () => void;
 }) {
+  const lineId = useId();
   const { manageBlocked } = useWriteAccess();
   const { data, loading, error, pending, retry, confirm } = confirmation;
   const booked = data?.confirmed && data.readOnly ? data.confirmed : null;
@@ -165,17 +167,13 @@ export default function InquiryConfirmationPanel({
                   <>
                     <Button
                       disabled={!data.canConfirm || !!manageBlocked}
-                      aria-describedby={
-                        manageBlocked ? "confirm-blocked" : undefined
-                      }
+                      aria-describedby={manageBlocked ? lineId : undefined}
                       pending={pending}
                       onClick={() => void confirm()}
                     >
                       Confirm booking
                     </Button>
-                    {manageBlocked && (
-                      <p id="confirm-blocked">{manageBlocked}</p>
-                    )}
+                    {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
                     <p className="planning-muted">
                       {quotation.downPaymentMinor
                         ? "Check that you received the down payment first. "

@@ -1,4 +1,5 @@
 import {
+  useId,
   useEffect,
   useRef,
   useState,
@@ -29,7 +30,7 @@ import {
 import { InquiryConsultations } from "./InquiryConsultations";
 import { formatWorkflowValue } from "../../../../lib/utils/booking-requests/workflow-display";
 import type { WorkflowSection } from "./InquiryWorkflowPanel";
-import { useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../write-access";
 
 type Editor = "follow-up" | "close";
 
@@ -90,6 +91,8 @@ export function InquiryOverviewWorkflow({
   moreHistory: () => Promise<void>;
   record?: ReactNode;
 }) {
+  const lineId = useBlockedLineId();
+  const submitId = useId();
   const { manageBlocked } = useWriteAccess();
   const [editor, setEditor] = useState<Editor>();
   const editable = Boolean(state && !state.terminalState);
@@ -171,7 +174,7 @@ export function InquiryOverviewWorkflow({
           {/* One element for both states, so the dialog can return focus. */}
           {editable && (
             <Button
-              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+              aria-describedby={manageBlocked ? lineId : undefined}
               variant={followUp ? "plain" : "secondary"}
               size={followUp ? "icon" : "default"}
               icon={followUp ? "edit" : "calendar"}
@@ -260,7 +263,7 @@ export function InquiryOverviewWorkflow({
         </details>
         {editable && (
           <Button
-            aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+            aria-describedby={manageBlocked ? lineId : undefined}
             variant="link"
             className="event-overview-action event-overview-close"
             aria-haspopup="dialog"
@@ -327,9 +330,7 @@ export function InquiryOverviewWorkflow({
             <div className="event-overview-editor-actions">
               {editor === "follow-up" && followUp && (
                 <Button
-                  aria-describedby={
-                    manageBlocked ? "workflow-blocked" : undefined
-                  }
+                  aria-describedby={manageBlocked ? submitId : undefined}
                   variant="plain"
                   disabled={!!manageBlocked || pending}
                   onClick={() =>
@@ -346,10 +347,9 @@ export function InquiryOverviewWorkflow({
               >
                 Cancel
               </Button>
+              {manageBlocked && <p id={submitId}>{manageBlocked}</p>}
               <Button
-                aria-describedby={
-                  manageBlocked ? "workflow-blocked" : undefined
-                }
+                aria-describedby={manageBlocked ? submitId : undefined}
                 disabled={!!manageBlocked}
                 type="submit"
                 variant={editor === "close" ? "danger" : "primary"}
