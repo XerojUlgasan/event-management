@@ -1,6 +1,7 @@
 import { request } from "../../http/request";
 
 import type { Profile } from "@event-management/contracts/profile";
+
 export type {
   Profile,
   OrganizerMembership,
