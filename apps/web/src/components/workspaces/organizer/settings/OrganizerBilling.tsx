@@ -16,6 +16,7 @@ import {
   type OrganizerSubscription,
   type StarterPaymentAttempt,
 } from "../../../../lib/data/salikha/onboarding";
+import { useSubscription } from "../SubscriptionContext";
 import { ApiError } from "../../../../lib/http/request";
 import { starterPlanPrice } from "../../../../lib/services/salikha/starter-plan";
 import "../../../../styles/workspaces/organizer/billing.css";
@@ -71,6 +72,7 @@ export function OrganizerBilling({
   organizerSlug: string;
   organizerName: string;
 }) {
+  const { refresh: refreshSubscription } = useSubscription();
   const [plan, setPlan] = useState<Load<OrganizerSubscription>>({
     status: "loading",
   });
@@ -89,7 +91,10 @@ export function OrganizerBilling({
       try {
         const value = await readOrganizerSubscription(organizerSlug);
 
-        if (!disposed) setPlan({ status: "ready", value });
+        if (!disposed) {
+          setPlan({ status: "ready", value });
+          void refreshSubscription();
+        }
       } catch {
         if (!disposed) setPlan({ status: "error" });
       }
@@ -111,7 +116,7 @@ export function OrganizerBilling({
     return () => {
       disposed = true;
     };
-  }, [organizerSlug, revision]);
+  }, [organizerSlug, revision, refreshSubscription]);
 
   function refresh() {
     setPlan({ status: "loading" });

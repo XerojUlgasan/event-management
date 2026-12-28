@@ -26,6 +26,10 @@ import {
   mergeThread,
   prependOlder,
 } from "../../../../lib/services/messages/merge-thread";
+import {
+  SubscriptionProvider,
+  SubscriptionNotice,
+} from "../SubscriptionContext";
 import { MessagesWorkspace } from "../../../messages/MessagesWorkspace";
 
 function OrganizerThreads({
@@ -258,10 +262,13 @@ export function OrganizerInbox({
           {signOutError && <p role="alert">{signOutError}</p>}
         </header>
         {organizer ? (
-          <OrganizerThreads
-            organizer={organizer}
-            conversationId={conversationId}
-          />
+          <SubscriptionProvider organizerId={organizer.id}>
+            <SubscriptionNotice organizerId={organizer.id} />
+            <OrganizerThreads
+              organizer={organizer}
+              conversationId={conversationId}
+            />
+          </SubscriptionProvider>
         ) : (
           <p className="organizer-inbox-empty">
             You don’t have an assigned organizer workspace.
