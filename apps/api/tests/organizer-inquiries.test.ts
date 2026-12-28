@@ -29,6 +29,7 @@ import { Pool } from "pg";
 import { hashSessionToken } from "../src/utils/session.js";
 import { r2Fixture } from "./helpers/r2-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { subscriptionGraceMilliseconds } from "@event-management/contracts/subscription-status";
 import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_organizers_test_${randomUUID().replaceAll("-", "")}`;
@@ -750,6 +751,12 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
   assert.deepEqual(memberships.organizers, [
     { id: alphaId, slug: "alpha", name: "Alpha Events" },
   ]);
+  const {
+    rows: [{ expires_at: alphaExpiry }],
+  } = await pool.query<{ expires_at: Date }>(
+    "select expires_at from organizer_subscriptions where organizer_id = $1",
+    [alphaId],
+  );
   const profile = await (await request("/me", memberSystemAdmin)).json();
   assert.deepEqual(profile.organizerMemberships, [
     {
@@ -757,9 +764,11 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
       role: "admin",
       isPublic: true,
       setupRequired: false,
-      status: "none",
-      expiresAt: null,
-      graceEndsAt: null,
+      status: "active",
+      expiresAt: alphaExpiry.toISOString(),
+      graceEndsAt: new Date(
+        alphaExpiry.getTime() + subscriptionGraceMilliseconds,
+      ).toISOString(),
     },
   ]);
 
