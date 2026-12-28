@@ -983,7 +983,7 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
         Provider,
         null,
         access.wrap(
-          createElement(Catalog, { organizerSlug, storefrontPublic: false }),
+          createElement(Catalog, { organizerSlug, storefrontPublic: true }),
         ),
       ),
     ),
@@ -1012,7 +1012,10 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
   for (const control of listControls())
     assert.equal(access.off(control), false, control.outerHTML.slice(0, 160));
 
+  assert.match(container.textContent, /View listing/);
   await access.set("expired");
+  assert.doesNotMatch(container.textContent, /View listing/);
+  assert.match(container.textContent, /Your storefront is closed/);
 
   for (const control of listControls()) access.blocked(control);
 

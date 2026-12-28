@@ -570,6 +570,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     {
       const access = await subscriptionHarness(server, { createElement, act });
       let saves = 0;
+      let updates = 0;
       const host = document.createElement("div");
       document.body.append(host);
       root = createRoot(host);
@@ -580,11 +581,14 @@ test("Planning saves only the edited day and preserves its booking choices", asy
               organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
               organizerSlug: "test-organizer",
               inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
+              day,
               move: false,
               state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
               pending: false,
               feedback: null,
-              onUseLatestVersion() {},
+              onUseLatestVersion: () => {
+                updates++;
+              },
               onSave: () => {
                 saves++;
               },
@@ -601,6 +605,11 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       access.blocked(submit());
       await access.noWrite(submit());
       assert.equal(saves, 0);
+      const latest = host.querySelector('[aria-label^="Use latest version"]');
+
+      access.blocked(latest);
+      await access.noWrite(latest);
+      assert.equal(updates, 0);
     }
   } finally {
     if (root) await act(async () => root.unmount());

@@ -74,7 +74,6 @@ function AppointmentForm({
   onClose: () => void;
   onViewChange: (view: AppointmentView) => void;
 }) {
-  const lineId = useBlockedLineId();
   const submitId = useId();
   const { manageBlocked } = useWriteAccess();
 
@@ -171,8 +170,6 @@ function AppointmentForm({
               <div className="inquiry-consultation-options inquiry-consultation-slots">
                 {timeSlots.map((slot) => (
                   <Button
-                    aria-describedby={manageBlocked ? lineId : undefined}
-                    disabled={!!manageBlocked}
                     key={slot}
                     size="small"
                     variant="secondary"
