@@ -145,6 +145,7 @@ export async function createOrganizerInquiryInTransaction(
   const subscription = await trx
     .selectNoFrom(activeSubscription(sql`${organizerId}`).as("active"))
     .executeTakeFirstOrThrow();
+
   if (!subscription.active)
     return {
       message: "This organizer isn't accepting new inquiries right now.",

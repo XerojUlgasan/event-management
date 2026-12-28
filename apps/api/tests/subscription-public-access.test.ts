@@ -10,6 +10,7 @@ import {
   insertServiceFixture,
 } from "./helpers/catalog-versions.js";
 import { grantLegacyAdmin } from "./helpers/legacy-admin-fixture.js";
+import { r2Fixture } from "./helpers/r2-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 import {
   provisionTestOrganizer,
@@ -35,6 +36,7 @@ let db: typeof import("../src/db/client.js").db;
 let admin: string;
 let platform: string;
 let customer: string;
+const originalFetch = globalThis.fetch;
 
 before(async () => {
   assert.ok(
@@ -63,7 +65,12 @@ before(async () => {
   }
 
   await provisionTestOrganizer(pool);
-  setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
+  setTestConfig({
+    SUPABASE_DB_URL: testDatabaseUrl(database),
+    ...r2Fixture,
+  });
+  // Storage is stubbed: no external calls.
+  globalThis.fetch = async () => new Response(new Uint8Array(100));
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));
 
@@ -91,6 +98,7 @@ before(async () => {
 });
 
 after(async () => {
+  globalThis.fetch = originalFetch;
   await db?.destroy();
   await pool?.end();
 
@@ -142,7 +150,16 @@ async function savedRows() {
 test("public pages, new business and existing work follow the subscription status", async () => {
   await setStatus("active");
   const published = new Date();
+  const {
+    rows: [thumbnail, cover],
+  } = await pool.query(
+    `insert into media_assets (organizer_id, kind, source, storage_key, mime_type, byte_size)
+     values ($1, 'image', 'upload', 'catalog/garden.png', 'image/png', 100),
+            ($1, 'image', 'upload', 'showcase/wedding.png', 'image/png', 100) returning id`,
+    [testOrganizerId],
+  );
   const pkg = await insertPackageFixture(db, {
+    thumbnail_media_id: thumbnail.id,
     name: "Garden",
     slug: "garden",
     duration_minutes: 240,
@@ -156,12 +173,6 @@ test("public pages, new business and existing work follow the subscription statu
     description: "Flowers",
     published_at: published,
   });
-  const {
-    rows: [cover],
-  } = await pool.query(
-    "insert into media_assets (organizer_id, kind, source, url) values ($1, 'image', 'sample', '/images/wedding.jpg') returning id",
-    [testOrganizerId],
-  );
   await pool.query(
     "insert into showcase_records (organizer_id, slug, title, description, cover_media_id, published_at) values ($1, 'wedding', 'Wedding', 'A completed event', $2, now())",
     [testOrganizerId, cover.id],
@@ -215,6 +226,7 @@ test("public pages, new business and existing work follow the subscription statu
       (body) => Object.values(body).find(Array.isArray) as unknown[],
     ],
   ];
+
   const details = [
     `/public/organizers/${slug}/details`,
     `/organizers/${slug}/catalog`,
@@ -251,6 +263,16 @@ test("public pages, new business and existing work follow the subscription statu
         open ? 200 : 404,
         `${status} ${path}`,
       );
+
+    // Photos already shown to customers stay loadable.
+    for (const path of [
+      `/v1/catalog-media/${thumbnail.id}`,
+      `/v1/showcase-media/${cover.id}`,
+    ]) {
+      const photo = await app.request(path, { headers: { cookie: customer } });
+      assert.equal(photo.status, 200, `${status} ${path}`);
+      await photo.arrayBuffer();
+    }
 
     for (const [path, cookie] of [
       ["/platform/organizers", platform],
@@ -305,5 +327,45 @@ test("public pages, new business and existing work follow the subscription statu
     assert.equal(retriedBooking.status, 201, status);
     assert.equal(retriedBooking.body.bookingRequest.id, bookingId);
     assert.deepEqual(await savedRows(), before, status);
+  }
+});
+
+test("new business that waited past the expiry for a lock is refused", async () => {
+  const {
+    rows: [user],
+  } = await pool.query("select id from users where role = 'customer'");
+  const base = {
+    eventType: "Wedding",
+    timeZone: "Asia/Manila",
+    contactName: "Customer",
+    phoneNumber: "09123456789",
+    requestedDays: [{ date: "2099-02-01" }],
+  };
+
+  for (const path of [
+    `/organizers/${testOrganizerId}/inquiries`,
+    "/booking-requests",
+  ]) {
+    const submissionKey = randomUUID();
+    const key = `storefront:${testOrganizerId}:${user.id}:${submissionKey}`;
+    const lock = await pool.connect();
+
+    try {
+      await lock.query("select pg_advisory_lock(hashtextextended($1, 0))", [
+        key,
+      ]);
+      await activateOrganizerSubscription(pool, testOrganizerId, {
+        expiresAt: new Date(Date.now() + 1000),
+      });
+      const pending = call(path, customer, { ...base, submissionKey });
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await lock.query("select pg_advisory_unlock(hashtextextended($1, 0))", [
+        key,
+      ]);
+      const result = await pending;
+      assert.equal(result.body.code, "subscription_inactive", path);
+    } finally {
+      lock.release();
+    }
   }
 });

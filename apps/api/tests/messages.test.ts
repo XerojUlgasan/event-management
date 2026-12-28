@@ -1656,6 +1656,7 @@ test("storefront conversations require active subscriptions only when created", 
     [organizerId, slug],
   );
   const path = `/messages/conversation?organizerSlug=${slug}`;
+
   try {
     for (const expiresAt of [
       null,
@@ -1687,6 +1688,7 @@ test("storefront conversations require active subscriptions only when created", 
       );
       assert.equal(count.rows[0].count, 0);
     }
+
     await pool.query(
       "update organizer_subscriptions set expires_at = now() + interval '1 day' where organizer_id = $1",
       [organizerId],
