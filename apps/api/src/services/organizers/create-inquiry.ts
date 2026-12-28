@@ -128,15 +128,6 @@ export async function createOrganizerInquiryInTransaction(
     if (!draft) return error("This conversation already has an inquiry", 409);
   }
 
-  const subscription = await trx
-    .selectNoFrom(activeSubscription(sql`${organizerId}`).as("active"))
-    .executeTakeFirstOrThrow();
-  if (!subscription.active)
-    return {
-      message: "This organizer isn't accepting new inquiries right now.",
-      code: "subscription_inactive",
-    };
-
   const organizer = await trx
     .selectFrom("organizers")
     .select("id")
@@ -150,6 +141,15 @@ export async function createOrganizerInquiryInTransaction(
       message: "This organizer is unavailable for new inquiries.",
       code: "storefront_closed",
     } as const;
+
+  const subscription = await trx
+    .selectNoFrom(activeSubscription(sql`${organizerId}`).as("active"))
+    .executeTakeFirstOrThrow();
+  if (!subscription.active)
+    return {
+      message: "This organizer isn't accepting new inquiries right now.",
+      code: "subscription_inactive",
+    };
 
   const row = await createBookingRequestInTransaction(
     trx,
