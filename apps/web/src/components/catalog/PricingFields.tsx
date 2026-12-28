@@ -102,11 +102,19 @@ export function NumberField({
 export function PricingFields({
   content,
   onChange,
+  errors: errorsOverride,
+  hideExtraPaxRate = false,
+  hideExtraHourRate = false,
+  showRateIncluded = false,
 }: {
   content: ServiceDraft;
   onChange: Change;
+  errors?: Record<string, string | undefined>;
+  hideExtraPaxRate?: boolean;
+  hideExtraHourRate?: boolean;
+  showRateIncluded?: boolean;
 }) {
-  const errors = serviceTermsFieldErrors(content);
+  const errors = errorsOverride ?? serviceTermsFieldErrors(content);
   const mode = content.pricingMode ?? "base_excess";
   const unit =
     mode === "base_excess"
@@ -195,6 +203,22 @@ export function PricingFields({
         error={errors.basePriceMinor}
         onChange={(basePriceMinor) => set({ basePriceMinor })}
       />
+      {showRateIncluded && mode === "rate" && (
+        <NumberField
+          label={unit === "pax" ? "Included pax" : "Included time"}
+          unit={unit === "pax" ? "guests" : "hours"}
+          hours={unit === "hour"}
+          value={unit === "pax" ? content.includedPax : content.includedMinutes}
+          error={unit === "pax" ? errors.includedPax : errors.includedMinutes}
+          onChange={(value) =>
+            set(
+              unit === "pax"
+                ? { includedPax: value }
+                : { includedMinutes: value },
+            )
+          }
+        />
+      )}
       {excess &&
         (unit === "pax" || unit === "both" || terms.includedPax != null) && (
           <>
@@ -205,13 +229,15 @@ export function PricingFields({
               error={errors.includedPax}
               onChange={(includedPax) => set({ includedPax })}
             />
-            <NumberField
-              money
-              label="Excess rate per guest"
-              value={content.extraPaxRateMinor}
-              error={errors.extraPaxRateMinor}
-              onChange={(extraPaxRateMinor) => set({ extraPaxRateMinor })}
-            />
+            {!hideExtraPaxRate && (
+              <NumberField
+                money
+                label="Excess rate per guest"
+                value={content.extraPaxRateMinor}
+                error={errors.extraPaxRateMinor}
+                onChange={(extraPaxRateMinor) => set({ extraPaxRateMinor })}
+              />
+            )}
           </>
         )}
       {excess &&
@@ -227,13 +253,15 @@ export function PricingFields({
               error={errors.includedMinutes}
               onChange={(includedMinutes) => set({ includedMinutes })}
             />
-            <NumberField
-              money
-              label="Excess rate per hour"
-              value={content.extraHourRateMinor}
-              error={errors.extraHourRateMinor}
-              onChange={(extraHourRateMinor) => set({ extraHourRateMinor })}
-            />
+            {!hideExtraHourRate && (
+              <NumberField
+                money
+                label="Excess rate per hour"
+                value={content.extraHourRateMinor}
+                error={errors.extraHourRateMinor}
+                onChange={(extraHourRateMinor) => set({ extraHourRateMinor })}
+              />
+            )}
           </>
         )}
     </div>
