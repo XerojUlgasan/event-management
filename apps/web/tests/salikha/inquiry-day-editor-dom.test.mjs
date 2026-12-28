@@ -446,6 +446,39 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         ),
       );
 
+    for (const [mode, guestRate, hourRate] of [
+      ["checked", 10000, 1000000],
+      ["own", 50000, 1000000],
+    ]) {
+      await renderSecond(`resolved-${mode}`, {
+        ...second,
+        services: [
+          {
+            ...day.services[0],
+            included: true,
+            includedPax: 50,
+            includedMinutes: 300,
+            requestedPax: 60,
+            requestedHours: 7,
+            allowExtraGuests: true,
+            allowExtraHours: true,
+            extraPaxRateMinor: guestRate,
+            extraHourRateMinor: hourRate,
+          },
+        ],
+      });
+      const summary = host.querySelector(
+        ".planning-service-name small",
+      ).textContent;
+      assert.match(summary, /50 included \+ 10 additional/);
+      assert.match(summary, /5 included \+ 2 additional/);
+      assert.match(
+        summary,
+        mode === "checked" ? /₱100 per guest/ : /₱500 per guest/,
+      );
+      assert.match(summary, /₱10,000 per hour/);
+    }
+
     await renderSecond("day-two", second);
     assert.equal(host.querySelector('[name="additionalGuests"]').value, "15");
     assert.equal(host.querySelector('[name="venueHours"]').value, "3");

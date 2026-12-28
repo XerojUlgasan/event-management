@@ -777,6 +777,39 @@ test("package service cards show resolved terms and rate-only prices", () => {
   for (const pattern of [/<del>₱4,000<\/del>/, /₱1,200/])
     assert.match(html, pattern);
 
+  const checked = render(content.PackageDetail, {
+    item: { ...packageItem, services: [{ ...row, useStandaloneConfig: true }] },
+  });
+  assert.match(checked, /30 guests included/);
+  assert.match(checked, /₱50/);
+  assert.doesNotMatch(checked, /<del>30 guests|<del>2 hours|<del>₱1,500/);
+  const own = render(content.PackageDetail, {
+    item: {
+      ...packageItem,
+      services: [
+        {
+          ...row,
+          basePriceMinor: 2500000,
+          includedPax: 50,
+          includedMinutes: 300,
+          extraPaxRateMinor: 50000,
+          extraHourRateMinor: 1000000,
+        },
+      ],
+    },
+  });
+  assert.match(own, /<del>₱25,000<\/del>/);
+  assert.match(own, /50 guests included/);
+  assert.match(own, /₱500/);
+  assert.match(own, /₱10,000/);
+  const disabled = render(content.PackageDetail, {
+    item: {
+      ...packageItem,
+      services: [{ ...row, allowExtraGuests: false, extraPaxRateMinor: null }],
+    },
+  });
+  assert.match(disabled, /Extra guest:.*Not available/);
+
   const ordered = render(content.PackageDetail, {
     item: {
       ...packageItem,

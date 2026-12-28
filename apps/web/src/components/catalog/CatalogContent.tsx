@@ -265,7 +265,10 @@ export function PackageDetail({
   bookingAction,
   organizerName,
 }: DetailProps & {
-  item: PackageContent & { id?: string; imageUrl?: string | null };
+  item: (PackageContent | CatalogPackage) & {
+    id?: string;
+    imageUrl?: string | null;
+  };
 }) {
   const id = useId();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
@@ -450,18 +453,51 @@ export function PackageDetail({
                             <p>{oldPrice && <del>{oldPrice}</del>} Included</p>
                             {terms.includedPax != null && (
                               <p>
+                                {standalone.includedPax != null &&
+                                  terms.includedPax >
+                                    standalone.includedPax && (
+                                    <del>
+                                      {count(
+                                        standalone.includedPax,
+                                        "guest",
+                                      )}{" "}
+                                    </del>
+                                  )}
                                 {count(terms.includedPax, "guest")} included
                               </p>
                             )}
                             {terms.includedMinutes != null && (
-                              <p>{duration(terms.includedMinutes)} included</p>
+                              <p>
+                                {standalone.includedMinutes != null &&
+                                  terms.includedMinutes >
+                                    standalone.includedMinutes && (
+                                    <del>
+                                      {duration(
+                                        standalone.includedMinutes,
+                                      )}{" "}
+                                    </del>
+                                  )}
+                                {duration(terms.includedMinutes)} included
+                              </p>
                             )}
                             {(terms.includedPax != null ||
                               terms.rateUnit === "pax") && (
                               <p>
                                 Extra guest:{" "}
                                 {terms.allowExtraGuests ? (
-                                  <>{amountLabel(terms.extraPaxRateMinor)}</>
+                                  <>
+                                    {standalone.extraPaxRateMinor != null &&
+                                      terms.extraPaxRateMinor != null &&
+                                      terms.extraPaxRateMinor <
+                                        standalone.extraPaxRateMinor && (
+                                        <del>
+                                          {peso(
+                                            standalone.extraPaxRateMinor,
+                                          )}{" "}
+                                        </del>
+                                      )}
+                                    {amountLabel(terms.extraPaxRateMinor)}
+                                  </>
                                 ) : (
                                   "Not available"
                                 )}
@@ -472,7 +508,19 @@ export function PackageDetail({
                               <p>
                                 Extra hour:{" "}
                                 {terms.allowExtraHours ? (
-                                  <>{amountLabel(terms.extraHourRateMinor)}</>
+                                  <>
+                                    {standalone.extraHourRateMinor != null &&
+                                      terms.extraHourRateMinor != null &&
+                                      terms.extraHourRateMinor <
+                                        standalone.extraHourRateMinor && (
+                                        <del>
+                                          {peso(
+                                            standalone.extraHourRateMinor,
+                                          )}{" "}
+                                        </del>
+                                      )}
+                                    {amountLabel(terms.extraHourRateMinor)}
+                                  </>
                                 ) : (
                                   "Not available"
                                 )}

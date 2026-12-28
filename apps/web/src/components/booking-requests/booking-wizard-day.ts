@@ -313,7 +313,10 @@ export function bookingWizardDay(
         ({ serviceId }) => serviceId === service.item.id,
       );
       const problem = packageServiceRequestProblems(
-        service.terms.packageTerms!,
+        resolvePackageServiceTerms(
+          service.packageRow.standalone,
+          service.packageRow,
+        ),
         request ?? {},
       )[0];
       if (problem) {
