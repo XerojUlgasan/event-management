@@ -12,7 +12,7 @@ import {
   type NotificationContent,
 } from "@event-management/contracts/notifications";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { Pool } from "pg";
@@ -835,4 +835,31 @@ test("reminder emails are dropped after renewal or once their moment passed", as
       `https://app.example.test/app/organizers/${id}/billing`,
     ),
   );
+});
+
+test("the signed email worker sends due reminders on its own", async () => {
+  await pool.query(`create schema if not exists vault;
+    create table if not exists vault.decrypted_secrets (name text, decrypted_secret text)`);
+  await pool.query(
+    "insert into vault.decrypted_secrets values ($1, 'worker-secret')",
+    [edgeJobWorkers.emails.secret],
+  );
+  const { runEdgeJobRequest } = await import("../src/edge/run-edge-job.js");
+  const { id, managers } = await subscribed(fromNow(dayMs / 2));
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac("sha256", "worker-secret")
+    .update(timestamp)
+    .digest("hex");
+
+  const response = await runEdgeJobRequest(
+    new Request("https://api.example.test", {
+      method: "POST",
+      headers: { "x-clemora-worker-token": `${timestamp}.${signature}` },
+    }),
+    edgeJobWorkers.emails,
+  );
+
+  assert.deepEqual(await response.json(), { claimed: true });
+  assert.equal((await reminded(id)).length, managers.length);
+  assert.equal(sent.length, 1);
 });

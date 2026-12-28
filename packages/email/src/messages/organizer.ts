@@ -169,8 +169,10 @@ export function bookingCancelledByCustomer(
 }
 
 export function subscriptionReminder(
-  i: OrganizerFields<"expiresOn" | "graceEndsOn"> & {
+  i: OrganizerFields & {
     kind: "week" | "day" | "expired" | "grace_ending";
+    expiresOn: string;
+    graceEndsOn: string;
   },
 ) {
   const ending = [

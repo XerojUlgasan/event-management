@@ -23,6 +23,8 @@ Apply the subscription migrations before deploying the Edge bundle. Configure `X
 
 [createNotificationData](../../../../apps/api/src/data/notifications/create-notification.ts) saves the notification, its email record, and a `send_notification_email` job in the caller's transaction. It skips the shared queue lock on purpose, because a caller that owns a job row would deadlock with that job's heartbeat. Organizer emails go only to active managers, checked again before sending. Give each change its own source event ID, or the unique constraint drops the later one.
 
+Subscription reminders have no triggering request. [sendSubscriptionRemindersService](../../../../apps/api/src/services/subscriptions/send-subscription-reminders.ts) sweeps `organizer_subscriptions` from the signed Edge email worker on each invocation and from the local worker every minute. Its source event ID is derived from the organizer, reminder kind and expiry date, so repeated runs add nothing and a renewal drops queued emails.
+
 For a new type, update the [notification contract](../../../../packages/contracts/src/notifications.ts), the database enum, the [bell](../../../../apps/web/src/components/notifications/NotificationBell.tsx), and [buildNotificationEmail](../../../../apps/api/src/services/notifications/build-notification-email.ts). Put `organizerId` in organizer payloads, because the bell filter and access rule depend on it. Deploy the web app before the API, because the bell rejects types it does not know.
 
 Sending needs `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `WEB_ORIGIN`. With a Resend key in `.env.functions`, the local worker sends real emails, including to demo accounts. Tests: [notification-emails.test.ts](../../../../apps/api/tests/notification-emails.test.ts)
