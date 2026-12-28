@@ -10,6 +10,14 @@ export const edgeJobWorkers = {
     interval: "10 seconds",
     jobTypes: ["send_notification_email"],
   },
+  // A sweep with no queued job to wait for, so it runs on every tick.
+  reminders: {
+    path: "/_internal/subscription-reminders",
+    secret: "clemora_subscription_reminder_worker_signing",
+    scheduleName: "clemora-subscription-reminders",
+    interval: "*/15 * * * *",
+    jobTypes: [],
+  },
 } as const satisfies Record<
   string,
   {

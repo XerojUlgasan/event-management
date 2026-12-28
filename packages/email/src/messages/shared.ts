@@ -83,7 +83,11 @@ export function customer(input: CustomerInput, body: Body) {
   });
 }
 
-export function organizer(input: OrganizerInput, body: Body) {
+export function organizer(
+  input: OrganizerInput,
+  body: Body,
+  replyNote = "Use the customer chat instead.",
+) {
   const { button, ...content } = body;
 
   return renderEmail({
@@ -95,7 +99,7 @@ export function organizer(input: OrganizerInput, body: Body) {
     action: { label: button, url: input.url },
     footer: [
       `You received this because you manage ${input.organizerName} on SALIKHA.`,
-      "Please don’t reply to this email. Use the customer chat instead.",
+      `Please don’t reply to this email. ${replyNote}`,
     ],
   });
 }

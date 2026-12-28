@@ -19,6 +19,7 @@ import {
   weekdayDate,
   zoneLabel,
 } from "./email-format.js";
+import { isSubscriptionReminderDueData } from "../../data/subscriptions/reminders.js";
 
 type StoredNotification = {
   type: string;
@@ -102,6 +103,29 @@ export async function buildNotificationEmail(
     audience: "customer" as const,
     senderName: `${organizerName} via SALIKHA`,
   });
+
+  if (content.type === "subscription_reminder") {
+    // A renewal, or the next reminder, makes a queued one out of date.
+    const due = await isSubscriptionReminderDueData(
+      db,
+      notification.organizer_id,
+      notification.source_event_id,
+    );
+
+    if (!due) return null;
+
+    const { kind, expiresAt, graceEndsAt } = content.payload;
+
+    return toOrganizer(
+      messages.subscriptionReminder({
+        organizerName,
+        kind,
+        expiresOn: shortDateAt(expiresAt, "Asia/Manila"),
+        graceEndsOn: shortDateAt(graceEndsAt, "Asia/Manila"),
+        url: appUrl(`${workspace}/billing`),
+      }),
+    );
+  }
 
   const booking = await findBooking(db, content.payload.bookingRequestId);
 
