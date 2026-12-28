@@ -24,3 +24,23 @@ export const deletePackageRouteHandler: AppRouteHandler<
 
   return c.body(null, 204);
 };
+
+export const deleteOrganizerPackageRoute = createRoute({
+  ...deletePackageRoute,
+  path: "/admin/organizer-catalog/packages/{id}",
+  tags: ["Organizer catalog"],
+});
+
+export const deleteOrganizerPackageRouteHandler: AppRouteHandler<
+  typeof deleteOrganizerPackageRoute
+> = async (c) => {
+  const value = await deletePackageService(
+    c.get("db"),
+    c.req.valid("param").id,
+    c.get("organizer").id,
+  );
+
+  if (value) return jsonError(c, value.message, value.status);
+
+  return c.body(null, 204);
+};

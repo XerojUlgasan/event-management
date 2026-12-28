@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import type { DB } from "../../db/types.js";
@@ -21,7 +22,7 @@ export function listPublicServicesPageData(
   bookingOrganizerId?: string,
 ) {
   let query = db
-    .selectFrom("services")
+    .selectFrom(currentCatalog("services", "services"))
     .where((eb) =>
       eb.exists(
         eb

@@ -25,34 +25,42 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
   const unavailable = [];
   const services = [];
 
+  const packageServices = catalog.packageServices.filter(
+    (row) => row.package_version_id === pkg?.version_id,
+  );
+
   if (requested.packageId && !pkg) unavailable.push(requested.packageId);
 
   if (requested.venueId && !venue && requested.venueId !== pkg?.venue_id)
     unavailable.push(requested.venueId);
 
   for (const { serviceId } of requested.services ?? []) {
-    const service = catalog.services.get(serviceId);
+    const standalone = catalog.services.get(serviceId);
 
-    if (!service) unavailable.push(serviceId);
+    const inclusion = packageServices.find((row) => row.service_id === serviceId);
+
+    const terms = inclusion ?? standalone;
+
+    if (!standalone || !terms) unavailable.push(serviceId);
     else
       services.push({
-        id: service.id,
-        pricingMode: service.pricing_mode,
-        rateUnit: serviceRateUnitSchema.safeParse(service.rate_unit).data,
-        includedPax: service.included_pax,
-        maximumPax: service.maximum_pax,
+        id: serviceId,
+        pricingMode: terms.pricing_mode,
+        rateUnit: serviceRateUnitSchema.safeParse(terms.rate_unit).data,
+        includedPax: terms.included_pax,
+        maximumPax: terms.maximum_pax,
       });
   }
 
   const addons = packageAddonsSchema.safeParse(pkg?.addons).data ?? [];
-  const packageServices = catalog.packageServices.filter(
-    (row) => row.package_id === pkg?.id,
-  );
+
   const serviceProblem = (requested.services ?? []).flatMap((choice) => {
     const row = packageServices.find(
       (item) => item.service_id === choice.serviceId,
     );
+
     if (!row) return [];
+
     const terms = resolvePackageServiceTerms(
       {
         pricingMode: row.pricing_mode as ServicePricingTerms["pricingMode"],
@@ -88,12 +96,14 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
         sortOrder: row.sort_order,
       },
     );
+
     return packageServiceRequestProblems(
       terms,
       { maximumPax: row.maximum_pax, maximumMinutes: row.maximum_minutes },
       choice,
     ).map((problem) => `${row.name}: ${problem}`);
   })[0];
+
   const addonError =
     requested.packageId && !pkg
       ? null

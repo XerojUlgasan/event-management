@@ -773,6 +773,7 @@ test("package service cards compare only better terms and rate-only prices", () 
   const html = render(content.PackageDetail, {
     item: { ...packageItem, services: [row] },
   });
+
   for (const pattern of [
     /<del>₱4,000<\/del>/,
     /<del>30 guests/,
@@ -781,6 +782,7 @@ test("package service cards compare only better terms and rate-only prices", () 
     /₱1,200/,
   ])
     assert.match(html, pattern);
+
   const ordered = render(content.PackageDetail, {
     item: {
       ...packageItem,

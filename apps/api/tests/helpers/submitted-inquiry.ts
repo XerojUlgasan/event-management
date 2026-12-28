@@ -1,3 +1,4 @@
+import { insertDayPackageFixture } from "./catalog-versions.js";
 import assert from "node:assert/strict";
 import type { Pool } from "pg";
 import type { Kysely } from "kysely";
@@ -37,15 +38,12 @@ export async function submitFixtureWithPackage(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    await trx
-      .insertInto("event_days_package")
-      .values({
-        event_day_id: day.id,
-        package_id: packageId,
-        added_by: "customer",
-        notes: null,
-      })
-      .execute();
+    await insertDayPackageFixture(trx, {
+      event_day_id: day.id,
+      package_id: packageId,
+      added_by: "customer",
+      notes: null,
+    });
     await trx
       .insertInto("audit_events")
       .values({

@@ -28,6 +28,15 @@ export const getAdminVenue = (slug: string, id: string) =>
     scope(slug),
   );
 
+export const archiveAdminVenue = (slug: string, id: string) =>
+  request<AdminVenue>(
+    `/admin/venues/${encodeURIComponent(id)}/archive`,
+    {},
+    undefined,
+    "POST",
+    scope(slug),
+  );
+
 export const saveAdminVenue = (
   slug: string,
   input: VenueInput,
@@ -93,6 +102,24 @@ export const updateAdminOrganizerPackage = (
     scope(slug),
   );
 
+export const archiveAdminOrganizerPackage = (slug: string, id: string) =>
+  request<AdminPackage>(
+    `/admin/organizer-catalog/packages/${encodeURIComponent(id)}/archive`,
+    {},
+    undefined,
+    "POST",
+    scope(slug),
+  );
+
+export const deleteAdminOrganizerPackage = (slug: string, id: string) =>
+  request<void>(
+    `/admin/organizer-catalog/packages/${encodeURIComponent(id)}`,
+    undefined,
+    undefined,
+    "DELETE",
+    scope(slug),
+  );
+
 export const getAdminOrganizerService = (slug: string, id: string) =>
   request<AdminService>(
     `/admin/organizer-catalog/services/${encodeURIComponent(id)}`,
@@ -134,5 +161,23 @@ export const updateAdminOrganizerService = (
     },
     undefined,
     "PUT",
+    scope(slug),
+  );
+
+export const archiveAdminOrganizerService = (slug: string, id: string) =>
+  request<AdminService>(
+    `/admin/organizer-catalog/services/${encodeURIComponent(id)}/archive`,
+    {},
+    undefined,
+    "POST",
+    scope(slug),
+  );
+
+export const deleteAdminOrganizerService = (slug: string, id: string) =>
+  request<void>(
+    `/admin/organizer-catalog/services/${encodeURIComponent(id)}`,
+    undefined,
+    undefined,
+    "DELETE",
     scope(slug),
   );

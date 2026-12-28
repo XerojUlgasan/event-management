@@ -3,7 +3,9 @@ import {
   ActionLink,
   Badge,
   Button,
+  Dialog,
   FormField,
+  notificationErrorMessage,
   Panel,
   Select,
   Tabs,
@@ -16,8 +18,13 @@ import {
   type OrganizerCatalogItem,
 } from "@event-management/contracts/organizer-catalog";
 import {
+  archiveAdminOrganizerPackage,
+  archiveAdminOrganizerService,
+  archiveAdminVenue,
   createAdminOrganizerPackage,
   createAdminOrganizerService,
+  deleteAdminOrganizerPackage,
+  deleteAdminOrganizerService,
   getAdminOrganizerPackage,
   getAdminOrganizerService,
   getAdminVenue,
@@ -28,12 +35,13 @@ import {
 import type { AdminPackage } from "../../../../lib/data/catalog/packages";
 import type { AdminService } from "../../../../lib/data/catalog/services";
 import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
+import { ApiError } from "../../../../lib/http/request";
 import {
   capacityLabel,
   organizerListingPrice,
   serviceListingLabels,
 } from "../../../../lib/utils/catalog/organizer-catalog";
-import { CatalogCard } from "../../../catalog/CatalogCard";
+import { CatalogCard, CatalogCardMenu } from "../../../catalog/CatalogCard";
 import { PackageEditor } from "../../../catalog/PackageEditor";
 import { ServiceEditor } from "../../../catalog/ServiceEditor";
 import { VenueEditor } from "./VenueEditor";
@@ -80,6 +88,13 @@ const categories = [
 type PublicationFilter = "all" | "published" | "draft";
 
 type EditableCollection = "packages" | "services" | "venues";
+
+type ListingAction = {
+  id: string;
+  name: string;
+  collection: EditableCollection;
+  action: "archive" | "delete";
+};
 
 type EditorState =
   | { collection: EditableCollection; record: null }
@@ -132,7 +147,7 @@ function OrganizerCatalogContent({
   organizerSlug: string;
   storefrontPublic: boolean;
 }) {
-  const { notifyError } = useNotifications();
+  const { notify, notifyError } = useNotifications();
   const statusControl = useRef<HTMLSelectElement>(null);
   const [category, setCategory] = useState("all");
   const [publication, setPublication] = useState<PublicationFilter>("all");
@@ -141,6 +156,9 @@ function OrganizerCatalogContent({
   const [edit, setEdit] = useState<EditorState | null>(null);
   const [openingKey, setOpeningKey] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const [confirmation, setConfirmation] = useState<ListingAction | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [savingAction, setSavingAction] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -203,6 +221,55 @@ function OrganizerCatalogContent({
     );
     setPublication("all");
     setRevision((value) => value + 1);
+  }
+
+  async function applyListingAction() {
+    if (!confirmation || savingAction) return;
+
+    const { collection, id, action } = confirmation;
+    setSavingAction(true);
+    setActionError("");
+
+    try {
+      if (collection === "venues") await archiveAdminVenue(organizerSlug, id);
+      else if (collection === "packages") {
+        const run =
+          action === "archive"
+            ? archiveAdminOrganizerPackage
+            : deleteAdminOrganizerPackage;
+
+        await run(organizerSlug, id);
+      } else {
+        const run =
+          action === "archive"
+            ? archiveAdminOrganizerService
+            : deleteAdminOrganizerService;
+
+        await run(organizerSlug, id);
+      }
+
+      setItems(
+        (current) =>
+          current?.filter(
+            (item) => item.id !== id || item.collection !== collection,
+          ) ?? null,
+      );
+      setConfirmation(null);
+      setRevision((value) => value + 1);
+      notify(
+        `${singularLabels[collection]} ${action === "archive" ? "archived" : "deleted"}.`,
+      );
+    } catch (cause) {
+      const fallback = `Could not ${action} this listing.`;
+      const reportError =
+        action === "delete" && cause instanceof ApiError && cause.status === 409
+          ? notificationErrorMessage
+          : notifyError;
+
+      setActionError(reportError(cause, fallback));
+    } finally {
+      setSavingAction(false);
+    }
   }
 
   const visibleCreateActions = createActions.filter(
@@ -314,8 +381,29 @@ function OrganizerCatalogContent({
               const published = Boolean(item.publishedAt);
               const key = `${item.collection}/${item.id}`;
               const opening = openingKey === key;
-              const canEdit = isEditableCollection(item.collection);
+              const collection = item.collection;
+              const canEdit = isEditableCollection(collection);
               const canView = published && storefrontPublic;
+
+              const listingActions = canEdit
+                ? (["archive", "delete"] as const)
+                    .filter(
+                      (action) =>
+                        action === "archive" || collection !== "venues",
+                    )
+                    .map((action) => ({
+                      label: action === "archive" ? "Archive" : "Delete",
+                      onSelect: () => {
+                        setActionError("");
+                        setConfirmation({
+                          id: item.id,
+                          name: item.name,
+                          collection,
+                          action,
+                        });
+                      },
+                    }))
+                : [];
 
               return (
                 <CatalogCard
@@ -376,6 +464,11 @@ function OrganizerCatalogContent({
                               {opening ? "Opening…" : "Edit"}
                             </Button>
                           )}
+                          <CatalogCardMenu
+                            name={item.name}
+                            actions={listingActions}
+                            disabled={!!openingKey || savingAction}
+                          />
                         </div>
                       )}
                     </div>
@@ -416,6 +509,37 @@ function OrganizerCatalogContent({
             )}
           </div>
         ))
+      )}
+      {confirmation && (
+        <Dialog
+          title={`${confirmation.action === "archive" ? "Archive" : "Delete"} ${confirmation.name}?`}
+          intro="The listing will be removed from the catalog."
+          onClose={() => {
+            if (!savingAction) setConfirmation(null);
+          }}
+          actions={
+            <>
+              <Button
+                variant="secondary"
+                disabled={savingAction}
+                onClick={() => setConfirmation(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant={
+                  confirmation.action === "delete" ? "danger" : "primary"
+                }
+                pending={savingAction}
+                onClick={() => void applyListingAction()}
+              >
+                {confirmation.action === "archive" ? "Archive" : "Delete"}
+              </Button>
+            </>
+          }
+        >
+          {actionError && <p role="alert">{actionError}</p>}
+        </Dialog>
       )}
       {edit?.collection === "packages" && (
         <PackageEditor

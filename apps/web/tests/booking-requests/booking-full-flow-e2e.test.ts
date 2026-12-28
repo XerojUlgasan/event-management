@@ -747,26 +747,34 @@ test("package service terms carry through estimate and first quotation", async (
   baseURL,
 }) => {
   test.setTimeout(120_000);
+
   if (!baseURL) throw new Error("A local booking room is required");
+
   roomProject(baseURL);
   const adminContext = await browser.newContext({ baseURL });
   const admin = await adminContext.newPage();
+
   try {
     await admin.goto("/login");
     const session = await login(
       admin,
       fixtures.organizerAdminEmails.dapithapon,
     );
+
     const organizer = session.profile.organizerMemberships.find(
       (membership) => membership.slug === slug,
     );
+
     if (!organizer) throw new Error("Organizer membership is missing");
+
     const { reception, booth, catering, includedVenue } = await createCatalog(
       admin,
       session.api,
       true,
     );
+
     if (!catering) throw new Error("Catering fixture is missing");
+
     await customer.goto(`/o/${slug}/packages/${reception.slug}`);
     const boothCard = customer
       .locator(".ui-listing-card")
@@ -794,8 +802,10 @@ test("package service terms carry through estimate and first quotation", async (
     const details = customer.getByRole("dialog", {
       name: "Tell us about your event",
     });
+
     const button = (name: string) =>
       wizard.getByRole("button", { name, exact: true });
+
     await details.getByRole("radio", { name: "Wedding" }).check();
     await details.getByLabel("Contact name").fill("Package Terms Customer");
     await details.getByLabel("Phone number").fill("09171234567");
@@ -935,9 +945,11 @@ test("package service terms carry through estimate and first quotation", async (
           .href,
       ),
     );
+
     const stored = history.quotations
       .map((quote) => bookingQuotationSchema.parse(quote))
       .find((quote) => quote.id === sent.id);
+
     expect(stored?.days).toEqual(sent.days);
     expect(stored?.totalAmountMinor).toBe(15_945_000);
 
@@ -961,6 +973,7 @@ test("package service terms carry through estimate and first quotation", async (
         },
       },
     );
+
     expect(rejected.status()).toBe(400);
     await customer.goto(`/o/${slug}/packages/${reception.slug}`);
     const reopen = customer
@@ -996,20 +1009,26 @@ test("new package estimates follow the service guest rate when the package rate 
   baseURL,
 }) => {
   test.setTimeout(120_000);
+
   if (!baseURL) throw new Error("A local booking room is required");
+
   roomProject(baseURL);
   const adminContext = await browser.newContext({ baseURL });
   const admin = await adminContext.newPage();
+
   try {
     await admin.goto("/login");
     const session = await login(
       admin,
       fixtures.organizerAdminEmails.dapithapon,
     );
+
     const organizer = session.profile.organizerMemberships.find(
       (membership) => membership.slug === slug,
     );
+
     if (!organizer) throw new Error("Organizer membership is missing");
+
     const { reception, booth } = await createCatalog(admin, session.api, true);
     async function estimate(expected: string) {
       await page.goto(`/o/${slug}/packages/${reception.slug}`);
@@ -1023,8 +1042,10 @@ test("new package estimates follow the service guest rate when the package rate 
       await setQuantity(aside, "Extra guest", "15");
       await apply.click();
       const wizard = page.locator("dialog.booking-wizard");
+
       const button = (name: string) =>
         wizard.getByRole("button", { name, exact: true });
+
       const details = page.getByRole("dialog", {
         name: "Tell us about your event",
       });
@@ -1033,6 +1054,7 @@ test("new package estimates follow the service guest rate when the package rate 
       await details.getByLabel("Phone number").fill("09171234567");
       await button("Continue").click();
       await button("Continue").click();
+
       if (await wizard.getByRole("button", { name: /^Start date:/ }).count()) {
         await wizard.getByRole("button", { name: /^Start date:/ }).click();
         await wizard
@@ -1041,6 +1063,7 @@ test("new package estimates follow the service guest rate when the package rate 
         await wizard.getByLabel("Start time", { exact: true }).fill("14:00");
         await button("Done").click();
       }
+
       await button("Continue").click();
       await setQuantity(wizard, `Additional guests for ${booth.name}`, "10");
       await setQuantity(wizard, `Additional hours for ${booth.name}`, "1");
@@ -1055,6 +1078,7 @@ test("new package estimates follow the service guest rate when the package rate 
     await admin.getByRole("button", { name: `Edit ${booth.name}` }).click();
     const editor = admin.getByRole("dialog", { name: "Service editor" });
     await editor.getByLabel("Excess rate per guest").fill("60");
+
     const updated = admin.waitForResponse(
       (response) =>
         response.request().method() === "PUT" &&
@@ -1062,6 +1086,7 @@ test("new package estimates follow the service guest rate when the package rate 
           `/organizer-catalog/services/${booth.id}`,
         ),
     );
+
     await editor.getByRole("button", { name: "Save changes" }).click();
     expect((await updated).status()).toBe(200);
     await expect(editor).toBeHidden();
@@ -1077,9 +1102,12 @@ test("rate-only included service charges its rate for extra guests", async ({
   baseURL,
 }) => {
   test.setTimeout(120_000);
+
   if (!baseURL) throw new Error("A local booking room is required");
+
   roomProject(baseURL);
   const adminContext = await browser.newContext({ baseURL });
+
   try {
     const admin = await adminContext.newPage();
     await admin.goto("/login");
@@ -1104,8 +1132,10 @@ test("rate-only included service charges its rate for extra guests", async ({
     await setQuantity(aside, "Extra guest", "15");
     await apply.click();
     const wizard = page.locator("dialog.booking-wizard");
+
     const button = (name: string) =>
       wizard.getByRole("button", { name, exact: true });
+
     const details = page.getByRole("dialog", {
       name: "Tell us about your event",
     });

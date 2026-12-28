@@ -1,3 +1,4 @@
+import { pinnedCatalog } from "../../data/catalog/catalog-version.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -167,12 +168,17 @@ async function savePlan(
     ),
   ];
 
+  const oldServicePins = new Map(
+    oldServices.map((service) => [service.serviceId, service.serviceVersionId]),
+  );
+
   const [venues, packages, services] = await Promise.all([
     venueIds.length
       ? trx
-          .selectFrom("venues")
+          .selectFrom(pinnedCatalog("venues", "venues"))
           .select([
             "id",
+            "version_id",
             "name",
             "fixed_price_pesos",
             "included_minutes",
@@ -181,17 +187,30 @@ async function savePlan(
           ])
           .where("organizer_id", "=", booking.organizer_id)
           .where("id", "in", venueIds)
+          .where((eb) =>
+            previous?.venueId && previous.venueVersionId
+              ? eb.or([
+                  eb("version_id", "=", previous.venueVersionId),
+                  eb.and([
+                    eb("id", "!=", previous.venueId),
+                    eb("version_id", "=", eb.ref("current_version_id")),
+                  ]),
+                ])
+              : eb("version_id", "=", eb.ref("current_version_id")),
+          )
           .forShare()
           .execute()
       : [],
     packageIds.length
       ? trx
-          .selectFrom("packages")
+          .selectFrom(pinnedCatalog("packages", "packages"))
           .select([
             "id",
+            "version_id",
             "name",
             "price",
             "archived_at",
+            "deleted_at",
             "published_at",
             "package_type",
             "venue_id",
@@ -200,14 +219,26 @@ async function savePlan(
           ])
           .where("organizer_id", "=", booking.organizer_id)
           .where("id", "in", packageIds)
+          .where((eb) =>
+            previous?.packageId && previous.packageVersionId
+              ? eb.or([
+                  eb("version_id", "=", previous.packageVersionId),
+                  eb.and([
+                    eb("id", "!=", previous.packageId),
+                    eb("version_id", "=", eb.ref("current_version_id")),
+                  ]),
+                ])
+              : eb("version_id", "=", eb.ref("current_version_id")),
+          )
           .forShare()
           .execute()
       : [],
     serviceIds.length
       ? trx
-          .selectFrom("services")
+          .selectFrom(pinnedCatalog("services", "services"))
           .select([
             "id",
+            "version_id",
             "name",
             "pricing_mode",
             "base_price_minor",
@@ -220,37 +251,57 @@ async function savePlan(
             "maximum_pax",
             "maximum_minutes",
             "archived_at",
+            "deleted_at",
             "published_at",
           ])
           .where("organizer_id", "=", booking.organizer_id)
           .where("id", "in", serviceIds)
+          .where((eb) =>
+            eb.or(
+              serviceIds.map((id) =>
+                eb.and([
+                  eb("id", "=", id),
+                  eb(
+                    "version_id",
+                    "=",
+                    oldServicePins.get(id) ?? eb.ref("current_version_id"),
+                  ),
+                ]),
+              ),
+            ),
+          )
           .forShare()
           .execute()
       : [],
   ]);
 
   const pkg = packages.find(({ id }) => id === day.packageId);
-  const packageServices = await loadPackageServices(trx, pkg ? [pkg.id] : []);
+
+  const packageServices = await loadPackageServices(
+    trx,
+    pkg ? [pkg.version_id] : [],
+  );
+
   const packageServiceById = new Map(
     packageServices.map((item) => [item.service_id, item]),
   );
-  const packageTerms = (service: (typeof services)[number]) => {
-    const item = packageServiceById.get(service.id);
-    if (!item) return null;
+
+  const packageTerms = (item: (typeof packageServices)[number]) => {
     const amount = (value: string | null) =>
       value === null ? null : Number(value);
+
     return resolvePackageServiceTerms(
       {
-        pricingMode: service.pricing_mode,
-        basePriceMinor: amount(service.base_price_minor) ?? 0,
-        rateUnit: service.rate_unit as ServiceRateUnit | null,
-        minimumPax: service.minimum_pax,
-        includedPax: service.included_pax,
-        includedMinutes: service.included_minutes,
-        extraPaxRateMinor: amount(service.extra_pax_rate_minor),
-        extraHourRateMinor: amount(service.extra_hour_rate_minor),
-        maximumPax: service.maximum_pax,
-        maximumMinutes: service.maximum_minutes,
+        pricingMode: item.pricing_mode,
+        basePriceMinor: amount(item.base_price_minor) ?? 0,
+        rateUnit: item.rate_unit as ServiceRateUnit | null,
+        minimumPax: item.minimum_pax,
+        includedPax: item.service_included_pax,
+        includedMinutes: item.service_included_minutes,
+        extraPaxRateMinor: amount(item.service_extra_pax_rate_minor),
+        extraHourRateMinor: amount(item.service_extra_hour_rate_minor),
+        maximumPax: item.maximum_pax,
+        maximumMinutes: item.maximum_minutes,
       },
       {
         serviceId: item.service_id,
@@ -272,16 +323,16 @@ async function savePlan(
         pkg.custom_for_booking_request_id !== booking.id) ||
       (day.packageId !== previous?.packageId &&
         (pkg.archived_at ||
+          pkg.deleted_at ||
           (pkg.package_type === "catalog" && !pkg.published_at))))
   )
     return dayError("Choose an available package from this organizer", 404);
 
-  const separateVenueId = isSeparateVenue(
-    day.venueId,
-    pkg ? { venueId: pkg.venue_id } : null,
-  )
-    ? day.venueId
-    : null;
+  const separateVenueId =
+    day.venueId === previous?.venueId ||
+    isSeparateVenue(day.venueId, pkg ? { venueId: pkg.venue_id } : null)
+      ? day.venueId
+      : null;
 
   const venue = venues.find(({ id }) => id === separateVenueId);
 
@@ -389,38 +440,25 @@ async function savePlan(
       (!previousServices.some(
         ({ serviceId }) => serviceId === selected.serviceId,
       ) &&
-        (service.archived_at || !service.published_at))
+        (service.archived_at || service.deleted_at || !service.published_at))
     )
       return dayError("Choose available services from this organizer", 404);
   }
 
   for (const selected of selectedServices) {
-    const service = services.find(({ id }) => id === selected.serviceId);
+    const included = packageServiceById.get(selected.serviceId);
 
-    const limit = requestedServiceLimitError(
-      service
-        ? {
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
-          }
-        : null,
-      selected,
-    );
+    const service = included ?? services.find(({ id }) => id === selected.serviceId)!;
 
-    if (limit) return dayError(`${service?.name ?? "Service"}: ${limit}`, 400);
-    const terms = service && packageTerms(service);
-    if (service && terms) {
-      const problems = packageServiceRequestProblems(
-        terms,
-        {
-          maximumPax: service.maximum_pax,
-          maximumMinutes: service.maximum_minutes,
-        },
-        selected,
-      );
-      if (problems.length)
-        return dayError(`${service.name}: ${problems[0]}`, 400);
-    }
+    const limits = {
+      maximumPax: service.maximum_pax,
+      maximumMinutes: service.maximum_minutes,
+    };
+    const problem = included
+      ? packageServiceRequestProblems(packageTerms(included), limits, selected)[0]
+      : requestedServiceLimitError(limits, selected);
+
+    if (problem) return dayError(`${service.name}: ${problem}`, 400);
   }
 
   if (moving) {
@@ -483,6 +521,7 @@ async function savePlan(
       .values({
         event_day_id: row.id,
         venue_id: venueId,
+        venue_version_id: venue?.version_id ?? oldVenue!.venue_version_id,
         excess_minutes: venueExcess,
         added_by:
           venueId === oldVenue?.venue_id ? oldVenue.added_by : "organizer",
@@ -509,6 +548,7 @@ async function savePlan(
       .values({
         event_day_id: row.id,
         package_id: day.packageId,
+        package_version_id: pkg!.version_id,
         addon_quantities,
         added_by:
           day.packageId === oldPackage?.package_id
@@ -557,6 +597,9 @@ async function savePlan(
       .values({
         event_day_id: row.id,
         service_id: selected.serviceId,
+        service_version_id: services.find(
+          ({ id }) => id === selected.serviceId,
+        )!.version_id,
         requested_hours: selected.requestedHours,
         requested_pax: selected.requestedPax,
         notes: selected.notes,
@@ -601,15 +644,29 @@ async function savePlan(
         : {};
     };
 
+    const previousPackageServiceById =
+      previous.packageVersionId === pkg?.version_id
+        ? packageServiceById
+        : new Map(
+            (await loadPackageServices(trx, previous.packageVersionId ? [previous.packageVersionId] : []))
+              .map((service) => [service.service_id, service]),
+          );
+
     const serviceSnapshot = (
       item: (typeof selectedServices)[number] | undefined,
+      includedServices: typeof packageServiceById,
     ): JsonObject => {
-      const s = services.find((entry) => entry.id === item?.serviceId);
-      const terms = s && packageTerms(s);
+      if (!item) return {};
 
-      return item && s
+      const included = includedServices.get(item.serviceId);
+
+      const s = included ?? services.find((entry) => entry.id === item.serviceId);
+
+      const terms = included && packageTerms(included);
+
+      return s
         ? {
-            id: s.id,
+            id: item.serviceId,
             name: s.name,
             pricingMode: s.pricing_mode,
             basePriceMinor: Number(s.base_price_minor),
@@ -694,8 +751,8 @@ async function savePlan(
       if (!isDeepStrictEqual(before, after))
         changes.push({
           type: "service",
-          previous: serviceSnapshot(before),
-          current: serviceSnapshot(after),
+          previous: serviceSnapshot(before, previousPackageServiceById),
+          current: serviceSnapshot(after, packageServiceById),
         });
     }
 

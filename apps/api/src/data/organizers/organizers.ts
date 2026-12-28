@@ -1,9 +1,10 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
 export function publishedPackages(db: Kysely<DB>, organizerId: string) {
   return db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .where("packages.organizer_id", "=", organizerId)
     .where("packages.package_type", "=", "catalog")
     .where("packages.archived_at", "is", null)
@@ -12,7 +13,7 @@ export function publishedPackages(db: Kysely<DB>, organizerId: string) {
 
 export function publishedServices(db: Kysely<DB>, organizerId: string) {
   return db
-    .selectFrom("services")
+    .selectFrom(currentCatalog("services", "services"))
     .where("services.organizer_id", "=", organizerId)
     .where("services.archived_at", "is", null)
     .where("services.published_at", "is not", null);

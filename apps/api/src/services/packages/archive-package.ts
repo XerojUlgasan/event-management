@@ -5,9 +5,9 @@ import { lockPackageData } from "../../data/packages/lock-package.js";
 import { packageDto } from "./package-response.js";
 import { error, nextUpdate } from "./package-rules.js";
 
-export async function archivePackageService(db: Kysely<DB>, id: string) {
+export async function archivePackageService(db: Kysely<DB>, id: string, organizerId?: string) {
   return db.transaction().execute(async (trx) => {
-    const current = await lockPackageData(trx, id);
+    const current = await lockPackageData(trx, id, organizerId);
 
     if (!current) return error("Package not found", 404);
 
@@ -18,6 +18,6 @@ export async function archivePackageService(db: Kysely<DB>, id: string) {
       nextUpdate(current.updated_at),
     );
 
-    return packageDto(trx, row);
+    return packageDto(trx, { ...current, ...row });
   });
 }

@@ -1,3 +1,9 @@
+import {
+  insertVenueFixture,
+  insertDayVenueFixture,
+  insertServiceFixture,
+  insertDayServiceFixture,
+} from "./helpers/catalog-versions.js";
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -208,36 +214,28 @@ async function venue(
   name = "Hilltop Pavilion",
   price = 15000,
 ) {
-  return db
-    .insertInto("venues")
-    .values({
-      organizer_id: organizerId,
-      slug: randomUUID(),
-      name,
-      fixed_price_pesos: price,
-      included_minutes: 480,
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  return insertVenueFixture(db, {
+    organizer_id: organizerId,
+    slug: randomUUID(),
+    name,
+    fixed_price_pesos: price,
+    included_minutes: 480,
+    published_at: new Date(),
+  });
 }
 
 async function catalogService(organizerId: string) {
-  return db
-    .insertInto("services")
-    .values({
-      organizer_id: organizerId,
-      slug: randomUUID(),
-      name: "Photography",
-      description: "Photo coverage",
-      pricing_mode: "base_excess",
-      base_price_minor: 500000,
-      included_minutes: 240,
-      extra_hour_rate_minor: 50000,
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  return insertServiceFixture(db, {
+    organizer_id: organizerId,
+    slug: randomUUID(),
+    name: "Photography",
+    description: "Photo coverage",
+    pricing_mode: "base_excess",
+    base_price_minor: 500000,
+    included_minutes: 240,
+    extra_hour_rate_minor: 50000,
+    published_at: new Date(),
+  });
 }
 
 async function readWorkflow(id: string, member: Record<string, string>) {
@@ -1836,6 +1834,11 @@ test("removing the catalog venue leaves a package-only day ready to quote, confi
   state = samePlan;
   await editPackage(90, samePackage.updatedAt);
   state = await readWorkflow(inquiryId, admin);
+  assert.equal(state.dayDecisions[0]?.confirmedAt, samePlan.dayDecisions[0]?.confirmedAt);
+  state = inquiryWorkflowSchema.parse(await call(`${path}/use-latest-version`, 200, admin, {
+    eventDayId: day.id, kind: "package", itemId: custom.id,
+    expectedDayUpdatedAt: state.days[0]!.updatedAt,
+  }));
   assert.equal(state.dayDecisions[0]?.confirmedAt, null);
   assert.equal(state.days[0]?.packageId, custom.id);
   const input = await draftInput(inquiryId, day.id, admin);
@@ -2091,36 +2094,57 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
     "update event_days set notes = 'PRIVATE_DAY_NOTE' where id = $1",
     [first!.id],
   );
-  const service = await db
-    .insertInto("services")
-    .values({
+  const service = await insertServiceFixture(db, {
+    organizer_id: business,
+    slug: randomUUID(),
+    name: "DJ",
+    description: "Music",
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: first!.id,
+    service_id: service.id,
+    added_by: "customer",
+    notes: "PRIVATE_SERVICE_NOTE",
+    requested_hours: 4,
+  });
+
+  const { rows: venues } = await Promise.all([
+    insertVenueFixture(db, {
       organizer_id: business,
+      name: "Garden",
       slug: randomUUID(),
-      name: "DJ",
-      description: "Music",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("event_days_services")
-    .values({
-      event_day_id: first!.id,
-      service_id: service.id,
-      added_by: "customer",
-      notes: "PRIVATE_SERVICE_NOTE",
-      requested_hours: 4,
-    })
-    .execute();
-  const { rows: venues } = await pool.query<{ id: string; name: string }>(
-    `insert into venues (organizer_id, name, slug, fixed_price_pesos, published_at)
-     values ($1, 'Garden', $3, 15000, now()), ($1, 'Ballroom', $4, 25000, now()), ($2, 'Foreign', $5, 5000, now()) returning id, name`,
-    [business, foreignBusiness, randomUUID(), randomUUID(), randomUUID()],
-  );
+      fixed_price_pesos: 15000,
+      published_at: new Date(),
+    }),
+    insertVenueFixture(db, {
+      organizer_id: business,
+      name: "Ballroom",
+      slug: randomUUID(),
+      fixed_price_pesos: 25000,
+      published_at: new Date(),
+    }),
+    insertVenueFixture(db, {
+      organizer_id: foreignBusiness,
+      name: "Foreign",
+      slug: randomUUID(),
+      fixed_price_pesos: 5000,
+      published_at: new Date(),
+    }),
+  ]).then((rows) => ({ rows }));
+
   const [garden, ballroom, foreign] = venues;
-  await pool.query(
-    `insert into event_days_venue (event_day_id, venue_id, added_by) values ($1, $2, 'customer'), ($3, $2, 'customer')`,
-    [first!.id, garden!.id, second!.id],
-  );
+  await Promise.all([
+    insertDayVenueFixture(db, {
+      event_day_id: first!.id,
+      venue_id: garden!.id,
+      added_by: "customer",
+    }),
+    insertDayVenueFixture(db, {
+      event_day_id: second!.id,
+      venue_id: garden!.id,
+      added_by: "customer",
+    }),
+  ]);
   const headerId = randomUUID();
   await pool.query(
     "insert into booking_quotations (id, booking_request_id, version, created_by) values ($1,$2,1,$3)",

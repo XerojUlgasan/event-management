@@ -1,3 +1,4 @@
+import { currentCatalog } from "./catalog-version.js";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -22,7 +23,7 @@ export const lockAvailableServicesData = (
   ids: string[],
 ) =>
   trx
-    .selectFrom("services")
+    .selectFrom(currentCatalog("services", "services"))
     .selectAll()
     .where("organizer_id", "=", organizerId)
     .where("id", "in", ids)
@@ -36,7 +37,7 @@ export const findAnyServiceContentsReferenceData = (
   serviceId: string,
 ) =>
   db
-    .selectFrom("package_services")
+    .selectFrom("package_version_services")
     .select("package_id as id")
     .where("service_id", "=", serviceId)
     .limit(1)
@@ -47,8 +48,8 @@ export const findServiceContentsReferencesData = (
   serviceId: string,
 ) =>
   db
-    .selectFrom("package_services as ps")
-    .innerJoin("packages as p", "p.id", "ps.package_id")
+    .selectFrom("package_version_services as ps")
+    .innerJoin(currentCatalog("packages", "p"), "p.version_id", "ps.package_version_id")
     .select("p.id")
     .where("p.archived_at", "is", null)
     .where("ps.service_id", "=", serviceId)
@@ -61,8 +62,8 @@ export const listActiveServicePackageReferencesData = (
   serviceId: string,
 ) =>
   db
-    .selectFrom("package_services as ps")
-    .innerJoin("packages as p", "p.id", "ps.package_id")
+    .selectFrom("package_version_services as ps")
+    .innerJoin(currentCatalog("packages", "p"), "p.version_id", "ps.package_version_id")
     .select([
       "p.id",
       "p.name",

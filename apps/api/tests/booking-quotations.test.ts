@@ -1,3 +1,17 @@
+import {
+  insertServiceFixture,
+  insertVenueFixture,
+  insertPackageFixture,
+  insertDayPackageFixture,
+  insertQuoteItemFixture,
+  insertDayVenueFixture,
+  insertDayServiceFixture,
+  reviseServiceFixture,
+  revisePackageFixture,
+  reviseVenueFixture,
+  insertPackageServiceFixture,
+} from "./helpers/catalog-versions.js";
+import { currentCatalog } from "../src/data/catalog/catalog-version.js";
 import { priceBookingDay } from "@event-management/contracts/booking-day-price";
 import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
 import {
@@ -15,7 +29,7 @@ import "dotenv/config";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { buildNotificationEmail } from "../src/services/notifications/build-notification-email.js";
 import { hashSessionToken } from "../src/utils/session.js";
@@ -45,22 +59,6 @@ let secondServiceId: string;
 let thirdServiceId: string;
 let venueId: string;
 let packageId: string;
-let legacy: {
-  bookingId: string;
-  dayId: string;
-  quoteId: string;
-  lineId: string;
-};
-const choicesMigration = "20261226130000_booking_day_choices";
-
-const migratedFixtures: {
-  status: "sent" | "accepted" | "draft" | "unreviewed" | "stale";
-  bookingId: string;
-  dayId: string;
-  quoteId: string;
-  updatedAt: string;
-  snapshot: unknown;
-}[] = [];
 
 before(async () => {
   assert.ok(
@@ -84,7 +82,7 @@ before(async () => {
     .map((entry) => entry.name)
     .sort();
 
-  for (const migration of migrations.filter((name) => name < choicesMigration))
+  for (const migration of migrations)
     await pool.query(
       await readFile(new URL(`${migration}/migration.sql`, root), "utf8"),
     );
@@ -137,337 +135,60 @@ before(async () => {
     [foreignOrganizerId, foreignAdmin.id],
   );
   serviceId = randomUUID();
-  await pool.query(
-    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor) values ($1,$2,$3,'DJ','Music','base_excess',500000,240,50000)",
-    [serviceId, testOrganizerId, `dj-${serviceId}`],
-  );
+  await insertServiceFixture(db, {
+    id: serviceId,
+    organizer_id: testOrganizerId,
+    slug: `dj-${serviceId}`,
+    name: "DJ",
+    description: "Music",
+    pricing_mode: "base_excess",
+    base_price_minor: 500000,
+    included_minutes: 240,
+    extra_hour_rate_minor: 50000,
+  });
   secondServiceId = randomUUID();
   thirdServiceId = randomUUID();
   venueId = randomUUID();
   packageId = randomUUID();
-  await pool.query(
-    `insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, published_at)
-     values ($1,$3,'sound','Sound','Audio','fixed',50000,now()),($2,$3,'lighting','Lighting','Lights','fixed',75000,now())`,
-    [secondServiceId, thirdServiceId, testOrganizerId],
-  );
-  await pool.query(
-    "insert into venues (id, organizer_id, slug, name, fixed_price_pesos, published_at) values ($1,$2,'hall','Hall',1000,now())",
-    [venueId, testOrganizerId],
-  );
-  await pool.query(
-    "insert into packages (id, organizer_id, slug, name, price, max_guests, published_at) values ($1,$2,'package','Reception',2000,60,now())",
-    [packageId, testOrganizerId],
-  );
-
-  const { bookingId, friday, saturday } = await fixture();
-  const legacyPackage = randomUUID();
-  await pool.query(
-    "insert into packages (id,organizer_id,name,slug,max_guests,price,addons) values ($1,$2,'Legacy bundle','legacy-bundle',50,1000,$3)",
-    [
-      legacyPackage,
-      testOrganizerId,
-      JSON.stringify([
-        { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 5_000 },
-      ]),
-    ],
-  );
-  await pool.query("update event_days set status='cancelled' where id=$1", [
-    saturday,
+  await Promise.all([
+    insertServiceFixture(db, {
+      id: secondServiceId,
+      organizer_id: testOrganizerId,
+      slug: "sound",
+      name: "Sound",
+      description: "Audio",
+      pricing_mode: "fixed",
+      base_price_minor: 50000,
+      published_at: new Date(),
+    }),
+    insertServiceFixture(db, {
+      id: thirdServiceId,
+      organizer_id: testOrganizerId,
+      slug: "lighting",
+      name: "Lighting",
+      description: "Lights",
+      pricing_mode: "fixed",
+      base_price_minor: 75000,
+      published_at: new Date(),
+    }),
   ]);
-  await pool.query("update event_days set guest_count=60 where id=$1", [
-    friday,
-  ]);
-  await pool.query("delete from event_days_services where event_day_id=$1", [
-    friday,
-  ]);
-  await pool.query(
-    "insert into event_days_package (event_day_id,package_id,added_by) values ($1,$2,'customer')",
-    [friday, legacyPackage],
-  );
-  await pool.query(
-    "update event_days set decision_at=now(),decision_by=$2,decision_snapshot=public.event_day_decision_scope(id) where id=$1",
-    [friday, adminId],
-  );
-  const quoteId = randomUUID();
-  const sectionId = randomUUID();
-  const lineId = randomUUID();
-  await pool.query(
-    "insert into booking_quotations (id,booking_request_id,version,created_by) values ($1,$2,1,$3)",
-    [quoteId, bookingId, adminId],
-  );
-  const {
-    rows: [oldPackage],
-  } = await pool.query("select * from packages where id=$1", [legacyPackage]);
-  const oldDay = {
-    date: "2099-01-01",
-    guestCount: 60,
-    startsAt: "2099-01-01T08:00:00.000Z",
-    endsAt: "2099-01-01T10:00:00.000Z",
-    setup: null,
-  };
-
-  const legacyHash = (value: unknown) =>
-    createHash("sha256").update(JSON.stringify(value)).digest("hex");
-
-  const scopeRevision = legacyHash({
-    organizerId: testOrganizerId,
-    customerId,
-    day: {
-      id: friday,
-      date: oldDay.date,
-      timeZone: "Asia/Manila",
-      notes: null,
-      guestCount: oldDay.guestCount,
-      setup: null,
-      startsAt: oldDay.startsAt,
-      endsAt: oldDay.endsAt,
-    },
-    package: [legacyPackage, "customer", null],
-    services: [],
+  await insertVenueFixture(db, {
+    id: venueId,
+    organizer_id: testOrganizerId,
+    slug: "hall",
+    name: "Hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
   });
-  const pricingRevision = legacyHash({
-    package: [
-      legacyPackage,
-      oldPackage.updated_at,
-      oldPackage.price,
-      oldPackage.contents,
-      oldPackage.duration_minutes,
-      oldPackage.default_down_payment_minor,
-      oldPackage.venue_id,
-      oldPackage.venue_is_optional,
-      oldPackage.archived_at,
-    ],
-    services: [],
+  await insertPackageFixture(db, {
+    id: packageId,
+    organizer_id: testOrganizerId,
+    slug: "package",
+    name: "Reception",
+    price: 2000,
+    max_guests: 60,
+    published_at: new Date(),
   });
-  await pool.query(
-    "insert into event_days_quotations (id,booking_quotation_id,event_day_id,reviewed_at,day_snapshot) values ($1,$2,$3,now(),$4)",
-    [
-      sectionId,
-      quoteId,
-      friday,
-      JSON.stringify({
-        ...oldDay,
-        eventDate: oldDay.date,
-        scopeRevision,
-        pricingRevision,
-      }),
-    ],
-  );
-  await pool.query(
-    "insert into event_days_quotations_items (id,quotation_id,item_type,package_id,name,fixed_price_minor,sort_order) values ($1,$2,'package',$3,'Legacy bundle',150000,0)",
-    [lineId, sectionId, legacyPackage],
-  );
-  await pool.query(
-    "update booking_quotations set status='sent',sent_at=now() where id=$1",
-    [quoteId],
-  );
-
-  const catalogRevisionPart = (row: typeof oldPackage, fields: string[]) =>
-    fields.map((field) => row[field]);
-
-  const {
-    rows: [standardPackage],
-  } = await pool.query("select * from packages where id=$1", [packageId]);
-  const {
-    rows: [standardVenue],
-  } = await pool.query("select * from venues where id=$1", [venueId]);
-
-  for (const status of [
-    "sent",
-    "accepted",
-    "draft",
-    "unreviewed",
-    "stale",
-  ] as const) {
-    const seeded = await fixture();
-    await pool.query("update event_days set status='cancelled' where id=$1", [
-      seeded.saturday,
-    ]);
-    const unreviewed = status === "unreviewed";
-    const {
-      rows: [standardService],
-    } = await pool.query("select * from services where id=$1", [serviceId]);
-
-    if (!unreviewed)
-      await pool.query(
-        "delete from event_days_services where event_day_id=$1",
-        [seeded.friday],
-      );
-
-    await pool.query(
-      "insert into event_days_package (event_day_id,package_id,added_by) values ($1,$2,'customer')",
-      [seeded.friday, packageId],
-    );
-    await pool.query(
-      "insert into event_days_venue (event_day_id,venue_id,added_by) values ($1,$2,'customer')",
-      [seeded.friday, venueId],
-    );
-    const {
-      rows: [oldDecision],
-    } = await pool.query(
-      "update event_days set decision_at=now(),decision_by=$2,decision_snapshot=public.event_day_decision_scope(id) where id=$1 returning decision_snapshot,updated_at::text",
-      [seeded.friday, adminId],
-    );
-
-    const header = randomUUID();
-    const section = randomUUID();
-    await pool.query(
-      "insert into booking_quotations (id,booking_request_id,version,created_by) values ($1,$2,1,$3)",
-      [header, seeded.bookingId, adminId],
-    );
-    const snapshot = {
-      ...oldDay,
-      guestCount: null,
-      eventDate: oldDay.date,
-      scopeRevision: legacyHash({
-        organizerId: testOrganizerId,
-        customerId,
-        day: {
-          id: seeded.friday,
-          date: oldDay.date,
-          timeZone: "Asia/Manila",
-          notes: null,
-          guestCount: null,
-          setup: null,
-          startsAt: oldDay.startsAt,
-          endsAt: oldDay.endsAt,
-        },
-        package: [packageId, "customer", null],
-        venue: [venueId, "customer", null],
-        services: unreviewed ? [[serviceId, "6", null, "customer", null]] : [],
-      }),
-      pricingRevision: legacyHash({
-        package: catalogRevisionPart(standardPackage, [
-          "id",
-          "updated_at",
-          "price",
-          "contents",
-          "duration_minutes",
-          "default_down_payment_minor",
-          "venue_id",
-          "venue_is_optional",
-          "archived_at",
-        ]),
-        venue: catalogRevisionPart(standardVenue, [
-          "id",
-          "updated_at",
-          "fixed_price_pesos",
-          "archived_at",
-        ]),
-        services: unreviewed
-          ? [
-              catalogRevisionPart(standardService, [
-                "id",
-                "updated_at",
-                "pricing_mode",
-                "base_price_minor",
-                "included_pax",
-                "included_minutes",
-                "extra_pax_rate_minor",
-                "extra_hour_rate_minor",
-                "maximum_pax",
-                "maximum_minutes",
-                "rate_unit",
-                "minimum_pax",
-                "archived_at",
-              ]),
-            ]
-          : [],
-      }),
-    };
-    await pool.query(
-      "insert into event_days_quotations (id,booking_quotation_id,event_day_id,reviewed_at,day_snapshot) values ($1,$2,$3,case when $5 then null else now() end,$4)",
-      [section, header, seeded.friday, JSON.stringify(snapshot), unreviewed],
-    );
-    await pool.query(
-      "insert into event_days_quotations_items (quotation_id,item_type,package_id,venue_id,name,fixed_price_minor,sort_order) values ($1,'package',$2,null,'Reception',200000,0),($1,'venue',null,$3,'Hall',100000,1)",
-      [section, packageId, venueId],
-    );
-
-    if (unreviewed)
-      await pool.query(
-        "insert into event_days_quotations_items (quotation_id,item_type,service_id,name,description,fixed_price_minor,total_hours,sort_order) values ($1,'service',$2,'DJ','Music',600000,6,2)",
-        [section, serviceId],
-      );
-
-    if (status !== "draft" && !unreviewed)
-      await pool.query(
-        "update booking_quotations set status='sent',sent_at=now() where id=$1",
-        [header],
-      );
-
-    if (status === "accepted")
-      await pool.query(
-        "update booking_quotations set customer_response='accepted',responded_by=$2,responded_at=now() where id=$1",
-        [header, customerId],
-      );
-
-    if (status === "stale") {
-      await pool.query(
-        "update event_days set notes='Changed after the decision' where id=$1",
-        [seeded.friday],
-      );
-      await pool.query(
-        "update event_days set decision_at=now(),decision_by=$2,decision_snapshot=$3 where id=$1",
-        [seeded.friday, adminId, oldDecision.decision_snapshot],
-      );
-    }
-
-    migratedFixtures.push({
-      status,
-      bookingId: seeded.bookingId,
-      dayId: seeded.friday,
-      quoteId: header,
-      updatedAt: oldDecision.updated_at,
-      snapshot: oldDecision.decision_snapshot,
-    });
-  }
-
-  // A Planning save that already read its day must finish while this waits.
-  const save = await pool.connect();
-
-  try {
-    await save.query("begin");
-    await save.query("select id from event_days where id=$1 for update", [
-      friday,
-    ]);
-    await save.query("select * from event_days_package where event_day_id=$1", [
-      friday,
-    ]);
-
-    const migrating = pool.query(
-      await readFile(
-        new URL(`${choicesMigration}/migration.sql`, root),
-        "utf8",
-      ),
-    );
-
-    const settled = migrating.then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await save.query(
-      "update event_days set guest_count=guest_count where id=$1",
-      [friday],
-    );
-    await save.query(
-      "update event_days_venue set notes=notes where event_day_id=$1",
-      [friday],
-    );
-    await save.query("commit");
-    assert.equal(await settled, null);
-  } finally {
-    save.release(true);
-  }
-
-  for (const migration of migrations.filter((name) => name > choicesMigration))
-    await pool.query(
-      await readFile(new URL(`${migration}/migration.sql`, root), "utf8"),
-    );
-
-  legacy = { bookingId, dayId: friday, quoteId, lineId };
 });
 
 after(async () => {
@@ -522,10 +243,20 @@ async function fixture(
     "insert into event_days (id, booking_request_id, event_date, starts_at, ends_at) values ($1,$3,'2099-01-01','2099-01-01 08:00Z','2099-01-01 10:00Z'),($2,$3,'2099-01-02','2099-01-02 08:00Z','2099-01-02 10:00Z')",
     [friday, saturday, bookingId],
   );
-  await pool.query(
-    "insert into event_days_services (event_day_id, service_id, requested_hours, added_by) values ($1,$3,6,'customer'),($2,$3,3,'customer')",
-    [friday, saturday, serviceId],
-  );
+  await Promise.all([
+    insertDayServiceFixture(db, {
+      event_day_id: friday,
+      service_id: serviceId,
+      requested_hours: 6,
+      added_by: "customer",
+    }),
+    insertDayServiceFixture(db, {
+      event_day_id: saturday,
+      service_id: serviceId,
+      requested_hours: 3,
+      added_by: "customer",
+    }),
+  ]);
 
   if (withConversation)
     await pool.query(
@@ -792,6 +523,343 @@ async function preparation(bookingId: string, eventDayId: string) {
   );
 }
 
+test("included service drafts and day edits use the complete package-pinned service version", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+  const service = await insertServiceFixture(db, {
+    slug: `included-sound-${randomUUID()}`,
+    name: "Hourly sound",
+    description: "Sound for the booked event",
+    pricing_mode: "rate",
+    rate_unit: "hour",
+    base_price_minor: 14000,
+    maximum_minutes: 240,
+  });
+  const pkg = await insertPackageFixture(db, {
+    slug: `included-sound-package-${randomUUID()}`,
+    name: "Sound package",
+    price: 1000,
+    max_guests: 100,
+  });
+
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_minutes: 120,
+    allow_extra_hours: true,
+  });
+  const newerVersionId = await reviseServiceFixture(db, service.id, {
+    name: "Fixed base sound",
+    pricing_mode: "base_excess",
+    rate_unit: null,
+    base_price_minor: 90000,
+    included_minutes: 60,
+    extra_hour_rate_minor: 33000,
+    maximum_minutes: 120,
+  });
+
+  await db.deleteFrom("event_days_services").where("event_day_id", "=", friday).execute();
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg.id,
+    added_by: "customer",
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: friday,
+    service_id: service.id,
+    added_by: "customer",
+    requested_hours: 3,
+  });
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday)!;
+
+  assert.equal(day.services[0]?.serviceVersionId, newerVersionId);
+  assert.equal(day.services[0]?.maximumMinutes, 240);
+  const basis = await preparation(bookingId, friday);
+
+  const items = basis.items.map(({ item }) => item);
+
+  const extra = items.find((item) => item.serviceId === service.id);
+
+  assert.ok(extra);
+  assert.equal(extra.part, "hours");
+  assert.equal(extra.fixedPriceMinor, 14000);
+
+  await read(await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+    eventDayId: friday,
+    expectedScopeRevision: basis.expectedScopeRevision,
+    expectedPricingRevision: basis.expectedPricingRevision,
+    expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
+    expectedDraftRevision: null,
+    currentOffer: basis.currentOffer,
+    items,
+    terms: null,
+    revisionReason: null,
+    reviewed: false,
+  }), 200);
+  const { rows } = await pool.query(
+    `select i.service_version_id, q.day_snapshot->'servicePricing'->$3 as breakdown
+       from event_days_quotations q join event_days_quotations_items i on i.quotation_id=q.id
+       where q.event_day_id=$1 and i.service_id=$2`,
+    [friday, service.id, `service:${service.id}`],
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].service_version_id, service.version_id);
+  assert.equal(rows[0].breakdown.pricingMode, "rate");
+  assert.equal(rows[0].breakdown.rateUnit, "hour");
+  assert.equal(rows[0].breakdown.basePriceMinor, 14000);
+  assert.equal(rows[0].breakdown.extraHourRateMinor, 14000);
+
+  const plan = {
+    date: day.date,
+    startsAt: day.startsAt,
+    endsAt: day.endsAt,
+    guestCount: day.guestCount,
+    setup: day.setup,
+    notes: "Use the package's sound service hours",
+    packageId: day.packageId,
+    venueId: day.venueId,
+    services: [{ serviceId: service.id, requestedHours: 3 }],
+  };
+  await changeDay(bookingId, { kind: "save_day", eventDayId: friday, day: plan });
+  const error = await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: { ...plan, services: [{ serviceId: service.id, requestedHours: 5 }] },
+  }, 400);
+  assert.match(error.error, /maximum of 240 minutes/);
+
+  const sent = await deliver(bookingId);
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: {
+      ...plan,
+      packageId: null,
+      services: [{ serviceId: service.id, requestedHours: 2 }],
+    },
+  });
+  const review = await db
+    .selectFrom("event_days_quotation_reviews as r")
+    .innerJoin("event_days_quotations as q", "q.id", "r.quotation_id")
+    .select(["r.previous_snapshot", "r.current_snapshot"])
+    .where("q.booking_quotation_id", "=", sent.id)
+    .where("q.event_day_id", "=", friday)
+    .where("r.change_type", "=", "service")
+    .executeTakeFirstOrThrow();
+  const { previous_snapshot: before, current_snapshot: after } = review;
+
+  assert.ok(before && typeof before === "object" && !Array.isArray(before));
+  assert.ok(after && typeof after === "object" && !Array.isArray(after));
+  assert.deepEqual([before.name, before.pricingMode, before.basePriceMinor], ["Hourly sound", "rate", 14000]);
+  assert.deepEqual([after.name, after.pricingMode, after.basePriceMinor], ["Fixed base sound", "base_excess", 90000]);
+});
+
+test("catalog edits leave quote prices pinned until an organizer updates one selection", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const addonId = randomUUID();
+  const suffix = randomUUID();
+  const service = await insertServiceFixture(db, {
+    slug: `pinned-service-${suffix}`,
+    name: "Pinned sound",
+    description: "Sound",
+    pricing_mode: "base_excess",
+    base_price_minor: 30000,
+    included_minutes: 120,
+    extra_hour_rate_minor: 14000,
+  });
+  const pkg = await insertPackageFixture(db, {
+    slug: `pinned-package-${suffix}`,
+    name: "Pinned package",
+    price: 1000,
+    max_guests: 50,
+    addons: JSON.stringify([
+      { id: addonId, label: "Album", unit: "item", priceMinor: 8000 },
+    ]),
+  });
+  const venue = await insertVenueFixture(db, {
+    slug: `pinned-venue-${suffix}`,
+    name: "Pinned venue",
+    fixed_price_pesos: 500,
+    included_minutes: 120,
+    overtime_rate_minor: 9000,
+  });
+  await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+  await db
+    .deleteFrom("event_days_services")
+    .where("event_day_id", "=", friday)
+    .execute();
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_minutes: 120,
+    allow_extra_hours: true,
+    extra_hour_rate_minor: null,
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg.id,
+    added_by: "customer",
+    addon_quantities: JSON.stringify([{ addonId, quantity: 1 }]),
+  });
+  await insertDayVenueFixture(db, {
+    event_day_id: friday,
+    venue_id: venue.id,
+    added_by: "customer",
+    excess_minutes: 60,
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: friday,
+    service_id: service.id,
+    added_by: "customer",
+    requested_hours: 3,
+  });
+
+  const lineAmount = async (type: string, part: string) =>
+    (await preparation(bookingId, friday)).items.find(
+      ({ item }) => item.type === type && item.part === part,
+    )?.item.fixedPriceMinor;
+
+  assert.equal(await lineAmount("package", "base"), 100000);
+  assert.equal(await lineAmount("package", "item"), 8000);
+  assert.equal(await lineAmount("service", "hours"), 14000);
+  assert.equal(await lineAmount("venue", "overtime"), 9000);
+
+  const sent = await deliver(bookingId);
+  const before = await pool.query(
+    "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id where q.booking_quotation_id=$1 order by i.id",
+    [sent.id],
+  );
+  const savedBasis = await preparation(bookingId, friday);
+
+  const { draft } = await read(await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+    eventDayId: friday,
+    expectedScopeRevision: savedBasis.expectedScopeRevision,
+    expectedPricingRevision: savedBasis.expectedPricingRevision,
+    expectedDayUpdatedAt: savedBasis.expectedDayUpdatedAt,
+    currentOffer: savedBasis.currentOffer,
+    expectedDraftRevision: null,
+    items: savedBasis.items.map(({ item }) => item),
+    terms: "Retain these prices until a version is selected",
+    revisionReason: "Prepare a replacement quotation",
+    reviewed: false,
+  }), 200);
+
+  const original = await preparation(bookingId, friday);
+  const nextService = await reviseServiceFixture(db, service.id, {
+    extra_hour_rate_minor: 21000,
+  });
+  const nextPackage = await revisePackageFixture(db, pkg.id, {
+    price: 1500,
+    addons: "[]",
+  });
+  const nextVenue = await reviseVenueFixture(db, venue.id, {
+    name: "Updated venue",
+    overtime_rate_minor: 17000,
+  });
+  assert.notEqual(nextService, service.version_id);
+
+  const unchanged = await preparation(bookingId, friday);
+  assert.equal(unchanged.draft?.revision, draft.revision);
+  assert.equal(
+    unchanged.expectedPricingRevision,
+    original.expectedPricingRevision,
+  );
+  assert.equal(await lineAmount("package", "item"), 8000);
+  assert.equal(await lineAmount("service", "hours"), 14000);
+  assert.equal(await lineAmount("venue", "overtime"), 9000);
+
+  const state = await workflow(bookingId);
+
+  const day = state.days.find(({ id }) => id === friday)!;
+
+  assert.equal(day.packageVersionId, pkg.version_id);
+  assert.equal(day.latestPackageVersionId, nextPackage);
+  assert.equal(day.venueVersionId, venue.version_id);
+  assert.equal(day.latestVenueVersionId, nextVenue);
+  await assert.rejects(
+    db.updateTable("event_days_package").set({ package_version_id: nextVenue })
+      .where("event_day_id", "=", friday).execute(),
+    { code: "23503" },
+  );
+  await assert.rejects(
+    db.updateTable("service_versions").set({ name: "Modified version" })
+      .where("id", "=", service.version_id).execute(),
+    { code: "23514" },
+  );
+  const path = `${inquiryPath(bookingId)}/use-latest-version`;
+  const payload = {
+    kind: "package",
+    itemId: pkg.id,
+    eventDayId: friday,
+    expectedDayUpdatedAt: day.updatedAt,
+  };
+  await read(await call(path, "POST", payload, foreignAdminCookie), 404);
+  await read(
+    await call(path, "POST", {
+      ...payload,
+      expectedDayUpdatedAt: "2000-01-01T00:00:00Z",
+    }),
+    409,
+  );
+  const revised = inquiryWorkflowSchema.parse(
+    await read(await call(path, "POST", payload), 200),
+  );
+
+  const revisedDay = revised.days.find(({ id }) => id === friday)!;
+
+  assert.equal(revisedDay.packageVersionId, nextPackage);
+  assert.equal(revisedDay.venueVersionId, venue.version_id);
+  assert.equal(revisedDay.services[0].serviceVersionId, service.version_id);
+  assert.equal((await preparation(bookingId, friday)).draft, null);
+  assert.equal(await lineAmount("package", "base"), 150000);
+  assert.equal(await lineAmount("package", "item"), undefined);
+  assert.equal(await lineAmount("service", "hours"), 21000);
+  assert.equal(await lineAmount("venue", "overtime"), 9000);
+  assert.deepEqual(
+    (
+      await pool.query(
+        "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id where q.booking_quotation_id=$1 order by i.id",
+        [sent.id],
+      )
+    ).rows,
+    before.rows,
+  );
+
+  await revisePackageFixture(db, pkg.id, { venue_id: venue.id });
+
+  const withVenue = inquiryWorkflowSchema.parse(
+    await read(await call(path, "POST", {
+      ...payload,
+      expectedDayUpdatedAt: revisedDay.updatedAt,
+    }), 200),
+  ).days.find(({ id }) => id === friday)!;
+
+  assert.equal(withVenue.packageVenueName, "Updated venue");
+  assert.equal(withVenue.venueName, "Pinned venue");
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: {
+      date: withVenue.date,
+      startsAt: withVenue.startsAt,
+      endsAt: withVenue.endsAt,
+      guestCount: withVenue.guestCount,
+      setup: withVenue.setup,
+      notes: "Update the day without changing its venue",
+      packageId: pkg.id,
+      venueId: venue.id,
+    },
+  });
+
+  const savedDay = (await workflow(bookingId)).days.find(({ id }) => id === friday)!;
+
+  assert.equal(savedDay.venueVersionId, venue.version_id);
+  assert.equal(savedDay.venueName, "Pinned venue");
+});
+
 async function deliver(
   bookingId: string,
   repricedDay?: string,
@@ -1010,10 +1078,7 @@ for (const decision of ["accepted", "declined", "withdraw"] as const) {
     );
 
     // A newer catalog price must not silently replace the amount already agreed.
-    await pool.query(
-      "update services set base_price_minor=700000 where id=$1",
-      [serviceId],
-    );
+    await reviseServiceFixture(db, serviceId, { base_price_minor: 700000 });
 
     try {
       assert.deepEqual(
@@ -1027,7 +1092,7 @@ for (const decision of ["accepted", "declined", "withdraw"] as const) {
       assert.equal(replacement.canRespond, true);
       assert.deepEqual(
         replacement.days.map(({ totalAmountMinor }) => totalAmountMinor),
-        [595_000, 700_000],
+        [595_000, 500_000],
       );
       assert.deepEqual(
         replacement.days.map(({ agreedAmountMinor }) => agreedAmountMinor),
@@ -1101,10 +1166,7 @@ for (const decision of ["accepted", "declined", "withdraw"] as const) {
         }
       }
     } finally {
-      await pool.query(
-        "update services set base_price_minor=500000 where id=$1",
-        [serviceId],
-      );
+      await reviseServiceFixture(db, serviceId, { base_price_minor: 500000 });
     }
   });
 }
@@ -1442,39 +1504,34 @@ for (const scenario of [
     await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
 
     if (scenario === "service swap")
-      await pool.query(
-        "insert into event_days_services (event_day_id,service_id,added_by) values ($1,$2,'organizer')",
-        [friday, secondServiceId],
-      );
+      await insertDayServiceFixture(db, {
+        event_day_id: friday,
+        service_id: secondServiceId,
+        added_by: "organizer",
+      });
 
     if (scenario === "catalog price change") {
-      await pool.query(
-        "insert into event_days_package (event_day_id,package_id,added_by) values ($1,$2,'organizer')",
-        [friday, packageId],
-      );
-      await pool.query(
-        "insert into event_days_venue (event_day_id,venue_id,added_by) values ($1,$2,'organizer')",
-        [friday, venueId],
-      );
+      await insertDayPackageFixture(db, {
+        event_day_id: friday,
+        package_id: packageId,
+        added_by: "organizer",
+      });
+      await insertDayVenueFixture(db, {
+        event_day_id: friday,
+        venue_id: venueId,
+        added_by: "organizer",
+      });
     }
 
     const original = await deliver(bookingId, friday, [5000, -1000]);
     await answer(original.id, "accepted");
     await confirm(bookingId, original.id);
-    await pool.query(
-      "update services set base_price_minor=700000 where id=$1",
-      [serviceId],
-    );
+    await reviseServiceFixture(db, serviceId, { base_price_minor: 700000 });
 
     try {
       if (scenario === "catalog price change") {
-        await pool.query("update packages set price=3000 where id=$1", [
-          packageId,
-        ]);
-        await pool.query(
-          "update venues set fixed_price_pesos=1500 where id=$1",
-          [venueId],
-        );
+        await revisePackageFixture(db, packageId, { price: 3000 });
+        await reviseVenueFixture(db, venueId, { fixed_price_pesos: 1500 });
       }
 
       let replacement: string;
@@ -1578,19 +1635,11 @@ for (const scenario of [
       ]);
     } finally {
       if (scenario === "catalog price change") {
-        await pool.query("update packages set price=2000 where id=$1", [
-          packageId,
-        ]);
-        await pool.query(
-          "update venues set fixed_price_pesos=1000 where id=$1",
-          [venueId],
-        );
+        await revisePackageFixture(db, packageId, { price: 2000 });
+        await reviseVenueFixture(db, venueId, { fixed_price_pesos: 1000 });
       }
 
-      await pool.query(
-        "update services set base_price_minor=500000 where id=$1",
-        [serviceId],
-      );
+      await reviseServiceFixture(db, serviceId, { base_price_minor: 500000 });
     }
   });
 }
@@ -1856,7 +1905,7 @@ for (const edit of ["times", "date"] as const) {
   });
 }
 
-test("editing a selected private package outdates the quote and preserves the no-op save", async () => {
+test("editing a selected private package creates versions and preserves its day and sent quote", async () => {
   const { bookingId, friday } = await fixture();
   const path = `${inquiryPath(bookingId)}/custom-package`;
   const content = {
@@ -1907,37 +1956,58 @@ test("editing a selected private package outdates the quote and preserves the no
   );
   assert.equal(quotation.status, "sent");
   assert.equal(quotation.canRespond, true);
-  assert.equal(noOp.package.updatedAt, pkg.updatedAt);
+  assert.notEqual(noOp.package.updatedAt, pkg.updatedAt);
   await save(60, noOp.package.updatedAt);
-  assert.equal(await storedQuotationStatus(quote.id), "outdated");
-  assert.equal((await workflow(bookingId)).dayDecisions[0].confirmedAt, null);
+  assert.equal(await storedQuotationStatus(quote.id), "sent");
+  const state = await workflow(bookingId);
+
+  const day = state.days.find(({ id }) => id === friday)!;
+
+  assert.equal(day.packageMaxGuests, 50);
+  assert.ok(state.dayDecisions[0].confirmedAt);
+  const updated = inquiryWorkflowSchema.parse(await read(await call(
+    `${inquiryPath(bookingId)}/use-latest-version`, "POST", {
+      eventDayId: friday, kind: "package", itemId: pkg.id, expectedDayUpdatedAt: day.updatedAt,
+    },
+  ), 200));
+  assert.equal(updated.days.find(({ id }) => id === friday)?.packageMaxGuests, 60);
+  assert.equal(updated.dayDecisions[0].confirmedAt, null);
+  assert.equal(await storedQuotationStatus(quote.id), "sent");
 });
 
 test("saved add-on and venue time changes invalidate day confirmation and create quotation reviews", async () => {
   const { bookingId, friday } = await fixture();
+
   const venue = (
-    await pool.query(
-      "insert into venues (organizer_id, name, slug, included_minutes, fixed_price_pesos, published_at) values ($1, 'Review venue', 'choices-review', 300, 1000, now()) returning id",
-      [testOrganizerId],
-    )
+    await insertVenueFixture(db, {
+      organizer_id: testOrganizerId,
+      name: "Review venue",
+      slug: "choices-review",
+      included_minutes: 300,
+      fixed_price_pesos: 1000,
+      published_at: new Date(),
+    }).then((row) => ({ rows: [row] }))
   ).rows[0].id;
+
   const pkg = (
-    await pool.query(
-      "insert into packages (organizer_id, name, slug, max_guests, price, addons) values ($1, 'Review package', 'choices-review', 50, 1000, $2) returning id",
-      [
-        testOrganizerId,
-        JSON.stringify([
-          { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 100000 },
-          {
-            id: "guest",
-            label: "Extra guest",
-            unit: "guest",
-            priceMinor: 5000,
-          },
-        ]),
-      ],
-    )
+    await insertPackageFixture(db, {
+      organizer_id: testOrganizerId,
+      name: "Review package",
+      slug: "choices-review",
+      max_guests: 50,
+      price: 1000,
+      addons: JSON.stringify([
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 100000 },
+        {
+          id: "guest",
+          label: "Extra guest",
+          unit: "guest",
+          priceMinor: 5000,
+        },
+      ]),
+    }).then((row) => ({ rows: [row] }))
   ).rows[0].id;
+
   const plan: EventDayPlan = {
     date: "2099-01-01",
     startsAt: "2099-01-01T08:00:00Z",
@@ -2003,38 +2073,6 @@ test("saved add-on and venue time changes invalidate day confirmation and create
   assert.equal(byType.get("venue").current_excess, 180);
 });
 
-test("migration preserves a sent single-line quote and a move never adds its bundled extras again", async () => {
-  const { bookingId, dayId, quoteId, lineId } = legacy;
-  const {
-    rows: [line],
-  } = await pool.query(
-    "select fixed_price_minor,part,addon_id,quantity::float,unit_price_minor from event_days_quotations_items where id=$1",
-    [lineId],
-  );
-  assert.deepEqual(line, {
-    fixed_price_minor: "150000",
-    part: "base",
-    addon_id: null,
-    quantity: 1,
-    unit_price_minor: "150000",
-  });
-  await assert.rejects(
-    pool.query(
-      "update event_days_quotations_items set quantity=2 where id=$1",
-      [lineId],
-    ),
-    /Only drafts can change quotation items/,
-  );
-  await answer(quoteId, "accepted");
-  await confirm(bookingId, quoteId);
-  const moved = await organizerMove(bookingId, dayId, "2099-01-03");
-  const prep = await preparation(bookingId, moved);
-  assert.deepEqual(
-    prep.items.map(({ item }) => [item.type, item.part, item.fixedPriceMinor]),
-    [["package", "base", 150000]],
-  );
-});
-
 for (const scenario of [
   "unchanged",
   "changed",
@@ -2062,25 +2100,40 @@ for (const scenario of [
       { addonId: album, quantity: 1 },
       { addonId: removed, quantity: 1 },
     ];
-    await pool.query(
-      "insert into packages (id,organizer_id,name,slug,max_guests,price,addons) values ($1,$2,$4,$1::uuid::text,50,1000,$3)",
-      [pkg, testOrganizerId, JSON.stringify(addons), `Bundle for ${scenario}`],
-    );
-    await pool.query(
-      "insert into venues (id,organizer_id,name,slug,included_minutes,fixed_price_pesos,overtime_rate_minor,published_at) values ($1,$2,$3,$1::uuid::text,120,500,25000,now())",
-      [venue, testOrganizerId, `Venue for ${scenario}`],
-    );
+    await insertPackageFixture(db, {
+      id: pkg,
+      organizer_id: testOrganizerId,
+      name: `Bundle for ${scenario}`,
+      slug: pkg,
+      max_guests: 50,
+      price: 1000,
+      addons: JSON.stringify(addons),
+    });
+    await insertVenueFixture(db, {
+      id: venue,
+      organizer_id: testOrganizerId,
+      name: `Venue for ${scenario}`,
+      slug: venue,
+      included_minutes: 120,
+      fixed_price_pesos: 500,
+      overtime_rate_minor: 25000,
+      published_at: new Date(),
+    });
     await pool.query("update event_days set guest_count=55 where id=$1", [
       friday,
     ]);
-    await pool.query(
-      "insert into event_days_package (event_day_id,package_id,added_by,addon_quantities) values ($1,$2,'customer',$3)",
-      [friday, pkg, JSON.stringify(choices)],
-    );
-    await pool.query(
-      "insert into event_days_venue (event_day_id,venue_id,added_by,excess_minutes) values ($1,$2,'customer',90)",
-      [friday, venue],
-    );
+    await insertDayPackageFixture(db, {
+      event_day_id: friday,
+      package_id: pkg,
+      added_by: "customer",
+      addon_quantities: JSON.stringify(choices),
+    });
+    await insertDayVenueFixture(db, {
+      event_day_id: friday,
+      venue_id: venue,
+      added_by: "customer",
+      excess_minutes: 90,
+    });
 
     const original = await deliver(bookingId, undefined, [], (items) =>
       items
@@ -2100,16 +2153,16 @@ for (const scenario of [
     await answer(original.id, "accepted");
     await confirm(bookingId, original.id);
 
-    await pool.query("update packages set price=2000,addons=$2 where id=$1", [
-      pkg,
-      JSON.stringify(
+    await revisePackageFixture(db, pkg, {
+      price: 2000,
+      addons: JSON.stringify(
         addons.map((addon) => ({ ...addon, priceMinor: addon.priceMinor * 2 })),
       ),
-    ]);
-    await pool.query(
-      "update venues set fixed_price_pesos=1000,overtime_rate_minor=50000 where id=$1",
-      [venue],
-    );
+    });
+    await reviseVenueFixture(db, venue, {
+      fixed_price_pesos: 1000,
+      overtime_rate_minor: 50000,
+    });
 
     const moved = await organizerMove(
       bookingId,
@@ -2149,12 +2202,12 @@ for (const scenario of [
     const expected = amounts(original.days[0].items);
 
     if (scenario === "changed") {
-      expected.set("package:guests:", [6, 10000, 60000]);
-      expected.set(`package:hours:${hour}`, [3, 20000, 60000]);
+      expected.set("package:guests:", [6, 5000, 30000]);
+      expected.set(`package:hours:${hour}`, [3, 10000, 30000]);
       expected.delete(`package:item:${removed}`);
-      expected.set(`package:item:${newItem}`, [1, 80000, 80000]);
+      expected.set(`package:item:${newItem}`, [1, 40000, 40000]);
     } else if (scenario === "overtime quantity changed") {
-      expected.set("venue:overtime:", [3, 50000, 150000]);
+      expected.set("venue:overtime:", [3, 25000, 75000]);
     } else if (scenario === "overtime removed") {
       expected.delete("venue:overtime:");
     }
@@ -2167,20 +2220,27 @@ for (const scenario of [
 test("the first quote prices a fixed service when the day exceeds its capacity", async () => {
   const { bookingId, friday } = await fixture();
   const cappedService = randomUUID();
-  await pool.query(
-    "insert into services (id,organizer_id,slug,name,description,pricing_mode,base_price_minor,maximum_pax) values ($1,$2,$1::uuid::text,'Capped fixed service','A fixed service','fixed',100000,120)",
-    [cappedService, testOrganizerId],
-  );
+  await insertServiceFixture(db, {
+    id: cappedService,
+    organizer_id: testOrganizerId,
+    slug: cappedService,
+    name: "Capped fixed service",
+    description: "A fixed service",
+    pricing_mode: "fixed",
+    base_price_minor: 100000,
+    maximum_pax: 120,
+  });
   await pool.query("update event_days set guest_count=150 where id=$1", [
     friday,
   ]);
   await pool.query("delete from event_days_services where event_day_id=$1", [
     friday,
   ]);
-  await pool.query(
-    "insert into event_days_services (event_day_id,service_id,added_by) values ($1,$2,'customer')",
-    [friday, cappedService],
-  );
+  await insertDayServiceFixture(db, {
+    event_day_id: friday,
+    service_id: cappedService,
+    added_by: "customer",
+  });
   const prepared = await preparation(bookingId, friday);
   const estimate = priceBookingDay({
     guestCount: 150,
@@ -2218,10 +2278,11 @@ test("an old writer can insert a base line and the new API reads, revises and se
   await pool.query("delete from event_days_services where event_day_id=$1", [
     friday,
   ]);
-  await pool.query(
-    "insert into event_days_venue (event_day_id,venue_id,added_by) values ($1,$2,'customer')",
-    [friday, venueId],
-  );
+  await insertDayVenueFixture(db, {
+    event_day_id: friday,
+    venue_id: venueId,
+    added_by: "customer",
+  });
   const headerId = randomUUID();
   const sectionId = randomUUID();
   const lineId = randomUUID();
@@ -2233,10 +2294,15 @@ test("an old writer can insert a base line and the new API reads, revises and se
     "insert into event_days_quotations (id,booking_quotation_id,event_day_id,day_snapshot) values ($1,$2,$3,'{}')",
     [sectionId, headerId, friday],
   );
-  await pool.query(
-    "insert into event_days_quotations_items (id,quotation_id,item_type,venue_id,name,fixed_price_minor,sort_order) values ($1,$2,'venue',$3,'Hall',100000,0)",
-    [lineId, sectionId, venueId],
-  );
+  await insertQuoteItemFixture(db, {
+    id: lineId,
+    quotation_id: sectionId,
+    item_type: "venue",
+    venue_id: venueId,
+    name: "Hall",
+    fixed_price_minor: 100000,
+    sort_order: 0,
+  });
   const draft = (await preparation(bookingId, friday)).draft;
   assert.equal(draft?.items[0]?.part, "base");
   assert.equal(draft?.items[0]?.unitPriceMinor, 100000);
@@ -2259,29 +2325,33 @@ test("a date-only move keeps a charged legacy package venue", async () => {
   const { bookingId, friday, saturday } = await fixture();
   await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
   const pkg = randomUUID();
-  await pool.query(
-    "insert into packages (id,organizer_id,slug,name,max_guests,price,venue_id) values ($1,$2,$1::uuid::text,'Legacy venue package',50,1000,$3)",
-    [pkg, testOrganizerId, venueId],
-  );
-  await pool.query(
-    "insert into event_days_package (event_day_id,package_id,added_by) values ($1,$2,'customer')",
-    [friday, pkg],
-  );
-  await pool.query(
-    "insert into event_days_venue (event_day_id,venue_id,added_by) values ($1,$2,'customer')",
-    [friday, venueId],
-  );
+  await insertPackageFixture(db, {
+    id: pkg,
+    organizer_id: testOrganizerId,
+    slug: pkg,
+    name: "Legacy venue package",
+    max_guests: 50,
+    price: 1000,
+    venue_id: venueId,
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg,
+    added_by: "customer",
+  });
+  await insertDayVenueFixture(db, {
+    event_day_id: friday,
+    venue_id: venueId,
+    added_by: "customer",
+  });
 
   // Send while the venue is treated as separate, then reproduce the legacy
   // shape with the package's own venue already charged in the agreed quote.
-  await pool.query("update packages set venue_id=null where id=$1", [pkg]);
+  await revisePackageFixture(db, pkg, { venue_id: null });
   const sent = await deliver(bookingId);
   await answer(sent.id, "accepted");
   await confirm(bookingId, sent.id);
-  await pool.query("update packages set venue_id=$2 where id=$1", [
-    pkg,
-    venueId,
-  ]);
+  await revisePackageFixture(db, pkg, { venue_id: venueId });
   const moved = await organizerMove(bookingId, friday, "2099-01-03");
   const prepared = await preparation(bookingId, moved);
 
@@ -2310,10 +2380,12 @@ test("removed package add-ons remain saved, appear as a notice and can be cleare
   const { bookingId, friday } = await fixture();
   const missing = randomUUID();
   const choices = [{ addonId: missing, quantity: 2 }];
-  await pool.query(
-    "insert into event_days_package (event_day_id,package_id,added_by,addon_quantities) values ($1,$2,'customer',$3)",
-    [friday, packageId, JSON.stringify(choices)],
-  );
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: packageId,
+    added_by: "customer",
+    addon_quantities: JSON.stringify(choices),
+  });
 
   const readChoices = async () =>
     (
@@ -2359,52 +2431,69 @@ test("removed package add-ons remain saved, appear as a notice and can be cleare
   );
 });
 
-test("an add-on changed to per guest still shows as an unavailable choice", async () => {
+test("an add-on changed to per guest remains pinned until the day uses the latest version", async () => {
   const { bookingId, friday } = await fixture();
   const pkg = randomUUID();
   const addon = { id: randomUUID(), label: "Souvenirs", priceMinor: 5000 };
-  await pool.query(
-    "insert into packages (id,organizer_id,slug,name,max_guests,price,addons) values ($1,$2,$1::uuid::text,'Changed add-on',500,1000,$3)",
-    [pkg, testOrganizerId, JSON.stringify([{ ...addon, unit: "item" }])],
-  );
-  await pool.query(
-    "insert into event_days_package (event_day_id,package_id,added_by,addon_quantities) values ($1,$2,'customer',$3)",
-    [friday, pkg, JSON.stringify([{ addonId: addon.id, quantity: 2 }])],
-  );
+  await insertPackageFixture(db, {
+    id: pkg,
+    organizer_id: testOrganizerId,
+    slug: pkg,
+    name: "Changed add-on",
+    max_guests: 500,
+    price: 1000,
+    addons: JSON.stringify([{ ...addon, unit: "item" }]),
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg,
+    added_by: "customer",
+    addon_quantities: JSON.stringify([{ addonId: addon.id, quantity: 2 }]),
+  });
   assert.equal(
     (await preparation(bookingId, friday)).unavailablePackageAddonCount,
     0,
   );
 
-  await pool.query("update packages set addons=$2 where id=$1", [
-    pkg,
-    JSON.stringify([{ ...addon, unit: "guest" }]),
-  ]);
+  await revisePackageFixture(db, pkg, {
+    addons: JSON.stringify([{ ...addon, unit: "guest" }]),
+  });
 
   const day = (await workflow(bookingId)).days.find(({ id }) => id === friday);
 
-  assert.equal(day?.unavailablePackageAddonCount, 1);
-  assert.equal(
-    (await preparation(bookingId, friday)).unavailablePackageAddonCount,
-    1,
-  );
+  assert.equal(day?.unavailablePackageAddonCount, 0);
+  assert.equal(day?.packageAddons[0].quantity, 2);
+  const updated = inquiryWorkflowSchema.parse(await read(
+    await call(`${inquiryPath(bookingId)}/use-latest-version`, "POST", {
+      kind: "package", itemId: pkg, eventDayId: friday, expectedDayUpdatedAt: day!.updatedAt,
+    }), 200,
+  ));
+  assert.deepEqual(updated.days.find(({ id }) => id === friday)?.packageAddons, []);
 });
 
 test("a guest change above a service's limit keeps its extras unchanged", async () => {
   const { bookingId, saturday } = await fixture();
   const service = randomUUID();
-  await pool.query(
-    `insert into services (id,organizer_id,slug,name,description,pricing_mode,base_price_minor,included_pax,extra_pax_rate_minor,maximum_pax)
-     values ($1,$2,$1::uuid::text,'Capped buffet','A capped buffet','base_excess',100000,50,1000,120)`,
-    [service, testOrganizerId],
-  );
+  await insertServiceFixture(db, {
+    id: service,
+    organizer_id: testOrganizerId,
+    slug: service,
+    name: "Capped buffet",
+    description: "A capped buffet",
+    pricing_mode: "base_excess",
+    base_price_minor: 100000,
+    included_pax: 50,
+    extra_pax_rate_minor: 1000,
+    maximum_pax: 120,
+  });
   await pool.query("update event_days set guest_count=150 where id=$1", [
     saturday,
   ]);
-  await pool.query(
-    "insert into event_days_services (event_day_id,service_id,added_by) values ($1,$2,'customer')",
-    [saturday, service],
-  );
+  await insertDayServiceFixture(db, {
+    event_day_id: saturday,
+    service_id: service,
+    added_by: "customer",
+  });
   await deliver(bookingId);
 
   const key = `service:${service}:guests:`;
@@ -2437,17 +2526,24 @@ test("preparation identifies which sent extras have the same saved choices per d
     unit: "hour",
     priceMinor: 20000,
   };
-  await pool.query(
-    "insert into packages (id,organizer_id,slug,name,max_guests,price,addons) values ($1,$2,$1::uuid::text,'Revision package',50,1000,$3)",
-    [pkg, testOrganizerId, JSON.stringify([guestAddon, hourAddon])],
-  );
+  await insertPackageFixture(db, {
+    id: pkg,
+    organizer_id: testOrganizerId,
+    slug: pkg,
+    name: "Revision package",
+    max_guests: 50,
+    price: 1000,
+    addons: JSON.stringify([guestAddon, hourAddon]),
+  });
   await pool.query("update event_days set guest_count=52 where id=$1", [
     saturday,
   ]);
-  await pool.query(
-    "insert into event_days_package (event_day_id,package_id,added_by,addon_quantities) values ($1,$2,'customer',$3)",
-    [saturday, pkg, JSON.stringify([{ addonId: hourAddon.id, quantity: 1 }])],
-  );
+  await insertDayPackageFixture(db, {
+    event_day_id: saturday,
+    package_id: pkg,
+    added_by: "customer",
+    addon_quantities: JSON.stringify([{ addonId: hourAddon.id, quantity: 1 }]),
+  });
 
   const sent = await deliver(bookingId, undefined, [], (items, dayId) =>
     dayId !== saturday
@@ -2518,135 +2614,47 @@ test("preparation identifies which sent extras have the same saved choices per d
   );
 });
 
-test("migration keeps valid Planning decisions and saved reviewed drafts with a package and venue", async () => {
-  const { matchesBookingPlan } =
-    await import("../src/services/quotations/booking-quotation.js");
-
-  for (const {
-    status,
-    bookingId,
-    dayId,
-    quoteId,
-    updatedAt,
-    snapshot,
-  } of migratedFixtures) {
-    const state = await workflow(bookingId);
-
-    const decision = state.dayDecisions.find(
-      ({ eventDayId }) => eventDayId === dayId,
-    );
-
-    const {
-      rows: [row],
-    } = await pool.query(
-      "select updated_at::text,decision_snapshot from event_days where id=$1",
-      [dayId],
-    );
-    assert.equal(row.updated_at, updatedAt);
-
-    if (status === "stale") {
-      assert.equal(decision?.confirmedAt, null);
-      assert.deepEqual(row.decision_snapshot, snapshot);
-      assert.equal(
-        await matchesBookingPlan(db, bookingId, quoteId, false),
-        false,
-      );
-      continue;
-    }
-
-    assert.ok(decision?.confirmedAt, status);
-    assert.notDeepEqual(row.decision_snapshot, snapshot);
-
-    if (status === "draft" || status === "unreviewed") {
-      const prepared = await preparation(bookingId, dayId);
-      let draft = prepared.draft;
-      const amount = status === "draft" ? 300000 : 900000;
-      assert.ok(draft);
-      assert.equal(Boolean(draft.reviewedAt), status === "draft");
-      assert.equal(
-        draft.items.reduce(
-          (total, { fixedPriceMinor }) => total + (fixedPriceMinor ?? 0),
-          0,
-        ),
-        amount,
-      );
-
-      if (status === "unreviewed") {
-        const result = await read(
-          await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
-            eventDayId: dayId,
-            expectedScopeRevision: prepared.expectedScopeRevision,
-            expectedPricingRevision: prepared.expectedPricingRevision,
-            expectedDayUpdatedAt: prepared.expectedDayUpdatedAt,
-            expectedDraftRevision: draft.revision,
-            currentOffer: null,
-            reviewed: true,
-            terms: "Retain the bundled price",
-            revisionReason: null,
-            items: draft.items,
-          }),
-          200,
-        );
-        draft = result.draft;
-        assert.ok(draft?.reviewedAt);
-      }
-
-      const sent = await read(
-        await call(`${inquiryPath(bookingId)}/quotations/send`, "POST", {
-          requestId: randomUUID(),
-          days: [
-            {
-              eventDayId: dayId,
-              expectedDraftRevision: draft.revision,
-              expectedPendingReviewIds: [],
-            },
-          ],
-          terms: null,
-          expiryDays: null,
-          downPayment: null,
-        }),
-        200,
-      );
-      assert.equal(sent.quotation.totalAmountMinor, amount);
-    }
-
-    if (status !== "accepted") {
-      assert.equal(
-        await matchesBookingPlan(db, bookingId, quoteId, false),
-        true,
-      );
-      await answer(quoteId, "accepted");
-    }
-
-    assert.equal(await matchesBookingPlan(db, bookingId, quoteId, true), true);
-    await confirm(bookingId, quoteId);
-  }
-});
-
-test("private package decision scope changes when included service terms change", async () => {
+test("private package decision scope changes only when the day uses the latest terms", async () => {
   const { bookingId, friday } = await fixture(false);
   const id = randomUUID();
-  await pool.query(
-    "insert into packages (id, organizer_id, slug, name, price, max_guests, package_type, custom_for_booking_request_id, published_at) values ($1,$2,$3,'Private',1000,50,'custom',$4,null)",
-    [id, testOrganizerId, `private-${id}`, bookingId],
-  );
-  await pool.query(
-    "insert into event_days_package (event_day_id, package_id, added_by) values ($1,$2,'organizer')",
-    [friday, id],
-  );
-  await pool.query(
-    "insert into package_services (organizer_id,package_id,service_id,included_minutes,allow_extra_hours) values ($1,$2,$3,120,true)",
-    [testOrganizerId, id, serviceId],
-  );
+  await insertPackageFixture(db, {
+    id: id,
+    organizer_id: testOrganizerId,
+    slug: `private-${id}`,
+    name: "Private",
+    price: 1000,
+    max_guests: 50,
+    package_type: "custom",
+    custom_for_booking_request_id: bookingId,
+    published_at: null,
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: id,
+    added_by: "organizer",
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: id,
+    service_id: serviceId,
+    included_minutes: 120,
+    allow_extra_hours: true,
+  });
   const before = (
     await pool.query("select public.event_day_decision_scope($1) as scope", [
       friday,
     ])
   ).rows[0].scope;
-  await pool.query(
-    "update package_services set included_minutes=180 where package_id=$1 and service_id=$2",
-    [id, serviceId],
+  await revisePackageFixture(db, id, {}, (terms) =>
+    terms.map((term) => ({ ...term, included_minutes: 180 })),
   );
+  assert.deepEqual((await pool.query("select public.event_day_decision_scope($1) as scope", [friday])).rows[0].scope, before);
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday)!;
+
+  await read(await call(`${inquiryPath(bookingId)}/use-latest-version`, "POST", {
+    kind: "package", itemId: id, eventDayId: friday, expectedDayUpdatedAt: day.updatedAt,
+  }), 200);
   const after = (
     await pool.query("select public.event_day_decision_scope($1) as scope", [
       friday,
@@ -2662,19 +2670,35 @@ test("package loader and organizer catalog read included service rows", async ()
     await import("../src/services/packages/package-response.js");
   const { listOrganizerCatalog } =
     await import("../src/services/venues/organizer-catalog.js");
-  await pool.query(
-    "insert into package_services (organizer_id,package_id,service_id,included_minutes,allow_extra_hours,sort_order) values ($1,$2,$3,180,true,2),($1,$2,$4,null,false,1)",
-    [testOrganizerId, packageId, serviceId, secondServiceId],
-  );
+  await Promise.all([
+    insertPackageServiceFixture(db, {
+      organizer_id: testOrganizerId,
+      package_id: packageId,
+      service_id: serviceId,
+      included_minutes: 180,
+      allow_extra_hours: true,
+      sort_order: 2,
+    }),
+    insertPackageServiceFixture(db, {
+      organizer_id: testOrganizerId,
+      package_id: packageId,
+      service_id: secondServiceId,
+      included_minutes: null,
+      allow_extra_hours: false,
+      sort_order: 1,
+    }),
+  ]);
 
   try {
-    const rows = await loadPackageServices(db, [packageId]);
+    const current = await db.selectFrom("packages").select("current_version_id")
+      .where("id", "=", packageId).executeTakeFirstOrThrow();
+    const rows = await loadPackageServices(db, [current.current_version_id]);
     assert.deepEqual(
       rows.map((row) => row.service_id),
       [secondServiceId, serviceId],
     );
     const pkg = await db
-      .selectFrom("packages")
+      .selectFrom(currentCatalog("packages", "packages"))
       .selectAll()
       .where("id", "=", packageId)
       .executeTakeFirstOrThrow();
@@ -2710,8 +2734,6 @@ test("package loader and organizer catalog read included service rows", async ()
       [secondServiceId, serviceId],
     );
   } finally {
-    await pool.query("delete from package_services where package_id=$1", [
-      packageId,
-    ]);
+    await revisePackageFixture(db, packageId, {}, () => []);
   }
 });

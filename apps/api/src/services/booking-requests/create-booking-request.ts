@@ -178,6 +178,8 @@ export async function createBookingRequestInTransaction(
   if (existing && existing.id !== draftId)
     return error("This submission belongs to another booking", 409);
 
+  let draftDays: Awaited<ReturnType<typeof readBookingIntakeData>>["days"] = [];
+
   if (draftId) {
     const draft = await trx
       .selectFrom("booking_requests")
@@ -191,11 +193,9 @@ export async function createBookingRequestInTransaction(
 
     if (!draft) return error("Conversation is unavailable", 409);
 
-    const ids = new Set(
-      (await readBookingIntakeData(trx, draft)).days.map(
-        (day) => day.eventDayId,
-      ),
-    );
+    draftDays = (await readBookingIntakeData(trx, draft)).days;
+
+    const ids = new Set(draftDays.map((day) => day.eventDayId));
 
     if (
       input.requestedDays.some(
@@ -206,16 +206,28 @@ export async function createBookingRequestInTransaction(
   } else if (input.requestedDays.some((day) => day.eventDayId))
     return error("Choose a day on the current draft", 400);
 
-  const catalog = await readBookingDayCatalog(
-    trx,
-    organizerId,
-    input.requestedDays,
-    true,
-  );
+  const currentCatalog = draftId
+    ? undefined
+    : await readBookingDayCatalog(trx, organizerId, input.requestedDays, true);
   const days = [];
 
   for (const requested of input.requestedDays) {
-    const { day, unavailable, addonError } = resolveCustomerDay(
+    const previous = draftDays.find((day) =>
+      requested.eventDayId
+        ? day.eventDayId === requested.eventDayId
+        : day.date === requested.date,
+    );
+
+    const catalog =
+      currentCatalog ??
+      (await readBookingDayCatalog(
+        trx,
+        organizerId,
+        [requested],
+        true,
+        previous,
+      ));
+    const { day, unavailable, addonError, pkg } = resolveCustomerDay(
       requested,
       catalog,
     );
@@ -243,15 +255,30 @@ export async function createBookingRequestInTransaction(
     if (invalid) return error(invalid, 400);
 
     for (const service of day.services) {
+      const inclusion = catalog.packageServices.find((row) =>
+        row.package_version_id === pkg?.version_id && row.service_id === service.serviceId);
+
       const limit = requestedServiceLimitError(
-        catalog.services.get(service.serviceId)?.serviceTerms ?? null,
+        inclusion
+          ? { maximumPax: inclusion.maximum_pax, maximumMinutes: inclusion.maximum_minutes }
+          : catalog.services.get(service.serviceId)?.serviceTerms ?? null,
         service,
       );
 
       if (limit) return error(limit, 400);
     }
 
-    days.push(day);
+    const venue = day.venueId ? catalog.venues.get(day.venueId) : undefined;
+    days.push({
+      ...day,
+      packageVersionId: pkg?.version_id,
+      venueVersionId: venue?.version_id,
+      venueIncludedMinutes: venue?.included_minutes,
+      services: day.services.map((service) => ({
+        ...service,
+        serviceVersionId: catalog.services.get(service.serviceId)!.version_id,
+      })),
+    });
   }
 
   const values = {
@@ -290,7 +317,7 @@ export async function createBookingRequestInTransaction(
     inquiry_workflow_booking_id: null,
     created_at: values.submitted_at,
   });
-  await writeBookingIntakeData(trx, row, days, catalog.venues, !!draftId);
+  await writeBookingIntakeData(trx, row, days, !!draftId);
   await addStatusHistoryData(trx, row.id, "under_review", customerId, null);
 
   if (conversation && !draftId)

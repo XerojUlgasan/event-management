@@ -1,5 +1,11 @@
 # Spec: Quotations, Dual-Limit Pricing & History Preservation (`quotations`) — V1
 
+## Catalog versions
+
+A quotation draft uses the day’s pinned package, service, and venue versions. Agreed catalog lines carry forward when the selection versions and relevant quantities still match. Sent quotations keep their stored line amounts.
+
+In the day editor, **Use latest version** updates one eligible selection and clears that day’s draft section. Re-pinning a package also drops choices for removed add-ons. The next draft uses the new pinned terms.
+
 ## Quote line pricing
 
 Ticket #212 uses `priceBookingDay` for each day's quote defaults. A catalog listing can yield a base line and separate guest, hour, item, or overtime lines. Each quote line stores `part`, `addonId`, `quantity`, `unitPriceMinor`, and `fixedPriceMinor` (the line amount). Extra amounts use a whole quantity multiplied by the rate. Hourly service bases preserve the calculator's centavo rounding and store quantity to four decimal places. The extra lines can be edited or removed independently for each day.
@@ -12,7 +18,7 @@ The sections below record the earlier pricing implementation.
 
 ## Objective
 
-Update quotation calculation, draft revision hashing, and send checks so they read included services from `package_services`, resolve each package’s included guests, duration and extra rates, and calculate excess charges from per-service selections, and leave all previously sent and confirmed quotation snapshots immutable.
+Update quotation calculation, draft revision hashing, and send checks so they read included services from `package_version_services`, resolve each package’s included guests, duration and extra rates, and calculate excess charges from per-service selections, and leave all previously sent and confirmed quotation snapshots immutable.
 
 ## Tech Stack
 
@@ -41,7 +47,7 @@ Update quotation calculation, draft revision hashing, and send checks so they re
 
 ## Pricing & Snapshot Rules
 
-1. **Inclusion lookup (no double-charging):** Load `package_services` rows for the selected package. Included service bases are covered; extras use the package’s included guests, duration, allow flags and resolved rates. Empty package rates follow the service rate, or are price on request if no rate exists.
+1. **Inclusion lookup (no double-charging):** Load `package_version_services` rows for the selected package. Included service bases are covered; extras use the package’s included guests, duration, allow flags and resolved rates. Empty package rates follow the service rate, or are price on request if no rate exists.
 2. **Service line pricing (delegated to shared `catalog-data` helper):**
    - For `pricing_mode === "fixed"`: charge `base_price_minor`; still enforce `maximum_pax` and `maximum_minutes` when set.
    - For `pricing_mode === "base_excess"`: use `pax = sel.requested_pax ?? day.guest_count` and `minutes = sel.requested_hours !== null ? Math.round(Number(sel.requested_hours) * 60) : null`. Compute:
@@ -73,11 +79,11 @@ return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
 **Checkpoint B — Flows, Quotes & Search (grouped, minimal):**
 Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification).
 - Run `test:quotations` and `test:booking-quotations` extended with one grouped scenario covering:
-  1. Package containing a linked service in `package_services`: selecting that same service on the event day does **not** double-charge it.
+  1. Package containing a linked service in `package_version_services`: selecting that same service on the event day does **not** double-charge it.
   2. Dual `base_excess` service with `requested_pax` override and partial extra minutes (e.g., 10 extra pax + 15 extra minutes → 10 extra pax + 1 extra started hour).
   3. Shorter-than-included service charges `base_price_minor` with zero excess.
   4. Hard cap violation (`maximum_pax` or `maximum_minutes`) blocks send/draft pricing with a clear error.
-  5. Editing a service's dual-limit pricing or `package_services` invalidates `pricingRevision` (stale draft detected).
+  5. Editing the catalog leaves the existing draft revision intact. Using the latest version changes the day’s revision and the next draft uses the new terms.
   6. Pre-existing sent/confirmed quotation snapshot reads back with its original total unchanged.
 
 ## Boundaries
@@ -89,9 +95,9 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification).
 ## Success Criteria
 
 - Zero active reads of `pkg.canvas` remain in `daily-quotation.ts`.
-- Included services in `package_services` are never double-charged.
+- Included services in `package_version_services` are never double-charged.
 - Dual-limit `base_excess` totals and hard-limit rejections match `catalog-data` exactly.
-- `scopeRevision` and `pricingRevision` detect changes to `requested_pax`, `package_services`, and service dual-limit fields.
+- `scopeRevision` and `pricingRevision` detect changes to day choices and catalog version pins.
 - Existing sent and confirmed quotes display identical historical totals after deployment.
 - Checkpoint B quotation tests pass with DB read-back evidence.
 

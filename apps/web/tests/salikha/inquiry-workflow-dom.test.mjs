@@ -91,6 +91,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
     );
     const existingService = {
       serviceId: "643eca12-23a4-48de-b293-ba4ceaaccf09",
+      serviceVersionId: "9f63fcab-86ad-4ac7-aa85-d13ed96d2cd7",
+      latestServiceVersionId: "9f63fcab-86ad-4ac7-aa85-d13ed96d2cd7",
       name: "On-site coordinator",
       requestedHours: 4,
       notes: null,
@@ -115,6 +117,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
       replacementEventDayId: null,
       declineReason: null,
       venueId: "502e6d55-9d7e-41c5-adb2-c40783b92839",
+      venueVersionId: "b930fbab-8522-48b7-80e6-e26821554ab8",
+      latestVenueVersionId: "b930fbab-8522-48b7-80e6-e26821554ab8",
       venueName: "Garden Hall",
       venueIsSeparate: true,
       venueMaxGuests: null,
@@ -123,6 +127,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
       venueOvertimeRateMinor: null,
       guestCount: 22,
       packageId: null,
+      packageVersionId: null,
+      latestPackageVersionId: null,
       packageName: null,
       packageMaxGuests: null,
       packageIncludedMinutes: null,
@@ -240,6 +246,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
           : null,
         replacementEventDayId: null,
         declineReason: null,
+        venueVersionId: day.venueId ? plannedDay.venueVersionId : null,
+        latestVenueVersionId: day.venueId ? plannedDay.latestVenueVersionId : null,
         venueName: day.venueId === venueId ? "Lakeside Hall" : null,
         venueIsSeparate: Boolean(day.venueId),
         packageName: null,
@@ -247,6 +255,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
         updatedAt: bookingRevision,
         services: (day.services ?? []).map((service) => ({
           ...service,
+          serviceVersionId: existingService.serviceVersionId,
+          latestServiceVersionId: existingService.latestServiceVersionId,
           name:
             service.serviceId === serviceId
               ? "Event lighting"
@@ -720,6 +730,8 @@ test("inquiry Overview and Planning workflows", async (t) => {
             {
               ...plannedDay,
               packageId: "61b89bc0-5365-464c-96d0-42f731bd2afd",
+              packageVersionId: "df8a3294-27e8-4152-8e38-2edfe96be98b",
+              latestPackageVersionId: "df8a3294-27e8-4152-8e38-2edfe96be98b",
               packageName: "Celebration package",
               unavailablePackageAddonCount: 1,
             },

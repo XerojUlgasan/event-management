@@ -39,6 +39,8 @@ const count = z.int().positive();
 
 export const bookingDayServiceSchema = z.object({
   serviceId: id,
+  serviceVersionId: id,
+  latestServiceVersionId: id,
   name: z.string(),
   requestedHours: z.number().positive().nullable(),
   requestedPax: z.int().positive().nullish(),
@@ -68,6 +70,8 @@ export const bookingEventDaySchema = z.object({
   endDate: date.nullable(),
   guestCount: z.int().positive().nullable(),
   venueId: id.nullable(),
+  venueVersionId: id.nullable(),
+  latestVenueVersionId: id.nullable(),
   venueName: z.string().nullable(),
   // True when the venue is charged apart from the package.
   venueIsSeparate: z.boolean(),
@@ -76,6 +80,8 @@ export const bookingEventDaySchema = z.object({
   venueExcessMinutes: z.int().nonnegative(),
   venueOvertimeRateMinor: z.int().nonnegative().nullable(),
   packageId: id.nullable(),
+  packageVersionId: id.nullable(),
+  latestPackageVersionId: id.nullable(),
   packageName: z.string().nullable(),
   // Guests covered by the package price.
   packageMaxGuests: z.int().positive().nullable(),

@@ -1,11 +1,8 @@
-import {
-  confirmedBookingDaySelections,
-  listBookingEventDaysData,
-} from "../../data/booking-requests/list-booking-event-days.js";
 import { sql } from "kysely";
 import {
   dailyBasis,
   quotationItemValues,
+  quotationItemVersionValues,
 } from "../../services/quotations/daily-quotation.js";
 import {
   notificationContentSchema,
@@ -138,6 +135,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       .values({
         event_day_id: eventDayId,
         package_id: pkg.id,
+        package_version_id: pkg.version_id,
         added_by: "customer",
         created_at: at,
         updated_at: at,
@@ -150,6 +148,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         .values({
           event_day_id: eventDayId,
           venue_id: catalog.venue.id,
+          venue_version_id: catalog.venue.version_id,
           added_by: "customer",
           created_at: at,
           updated_at: at,
@@ -161,6 +160,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         id: idFor(`day:${position}:service:${serviceIndex}`),
         event_day_id: eventDayId,
         service_id: service.id,
+        service_version_id: service.version_id,
         requested_hours: requestedHours[position],
         added_by: "customer",
         created_at: at,
@@ -298,7 +298,10 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
 
   const event = days[position];
 
-  const quoteItems = basis.items.map(quotationItemValues);
+  const quoteItems = basis.items.map((item) => ({
+    ...quotationItemValues(item),
+    ...quotationItemVersionValues(basis, item),
+  }));
 
   const total = quoteItems.reduce(
     (sum, item) => sum + Number(item.fixed_price_minor),
@@ -404,12 +407,6 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     .where("id", "=", eventDayId)
     .execute();
 
-  const confirmedDay = (await listBookingEventDaysData(db, [id]))
-    .get(id)
-    ?.find(({ id }) => id === eventDayId);
-
-  if (!confirmedDay) throw new Error("Seeded event day is missing");
-
   await db
     .insertInto("inquiry_event_briefs")
     .values({
@@ -420,9 +417,6 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       confirmed_by: adminId,
       confirmed_at: confirmedAt,
       evidence: "Customer agreed to the quotation in Messages.",
-      rule_snapshot: JSON.stringify({
-        selections: confirmedBookingDaySelections(confirmedDay),
-      }),
     })
     .execute();
   await insertIfNew(db, "messages", {

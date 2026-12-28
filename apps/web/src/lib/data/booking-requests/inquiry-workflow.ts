@@ -1,6 +1,7 @@
 import type {
   InquiryWorkflow,
   InquiryWorkflowAction,
+  UseLatestDaySelectionVersionInput,
 } from "@event-management/contracts/inquiry-workflow";
 import { organizerInquiryRequest } from "./organizer-operations";
 
@@ -28,4 +29,16 @@ export const updateInquiryWorkflow = (
     inquiryId,
     "/workflow",
     { requestId, expectedRevision, expectedBookingRevision, action },
+  );
+
+export const useLatestInquiryDayVersion = (
+  organizerId: string,
+  inquiryId: string,
+  input: UseLatestDaySelectionVersionInput,
+) =>
+  organizerInquiryRequest<InquiryWorkflow>(
+    organizerId,
+    inquiryId,
+    "/use-latest-version",
+    input,
   );

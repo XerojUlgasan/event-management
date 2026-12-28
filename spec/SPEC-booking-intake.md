@@ -44,13 +44,15 @@ Success means the wizard, saved drafts, chat booking messages, organizer day edi
   - `apps/web/src/components/workspaces/organizer/operations/ReplacementSelections.tsx`
 - API intake, drafts, chat & display readers:
   - `apps/api/src/data/booking-requests/booking-intake.ts`
-  - `apps/api/src/data/booking-requests/list-booking-event-days.ts` (read included services from `package_services`)
-  - `apps/api/src/data/inquiries/catalog.ts` (read included services from `package_services`)
+  - `apps/api/src/data/booking-requests/list-booking-event-days.ts` (read included services from `package_version_services`)
+  - `apps/api/src/data/inquiries/catalog.ts` (read included services from `package_version_services`)
   - `apps/api/src/services/booking-requests/inquiry-day-actions.ts`
   - `apps/api/src/services/booking-requests/booking-chat-messages.ts`
   - `apps/api/src/services/booking-requests/inquiry-workflow-scope.ts`
   - `apps/api/src/services/booking-requests/resolve-booking-draft.ts`
   - `apps/api/src/services/booking-requests/submit-reviewed-booking-request.ts`
+
+Intake pins the current versions of new selections and preserves versions already saved on a booking draft. Browser-only drafts retain the terms shown while editing. An explicit venue selection takes precedence over the venue pinned by the package.
 
 ## Shared Validation Rules
 
@@ -58,7 +60,7 @@ Success means the wizard, saved drafts, chat booking messages, organizer day edi
 2. **Per-service inputs (Option B):**
    - `requestedPax`: optional positive integer (`1..2147483647`). If `service.maximum_pax !== null`, reject values `> maximum_pax`.
    - `requestedHours`: positive integer/decimal within `MAX_BOOKING_ADDON_HOURS`. **Remove the `hours < (baseHours(item) ?? 1)` floor.** Reject values whose minutes (`hours * 60`) exceed `service.maximum_minutes` when `maximum_minutes !== null`.
-3. **Included-service labeling:** Customer booking details (`list-booking-event-days.ts`) and organizer inquiry previews (`apps/api/src/data/inquiries/catalog.ts`) read included service IDs and package-specific guests, duration, allow flags and resolved rates from `package_services`, falling back to confirmed `rule_snapshot` on confirmed days.
+3. **Included-service labeling:** Customer booking details (`list-booking-event-days.ts`) and organizer inquiry previews (`apps/api/src/data/inquiries/catalog.ts`) read included service IDs and package-specific guests, duration, allow flags and resolved rates from the selected package version and its pinned service versions. Confirmed days use the same pins.
 4. **Hard-limit error copy:** Tell the user which hard maximum was hit (`pax` or duration) rather than a generic invalid-hours message.
 5. **Dual-limit note on BookingNoteField:** Note that this spec branch is based on `main` (`a153a55f`); confirm any local uncommitted helper files in active implementation worktrees before editing `BookingWizardChoices.tsx`.
 
@@ -89,7 +91,7 @@ Follow `/home/zxero/.codex/testing.md`.
 
 ## Boundaries
 
-- **Always:** Enforce at-least-1-of-3 and hard-limit checks on both client and server. Keep `requested_pax` and `requested_hours` preserved through draft save, review, submit, organizer edit, and reschedule replacement. Preserve confirmed `rule_snapshot` display on already-confirmed days.
+- **Always:** Enforce at-least-1-of-3 and hard-limit checks on both client and server. Keep `requested_pax` and `requested_hours` preserved through draft save, review, submit, organizer edit, and reschedule replacement. Preserve catalog versions on existing selections and day moves.
 - **Ask first:** Changing `requested_hours` DB column semantics from hours to minutes (Option B keeps existing `requested_hours` decimal and converts to minutes for comparison/pricing unless user asks to rename/replace it), or enforcing venue capacity vs day `guest_count` as a hard block.
 - **Never:** Re-introduce `includedHours` as a minimum-hours block, allow 0-of-3 empty bookings through submit, or silently drop `requested_pax` in chat drafts or organizer edits.
 
@@ -98,7 +100,7 @@ Follow `/home/zxero/.codex/testing.md`.
 - Package-only, venue-only, services-only, and combined multi-day requests all pass client and server validation and reload intact.
 - Empty (0-of-3) selections fail cleanly on both client and server.
 - Separate `requested_pax` and duration (including shorter than `included_minutes`) work across the wizard, chat drafts, organizer editors, manual booking days, and reschedule replacements.
-- Included-service labels on customer booking details and organizer inquiries read from `package_services` (confirmed days keep `rule_snapshot`).
+- Included-service labels on customer booking details and organizer inquiries read from `package_version_services` on both requested and confirmed days.
 - Checkpoint B booking tests, Playwright flow, and visual QA pass.
 
 ## Out of Scope (Deferred)

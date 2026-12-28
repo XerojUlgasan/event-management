@@ -17,7 +17,7 @@ import { calendarDateInTimeZone } from "@event-management/contracts/calendar-dat
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryDatePicker } from "../../../booking-requests/InquiryDatePicker";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
-import { InquiryServiceRow } from "./InquiryServiceRow";
+import { InquiryServiceRow, type DayEditorService } from "./InquiryServiceRow";
 import "../../../../styles/workspaces/organizer/inquiry-day-editor.css";
 import "../../../../styles/workspaces/organizer/inquiry-planning.css";
 import {
@@ -42,6 +42,7 @@ import {
   eventDayPlanSchema,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
+  type UseLatestDaySelectionVersionInput,
 } from "@event-management/contracts/inquiry-workflow";
 import {
   MAX_PACKAGE_ADDON_QUANTITY,
@@ -66,7 +67,7 @@ export type DayEditorNavigation = {
 
 type Day = InquiryWorkflow["days"][number];
 
-type Service = Day["services"][number];
+type Service = DayEditorService;
 
 function savedAddonQuantities(day?: Day) {
   return Object.fromEntries(
@@ -107,6 +108,7 @@ export function InquiryDayEditor({
   pending,
   feedback,
   onSave,
+  onUseLatestVersion,
   onCancel,
   navigationRef,
 }: {
@@ -119,6 +121,7 @@ export function InquiryDayEditor({
   pending: boolean;
   feedback: ReactNode;
   onSave: (action: InquiryWorkflowAction) => void;
+  onUseLatestVersion?: (input: UseLatestDaySelectionVersionInput) => void;
   onCancel: () => void;
   navigationRef?: Ref<DayEditorNavigation>;
 }) {
@@ -253,7 +256,9 @@ export function InquiryDayEditor({
   const packageVenueName = originalPackage
     ? day?.packageVenueName
     : (packageVenue?.name ?? pkg?.details?.venue?.name);
-  const separateVenue = isSeparateVenue(venue.id, { venueId: packageVenueId });
+  const separateVenue =
+    (venue.id != null && venue.id === day?.venueId) ||
+    isSeparateVenue(venue.id, { venueId: packageVenueId });
   const venueCapacity = separateVenue
     ? venue.maxGuests
     : originalPackage
@@ -558,6 +563,36 @@ export function InquiryDayEditor({
     }
   }
 
+  function versionAction(
+    kind: UseLatestDaySelectionVersionInput["kind"],
+    itemId: string | null,
+    name: string,
+    pinned: string | null | undefined,
+    latest: string | null | undefined,
+  ) {
+    if (!day || day.status !== "requested" || move || !onUseLatestVersion ||
+        !itemId || !pinned || !latest || pinned === latest)
+      return null;
+
+    return (
+      <Button
+        type="button"
+        size="small"
+        variant="secondary"
+        aria-label={`Use latest version of ${name}`}
+        disabled={pending || loadingSelection || dirty}
+        onClick={() => onUseLatestVersion({
+          eventDayId: day.id,
+          kind,
+          itemId,
+          expectedDayUpdatedAt: day.updatedAt,
+        })}
+      >
+        Use latest version
+      </Button>
+    );
+  }
+
   function selection(kind: "package" | "venue") {
     const selected =
       kind === "package"
@@ -631,6 +666,10 @@ export function InquiryDayEditor({
             Add {kind}
           </Button>
         )}
+        {kind === "package" && selected.id === day?.packageId &&
+          versionAction(kind, selected.id, selected.name, day?.packageVersionId, day?.latestPackageVersionId)}
+        {kind === "venue" && selected.id === day?.venueId &&
+          versionAction(kind, selected.id, selected.name, day?.venueVersionId, day?.latestVenueVersionId)}
         {kind === "package" &&
           privatePackage &&
           privatePackage.id !== selected.id && (
@@ -1006,12 +1045,17 @@ export function InquiryDayEditor({
             <h3>Services</h3>
             {services.length > 0 && (
               <ul className="planning-editor-services">
-                {services.map((service) => (
+                {services.map((service) => {
+                  const saved = day?.services.find((item) => item.serviceId === service.serviceId);
+
+                  return (
                   <InquiryServiceRow
                     key={service.serviceId}
                     {...context}
                     service={service}
                     item={catalog[service.serviceId]}
+                    versionAction={saved && !saved.included &&
+                      versionAction("service", service.serviceId, service.name, saved.serviceVersionId, saved.latestServiceVersionId)}
                     onChange={(patch) => {
                       setDirty(true);
                       setServices((current) =>
@@ -1031,7 +1075,8 @@ export function InquiryDayEditor({
                       );
                     }}
                   />
-                ))}
+                  );
+                })}
               </ul>
             )}
             <Button

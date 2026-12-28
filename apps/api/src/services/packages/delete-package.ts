@@ -6,12 +6,12 @@ import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-med
 import { error } from "./package-rules.js";
 import { hasCatalogListingReferenceData } from "../../data/catalog/has-catalog-listing-reference.js";
 
-export async function deletePackageService(db: Kysely<DB>, id: string) {
+export async function deletePackageService(db: Kysely<DB>, id: string, organizerId?: string) {
   try {
     let previousMediaIds: string[] = [];
 
     const outcome = await db.transaction().execute(async (trx) => {
-      const current = await lockPackageData(trx, id);
+      const current = await lockPackageData(trx, id, organizerId);
 
       if (!current) return error("Package not found", 404);
 

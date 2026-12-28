@@ -27,15 +27,22 @@ export async function validateIncludedServices(
   existing: PackageServiceRow[] = [],
 ) {
   if (rows === undefined) return null;
+
   const kept = new Set(existing.map((row) => row.serviceId.toLowerCase()));
+
   const ids = rows.map((row) => row.serviceId.toLowerCase());
+
   if (!ids.length) return null;
+
   const available = await lockAvailableServicesData(trx, organizerId, ids);
+
   const services = new Map(
     available.map((service) => [service.id.toLowerCase(), service]),
   );
+
   for (const [index, row] of rows.entries()) {
     const service = services.get(row.serviceId.toLowerCase());
+
     if (
       !service ||
       (service.archived_at && !kept.has(row.serviceId.toLowerCase()))
@@ -45,6 +52,7 @@ export async function validateIncludedServices(
         400,
       );
     }
+
     const terms: ServicePricingTerms = {
       pricingMode: service.pricing_mode as ServicePricingTerms["pricingMode"],
       rateUnit: service.rate_unit as ServicePricingTerms["rateUnit"],
@@ -64,6 +72,7 @@ export async function validateIncludedServices(
           : Number(service.extra_hour_rate_minor),
     };
     const problem = validatePackageServiceTerms(terms, row)[0];
+
     if (problem) {
       const field = /extra.*hour/i.test(problem)
         ? "extraHourRateMinor"
@@ -72,12 +81,14 @@ export async function validateIncludedServices(
           : /minutes|hours/i.test(problem)
             ? "includedMinutes"
             : "includedPax";
+
       return {
         ...error(problem, 400),
         fieldErrors: { [`services.${row.serviceId}.${field}`]: problem },
       };
     }
   }
+
   return null;
 }
 

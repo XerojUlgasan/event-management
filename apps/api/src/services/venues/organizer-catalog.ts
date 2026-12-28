@@ -1,3 +1,4 @@
+import { currentCatalog, type CatalogItem } from "../../data/catalog/catalog-version.js";
 import { packageServiceCard } from "../packages/package-service-card.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
@@ -32,7 +33,7 @@ import { findListingGalleryData } from "../../data/catalog-media/find-listing-ga
 import { galleryDto } from "../../utils/catalog-gallery.js";
 
 type ListingRow = Pick<
-  Selectable<DB["venues"]>,
+  CatalogItem<"venues">,
   | "id"
   | "slug"
   | "name"
@@ -41,7 +42,7 @@ type ListingRow = Pick<
   | "published_at"
   | "archived_at"
 > &
-  Partial<Pick<Selectable<DB["venues"]>, "location" | "max_guests">>;
+  Partial<Pick<CatalogItem<"venues">, "location" | "max_guests">>;
 
 export function catalogCard(row: ListingRow) {
   return {
@@ -71,14 +72,14 @@ const cardColumns = [
 
 const packagesQuery = (db: Database, organizerId: string) =>
   db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .where("organizer_id", "=", organizerId)
     .where("package_type", "=", "catalog")
     .where("archived_at", "is", null);
 
 const servicesQuery = (db: Database, organizerId: string) =>
   db
-    .selectFrom("services")
+    .selectFrom(currentCatalog("services", "services"))
     .where("organizer_id", "=", organizerId)
     .where("archived_at", "is", null)
     .where(pricedService());
@@ -89,7 +90,7 @@ const showcasesQuery = (db: Database, organizerId: string) =>
 const packageCard = (
   row: ListingRow &
     Pick<
-      Selectable<DB["packages"]>,
+      CatalogItem<"packages">,
       "price" | "contents" | "duration_minutes" | "addons" | "venue_id"
     >,
   includedServiceIds: string[],
@@ -109,7 +110,7 @@ const packageCard = (
 
 const servicePricingTerms = (
   row: Pick<
-    Selectable<DB["services"]>,
+    CatalogItem<"services">,
     | "pricing_mode"
     | "base_price_minor"
     | "included_pax"
@@ -144,7 +145,7 @@ const servicePricingTerms = (
 const serviceCard = (
   row: ListingRow &
     Pick<
-      Selectable<DB["services"]>,
+      CatalogItem<"services">,
       | "pricing_mode"
       | "base_price_minor"
       | "included_pax"
@@ -171,7 +172,7 @@ const serviceCard = (
 const venueCard = (
   row: ListingRow &
     Pick<
-      Selectable<DB["venues"]>,
+      CatalogItem<"venues">,
       "fixed_price_pesos" | "included_minutes" | "overtime_rate_minor"
     >,
 ): OrganizerCatalogItem => ({
@@ -243,6 +244,7 @@ function packageServiceCards(
   return rows.flatMap((row) => {
     const card = packageServiceCard(row);
     const parsed = servicePricingTermsSchema.safeParse(card.standalone);
+
     return parsed.success ? [{ ...card, standalone: parsed.data }] : [];
   });
 }
@@ -259,6 +261,7 @@ export async function listOrganizerCatalog(
         "price",
         "max_guests",
         "contents",
+        "version_id",
         "duration_minutes",
         "addons",
         "venue_id",
@@ -316,8 +319,9 @@ export async function listOrganizerCatalog(
 
   const packageServices = await loadPackageServices(
     db,
-    packages.map(({ id }) => id),
+    packages.map(({ version_id }) => version_id),
   );
+
   const covers = await findAssetsForRecordsData(db, showcases);
 
   return [
@@ -398,7 +402,8 @@ export async function getPublicCatalogListing(
         contents.success ? contents.data : undefined,
       );
 
-      const serviceRows = await loadPackageServices(db, [row.id]);
+      const serviceRows = await loadPackageServices(db, [row.version_id]);
+
       return detail(
         row,
         packageCard(

@@ -1,15 +1,12 @@
 import { packageAddonsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import { randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
-import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
-import { outdateBookingQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
 import { findCustomPackageData } from "../../data/booking-requests/find-custom-package.js";
 import { findAnyPackageData } from "../../data/booking-requests/find-any-package.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
@@ -21,7 +18,6 @@ import {
 } from "../catalog-media/validate-catalog-images.js";
 import { findCatalogMediaData } from "../../data/catalog-media/find-catalog-media.js";
 import { createCatalogMediaData } from "../../data/catalog-media/create-catalog-media.js";
-import { replacePackageServices } from "../../data/packages/replace-package-services.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
 import {
   packageDto,
@@ -154,9 +150,9 @@ export async function saveCustomPackageService(
     const sourceId = create
       ? (input.sourcePackageId ?? selected?.id)
       : custom?.id;
-    const source = sourceId
+    const source = selected ?? (sourceId
       ? await findAnyPackageData(db, sourceId)
-      : undefined;
+      : undefined);
 
     if (sourceId && (!source || source.organizer_id !== booking.organizer_id))
       return error("Package not found", 404);
@@ -285,7 +281,10 @@ export async function saveCustomPackageService(
           409,
         );
 
-      const before = current ? await packageDto(trx, current) : null;
+      const sourceVersion = selected
+        ? await resolveBookingPackageData(trx, currentBooking, input.eventDayId)
+        : current;
+      const before = sourceVersion ? await packageDto(trx, sourceVersion) : null;
       const now = current ? nextUpdate(current.updated_at) : new Date();
 
       if (!create && !current)
@@ -315,64 +314,23 @@ export async function saveCustomPackageService(
         currentBooking.organizer_id,
       );
 
-      let saved = create
+      const versionContent = { ...content, services: requestedServices };
+      const saved = create
         ? await createCustomPackageData(
             trx,
             id,
             currentBooking.organizer_id,
-            content,
+            versionContent,
             now,
             `private:${randomUUID()}`,
           )
-        : current
-          ? await updatePackageData(
-              trx,
-              current.id,
-              content,
-              current.slug,
-              now,
-              undefined,
-              current,
-            )
-          : undefined;
-
-      if (!saved) throw new Error("Custom package state is unavailable");
-
-      const serviceRowsChanged =
-        requestedServices !== undefined &&
-        !isDeepStrictEqual(
-          existingServices.map(
-            ({ name, slug, imageUrl, standalone, ...row }) => row,
-          ),
-          requestedServices,
-        );
-      if (requestedServices && (create || serviceRowsChanged))
-        await replacePackageServices(
-          trx,
-          currentBooking.organizer_id,
-          saved.id,
-          requestedServices,
-        );
-      if (saved === current && serviceRowsChanged)
-        saved = await trx
-          .updateTable("packages")
-          .set({ updated_at: now })
-          .where("id", "=", saved.id)
-          .returningAll()
-          .executeTakeFirstOrThrow();
-
-      if (saved === current && !serviceRowsChanged) {
-        const [bookingRequest] = await bookingRequestDtos(
-          trx,
-          [currentBooking],
-          true,
-        );
-
-        return {
-          package: await packageDto(trx, saved, { resolveReferences: true }),
-          bookingRequest: bookingRequest!,
-        };
-      }
+        : await updatePackageData(
+            trx,
+            current!,
+            versionContent,
+            current!.slug,
+            now,
+          );
 
       if (!create && current?.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
@@ -388,59 +346,6 @@ export async function saveCustomPackageService(
         before,
         saved,
       });
-
-      if (!create && before) {
-        const fields = [
-          "name",
-          "description",
-          "price",
-          "maxGuests",
-          "contents",
-          "services",
-          "addons",
-          "gallery",
-          "imageUrl",
-          "eventType",
-          "durationMinutes",
-          "defaultDownPaymentMinor",
-          "venueId",
-          "venueIsOptional",
-        ] as const;
-
-        const changed = fields.filter(
-          (field) => !isDeepStrictEqual(before[field], result.package[field]),
-        );
-
-        if (changed.length) {
-          const previous = Object.fromEntries(
-            changed.map((field) => [field, before[field]]),
-          );
-
-          const current = Object.fromEntries(
-            changed.map((field) => [field, result.package[field]]),
-          );
-
-          const selectedDays = affectedDays.filter(
-            (day) => day.package_id === saved.id,
-          );
-
-          for (const day of selectedDays)
-            await recordDayQuotationReviews(trx, {
-              bookingId: id,
-              eventDayId: day.id,
-              actorId,
-              changes: [
-                {
-                  type: "package",
-                  previous: { packageId: saved.id, ...previous },
-                  current: { packageId: saved.id, ...current },
-                },
-              ],
-            });
-
-          if (selectedDays.length) await outdateBookingQuotationData(trx, id);
-        }
-      }
 
       return result;
     });

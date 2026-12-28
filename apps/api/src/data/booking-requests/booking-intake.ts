@@ -11,14 +11,22 @@ type Booking = { id: string; organizer_id: string };
 
 type Days = NonNullable<BookingDraftFields["requestedDays"]>;
 
-type InputDay = Omit<Days[number], "eventDayId"> & { eventDayId?: string };
+type InputDay = Omit<Days[number], "eventDayId" | "services"> & {
+  eventDayId?: string;
+  packageVersionId?: string;
+  venueVersionId?: string;
+  venueIncludedMinutes?: number | null;
+  services?: Array<
+    NonNullable<Days[number]["services"]>[number] & { serviceVersionId: string }
+  >;
+};
 
 export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
   const days = await db
     .selectFrom("event_days as d")
     .leftJoin("event_days_venue as v", "v.event_day_id", "d.id")
     .leftJoin("event_days_package as p", "p.event_day_id", "d.id")
-    .leftJoin("venues as listing", "listing.id", "v.venue_id")
+    .leftJoin("venue_versions as listing", "listing.id", "v.venue_version_id")
     .select([
       "d.id",
       sql<string>`d.event_date::text`.as("date"),
@@ -28,9 +36,11 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       "d.setup",
       "d.notes",
       "v.venue_id",
+      "v.venue_version_id",
       "v.excess_minutes",
       "listing.included_minutes",
       "p.package_id",
+      "p.package_version_id",
       "p.addon_quantities",
     ])
     .where("d.booking_request_id", "=", booking.id)
@@ -46,6 +56,7 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
         .select([
           "event_day_id",
           "service_id",
+          "service_version_id",
           "requested_hours",
           "requested_pax",
           "notes",
@@ -70,7 +81,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       setup: day.setup,
       notes: day.notes,
       venueId: day.venue_id,
+      venueVersionId: day.venue_version_id,
       packageId: day.package_id,
+      packageVersionId: day.package_version_id,
       packageAddons: packageAddonChoicesSchema.parse(
         day.addon_quantities ?? [],
       ),
@@ -84,6 +97,7 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
         .filter((service) => service.event_day_id === day.id)
         .map((service) => ({
           serviceId: service.service_id,
+          serviceVersionId: service.service_version_id,
           ...(service.requested_hours == null
             ? {}
             : { requestedHours: Number(service.requested_hours) }),
@@ -101,7 +115,6 @@ export async function writeBookingIntakeData(
   trx: Transaction<DB>,
   booking: Booking,
   days: InputDay[],
-  venues: ReadonlyMap<string, { included_minutes: number | null }>,
   editingDraft: boolean,
   newDraftDayIds?: ReadonlySet<string>,
 ) {
@@ -233,7 +246,7 @@ export async function writeBookingIntakeData(
     if (day.venueId) {
       const excess_minutes = venueExcessMinutes(
         day.venueMinutes,
-        venues.get(day.venueId)?.included_minutes ?? null,
+        day.venueIncludedMinutes ?? null,
       );
 
       await trx
@@ -241,6 +254,7 @@ export async function writeBookingIntakeData(
         .values({
           event_day_id: id,
           venue_id: day.venueId,
+          venue_version_id: day.venueVersionId!,
           added_by: "customer",
           notes: null,
           excess_minutes,
@@ -259,6 +273,7 @@ export async function writeBookingIntakeData(
         .values({
           event_day_id: id,
           package_id: day.packageId,
+          package_version_id: day.packageVersionId!,
           added_by: "customer",
           notes: null,
           addon_quantities,
@@ -304,6 +319,7 @@ export async function writeBookingIntakeData(
           additions.map((service) => ({
             event_day_id: id,
             service_id: service.serviceId,
+            service_version_id: service.serviceVersionId,
             requested_hours: service.requestedHours?.toString() ?? null,
             requested_pax: service.requestedPax ?? null,
             notes: service.notes ?? null,

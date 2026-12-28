@@ -28,6 +28,7 @@ export const createPackageRouteHandler: AppRouteHandler<
         { error: value.message, fieldErrors: value.fieldErrors },
         400,
       );
+
     return jsonError(c, value.message, value.status);
   }
 

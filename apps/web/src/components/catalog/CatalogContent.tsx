@@ -275,12 +275,14 @@ export function PackageDetail({
   const rows: ChecklistItem[] = [];
   const notes: string[] = [];
   const venue = item.details?.venue;
+
   const services = [...(item.services ?? [])].sort(
     (a, b) => a.sortOrder - b.sortOrder,
   ) as (
     | CatalogPackage["services"][number]
     | NonNullable<PackageContent["services"]>[number]
   )[];
+
   inclusions.forEach((inclusion, index) => {
     if (inclusion.type === "note") notes.push(inclusion.text);
     else
@@ -429,6 +431,7 @@ export function PackageDetail({
                           eyebrow="Included"
                         />
                       );
+
                     const standalone = row.standalone;
                     const terms = resolvePackageServiceTerms(standalone, row);
                     const coversBase =
@@ -443,6 +446,7 @@ export function PackageDetail({
                       (standalone.pricingMode === "rate" || coversBase)
                         ? `${peso(standalone.basePriceMinor)}${standalone.pricingMode === "rate" ? ` per ${standalone.rateUnit === "hour" ? "hour" : "guest"}` : ""}`
                         : null;
+
                     return (
                       <ListingCard
                         key={row.serviceId}

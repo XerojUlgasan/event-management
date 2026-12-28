@@ -1,3 +1,5 @@
+import type { CatalogItem } from "../../data/catalog/catalog-version.js";
+import { pinnedCatalog } from "../../data/catalog/catalog-version.js";
 import { packageServiceCard } from "./package-service-card.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { pesosToCentavos } from "@event-management/contracts/money";
@@ -38,12 +40,12 @@ export const parseAddons = (raw: unknown) => {
 
 export async function resolvePackageDetails(
   db: Database,
-  row: Selectable<Packages>,
+  row: CatalogItem<"packages">,
   contents: PackageContents = parseContents(row.contents),
 ): Promise<PackageDetails> {
   const venue = await (row.venue_id
     ? db
-        .selectFrom("venues")
+        .selectFrom(pinnedCatalog("venues", "venues"))
         .select([
           "id",
           "slug",
@@ -53,7 +55,7 @@ export async function resolvePackageDetails(
           "fixed_price_pesos",
         ])
         .where("organizer_id", "=", row.organizer_id)
-        .where("id", "=", row.venue_id)
+        .where("version_id", "=", row.venue_version_id!)
         .where("archived_at", "is", null)
         .executeTakeFirst()
     : Promise.resolve(undefined));
@@ -92,14 +94,14 @@ export async function resolvePackageDetails(
 
 export async function packageDto(
   db: Database,
-  row: Selectable<Packages>,
+  row: CatalogItem<"packages">,
   options?: CatalogResponseOptions,
 ) {
   const thumbnailUrl = row.thumbnail_media_id
     ? `/v1/catalog-media/${row.thumbnail_media_id}`
     : null;
   const contents = parseContents(row.contents);
-  const serviceRows = await loadPackageServices(db, [row.id]);
+  const serviceRows = await loadPackageServices(db, [row.version_id]);
   const services = serviceRows.map(packageServiceCard);
   const details = options?.resolveReferences
     ? await resolvePackageDetails(db, row, contents)

@@ -243,19 +243,17 @@ model NotificationEmail {
 }
 
 model Package {
-  packageServices PackageService[]
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  currentVersionId String @map("current_version_id") @db.Uuid
+  currentVersion PackageVersion @relation("PackageCurrentVersion", fields: [id, currentVersionId], references: [packageId, id], onDelete: NoAction, onUpdate: NoAction, map: "packages_current_version_fkey")
+  versions PackageVersion[] @relation("PackageVersions")
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
   archivedAt      DateTime?         @map("archived_at") @db.Timestamptz(6)
-  name            String
   slug            String
-  description     String            @default("")
-  maxGuests       Int               @map("max_guests")
-  price           Int
-  publishedAt     DateTime?         @default(now()) @map("published_at") @db.Timestamptz(6)
   packageType     PackageType       @default(catalog) @map("package_type")
   customForBookingRequestId String? @unique @map("custom_for_booking_request_id") @db.Uuid
   customForBookingRequest BookingRequest? @relation("CustomBookingPackage", fields: [organizerId, customForBookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction)
@@ -263,6 +261,30 @@ model Package {
   quotationItems EventDayQuotationItem[]
   thumbnailMediaId String?          @map("thumbnail_media_id") @db.Uuid
   galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
+  // The migration clears only the nullable reference when the parent is deleted.
+  thumbnailMedia MediaAsset? @relation("PackageThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([galleryMediaIds], type: Gin, map: "packages_gallery_media_ids_idx")
+  @@unique([organizerId, id])
+  @@unique([organizerId, customForBookingRequestId])
+  @@map("packages")
+}
+
+model PackageVersion {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  packageId String @map("package_id") @db.Uuid
+  versionNo Int @map("version_no")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  package Package @relation("PackageVersions", fields: [organizerId, packageId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_versions_owner_fkey")
+  currentFor Package[] @relation("PackageCurrentVersion")
+  daySelections EventDayPackage[]
+  quotationItems EventDayQuotationItem[]
+  name            String
+  description     String            @default("")
+  maxGuests       Int               @map("max_guests")
+  price           Int
+  publishedAt     DateTime?         @map("published_at") @db.Timestamptz(6)
   addons Json @default("[]") @db.JsonB
   eventType       CatalogEventType? @map("event_type")
   durationMinutes       Int?            @map("duration_minutes")
@@ -270,21 +292,22 @@ model Package {
   venueId         String?          @map("venue_id") @db.Uuid
   venueIsOptional Boolean          @default(false) @map("venue_is_optional")
   contents        Json             @default("{\"inclusions\":[],\"exclusions\":[]}") @db.JsonB
-  venue           Venue?           @relation(fields: [organizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "packages_venue_same_organizer_fkey")
-  // The migration clears only the nullable reference when the parent is deleted.
-  thumbnailMedia MediaAsset? @relation("PackageThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
+  venueVersionId String? @map("venue_version_id") @db.Uuid
+  venueVersion VenueVersion? @relation(fields: [organizerId, venueId, venueVersionId], references: [organizerId, venueId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_versions_venue_version_fkey")
+  services PackageVersionService[]
 
-  @@index([galleryMediaIds], type: Gin, map: "packages_gallery_media_ids_idx")
-  @@unique([organizerId, slug])
-  @@unique([organizerId, id])
-  @@unique([organizerId, customForBookingRequestId])
-  @@map("packages")
+  @@unique([packageId, versionNo], map: "package_versions_number_key")
+  @@unique([packageId, id], map: "package_versions_item_key")
+  @@unique([organizerId, packageId, id], map: "package_versions_scope_key")
+  @@map("package_versions")
 }
 
 
-model PackageService {
+model PackageVersionService {
   organizerId String @map("organizer_id") @db.Uuid
   packageId String @map("package_id") @db.Uuid
+  packageVersionId String @map("package_version_id") @db.Uuid
+  serviceVersionId String @map("service_version_id") @db.Uuid
   serviceId String @map("service_id") @db.Uuid
   includedPax Int? @map("included_pax")
   includedMinutes Int? @map("included_minutes")
@@ -293,16 +316,19 @@ model PackageService {
   allowExtraHours Boolean @default(false) @map("allow_extra_hours")
   extraHourRateMinor BigInt? @map("extra_hour_rate_minor")
   sortOrder Int @default(0) @map("sort_order")
-  package Package @relation(fields: [organizerId, packageId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction, map: "package_services_package_fkey")
-  service Service @relation(fields: [organizerId, serviceId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_services_service_fkey")
+  packageVersion PackageVersion @relation(fields: [organizerId, packageId, packageVersionId], references: [organizerId, packageId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_version_services_package_fkey")
+  serviceVersion ServiceVersion @relation(fields: [organizerId, serviceId, serviceVersionId], references: [organizerId, serviceId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_version_services_service_fkey")
 
-  @@id([packageId, serviceId])
-  @@index([organizerId, serviceId], map: "package_services_service_idx")
-  @@map("package_services")
+  @@id([packageVersionId, serviceId], map: "package_version_services_pkey")
+  @@index([organizerId, serviceId], map: "package_version_services_service_idx")
+  @@map("package_version_services")
 }
 
 model Service {
-  packageServices PackageService[]
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  currentVersionId String @map("current_version_id") @db.Uuid
+  currentVersion ServiceVersion @relation("ServiceCurrentVersion", fields: [id, currentVersionId], references: [serviceId, id], onDelete: NoAction, onUpdate: NoAction, map: "services_current_version_fkey")
+  versions ServiceVersion[] @relation("ServiceVersions")
   eventDaySelections EventDayService[]
   quotationItems EventDayQuotationItem[]
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
@@ -311,8 +337,27 @@ model Service {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
-  name String
   slug String
+  thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
+  galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
+  // The migration clears only the nullable reference when the parent is deleted.
+  thumbnailMedia MediaAsset? @relation("ServiceThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
+  @@index([galleryMediaIds], type: Gin, map: "services_gallery_media_ids_idx")
+  @@unique([organizerId, id])
+  @@map("services")
+}
+
+model ServiceVersion {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  serviceId String @map("service_id") @db.Uuid
+  versionNo Int @map("version_no")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  service Service @relation("ServiceVersions", fields: [organizerId, serviceId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "service_versions_owner_fkey")
+  currentFor Service[] @relation("ServiceCurrentVersion")
+  daySelections EventDayService[]
+  quotationItems EventDayQuotationItem[]
+  name String
   description String
   category String?
   providerType String @default("in_house") @map("provider_type")
@@ -328,29 +373,54 @@ model Service {
   maximumPax Int? @map("maximum_pax")
   maximumMinutes Int? @map("maximum_minutes")
   publishedAt DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
-  thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
-  galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
   minimumPax Int? @map("minimum_pax")
   rateUnit String? @map("rate_unit")
   eventType CatalogEventType? @map("event_type")
-  // The migration clears only the nullable reference when the parent is deleted.
-  thumbnailMedia MediaAsset? @relation("ServiceThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
-  @@index([galleryMediaIds], type: Gin, map: "services_gallery_media_ids_idx")
-  @@unique([organizerId, slug])
-  @@unique([organizerId, id])
-  @@map("services")
+  packages PackageVersionService[]
+
+  @@unique([serviceId, versionNo], map: "service_versions_number_key")
+  @@unique([serviceId, id], map: "service_versions_item_key")
+  @@unique([organizerId, serviceId, id], map: "service_versions_scope_key")
+  @@map("service_versions")
 }
 
 model Venue {
+  currentVersionId String @map("current_version_id") @db.Uuid
+  currentVersion VenueVersion @relation("VenueCurrentVersion", fields: [id, currentVersionId], references: [venueId, id], onDelete: NoAction, onUpdate: NoAction, map: "venues_current_version_fkey")
+  versions VenueVersion[] @relation("VenueVersions")
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
-  name String
   slug String
+  thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
+  galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
+  // The migration clears only the nullable reference when the parent is deleted.
+  thumbnailMedia MediaAsset? @relation("VenueThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
+
+  eventDaySelections EventDayVenue[]
+  quotationItems EventDayQuotationItem[]
+  @@unique([organizerId, id])
+  @@unique([organizerId, slug])
+  @@index([organizerId, thumbnailMediaId])
+  @@index([galleryMediaIds], type: Gin, map: "venues_gallery_media_ids_idx")
+  @@map("venues")
+}
+
+model VenueVersion {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  venueId String @map("venue_id") @db.Uuid
+  versionNo Int @map("version_no")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue Venue @relation("VenueVersions", fields: [organizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "venue_versions_owner_fkey")
+  currentFor Venue[] @relation("VenueCurrentVersion")
+  daySelections EventDayVenue[]
+  quotationItems EventDayQuotationItem[]
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  name String
   description String @default("")
   location String?
   maxGuests Int? @map("max_guests")
@@ -360,19 +430,12 @@ model Venue {
   setupMinutes Int? @map("setup_minutes")
   cleanupMinutes Int? @map("cleanup_minutes")
   houseRules Json @default("[]") @map("house_rules") @db.JsonB
-  thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
-  galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
-  // The migration clears only the nullable reference when the parent is deleted.
-  thumbnailMedia MediaAsset? @relation("VenueThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
+  packages PackageVersion[]
 
-  eventDaySelections EventDayVenue[]
-  quotationItems EventDayQuotationItem[]
-  packages Package[]
-  @@unique([organizerId, slug])
-  @@unique([organizerId, id])
-  @@index([organizerId, thumbnailMediaId])
-  @@index([galleryMediaIds], type: Gin, map: "venues_gallery_media_ids_idx")
-  @@map("venues")
+  @@unique([venueId, versionNo], map: "venue_versions_number_key")
+  @@unique([venueId, id], map: "venue_versions_item_key")
+  @@unique([organizerId, venueId, id], map: "venue_versions_scope_key")
+  @@map("venue_versions")
 }
 
 model MediaAsset {
@@ -529,6 +592,8 @@ model EventDayChangeRequest {
 }
 
 model EventDayVenue {
+  venueVersionId String @map("venue_version_id") @db.Uuid
+  venueVersion VenueVersion @relation(fields: [venueId, venueVersionId], references: [venueId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_venue_version_fkey")
   eventDayId String @id @map("event_day_id") @db.Uuid
   venueId String @map("venue_id") @db.Uuid
   excessMinutes Int @default(0) @map("excess_minutes")
@@ -544,6 +609,8 @@ model EventDayVenue {
 }
 
 model EventDayPackage {
+  packageVersionId String @map("package_version_id") @db.Uuid
+  packageVersion PackageVersion @relation(fields: [packageId, packageVersionId], references: [packageId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_package_version_fkey")
   eventDayId String @id @map("event_day_id") @db.Uuid
   packageId String @map("package_id") @db.Uuid
   addonQuantities Json @default("[]") @map("addon_quantities") @db.JsonB
@@ -559,6 +626,8 @@ model EventDayPackage {
 }
 
 model EventDayService {
+  serviceVersionId String @map("service_version_id") @db.Uuid
+  serviceVersion ServiceVersion @relation(fields: [serviceId, serviceVersionId], references: [serviceId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_services_version_fkey")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   eventDayId String @map("event_day_id") @db.Uuid
   serviceId String @map("service_id") @db.Uuid
@@ -635,6 +704,12 @@ model EventDayQuotation {
 }
 
 model EventDayQuotationItem {
+  serviceVersionId String? @map("service_version_id") @db.Uuid
+  serviceVersion ServiceVersion? @relation(fields: [serviceId, serviceVersionId], references: [serviceId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_quotations_items_service_version_fkey")
+  packageVersionId String? @map("package_version_id") @db.Uuid
+  packageVersion PackageVersion? @relation(fields: [packageId, packageVersionId], references: [packageId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_quotations_items_package_version_fkey")
+  venueVersionId String? @map("venue_version_id") @db.Uuid
+  venueVersion VenueVersion? @relation(fields: [venueId, venueVersionId], references: [venueId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_quotations_items_venue_version_fkey")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   quotationId String @map("quotation_id") @db.Uuid
   itemType QuotationItemType @map("item_type")
@@ -918,7 +993,6 @@ model InquiryEventBrief {
   quotationId String @map("quotation_id") @db.Uuid
   confirmedBy String @map("confirmed_by") @db.Uuid
   confirmedAt DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
-  ruleSnapshot Json? @map("rule_snapshot") @db.JsonB
   evidence String?
   tasks Json @default("[]") @db.JsonB
 

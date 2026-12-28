@@ -1,8 +1,9 @@
-import type { Selectable, Transaction } from "kysely";
+import type { CatalogItem } from "../../data/catalog/catalog-version.js";
+import type { Transaction } from "kysely";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
-import type { DB, Packages } from "../../db/types.js";
+import type { DB } from "../../db/types.js";
 import { packageDto } from "../packages/package-response.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 
@@ -23,7 +24,7 @@ export async function customPackageResult(
     actorId: string;
     create: boolean;
     before: PackageResponse | null;
-    saved: Selectable<Packages>;
+    saved: CatalogItem<"packages">;
   },
 ) {
   const { bookingId, eventDayId, actorId, create, before, saved } = input;

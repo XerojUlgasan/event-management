@@ -1,3 +1,11 @@
+import {
+  insertPackageFixture,
+  insertVenueFixture,
+  insertServiceFixture,
+  insertDayPackageFixture,
+  insertDayVenueFixture,
+  insertDayServiceFixture,
+} from "./helpers/catalog-versions.js";
 import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
 import { serve } from "@hono/node-server";
 import assert from "node:assert/strict";
@@ -215,72 +223,51 @@ async function fixture(
     .returning("id")
     .executeTakeFirstOrThrow();
 
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      organizer_id: tenant.id,
-      slug: randomUUID(),
-      name: "Package",
-      price: 1000,
-      max_guests: 50,
-      addons: JSON.stringify([
-        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 100000 },
-      ]),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const venue = await db
-    .insertInto("venues")
-    .values({
-      organizer_id: tenant.id,
-      slug: randomUUID(),
-      name: "Venue",
-      included_minutes: 300,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const service = await db
-    .insertInto("services")
-    .values({
-      organizer_id: tenant.id,
-      slug: randomUUID(),
-      name: "Service",
-      description: "Service",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: tenant.id,
+    slug: randomUUID(),
+    name: "Package",
+    price: 1000,
+    max_guests: 50,
+    addons: JSON.stringify([
+      { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 100000 },
+    ]),
+  });
+  const venue = await insertVenueFixture(db, {
+    organizer_id: tenant.id,
+    slug: randomUUID(),
+    name: "Venue",
+    included_minutes: 300,
+  });
+  const service = await insertServiceFixture(db, {
+    organizer_id: tenant.id,
+    slug: randomUUID(),
+    name: "Service",
+    description: "Service",
+  });
 
-  await db
-    .insertInto("event_days_package")
-    .values({
-      event_day_id: day.id,
-      package_id: pkg.id,
-      added_by: "customer",
-      notes: "Package note",
-      addon_quantities: JSON.stringify([{ addonId: "hour", quantity: 2 }]),
-    })
-    .execute();
-  await db
-    .insertInto("event_days_venue")
-    .values({
-      event_day_id: day.id,
-      venue_id: venue.id,
-      added_by: "organizer",
-      notes: "Venue note",
-      excess_minutes: 120,
-    })
-    .execute();
-  await db
-    .insertInto("event_days_services")
-    .values({
-      event_day_id: day.id,
-      service_id: service.id,
-      added_by: "organizer",
-      requested_hours: 3,
-      requested_pax: 12,
-      notes: "Service note",
-    })
-    .execute();
+  await insertDayPackageFixture(db, {
+    event_day_id: day.id,
+    package_id: pkg.id,
+    added_by: "customer",
+    notes: "Package note",
+    addon_quantities: JSON.stringify([{ addonId: "hour", quantity: 2 }]),
+  });
+  await insertDayVenueFixture(db, {
+    event_day_id: day.id,
+    venue_id: venue.id,
+    added_by: "organizer",
+    notes: "Venue note",
+    excess_minutes: 120,
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: day.id,
+    service_id: service.id,
+    added_by: "organizer",
+    requested_hours: 3,
+    requested_pax: 12,
+    notes: "Service note",
+  });
 
   return {
     ...tenant,

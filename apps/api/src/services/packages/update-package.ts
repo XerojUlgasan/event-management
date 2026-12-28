@@ -1,7 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
-import { replacePackageServices } from "../../data/packages/replace-package-services.js";
 import { lockPackageData } from "../../data/packages/lock-package.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
 import {
@@ -63,22 +62,7 @@ export async function updatePackageService(
       if (referenceError) return referenceError;
 
       await validateCatalogImages(trx, actorId, content, current, organizerId);
-      const row = await updatePackageData(
-        trx,
-        id,
-        content,
-        title.slug,
-        now,
-        organizerId,
-      );
-
-      if (content.services)
-        await replacePackageServices(
-          trx,
-          current.organizer_id,
-          id,
-          content.services,
-        );
+      const row = await updatePackageData(trx, current, content, title.slug, now);
 
       if (current.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);

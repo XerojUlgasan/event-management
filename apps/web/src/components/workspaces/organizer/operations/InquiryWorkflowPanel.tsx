@@ -3,6 +3,7 @@ import { Button, useNotifications } from "@event-management/ui";
 import {
   type InquiryWorkflow,
   type InquiryWorkflowAction,
+  type UseLatestDaySelectionVersionInput,
 } from "@event-management/contracts/inquiry-workflow";
 import { InquiryDayEditor, type DayEditorNavigation } from "./InquiryDayEditor";
 import { InquiryDayActionDialog } from "./InquiryDayActionDialog";
@@ -13,6 +14,7 @@ import { focusPlanningControl } from "./planning-focus";
 import {
   getInquiryWorkflow,
   updateInquiryWorkflow,
+  useLatestInquiryDayVersion,
 } from "../../../../lib/data/booking-requests/inquiry-workflow";
 import { ApiError } from "../../../../lib/http/request";
 import "../../../../styles/workspaces/organizer/inquiry-workflow.css";
@@ -342,6 +344,35 @@ function WorkflowContent({
       }
     }
   }
+  async function useLatestVersion(input: UseLatestDaySelectionVersionInput) {
+    if (!state || locked.current || historyBusy || refreshing || !canPlanDays(state)) return;
+
+    setErrorSection("days");
+    setError("");
+    locked.current = true;
+    setBusy(true);
+    const ticket = generation.current;
+
+    try {
+      const next = await useLatestInquiryDayVersion(organizerId, inquiryId, input);
+
+      if (ticket !== generation.current) return;
+
+      setState(next);
+      closeDayCommand(true, next.terminalState);
+      notify("Catalog version updated.", "success");
+      onChange();
+    } catch (cause) {
+      if (ticket === generation.current)
+        setError(notifyError(cause, "Unable to use the latest version."));
+    } finally {
+      if (ticket === generation.current) {
+        locked.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
   async function moreHistory() {
     if (
       !state ||
@@ -454,6 +485,7 @@ function WorkflowContent({
           pending={pending}
           feedback={feedback("days")}
           navigationRef={editorNavigationRef}
+          onUseLatestVersion={(input) => void useLatestVersion(input)}
           onSave={(action) => void save("days", action)}
           onCancel={() => {
             setError("");

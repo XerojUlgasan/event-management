@@ -240,6 +240,7 @@ export interface EventDaysPackage {
   event_day_id: string;
   notes: string | null;
   package_id: string;
+  package_version_id: string;
   updated_at: Generated<Timestamp>;
 }
 
@@ -276,15 +277,18 @@ export interface EventDaysQuotationsItems {
   item_type: QuotationItemType;
   name: string;
   package_id: string | null;
+  package_version_id: string | null;
   part: string | null;
   quantity: Generated<Numeric>;
   quotation_id: string;
   service_id: string | null;
+  service_version_id: string | null;
   sort_order: number;
   total_hours: Numeric | null;
   unit_price_minor: Int8 | null;
   updated_at: Generated<Timestamp>;
   venue_id: string | null;
+  venue_version_id: string | null;
 }
 
 export interface EventDaysServices {
@@ -296,6 +300,7 @@ export interface EventDaysServices {
   requested_hours: Numeric | null;
   requested_pax: number | null;
   service_id: string;
+  service_version_id: string;
   updated_at: Generated<Timestamp>;
 }
 
@@ -307,6 +312,7 @@ export interface EventDaysVenue {
   notes: string | null;
   updated_at: Generated<Timestamp>;
   venue_id: string;
+  venue_version_id: string;
 }
 
 export interface EventTimelineItems {
@@ -346,7 +352,6 @@ export interface InquiryEventBriefs {
   id: Generated<string>;
   organizer_id: string;
   quotation_id: string;
-  rule_snapshot: Json | null;
   tasks: Generated<Json>;
 }
 
@@ -462,31 +467,42 @@ export interface OrganizerSubscriptions {
 }
 
 export interface Packages {
-  addons: Generated<Json>;
   archived_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  current_version_id: string;
+  custom_for_booking_request_id: string | null;
+  deleted_at: Timestamp | null;
+  gallery_media_ids: Generated<string[]>;
+  id: Generated<string>;
+  organizer_id: Generated<string>;
+  package_type: Generated<PackageType>;
+  slug: string;
+  thumbnail_media_id: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface PackageVersions {
+  addons: Generated<Json>;
   contents: Generated<Json>;
   created_at: Generated<Timestamp>;
-  custom_for_booking_request_id: string | null;
   default_down_payment_minor: Int8 | null;
   description: Generated<string>;
   duration_minutes: number | null;
   event_type: CatalogEventType | null;
-  gallery_media_ids: Generated<string[]>;
   id: Generated<string>;
   max_guests: number;
   name: string;
-  organizer_id: Generated<string>;
-  package_type: Generated<PackageType>;
+  organizer_id: string;
+  package_id: string;
   price: number;
-  published_at: Generated<Timestamp | null>;
-  slug: string;
-  thumbnail_media_id: string | null;
-  updated_at: Generated<Timestamp>;
+  published_at: Timestamp | null;
   venue_id: string | null;
   venue_is_optional: Generated<boolean>;
+  venue_version_id: string | null;
+  version_no: number;
 }
 
-export interface PackageServices {
+export interface PackageVersionServices {
   allow_extra_guests: Generated<boolean>;
   allow_extra_hours: Generated<boolean>;
   extra_hour_rate_minor: Int8 | null;
@@ -495,12 +511,26 @@ export interface PackageServices {
   included_pax: number | null;
   organizer_id: string;
   package_id: string;
+  package_version_id: string;
   service_id: string;
+  service_version_id: string;
   sort_order: Generated<number>;
 }
 
 export interface Services {
   archived_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  current_version_id: string;
+  deleted_at: Timestamp | null;
+  gallery_media_ids: Generated<string[]>;
+  id: Generated<string>;
+  organizer_id: Generated<string>;
+  slug: string;
+  thumbnail_media_id: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface ServiceVersions {
   available_quantity: number | null;
   available_unit: string | null;
   base_price_minor: Generated<Int8>;
@@ -510,7 +540,6 @@ export interface Services {
   event_type: CatalogEventType | null;
   extra_hour_rate_minor: Int8 | null;
   extra_pax_rate_minor: Int8 | null;
-  gallery_media_ids: Generated<string[]>;
   id: Generated<string>;
   included_minutes: number | null;
   included_pax: number | null;
@@ -519,14 +548,13 @@ export interface Services {
   minimum_lead_days: Generated<number>;
   minimum_pax: number | null;
   name: string;
-  organizer_id: Generated<string>;
+  organizer_id: string;
   pricing_mode: Generated<ServicePricingMode>;
   provider_type: Generated<string>;
   published_at: Generated<Timestamp>;
   rate_unit: string | null;
-  slug: string;
-  thumbnail_media_id: string | null;
-  updated_at: Generated<Timestamp>;
+  service_id: string;
+  version_no: number;
 }
 
 export interface Sessions {
@@ -563,24 +591,33 @@ export interface Users {
 
 export interface Venues {
   archived_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  current_version_id: string;
+  gallery_media_ids: Generated<string[]>;
+  id: Generated<string>;
+  organizer_id: Generated<string>;
+  slug: string;
+  thumbnail_media_id: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface VenueVersions {
   cleanup_minutes: number | null;
   created_at: Generated<Timestamp>;
   description: Generated<string>;
   fixed_price_pesos: number | null;
-  gallery_media_ids: Generated<string[]>;
   house_rules: Generated<Json>;
   id: Generated<string>;
   included_minutes: number | null;
   location: string | null;
   max_guests: number | null;
   name: string;
-  organizer_id: Generated<string>;
+  organizer_id: string;
   overtime_rate_minor: Int8 | null;
   published_at: Timestamp | null;
   setup_minutes: number | null;
-  slug: string;
-  thumbnail_media_id: string | null;
-  updated_at: Generated<Timestamp>;
+  venue_id: string;
+  version_no: number;
 }
 
 export interface XenditWebhookEvents {
@@ -625,12 +662,15 @@ export interface DB {
   organizer_subscription_payments: OrganizerSubscriptionPayments;
   organizer_subscriptions: OrganizerSubscriptions;
   organizers: Organizers;
-  package_services: PackageServices;
+  package_version_services: PackageVersionServices;
+  package_versions: PackageVersions;
   packages: Packages;
+  service_versions: ServiceVersions;
   services: Services;
   sessions: Sessions;
   showcase_records: ShowcaseRecords;
   users: Users;
+  venue_versions: VenueVersions;
   venues: Venues;
   xendit_webhook_events: XenditWebhookEvents;
 }
