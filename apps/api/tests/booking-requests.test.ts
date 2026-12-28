@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_booking_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -63,6 +64,7 @@ before(async () => {
   }
 
   await provisionTestOrganizer(pool);
+  await activateOrganizerSubscription(pool, testOrganizerId);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));

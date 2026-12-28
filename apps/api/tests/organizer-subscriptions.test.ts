@@ -873,7 +873,17 @@ test("Organizer drafts are owner-only and unlock the original workspace after ve
   assert.equal((await startDraft(organizer.id)).status, 409);
 
   assert.deepEqual((await profile()).organizerMemberships, [
-    { ...organizer, role: "owner", isPublic: false, setupRequired: false },
+    {
+      ...organizer,
+      role: "owner",
+      isPublic: false,
+      setupRequired: false,
+      status: "active",
+      expiresAt: new Date(expiry).toISOString(),
+      graceEndsAt: new Date(
+        new Date(expiry).getTime() + 7 * 24 * 60 * 60 * 1000,
+      ).toISOString(),
+    },
   ]);
   assert.equal((await workspaceDetails()).status, 200);
   assert.equal((await publicCatalog()).status, 404);
@@ -1058,7 +1068,7 @@ test("Billing returns only the most recent 20 saved Starter attempts for its org
       subscription_id, plan_code, amount_centavos, currency, status,
       checkout_expires_at, created_at, checkout_url, xendit_session_id
     )
-    select id, 'starter', 100 + n, 'USD', 'expired',
+    select id, 'starter', 100 + n, 'PHP'::currency_code, 'expired'::subscription_payment_status,
       '2100-01-01T00:00:00Z'::timestamptz,
       '2100-01-01T00:00:00Z'::timestamptz + n * interval '1 day',
       'https://example.test/hidden-checkout', 'test-hidden-session-' || n
@@ -1066,7 +1076,7 @@ test("Billing returns only the most recent 20 saved Starter attempts for its org
     where organizer_id = $1
     union all
     select id, case when organizer_id = $1 then 'future-plan' else 'starter' end,
-      1, 'PHP', 'canceled', '2101-01-01'::timestamptz, '2101-01-01'::timestamptz,
+      1, 'PHP'::currency_code, 'canceled'::subscription_payment_status, '2101-01-01'::timestamptz, '2101-01-01'::timestamptz,
       null, null
     from organizer_subscriptions where organizer_id in ($1, $2)`,
     [betaId, alphaId],
@@ -1083,8 +1093,139 @@ test("Billing returns only the most recent 20 saved Starter attempts for its org
     payments: Array.from({ length: 20 }, (_, index) => ({
       createdAt: new Date(Date.UTC(2100, 0, 22 - index)).toISOString(),
       amountMinor: 121 - index,
-      currency: "USD",
+      currency: "PHP",
       status: "expired",
     })),
   });
+});
+
+test("profile status and privacy follow each membership", async () => {
+  const owner = randomUUID(),
+    admin = randomUUID(),
+    inquiry = randomUUID(),
+    noRow = randomUUID(),
+    nullDate = randomUUID();
+
+  for (const id of [owner, admin, inquiry, noRow, nullDate])
+    await pool.query(
+      "insert into organizers (id, slug, name) values ($1, $2, 'Status fixture')",
+      [id, `status-${id}`],
+    );
+
+  const email = `profile-${randomUUID()}@example.test`;
+  const registered = await request("/auth/register", {
+    method: "POST",
+    body: { email, password: "testpass", displayName: "Profile Test" },
+  });
+  assert.equal(registered.status, 201, await registered.clone().text());
+  const user = await registered.json();
+
+  for (const [id, role] of [
+    [owner, "owner"],
+    [admin, "admin"],
+    [inquiry, "customer"],
+    [noRow, "admin"],
+    [nullDate, "admin"],
+  ])
+    await pool.query(
+      "insert into organizer_memberships (organizer_id, user_id, role, activated_at) values ($1, $2, $3, case when $3::organizer_membership_role = 'owner' then now() else null end)",
+      [id, user.id, role],
+    );
+
+  await pool.query(
+    "insert into organizer_subscriptions (organizer_id, plan_code, expires_at) values ($1, 'starter', now() + interval '1 day'), ($2, 'starter', now() - interval '8 days'), ($3, 'starter', now() - interval '1 day'), ($4, 'starter', null)",
+    [owner, admin, inquiry, nullDate],
+  );
+  const login = await request("/auth/login", {
+    method: "POST",
+    body: { email, password: "testpass" },
+  });
+  assert.equal(login.status, 200, await login.clone().text());
+  const cookie = login.headers.get("set-cookie")!.split(";")[0];
+  const me = await request("/me", { cookie });
+  assert.equal(me.status, 200);
+
+  for (const profile of [await login.json(), await me.json()]) {
+    const find = (id: string) =>
+      profile.organizerMemberships.find(
+        (item: { id: string }) => item.id === id,
+      );
+
+    assert.equal(find(owner).status, "active");
+    assert.ok(find(owner).expiresAt && find(owner).graceEndsAt);
+    assert.equal(find(admin).status, "expired");
+    assert.equal(find(noRow).status, "none");
+    assert.equal(find(nullDate).status, "none");
+
+    const member = profile.organizerInquiryMemberships.find(
+      (item: { id: string }) => item.id === inquiry,
+    );
+
+    assert.equal(member.status, "grace");
+    assert.equal("expiresAt" in member, false);
+    assert.equal("graceEndsAt" in member, false);
+  }
+
+  const workspaces = await (
+    await request("/organizer-workspaces", { cookie: customer })
+  ).json();
+  assert.ok(
+    workspaces.organizers.some((item: { id: string }) => item.id === alphaId),
+  );
+
+  for (const item of workspaces.organizers)
+    assert.deepEqual(Object.keys(item).sort(), ["id", "name", "slug"]);
+
+  const plain = await request("/auth/register", {
+    method: "POST",
+    body: {
+      email: `plain-${randomUUID()}@example.test`,
+      password: "testpass",
+      displayName: "Plain Customer",
+    },
+  });
+  assert.equal(plain.status, 201);
+  const plainCookie = plain.headers.get("set-cookie")!.split(";")[0];
+  const customerProfile = await (
+    await request("/me", { cookie: plainCookie })
+  ).json();
+  assert.equal(customerProfile.role, "customer");
+  assert.equal(customerProfile.organizerMemberships.length, 0);
+  const platformProfile = await (
+    await request("/me", { cookie: platformAdmin })
+  ).json();
+  assert.equal(platformProfile.role, "super_admin");
+  assert.equal(platformProfile.organizerMemberships.length, 0);
+  assert.equal(
+    "expiresAt" in platformProfile.organizerInquiryMemberships[0],
+    false,
+  );
+});
+
+test("subscription SQL status observes exact boundaries", async () => {
+  const { sql } = await import("kysely");
+  const { subscriptionStatus } =
+    await import("../src/data/subscriptions/status.js");
+  const expiry = "2026-01-01T00:00:00.000Z";
+
+  for (const [time, expected] of [
+    ["2025-12-31T23:59:59.999Z", "active"],
+    [expiry, "grace"],
+    ["2026-01-07T23:59:59.999Z", "grace"],
+    ["2026-01-08T00:00:00.000Z", "expired"],
+  ]) {
+    const result = await sql<{
+      status: string;
+    }>`select ${subscriptionStatus(sql`${expiry}::timestamptz`, sql`${time}::timestamptz`)} as status`.execute(
+      db,
+    );
+    assert.equal(result.rows[0].status, expected);
+  }
+
+  const result = await sql<{
+    status: string;
+  }>`select ${subscriptionStatus(sql`null::timestamptz`)} as status`.execute(
+    db,
+  );
+  assert.equal(result.rows[0].status, "none");
 });
