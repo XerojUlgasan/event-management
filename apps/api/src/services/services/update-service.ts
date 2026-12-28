@@ -76,8 +76,8 @@ export async function updateServiceService(
       const now = nextUpdate(current.updated_at);
       await validateCatalogImages(trx, actorId, data, current, organizerId);
 
-      // The row lock above blocks package saves that would add this service,
-      // so this list cannot change before the commit.
+      // The row lock above blocks package saves that would add this service, so
+      // no unseen package can join the list. With none left, nothing to confirm.
       const affected = await listStandaloneServicePackagesData(
         trx,
         current.organizer_id,

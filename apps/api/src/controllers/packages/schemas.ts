@@ -10,7 +10,7 @@ import {
   packageAddonsSchema,
   packageContentsSchema,
   packageServiceInputSchema,
-  packageServiceRowSchema,
+  packageServiceCardSchema,
   packageServiceVersionSchema,
 } from "@event-management/contracts/catalog-service-terms";
 
@@ -97,11 +97,10 @@ export const publicSchema = z.object({
   contents: packageContentsSchema,
   // Version fields are sent to organizers and admins only.
   services: z.array(
-    packageServiceRowSchema.extend({
-      name: z.string(),
-      slug: z.string(),
-      imageUrl: z.string().nullable(),
+    packageServiceCardSchema.extend({
       ...packageServiceVersionSchema.partial().shape,
+      // Private package history snapshots are read with this schema and omit it.
+      standalone: packageServiceCardSchema.shape.standalone.optional(),
     }),
   ),
   gallery: z.array(catalogGalleryImageSchema),
