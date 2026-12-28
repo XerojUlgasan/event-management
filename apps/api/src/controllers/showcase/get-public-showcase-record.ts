@@ -1,3 +1,4 @@
+import { publishedActive } from "../../data/organizers/published-active.js";
 import { createRoute } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { showcaseDto } from "../../services/showcase/showcase-dto.js";
@@ -31,7 +32,7 @@ export const getPublicShowcaseRecordRouteHandler: AppRouteHandler<
           .selectFrom("organizers")
           .select("organizers.id")
           .whereRef("organizers.id", "=", "showcase_records.organizer_id")
-          .where("organizers.published_at", "is not", null),
+          .where(publishedActive("organizers")),
       ),
     )
     .executeTakeFirst();

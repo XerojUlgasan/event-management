@@ -10,6 +10,7 @@ import { after, before, test } from "node:test";
 import { Pool } from "pg";
 import { hashSessionToken } from "../src/utils/session.js";
 import { r2Fixture } from "./helpers/r2-fixture.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 import { testOrganizerId } from "./helpers/test-organizer.js";
 
@@ -214,6 +215,20 @@ test("human image sends are private, durable and idempotent", async () => {
   assert.equal((await readImage(customer.cookie)).status, 200);
   assert.equal((await readImage(other.cookie)).status, 404);
   assert.equal((await readImage(team.cookie)).status, 200);
+
+  // A customer's chat photo loads in every subscription status.
+  for (const age of [null, 30, -1, -8]) {
+    await pool.query("delete from organizer_subscriptions");
+
+    if (age !== null)
+      await activateOrganizerSubscription(pool, testOrganizerId, {
+        expiresAt: new Date(Date.now() + age * 24 * 60 * 60 * 1000),
+      });
+
+    assert.equal((await readImage(customer.cookie)).status, 200);
+  }
+
+  await activateOrganizerSubscription(pool, testOrganizerId);
   const saved = await pool.query(
     "select count(*)::int as count from message_images where message_id = $1",
     [sent.message.id],

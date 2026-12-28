@@ -252,6 +252,7 @@ routes.openapi(
     const organizer = await findStorefrontOrganizer(
       db,
       c.req.valid("param").slug,
+      true,
     );
 
     if (!organizer) return c.json({ error: "Storefront not found." }, 404);
@@ -281,7 +282,7 @@ routes.openapi(
   async (c) => {
     const db = c.get("db");
     const { slug, collection, listingSlug } = c.req.valid("param");
-    const organizer = await findStorefrontOrganizer(db, slug);
+    const organizer = await findStorefrontOrganizer(db, slug, true);
 
     if (!organizer) return c.json({ error: "Storefront not found." }, 404);
 

@@ -67,6 +67,7 @@ routes.openapi(
         content: json(staffTimelineActivitySchema),
       },
       400: errors[400],
+      403: errors[403],
       404: errors[404],
       409: errors[409],
     },
@@ -77,6 +78,9 @@ routes.openapi(
       c.req.header("authorization"),
       c.req.valid("json"),
     );
+
+    if ("code" in result)
+      return c.json({ error: result.message, code: result.code }, 403);
 
     return "message" in result
       ? jsonError(c, result.message, result.status)

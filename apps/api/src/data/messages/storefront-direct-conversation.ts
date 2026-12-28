@@ -1,3 +1,5 @@
+import { HTTPException } from "hono/http-exception";
+import { activeSubscription } from "../organizers/published-active.js";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { selectConversationColumnsData } from "./select-conversation-columns.js";
@@ -13,11 +15,25 @@ export function insertStorefrontDirectConversation(
   });
 }
 
-export async function createStorefrontDirectConversationData(
+export class InactiveStorefrontError extends HTTPException {
+  constructor() {
+    super(403, {
+      message: "This organizer isn't accepting new inquiries right now.",
+    });
+  }
+}
+
+async function insertActiveStorefrontConversation(
   db: Kysely<DB>,
   customerId: string,
   organizerId: string,
 ) {
+  const subscription = await db
+    .selectNoFrom(activeSubscription(sql`${organizerId}`).as("active"))
+    .executeTakeFirstOrThrow();
+
+  if (!subscription.active) throw new InactiveStorefrontError();
+
   const row = await insertStorefrontDirectConversation(db, organizerId, {
     customer_id: customerId,
   })
@@ -27,6 +43,18 @@ export async function createStorefrontDirectConversationData(
   return selectConversationColumnsData(db)
     .where("c.id", "=", row.id)
     .executeTakeFirstOrThrow();
+}
+
+export function createStorefrontDirectConversationData(
+  db: Kysely<DB>,
+  customerId: string,
+  organizerId: string,
+) {
+  return db
+    .transaction()
+    .execute((trx) =>
+      insertActiveStorefrontConversation(trx, customerId, organizerId),
+    );
 }
 
 function preferredStorefrontDirectConversation(
@@ -90,6 +118,6 @@ export function ensureStorefrontDirectConversationData(
 
     if (existing) return existing;
 
-    return createStorefrontDirectConversationData(trx, customerId, organizerId);
+    return insertActiveStorefrontConversation(trx, customerId, organizerId);
   });
 }
