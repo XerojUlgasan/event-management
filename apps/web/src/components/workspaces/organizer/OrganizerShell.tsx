@@ -1,7 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { NotificationProvider, PageHeader } from "@event-management/ui";
-import { organizerSupportingDocumentsClient } from "../../../lib/data/ai/supporting-documents";
-import { SupportingDocumentsPage } from "../../salikha/SupportingDocumentsPage";
 import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
 import type { OrganizerMembership } from "../../../lib/data/auth/session";
 import type { DemoNavItem } from "../../salikha/DemoWorkspaceShell";
@@ -30,7 +28,6 @@ const sections = {
   quotations: { label: "Quotations", icon: "clipboard" },
   "change-requests": { label: "Change requests", icon: "clipboard" },
   calendar: { label: "Schedule", icon: "calendar" },
-  "supporting-documents": { label: "Supporting Documents", icon: "clipboard" },
   details: { label: "Organizer Details", icon: "settings" },
   billing: { label: "Billing", icon: "chart" },
   setup: { label: "Set up your business", icon: "settings" },
@@ -98,11 +95,6 @@ export function OrganizerShell({
     };
   }, [organizer.slug, organizer.role, organizer.setupRequired]);
 
-  const documentsClient = useMemo(
-    () => organizerSupportingDocumentsClient(organizer.slug),
-    [organizer.slug],
-  );
-
   const base = organizerWorkspaceHref(organizer.id);
   const isOverview = section === "overview";
   const storefront =
@@ -150,7 +142,6 @@ export function OrganizerShell({
         {!isOverview &&
           section !== "calendar" &&
           section !== "change-requests" &&
-          section !== "supporting-documents" &&
           section !== "preparation" && (
             <PageHeader
               title={sections[section].label}
@@ -187,15 +178,8 @@ export function OrganizerShell({
             slug={organizer.slug}
             workspaceHref={base}
           />
-        ) : section === "supporting-documents" ? (
-          <SupportingDocumentsPage
-            key={organizer.slug}
-            client={documentsClient}
-            organizer
-          />
         ) : section === "change-requests" ? (
           <OrganizerChangeRequestsPage
-            organizerId={organizer.id}
             slug={organizer.slug}
             workspaceHref={base}
             requests={requests}

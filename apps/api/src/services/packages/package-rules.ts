@@ -1,6 +1,9 @@
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
-import type { PackageContents } from "@event-management/contracts/catalog-service-terms";
+import {
+  validatePackageServiceTerms,
+  type PackageServiceInput,
+} from "@event-management/contracts/catalog-service-terms";
 import type { Content } from "../../controllers/packages/schemas.js";
 import {
   findCatalogVenueData,
@@ -15,38 +18,87 @@ export function nextUpdate(previous: Date) {
   return new Date(Math.max(Date.now(), previous.getTime() + 1));
 }
 
-const serviceIds = (contents: PackageContents | undefined) =>
-  (contents?.inclusions ?? []).flatMap((item) =>
-    item.type === "service" ? [item.service_id.toLowerCase()] : [],
-  );
+type PinnedService = Pick<
+  PackageServiceInput,
+  "serviceId" | "serviceVersionId"
+>;
 
-/** Services the package already includes stay valid; new ones must be active. */
+/**
+ * Validates package terms for one organizer. A row may name the version this
+ * package already pins or the service's latest one.
+ */
 export async function validateIncludedServices(
   trx: Transaction<DB>,
-  contents: PackageContents | undefined,
+  rows: PackageServiceInput[] | undefined,
   organizerId: string,
-  existing?: PackageContents,
+  existing: PinnedService[] = [],
 ) {
-  const kept = new Set(serviceIds(existing));
+  if (!rows?.length) return null;
 
-  const added = [...new Set(serviceIds(contents))].filter(
-    (id) => !kept.has(id),
+  const pins = new Map(
+    existing.map((row) => [
+      row.serviceId.toLowerCase(),
+      row.serviceVersionId.toLowerCase(),
+    ]),
   );
 
-  if (!added.length) return null;
+  const available = await lockAvailableServicesData(
+    trx,
+    organizerId,
+    rows.map((row) => row.serviceId.toLowerCase()),
+  );
 
-  const available = await lockAvailableServicesData(trx, organizerId, added);
+  const services = new Map(
+    available.map((service) => [service.id.toLowerCase(), service]),
+  );
 
-  return available.length === added.length
-    ? null
-    : error("An included service is unavailable", 400);
+  for (const [index, row] of rows.entries()) {
+    const id = row.serviceId.toLowerCase();
+    const service = services.get(id);
+
+    if (!service || (service.archived_at && !pins.has(id))) {
+      return error(
+        `services.${index}.serviceId: An included service is unavailable`,
+        400,
+      );
+    }
+
+    const version = row.serviceVersionId.toLowerCase();
+
+    if (
+      version !== pins.get(id) &&
+      version !== service.version_id.toLowerCase()
+    )
+      return error("Service changed. Refresh and try again", 409);
+
+    const pinned = await trx
+      .selectFrom("service_versions")
+      .select("pricing_mode")
+      .where("id", "=", version)
+      .executeTakeFirstOrThrow();
+    const problem = validatePackageServiceTerms(
+      { pricingMode: pinned.pricing_mode },
+      row,
+    )[0];
+
+    if (problem) {
+      return {
+        ...error(problem.message, 400),
+        fieldErrors: {
+          [`services.${row.serviceId}.${problem.field}`]: problem.message,
+        },
+      };
+    }
+  }
+
+  return null;
 }
 
 export async function validatePackageStructuredData(
   trx: Transaction<DB>,
   content: Content,
   organizerId: string,
-  existing?: { venueId: string | null; contents: PackageContents },
+  existing?: { venueId: string | null; services: PinnedService[] },
 ) {
   const venueId =
     content.venueId !== undefined
@@ -65,8 +117,8 @@ export async function validatePackageStructuredData(
 
   return validateIncludedServices(
     trx,
-    content.contents,
+    content.services,
     organizerId,
-    existing?.contents,
+    existing?.services,
   );
 }

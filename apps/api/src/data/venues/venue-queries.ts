@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Database } from "../catalog/catalog-types.js";
@@ -5,7 +6,7 @@ import { catalogOwnerContainsMedia } from "../catalog-media/media-reference.js";
 
 export const activeVenues = (db: Database, organizerId: string) =>
   db
-    .selectFrom("venues")
+    .selectFrom(currentCatalog("venues", "venues"))
     .where("organizer_id", "=", organizerId)
     .where("archived_at", "is", null);
 
@@ -37,20 +38,22 @@ export const findAdminVenueData = (
     .where("id", "=", id)
     .executeTakeFirst();
 
-export const lockVenueData = (
+export async function lockVenueData(
   db: Transaction<DB>,
   organizerId: string,
   id: string,
-) =>
-  activeVenues(db, organizerId)
-    .selectAll()
-    .where("id", "=", id)
-    .forUpdate()
-    .executeTakeFirst();
+) {
+  const locked = await db.selectFrom("venues").select("id")
+    .where("id", "=", id).where("organizer_id", "=", organizerId)
+    .where("archived_at", "is", null)
+    .forUpdate().executeTakeFirst();
+
+  return locked ? findAdminVenueData(db, organizerId, id) : undefined;
+}
 
 export const findVenueMediaOwnersData = (db: Database, mediaId: string) =>
   db
-    .selectFrom("venues as v")
+    .selectFrom(currentCatalog("venues", "v"))
     .select("v.id")
     .where(catalogOwnerContainsMedia("v", sql`${mediaId}`))
     .execute();

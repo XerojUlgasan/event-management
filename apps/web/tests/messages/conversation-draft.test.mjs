@@ -193,6 +193,11 @@ test("customer drafts survive inbox navigation and a failed first send", async (
     assert.equal(welcomeDraft.value, "Can you help with my event?");
     assert.ok(container.querySelector('button[aria-label="Remove venue.png"]'));
     assert.ok(container.querySelector(".messages-send-error"));
+    await act(async () => fillMessage(welcomeDraft, "Updated message"));
+    assert.ok(!container.querySelector(".messages-send-error"));
+    await act(async () =>
+      fillMessage(welcomeDraft, "Can you help with my event?"),
+    );
     await act(async () => welcomeDraft.form.requestSubmit());
     assert.deepEqual(firstMessages, [
       { body: "Can you help with my event?", files: [welcomeFile] },
@@ -254,15 +259,10 @@ async function renderCustomer(
             senderName: conversation.customerName,
             createdAt: conversation.updatedAt,
           },
-          assistantMessage: null,
-          assistantError: null,
         },
         { status: 201 },
       );
     }
-
-    if (pathname === "/v1/ai/agent-profile")
-      return Response.json({ displayName: "Assistant", greeting: null });
 
     if (pathname === "/v1/notifications")
       return Response.json({

@@ -467,13 +467,6 @@ html:has(.public-site) {
   color: var(--text-on-accent);
   background: var(--accent);
 }
-.chat-header .ai-icon {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  color: var(--accent);
-  background: var(--accent-soft);
-}
 .chat-header-copy {
   flex: 1;
   min-width: 0;
@@ -5510,10 +5503,6 @@ html:has(.public-site) {
   font-size: 12px;
   font-weight: 700;
   text-decoration: underline;
-}
-.chat-typing {
-  color: var(--text-muted);
-  font-style: italic;
 }
 .chat-input button:disabled {
   opacity: 0.5;

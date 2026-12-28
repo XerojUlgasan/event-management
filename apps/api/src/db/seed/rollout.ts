@@ -2,7 +2,6 @@ import { sql } from "kysely";
 import fixtures from "../../../../../scripts/salikha-fixtures.json" with { type: "json" };
 import { hashPassword } from "../../utils/password.js";
 import { initialOrganizerId } from "../client.js";
-import { seedAgentSettings } from "./agent-settings.js";
 import { seedBusinessInformation } from "./business-information.js";
 import { scenarioId, seedClock, type SeedDb } from "./context.js";
 import { seedRolloutCatalog } from "./rollout-catalog.js";
@@ -170,7 +169,7 @@ export async function seedRollout(db: SeedDb) {
       now,
     );
     await seedBusinessInformation(db, organizer.id, catalog.profile);
-    await seedAgentSettings(db, organizer.id, `${organizer.name} Assistant`);
+
     catalogs.push(catalog);
   }
 

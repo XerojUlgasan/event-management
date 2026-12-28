@@ -1,5 +1,4 @@
 import { sql } from "kysely";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { storefrontConversation } from "../organizers/storefront-conversation.js";
 
 export function organizerReadableConversation(
@@ -9,7 +8,6 @@ export function organizerReadableConversation(
   const organizerId = sql.ref(`${table}.organizer_id`);
 
   return sql<boolean>`${organizerId} is not null
-    and not ${organizerAssistantPredicate(`${table}.ai_handoff`)}
     and ${
       inquiryOnly
         ? storefrontConversation(table)

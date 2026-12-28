@@ -3,8 +3,6 @@ import {
   Button,
   ActionLink,
   Dialog,
-  Icon,
-  Markdown,
   Select,
   useNotifications,
 } from "@event-management/ui";
@@ -13,7 +11,6 @@ import {
   getMyBookingRequest,
   type BookingRequest,
 } from "../../lib/data/booking-requests/requests";
-import { getAdminConversationMemory } from "../../lib/data/messages/conversations";
 import { getOrganizerInquiry } from "../../lib/data/messages/organizer-inbox";
 import {
   bookingDate,
@@ -30,59 +27,14 @@ import { useConversationPreparation } from "./use-conversation-preparation";
 
 export type ConversationContextView = "details" | "package" | "quotation";
 
-function ConversationAiNotes({ conversationId }: { conversationId: string }) {
-  const [notes, setNotes] = useState<
-    | { status: "loading" | "failed" }
-    | { status: "loaded"; markdown: string | null }
-  >({ status: "loading" });
-
-  useEffect(() => {
-    let active = true;
-    void getAdminConversationMemory(conversationId).then(
-      ({ markdown }) => {
-        if (active) setNotes({ status: "loaded", markdown });
-      },
-      () => {
-        if (active) setNotes({ status: "failed" });
-      },
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [conversationId]);
-
-  return (
-    <section className="conversation-ai-notes">
-      <h4>
-        <Icon name="spark" size={15} />
-        AI notes
-      </h4>
-      {notes.status === "loaded" && notes.markdown?.trim() ? (
-        <Markdown source={notes.markdown} variant="message" />
-      ) : (
-        <p className="conversation-details-note" role="status">
-          {notes.status === "loading"
-            ? "Loading AI notes…"
-            : notes.status === "failed"
-              ? "AI notes are unavailable."
-              : "No AI notes yet."}
-        </p>
-      )}
-    </section>
-  );
-}
-
 function EventDetails({
   booking,
   admin,
-  conversationId,
   scopedOrganizer,
   preparation,
 }: {
   booking: BookingRequest;
   admin: boolean;
-  conversationId: string;
   scopedOrganizer: boolean;
   preparation: ReactNode;
 }) {
@@ -99,9 +51,6 @@ function EventDetails({
       <h3>{booking.eventType}</h3>
       <BookingOverview item={booking} showPlanningNotes={admin} />
       {preparation}
-      {admin && !scopedOrganizer && (
-        <ConversationAiNotes conversationId={conversationId} />
-      )}
       {!scopedOrganizer && (
         <ActionLink
           href={
@@ -203,7 +152,6 @@ export function ConversationContext({
           <EventDetails
             booking={booking}
             admin={admin}
-            conversationId={conversationId}
             scopedOrganizer={!!organizerId}
             preparation={
               showPreparation && (
@@ -240,9 +188,9 @@ export function ConversationContext({
               />
             ) : (
               <Quotations
-                key={day.id}
                 bookingId={bookingId}
-
+                days={booking.eventDays}
+                timeZone={booking.timeZone}
                 admin={admin}
                 readOnly
                 organizerId={organizerId}

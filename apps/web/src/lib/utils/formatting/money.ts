@@ -12,6 +12,10 @@ export function formatPesosFromMinor(amountMinor: number) {
   }).format(centavosToPesos(amountMinor));
 }
 
+export function formatQuotationMoney(amountMinor: number) {
+  return formatPesosFromMinor(amountMinor).replace(/\.00$/, "");
+}
+
 export function formatBudget(value: string | null) {
   const budget = value?.trim();
 
@@ -41,10 +45,4 @@ export function priceLabel(price: { amountMinor: number } | null) {
   return price
     ? `${new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(centavosToPesos(price.amountMinor))} total`
     : "Price on request";
-}
-
-export function bookingHoursLabel(hours: number | null) {
-  if (hours == null) return "Hours open";
-
-  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }

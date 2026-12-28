@@ -74,10 +74,10 @@ const cases = [
     "Review quotation",
   ],
   [
-    mail.eventDayConfirmed,
-    "Confirmed: your Wedding on February 13, 2027",
-    "Your event day is confirmed",
-    "Event day confirmed",
+    mail.bookingConfirmed,
+    "Confirmed: your Wedding booking",
+    "Your booking is confirmed",
+    "Booking confirmed",
     "View booking",
   ],
   [
@@ -178,17 +178,10 @@ const cases = [
     "Booking cancelled",
     "View booking",
   ],
-  [
-    mail.chatNeedsPerson,
-    "A customer chat needs your reply",
-    "A customer is waiting for your team",
-    "Reply needed",
-    "Open conversation",
-  ],
 ] as const;
 
-test("all 22 messages render facts and subjects", () => {
-  assert.equal(cases.length, 22);
+test("all 21 messages render facts and subjects", () => {
+  assert.equal(cases.length, 21);
 
   for (const [fn, subject, heading, status, button] of cases) {
     const result = fn(common);
@@ -205,6 +198,15 @@ test("all 22 messages render facts and subjects", () => {
       for (const output of [result.html, result.text])
         assert.ok(output.includes(value), `${subject}: ${value}`);
   }
+});
+
+test("booking cancellation does not say who cancelled", () => {
+  const { html, text } = mail.bookingCancelledByOrganizer(common);
+
+  assert.ok(text.includes("Your booking with Lumina Events was cancelled."));
+
+  for (const output of [html, text])
+    assert.doesNotMatch(output, /Lumina Events cancelled/);
 });
 
 test("nullable facts are omitted without broken output", () => {
@@ -280,8 +282,14 @@ test("rejects unsafe URLs and escapes data", () => {
 });
 
 test("change and consultation variants", () => {
-  const declined = mail.dayChangeDeclined({ ...common, kind: "cancel" });
+  const declined = mail.dayChangeDeclined({
+    ...common,
+    kind: "cancel",
+    reason: "<script>&",
+  });
   assert.equal(declined.subject, "Your cancellation request was declined");
+  assert.ok(declined.html.includes("&lt;script&gt;&amp;"));
+  assert.ok(!declined.html.includes("<script>"));
   assert.ok(!declined.text.includes("Date you asked for"));
   const requested = mail.dayChangeRequested({ ...common, kind: "cancel" });
   assert.ok(requested.text.includes("Cancel this day"));
@@ -325,14 +333,7 @@ test("message details and audience footers appear in both formats", () => {
       common.validUntil,
       quotation,
     ],
-    [
-      event,
-      date,
-      common.time,
-      common.timezone,
-      common.venue,
-      common.packageName,
-    ],
+    [event, date],
     [event, common.newDate, common.time, common.timezone, common.venue, date],
     [event, date],
     [event, date],

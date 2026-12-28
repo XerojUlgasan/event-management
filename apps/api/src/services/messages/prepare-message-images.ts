@@ -118,7 +118,6 @@ export async function prepareMessageImages(
         mime_type: image.mimeType,
         byte_size: image.bytes.length,
         content_hash: image.contentHash,
-        interpretation: null,
         ...(validateInquiryPhoto ? { validated_inquiry_photo: true } : {}),
       };
       // Include the attempted key because a storage response may be lost after writing.

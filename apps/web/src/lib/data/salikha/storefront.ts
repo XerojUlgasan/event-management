@@ -20,10 +20,15 @@ export type StorefrontListing = Pick<
       | "maxGuests"
       | "pricePesos"
       | "includedServiceIds"
+      | "packageServices"
+      | "durationMinutes"
+      | "packageAddons"
+      | "packageVenueId"
+      | "includedMinutes"
+      | "overtimeRateMinor"
+      | "rateUnit"
       | "pricingMode"
       | "pricing"
-      | "maximumPax"
-      | "maximumMinutes"
     >
   >;
 

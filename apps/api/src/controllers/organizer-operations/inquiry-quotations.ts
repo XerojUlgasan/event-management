@@ -1,4 +1,9 @@
 import {
+  inquiryWorkflowSchema,
+  useLatestDaySelectionVersionSchema,
+} from "@event-management/contracts/inquiry-workflow";
+import { useLatestDaySelectionVersion } from "../../services/booking-requests/inquiry-workflow.js";
+import {
   getAdminBookingPackageHistoryRoute,
   getAdminBookingPackageHistoryRouteHandler,
 } from "../booking-requests/get-booking-package-history.js";
@@ -93,6 +98,45 @@ const createProposal = createRoute({
 });
 
 export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
+  routes.openapi(
+    createRoute({
+      method: "post",
+      path: path + "/use-latest-version",
+      middleware,
+      tags: ["Organizer operations"],
+      request: {
+        params: idParams,
+        body: body(useLatestDaySelectionVersionSchema),
+      },
+      responses: {
+        ...errors,
+        200: {
+          description: "Updated inquiry workflow",
+          content: json(inquiryWorkflowSchema),
+        },
+      },
+    }),
+    async (c) => {
+      const organizer = c.get("organizer");
+      const outcome = await useLatestDaySelectionVersion(
+        c.get("db"),
+        {
+          bookingId: c.req.valid("param").id,
+          organizerId: organizer.id,
+          storefrontOnly: organizer.inquiryOnly ?? false,
+        },
+        c.get("session").user.id,
+        c.req.valid("json"),
+      );
+
+      if ("error" in outcome)
+        return jsonError(c, outcome.error, outcome.status);
+
+      c.header("Cache-Control", "private, no-store");
+
+      return c.json(outcome, 200);
+    },
+  );
   routes.openapi(
     createRoute({
       method: "get",

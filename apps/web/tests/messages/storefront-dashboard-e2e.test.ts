@@ -526,13 +526,20 @@ test("a customer reopens the exact booking quotation and another customer is den
       dialog.getByText(total, { exact: true }).first(),
     ).toBeVisible();
 
-    for (const summary of await dialog.locator("details summary").all())
-      await summary.click();
+    const daySections = dialog.locator("details.bq-day");
+    await expect(daySections).toHaveCount(quotation.days.length);
 
-    for (const item of quotation.days.flatMap((d) => d.items))
-      await expect(
-        dialog.getByText(item.name, { exact: true }).first(),
-      ).toBeVisible();
+    for (const [index, day] of quotation.days.entries()) {
+      const section = daySections.nth(index);
+
+      if ((await section.getAttribute("open")) === null)
+        await section.locator("summary").click();
+
+      for (const item of day.items)
+        await expect(
+          section.getByText(item.name, { exact: true }).first(),
+        ).toBeVisible();
+    }
 
     await page.reload();
     await expect(

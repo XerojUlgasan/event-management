@@ -37,16 +37,22 @@ export function validatePackageDetails(
 
     if (inclusion.type === "note" && !inclusion.text.trim())
       return "Every note needs text.";
-
-    if (inclusion.type === "service" && !inclusion.service_id)
-      return "Choose a service for every service inclusion.";
   }
+
+  if (content.services?.some((service) => !service.serviceId))
+    return "Choose a service for every service inclusion.";
 
   if (content.contents?.exclusions.some((exclusion) => !exclusion.trim()))
     return "Fill in or remove every empty exclusion.";
 
   if (content.addons?.some((addon) => !addon.label.trim()))
     return "Every add-on needs a name.";
+
+  for (const unit of ["guest", "hour"] as const)
+    if (
+      (content.addons ?? []).filter((addon) => addon.unit === unit).length > 1
+    )
+      return `Only one per-${unit} add-on is allowed`;
 }
 
 export function validateServiceDetails(

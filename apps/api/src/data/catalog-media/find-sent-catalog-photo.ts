@@ -1,6 +1,5 @@
 import { sql, type Expression, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 import { isOrganizerMember } from "../organizers/storefront-conversation.js";
 import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
@@ -41,7 +40,7 @@ export function findSentCatalogPhotoData(
     .where("media.kind", "=", "image")
     .where("media.source", "=", "upload")
     .where(sentCatalogPhotoReference(sql.ref("media.id")))
-    .where((eb) => eb.not(organizerAssistantPredicate("thread.ai_handoff")))
+
     .$if(user.role === "super_admin", (q) =>
       q.where(hasBookingSubmissionSource("inquiry", "storefront")),
     )

@@ -29,10 +29,7 @@ export function findRealtimeConversationData(
             session.user.id,
           ),
         ]),
-        and([
-          eb("conversations.customer_id", "=", session.user.id),
-          eb("conversations.guest_identity_id", "is", null),
-        ]),
+        and([eb("conversations.customer_id", "=", session.user.id)]),
       ]),
     )
     .executeTakeFirst();

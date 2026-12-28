@@ -29,7 +29,7 @@ import type {
 } from "../../../../demo/salikha/organizers";
 
 export type DemoOperationSection =
-  "bookings" | "messages" | "calendar" | "customers" | "ai";
+  "bookings" | "messages" | "calendar" | "customers";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className="demo-muted">{children}</p>;
@@ -79,8 +79,6 @@ export function DemoOrganizerOperations({
     {},
   );
   const [quotation, setQuotation] = useState(false);
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
   const [month, setMonth] = useState("2026-12");
   const [date, setDate] = useState("");
 
@@ -481,46 +479,5 @@ export function DemoOrganizerOperations({
       </Panel>
     );
 
-  return (
-    <Panel
-      title="Test your AI agent"
-      description="Try a sample answer based on this business’s catalog."
-    >
-      <div className="demo-stack">
-        <p>
-          Ask about packages or services to preview the agent’s sample response.
-        </p>
-        <form
-          className="demo-stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-
-            if (question.trim()) setAnswer(sample.ai);
-          }}
-        >
-          <Textarea
-            aria-label="Ask the demo agent"
-            placeholder="What can you recommend for my event?"
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-          />
-          <div>
-            <Button type="submit" disabled={!question.trim()}>
-              Try sample response
-            </Button>
-          </div>
-        </form>
-        {answer && (
-          <div className="demo-record" role="status">
-            <strong>Sample response</strong>
-            <p>{answer}</p>
-          </div>
-        )}
-        <p className="demo-muted">
-          This is a fixed demonstration response; it does not call an AI
-          service.
-        </p>
-      </div>
-    </Panel>
-  );
+  return null;
 }

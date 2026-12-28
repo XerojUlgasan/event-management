@@ -1,6 +1,5 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import { completeGuestImageMessageRequestData } from "../messages/image-message-job-outcome.js";
 import { boundBackgroundJobTransactionData } from "./lock-background-jobs.js";
 import { retryJobData } from "./retry-job.js";
 import type { JobRetryPolicies, QueueJob } from "./types.js";
@@ -30,9 +29,6 @@ export async function finishJobData(
         and status = 'running' and lease_token = ${job.lease_token}::uuid and lease_expires_at > clock_timestamp() returning id`.execute(
         trx,
       );
-
-      if (result.rows.length && job.type === "process_image_message")
-        await completeGuestImageMessageRequestData(trx, job.dedupe_key);
 
       return result.rows.length > 0;
     }

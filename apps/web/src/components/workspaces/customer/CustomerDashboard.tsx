@@ -1,7 +1,3 @@
-import {
-  reconcileSubmissionRetries,
-  retryableSubmissionError,
-} from "../../../lib/services/messages/booking-review";
 import { ApiError } from "../../../lib/http/request";
 import {
   customerConversationPath,
@@ -29,14 +25,8 @@ import { BookingRequestDialog } from "../../booking-requests/BookingRequestDialo
 import { initialsFromName } from "../../../lib/utils/formatting/name";
 import { AccountSettings } from "../../auth/AccountSettings";
 import { useConversationList } from "../../../lib/services/messages/use-conversation-list";
-import {
-  hasLocalReplyPending,
-  hasObservedReply,
-  reconcilePendingReplies,
-} from "../../../lib/services/messages/pending-replies";
 import { assertCursorMoved } from "../../../lib/services/messages/older-page";
 import { conversationLoadError } from "../../../lib/services/messages/load-error";
-import { shouldRefreshAiMetadata } from "../../../lib/services/messages/realtime-event";
 import {
   startVisiblePolling,
   useRealtimeThread,
@@ -62,7 +52,6 @@ import {
   getMyConversationById,
   getMyStorefrontDefaultConversation,
   sendMyMessage,
-  retryMyMessageProcessing,
   type ChatMessage,
   type ChatConversation,
   type ChatThread,
@@ -94,10 +83,6 @@ export function CustomerDashboard({
   const localMessages = useRef(new Set<string>());
   const localFiles = useRef(new Map<string, File[]>());
   const replyRevision = useRef(0);
-  const successfulPolls = useRef(0);
-  const [pendingReplies, setPendingReplies] = useState<
-    Record<string, { conversationId: string; aiVersion: number }>
-  >({});
   useEffect(() => {
     mounted.current = true;
 
@@ -425,27 +410,20 @@ export function CustomerDashboard({
     admin: false,
     onRejoin: () => refreshThread.current(),
     onMessage: (message) => {
-      if (
-        document.visibilityState === "visible" &&
-        messageThread &&
-        shouldRefreshAiMetadata(messageThread.conversation, message)
-      )
-        refreshThread.current();
-
       localMessages.current.add(message.id);
       setMessageThread((current) =>
         addSentMessagesToConversation(current, selectedConversationId!, [
           message,
         ]),
       );
-      setPendingReplies((current) =>
-        messageThread
-          ? reconcilePendingReplies(current, messageThread.conversation, [
-              message,
-            ])
-          : current,
-      );
-      setOutbox((current) => reconcileSubmissionRetries(current, [message]));
+      setOutbox((current) => {
+        if (!current[message.id]) return current;
+
+        const next = { ...current };
+        delete next[message.id];
+
+        return next;
+      });
     },
   });
 
@@ -488,18 +466,14 @@ export function CustomerDashboard({
 
         if (!active || revision !== replyRevision.current) return;
 
-        successfulPolls.current++;
-        setPendingReplies((current) =>
-          reconcilePendingReplies(
-            current,
-            thread.conversation,
-            thread.messages,
-          ),
-        );
         const unacknowledged = new Set(localMessages.current);
-        setOutbox((current) =>
-          reconcileSubmissionRetries(current, thread.messages),
-        );
+        setOutbox((current) => {
+          const next = { ...current };
+
+          for (const message of thread.messages) delete next[message.id];
+
+          return next;
+        });
         thread.messages.forEach((message) =>
           localMessages.current.delete(message.id),
         );
@@ -633,15 +607,6 @@ export function CustomerDashboard({
     conversation: ChatConversation,
     message: ChatMessage,
   ) => {
-    if (conversation.aiEnabled)
-      setPendingReplies((current) => ({
-        ...current,
-        [message.id]: {
-          conversationId: conversation.id,
-          aiVersion: conversation.aiVersion,
-        },
-      }));
-
     if (message.pendingFiles?.length)
       localFiles.current.set(message.id, message.pendingFiles);
 
@@ -661,74 +626,21 @@ export function CustomerDashboard({
         conversation.id,
         message.id,
         message.pendingFiles ?? [],
-        message.reviewMessageId,
       );
       replyRevision.current++;
 
-      if (result.message.processing?.replyPending)
-        setMessageThread((current) =>
-          current?.conversation.id === conversation.id &&
-          current.conversation.aiEnabled &&
-          current.conversation.aiVersion === conversation.aiVersion &&
-          !hasObservedReply(current.messages, message.id) &&
-          !current.messages.some(
-            (item) =>
-              item.id === message.id &&
-              ["completed", "failed", "suppressed"].includes(
-                item.processing?.status ?? "",
-              ),
-          )
-            ? {
-                ...current,
-                conversation: { ...current.conversation, aiReplyPending: true },
-              }
-            : current,
-        );
-
-      const sent = result.assistantMessage
-        ? [result.message, result.assistantMessage]
-        : [result.message];
-      sent.forEach((item) => localMessages.current.add(item.id));
+      const sent = [result.message];
+      localMessages.current.add(result.message.id);
       appendMessages(sent, conversation.id);
-      setOutbox((current) => {
-        if (!current[message.id]) return current;
-
-        if (retryableSubmissionError(message, result.assistantError))
-          return {
-            ...current,
-            [message.id]: {
-              conversationId: conversation.id,
-              message,
-              failed: true,
-              error:
-                "Your message was saved, but the AI reply could not be completed.",
-            },
-          };
-
-        if (message.reviewMessageId) {
-          const next = { ...current };
-          delete next[message.id];
-
-          return next;
-        }
-
-        return {
-          ...current,
-          [message.id]: { ...current[message.id], message: result.message },
-        };
-      });
-      showSentInList(
-        conversation,
-        result.assistantMessage ?? result.message,
-        sent,
+      setOutbox((current) =>
+        current[message.id]
+          ? {
+              ...current,
+              [message.id]: { ...current[message.id], message: result.message },
+            }
+          : current,
       );
-
-      if (message.reviewMessageId) {
-        setThreadRevision((value) => value + 1);
-        void inbox.refresh();
-      }
-
-      if (result.assistantError) notifyError(new Error(result.assistantError));
+      showSentInList(conversation, result.message, sent);
     } catch (cause) {
       const error =
         message.pendingFiles?.length &&
@@ -744,13 +656,6 @@ export function CustomerDashboard({
             }
           : current,
       );
-    } finally {
-      setPendingReplies((current) => {
-        const next = { ...current };
-        delete next[message.id];
-
-        return next;
-      });
     }
   };
 
@@ -758,7 +663,6 @@ export function CustomerDashboard({
     body: string,
     files: File[] = [],
     requestId: string = crypto.randomUUID(),
-    reviewMessageId?: string,
     thread = messageThread,
   ) => {
     const conversation = thread?.conversation;
@@ -769,7 +673,6 @@ export function CustomerDashboard({
       id: requestId,
       body,
       pendingFiles: files,
-      reviewMessageId,
       quotationId: null,
       senderId: conversation.customerId,
       senderRole: "customer",
@@ -831,7 +734,7 @@ export function CustomerDashboard({
           ),
         );
 
-      void sendMessage(body, files, undefined, undefined, thread);
+      void sendMessage(body, files, undefined, thread);
 
       return true;
     } finally {
@@ -1068,63 +971,7 @@ export function CustomerDashboard({
               }
               newChatRequested={startingChat}
               onSendNewConversation={sendNewConversation}
-              localAiReplyPending={
-                !!messageThread &&
-                hasLocalReplyPending(pendingReplies, messageThread.conversation)
-              }
               localImageFiles={localFiles.current}
-              onRetryProcessing={async (messageId) => {
-                if (!selectedConversationId) return;
-
-                const id = selectedConversationId;
-                const aiVersion = messageThread?.conversation.aiVersion;
-                const pollAtStart = successfulPolls.current;
-                const { message } = await retryMyMessageProcessing(
-                  id,
-                  messageId,
-                );
-                replyRevision.current++;
-                setMessageThread((current) =>
-                  current?.conversation.id === id
-                    ? {
-                        ...current,
-                        conversation: {
-                          ...current.conversation,
-                          aiReplyPending:
-                            current.conversation.aiReplyPending ||
-                            (current.conversation.aiEnabled &&
-                              current.conversation.aiVersion === aiVersion &&
-                              !!message.processing?.replyPending &&
-                              !hasObservedReply(current.messages, messageId) &&
-                              !(
-                                successfulPolls.current > pollAtStart &&
-                                current.messages.some(
-                                  (item) =>
-                                    item.id === messageId &&
-                                    [
-                                      "completed",
-                                      "failed",
-                                      "suppressed",
-                                    ].includes(item.processing?.status ?? ""),
-                                )
-                              )),
-                        },
-                        messages: current.messages.map((item) =>
-                          item.id === message.id &&
-                          !hasObservedReply(current.messages, messageId) &&
-                          !(
-                            successfulPolls.current > pollAtStart &&
-                            ["completed", "failed", "suppressed"].includes(
-                              item.processing?.status ?? "",
-                            )
-                          )
-                            ? message
-                            : item,
-                        ),
-                      }
-                    : current,
-                );
-              }}
               onBookingSubmitted={(conversationId) => {
                 if (selectedConversationRef.current === conversationId)
                   refreshThread.current();
@@ -1205,16 +1052,17 @@ export function CustomerDashboard({
                 messageThread?.conversation.id !== selectedConversationId ||
                 !!threadError
               }
-              onSend={sendMessage}
+              onSend={(body, files, requestId) =>
+                sendMessage(body, files, requestId)
+              }
               failedMessageIds={Object.values(outbox)
                 .filter(
                   (item) =>
                     item.conversationId === selectedConversationId &&
                     item.failed &&
-                    (item.message.reviewMessageId ||
-                      !messageThread?.messages.some(
-                        (message) => message.id === item.message.id,
-                      )),
+                    !messageThread?.messages.some(
+                      (message) => message.id === item.message.id,
+                    ),
                 )
                 .map((item) => item.message.id)}
               failedMessageErrors={Object.fromEntries(

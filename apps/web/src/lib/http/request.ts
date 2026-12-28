@@ -23,6 +23,8 @@ export class ApiError extends Error {
     public status: number,
     public code?: string,
     public resourceId?: string,
+    public fieldErrors?: Record<string, string>,
+    public packages?: { id: string; name: string }[],
   ) {
     super(message);
   }
@@ -67,6 +69,8 @@ export async function request<T>(
       success?: boolean;
       code?: string;
       resourceId?: string;
+      fieldErrors?: Record<string, string>;
+      packages?: { id: string; name: string }[];
       error?:
         | string
         | { issues?: { path?: (string | number)[]; message?: string }[] };
@@ -88,6 +92,8 @@ export async function request<T>(
       response.status,
       result.code,
       typeof result.resourceId === "string" ? result.resourceId : undefined,
+      result.fieldErrors,
+      result.packages,
     );
   }
 

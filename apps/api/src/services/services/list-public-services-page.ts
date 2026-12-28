@@ -31,7 +31,7 @@ export async function listPublicServicesPageService(
   const page = createPage(rows, options.limit, cursorFor);
 
   return {
-    services: page.items.map(serviceDto),
+    services: page.items.map((row) => serviceDto(row)),
     nextCursor: page.nextCursor,
   };
 }

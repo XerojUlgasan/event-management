@@ -2,6 +2,16 @@
   max-width: 1160px;
   margin: 0 auto;
 }
+.booking-request-page .planning-editor-footer {
+  background: var(--surface-page);
+}
+
+.booking-request-page
+  [role="tabpanel"]:has(.planning-day-editor)
+  > .booking-current-package {
+  display: none;
+}
+
 .booking-addons h3 {
   font-weight: 600;
 }

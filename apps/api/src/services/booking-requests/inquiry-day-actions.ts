@@ -1,39 +1,58 @@
+import { pinnedCatalog } from "../../data/catalog/catalog-version.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import {
-  applicableInquiryDayChecks,
+  packageAddonsSchema,
+  packageServiceRequestProblems,
+  type ServiceRateUnit,
+} from "@event-management/contracts/catalog-service-terms";
+import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
+import {
+  isSeparateVenue,
+  packageAddonsError,
+  venueExcessMinutes,
+} from "@event-management/contracts/booking-day-choices";
+import {
   inquiryPlanningScope,
+  noInquiryPlanning,
   type EventDayPlan,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
 import { sql, type Selectable, type Transaction } from "kysely";
 import type { BookingRequests, DB, JsonObject } from "../../db/types.js";
-import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceTerms } from "../packages/package-service-card.js";
+import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import {
-  recordDayQuotationReviews,
-  recordInquiryCheck,
-} from "../../data/booking-requests/inquiry-workflow-records.js";
+  outdateBookingQuotationData,
+  outdateEventDayQuotationData,
+} from "../../data/quotations/outdate-event-day-quotation.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
+import { cancelBookingEventDaysService } from "./cancel-booking-event-days.js";
 import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
 import {
   requestedDayReadinessError,
   requestedDayTimesError,
 } from "./requested-day-times.js";
-import { feasibilityScope, scopeDetail } from "./inquiry-workflow-scope.js";
+import { scopeDetail } from "./inquiry-workflow-scope.js";
 
 type Booking = Selectable<BookingRequests>;
 
 type Day = InquiryWorkflow["days"][number];
 
-type DayState = Pick<InquiryWorkflow, "days" | "bookingTimeZone">;
+type DayState = Pick<
+  InquiryWorkflow,
+  "days" | "dayDecisions" | "bookingTimeZone"
+>;
 
 type DayAction = Extract<
   InquiryWorkflowAction,
   {
     kind:
+      | "confirm_day"
+      | "decline_day"
       | "save_day"
       | "remove_day"
       | "move_day"
@@ -52,6 +71,8 @@ export function isInquiryDayAction(
   action: InquiryWorkflowAction,
 ): action is DayAction {
   return [
+    "confirm_day",
+    "decline_day",
     "save_day",
     "remove_day",
     "move_day",
@@ -68,9 +89,8 @@ async function savePlan(
   actorId: string,
   day: EventDayPlan,
   previous: Day | undefined,
-  checks?: Extract<DayAction, { kind: "move_day" }>["checks"],
+  moving = false,
 ) {
-  const moving = checks !== undefined;
   day = {
     ...day,
     startsAt: day.startsAt ? new Date(day.startsAt).toISOString() : null,
@@ -127,32 +147,6 @@ async function savePlan(
   const sorted = <T extends { serviceId: string }>(items: T[]) =>
     [...items].sort((a, b) => a.serviceId.localeCompare(b.serviceId));
 
-  const oldPlan = previous && {
-    date: previous.date,
-    startsAt: previous.startsAt,
-    endsAt: previous.endsAt,
-    guestCount: previous.guestCount,
-    venueId: previous.venueId,
-    packageId: previous.packageId,
-    setup: previous.setup,
-    notes: previous.notes,
-    services: sorted(previousServices),
-  };
-  const nextPlan = {
-    date: day.date,
-    startsAt: day.startsAt,
-    endsAt: day.endsAt,
-    guestCount: day.guestCount,
-    venueId: day.venueId,
-    packageId: day.packageId,
-    setup: day.setup,
-    notes: day.notes,
-    services: sorted(selectedServices),
-  };
-
-  if (!moving && oldPlan && isDeepStrictEqual(oldPlan, nextPlan))
-    return { unchanged: true as const };
-
   const venueIds = [
     ...new Set(
       [previous?.venueId, day.venueId].filter((id): id is string => !!id),
@@ -173,76 +167,120 @@ async function savePlan(
     ),
   ];
 
+  const oldServicePins = new Map(
+    oldServices.map((service) => [service.serviceId, service.serviceVersionId]),
+  );
+
   const [venues, packages, services] = await Promise.all([
     venueIds.length
       ? trx
-          .selectFrom("venues")
+          .selectFrom(pinnedCatalog("venues", "venues"))
           .select([
             "id",
+            "version_id",
             "name",
             "fixed_price_pesos",
+            "included_minutes",
             "archived_at",
             "published_at",
           ])
           .where("organizer_id", "=", booking.organizer_id)
           .where("id", "in", venueIds)
+          .where((eb) =>
+            previous?.venueId && previous.venueVersionId
+              ? eb.or([
+                  eb("version_id", "=", previous.venueVersionId),
+                  eb.and([
+                    eb("id", "!=", previous.venueId),
+                    eb("version_id", "=", eb.ref("current_version_id")),
+                  ]),
+                ])
+              : eb("version_id", "=", eb.ref("current_version_id")),
+          )
           .forShare()
           .execute()
       : [],
     packageIds.length
       ? trx
-          .selectFrom("packages")
+          .selectFrom(pinnedCatalog("packages", "packages"))
           .select([
             "id",
+            "version_id",
             "name",
             "price",
             "archived_at",
+            "deleted_at",
             "published_at",
             "package_type",
+            "venue_id",
+            "addons",
             "custom_for_booking_request_id",
           ])
           .where("organizer_id", "=", booking.organizer_id)
           .where("id", "in", packageIds)
+          .where((eb) =>
+            previous?.packageId && previous.packageVersionId
+              ? eb.or([
+                  eb("version_id", "=", previous.packageVersionId),
+                  eb.and([
+                    eb("id", "!=", previous.packageId),
+                    eb("version_id", "=", eb.ref("current_version_id")),
+                  ]),
+                ])
+              : eb("version_id", "=", eb.ref("current_version_id")),
+          )
           .forShare()
           .execute()
       : [],
     serviceIds.length
       ? trx
-          .selectFrom("services")
+          .selectFrom(pinnedCatalog("services", "services"))
           .select([
             "id",
+            "version_id",
             "name",
             "pricing_mode",
             "base_price_minor",
             "rate_unit",
-            "minimum_pax",
             "included_pax",
             "included_minutes",
             "extra_pax_rate_minor",
             "extra_hour_rate_minor",
-            "maximum_pax",
-            "maximum_minutes",
             "archived_at",
+            "deleted_at",
             "published_at",
           ])
           .where("organizer_id", "=", booking.organizer_id)
           .where("id", "in", serviceIds)
+          .where((eb) =>
+            eb.or(
+              serviceIds.map((id) =>
+                eb.and([
+                  eb("id", "=", id),
+                  eb(
+                    "version_id",
+                    "=",
+                    oldServicePins.get(id) ?? eb.ref("current_version_id"),
+                  ),
+                ]),
+              ),
+            ),
+          )
           .forShare()
           .execute()
       : [],
   ]);
 
-  const venue = venues.find(({ id }) => id === day.venueId);
-
-  if (
-    day.venueId &&
-    (!venue ||
-      (day.venueId !== previous?.venueId &&
-        (venue.archived_at || !venue.published_at)))
-  )
-    return dayError("Choose an available venue from this organizer", 404);
-
   const pkg = packages.find(({ id }) => id === day.packageId);
+
+  const packageServices = await loadPackageServices(
+    trx,
+    pkg ? [pkg.version_id] : [],
+  );
+
+  const packageServiceById = new Map(
+    packageServices.map((item) => [item.service_id, item]),
+  );
 
   if (
     day.packageId &&
@@ -251,69 +289,26 @@ async function savePlan(
         pkg.custom_for_booking_request_id !== booking.id) ||
       (day.packageId !== previous?.packageId &&
         (pkg.archived_at ||
+          pkg.deleted_at ||
           (pkg.package_type === "catalog" && !pkg.published_at))))
   )
     return dayError("Choose an available package from this organizer", 404);
 
-  for (const selected of selectedServices) {
-    const service = services.find(({ id }) => id === selected.serviceId);
+  const separateVenueId =
+    day.venueId === previous?.venueId ||
+    isSeparateVenue(day.venueId, pkg ? { venueId: pkg.venue_id } : null)
+      ? day.venueId
+      : null;
 
-    if (
-      !service ||
-      (!previousServices.some(
-        ({ serviceId }) => serviceId === selected.serviceId,
-      ) &&
-        (service.archived_at || !service.published_at))
-    )
-      return dayError("Choose available services from this organizer", 404);
-  }
-
-  for (const selected of selectedServices) {
-    const service = services.find(({ id }) => id === selected.serviceId);
-
-    const limit = requestedServiceLimitError(
-      service
-        ? {
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
-          }
-        : null,
-      selected,
-    );
-
-    if (limit) return dayError(`${service?.name ?? "Service"}: ${limit}`, 400);
-  }
-
-  const groups = applicableInquiryDayChecks({
-    venueId: day.venueId,
-    services: selectedServices,
-  });
+  const venue = venues.find(({ id }) => id === separateVenueId);
 
   if (
-    checks &&
-    (!inquiryPlanningScope({
-      packageId: day.packageId,
-      venueId: day.venueId,
-      services: selectedServices,
-    }).available ||
-      groups.length !== Object.keys(checks).length ||
-      groups.some((group) => !checks[group]))
+    separateVenueId &&
+    (!venue ||
+      (separateVenueId !== previous?.venueId &&
+        (venue.archived_at || !venue.published_at)))
   )
-    return dayError(
-      "Confirm exactly the checks that apply to the replacement day",
-      409,
-    );
-
-  if (checks)
-    for (const group of groups) {
-      const error = requestedDayReadinessError(
-        { ...day, services: selectedServices },
-        state.bookingTimeZone,
-        group,
-      );
-
-      if (error) return dayError(error, 409);
-    }
+    return dayError("Choose an available venue from this organizer", 404);
 
   const oldVenue = previous
     ? await trx
@@ -329,6 +324,118 @@ async function savePlan(
         .where("event_day_id", "=", previous.id)
         .executeTakeFirst()
     : undefined;
+  // Historical bookings can have a separate row for their package venue.
+  // Keep it in the lineage when moving the day with the same selections.
+  const legacyVenueId =
+    moving &&
+    oldVenue &&
+    pkg?.id === oldPackage?.package_id &&
+    pkg?.venue_id === oldVenue.venue_id
+      ? oldVenue.venue_id
+      : null;
+  const venueId = separateVenueId ?? legacyVenueId;
+
+  const oldPackageAddons = packageAddonChoicesSchema.parse(
+    oldPackage?.addon_quantities ?? [],
+  );
+  const packageAddons =
+    day.packageAddons ??
+    (day.packageId === oldPackage?.package_id ? oldPackageAddons : []);
+  const addonError =
+    day.packageAddons &&
+    packageAddonsError(
+      day.packageAddons,
+      packageAddonsSchema.safeParse(pkg?.addons).data ?? [],
+    );
+
+  if (addonError) return dayError(addonError, 400);
+
+  const oldVenueExcess = oldVenue?.excess_minutes ?? 0;
+  const venueExcess = !venueId
+    ? 0
+    : venueId === oldVenue?.venue_id &&
+        (day.venueMinutes === undefined || venueId === legacyVenueId)
+      ? oldVenueExcess
+      : venueExcessMinutes(day.venueMinutes, venue?.included_minutes ?? null);
+
+  const orderAddons = (items: typeof packageAddons) =>
+    [...items].sort((a, b) => a.addonId.localeCompare(b.addonId));
+
+  const addonsChanged = !isDeepStrictEqual(
+    orderAddons(oldPackageAddons),
+    orderAddons(packageAddons),
+  );
+  const packageChanged =
+    day.packageId !== (oldPackage?.package_id ?? null) || addonsChanged;
+  const venueChanged =
+    venueId !== (oldVenue?.venue_id ?? null) || venueExcess !== oldVenueExcess;
+
+  const oldPlan = previous && {
+    date: previous.date,
+    startsAt: previous.startsAt,
+    endsAt: previous.endsAt,
+    guestCount: previous.guestCount,
+    setup: previous.setup,
+    notes: previous.notes,
+    services: sorted(previousServices),
+  };
+  const nextPlan = {
+    date: day.date,
+    startsAt: day.startsAt,
+    endsAt: day.endsAt,
+    guestCount: day.guestCount,
+    setup: day.setup,
+    notes: day.notes,
+    services: sorted(selectedServices),
+  };
+
+  if (
+    !moving &&
+    !packageChanged &&
+    !venueChanged &&
+    oldPlan &&
+    isDeepStrictEqual(oldPlan, nextPlan)
+  )
+    return { unchanged: true as const };
+
+  for (const selected of selectedServices) {
+    const service = services.find(({ id }) => id === selected.serviceId);
+
+    if (
+      !service ||
+      (!previousServices.some(
+        ({ serviceId }) => serviceId === selected.serviceId,
+      ) &&
+        (service.archived_at || service.deleted_at || !service.published_at))
+    )
+      return dayError("Choose available services from this organizer", 404);
+  }
+
+  for (const selected of selectedServices) {
+    const included = packageServiceById.get(selected.serviceId);
+
+    if (!included) continue;
+
+    const problem = packageServiceRequestProblems(
+      packageServiceTerms(included),
+      selected,
+    )[0];
+
+    if (problem) return dayError(`${included.name}: ${problem}`, 400);
+  }
+
+  if (moving) {
+    const error = !inquiryPlanningScope({
+      ...day,
+      venueId,
+      services: selectedServices,
+    }).available
+      ? noInquiryPlanning
+      : requestedDayReadinessError(day, state.bookingTimeZone);
+
+    if (error) return dayError(error, 409);
+  }
+
   const oldRows = previous
     ? await trx
         .selectFrom("event_days_services")
@@ -365,52 +472,61 @@ async function savePlan(
           .returning("id")
           .executeTakeFirstOrThrow();
 
-  if (day.venueId !== previous?.venueId || moving || !previous) {
+  if (!moving && oldVenue && oldVenue.venue_id !== venueId)
     await trx
       .deleteFrom("event_days_venue")
       .where("event_day_id", "=", row.id)
       .execute();
 
-    if (day.venueId)
-      await trx
-        .insertInto("event_days_venue")
-        .values({
-          event_day_id: row.id,
-          venue_id: day.venueId,
-          added_by:
-            day.venueId === previous?.venueId
-              ? (oldVenue?.added_by ?? "organizer")
-              : "organizer",
-          notes:
-            day.venueId === previous?.venueId
-              ? (oldVenue?.notes ?? null)
-              : null,
-        })
-        .execute();
-  }
+  if (venueId && (venueChanged || moving))
+    await trx
+      .insertInto("event_days_venue")
+      .values({
+        event_day_id: row.id,
+        venue_id: venueId,
+        venue_version_id: venue?.version_id ?? oldVenue!.venue_version_id,
+        excess_minutes: venueExcess,
+        added_by:
+          venueId === oldVenue?.venue_id ? oldVenue.added_by : "organizer",
+        notes: venueId === oldVenue?.venue_id ? oldVenue.notes : null,
+      })
+      .onConflict((oc) =>
+        oc.column("event_day_id").doUpdateSet({
+          excess_minutes: venueExcess,
+          updated_at: sql<Date>`clock_timestamp()`,
+        }),
+      )
+      .execute();
 
-  if (day.packageId !== previous?.packageId || moving || !previous) {
+  if (!moving && oldPackage && oldPackage.package_id !== day.packageId)
     await trx
       .deleteFrom("event_days_package")
       .where("event_day_id", "=", row.id)
       .execute();
 
-    if (day.packageId)
-      await trx
-        .insertInto("event_days_package")
-        .values({
-          event_day_id: row.id,
-          package_id: day.packageId,
-          added_by:
-            day.packageId === previous?.packageId
-              ? (oldPackage?.added_by ?? "organizer")
-              : "organizer",
-          notes:
-            day.packageId === previous?.packageId
-              ? (oldPackage?.notes ?? null)
-              : null,
-        })
-        .execute();
+  if (day.packageId && (packageChanged || moving)) {
+    const addon_quantities = JSON.stringify(packageAddons);
+    await trx
+      .insertInto("event_days_package")
+      .values({
+        event_day_id: row.id,
+        package_id: day.packageId,
+        package_version_id: pkg!.version_id,
+        addon_quantities,
+        added_by:
+          day.packageId === oldPackage?.package_id
+            ? oldPackage.added_by
+            : "organizer",
+        notes:
+          day.packageId === oldPackage?.package_id ? oldPackage.notes : null,
+      })
+      .onConflict((oc) =>
+        oc.column("event_day_id").doUpdateSet({
+          addon_quantities,
+          updated_at: sql<Date>`clock_timestamp()`,
+        }),
+      )
+      .execute();
   }
 
   for (const old of oldRows)
@@ -444,6 +560,9 @@ async function savePlan(
       .values({
         event_day_id: row.id,
         service_id: selected.serviceId,
+        service_version_id: services.find(
+          ({ id }) => id === selected.serviceId,
+        )!.version_id,
         requested_hours: selected.requestedHours,
         requested_pax: selected.requestedPax,
         notes: selected.notes,
@@ -461,41 +580,74 @@ async function savePlan(
   }
 
   if (previous && !moving) {
-    const venueSnapshot = (id: string | null): JsonObject => {
+    const venueSnapshot = (
+      id: string | null,
+      excessMinutes: number,
+    ): JsonObject => {
       const v = venues.find((item) => item.id === id);
 
       return v
-        ? { id: v.id, name: v.name, fixedPricePesos: v.fixed_price_pesos }
+        ? {
+            id: v.id,
+            name: v.name,
+            fixedPricePesos: v.fixed_price_pesos,
+            excessMinutes,
+          }
         : {};
     };
 
-    const packageSnapshot = (id: string | null): JsonObject => {
+    const packageSnapshot = (
+      id: string | null,
+      addons: typeof packageAddons,
+    ): JsonObject => {
       const p = packages.find((item) => item.id === id);
 
-      return p ? { id: p.id, name: p.name, pricePesos: p.price } : {};
+      return p
+        ? { id: p.id, name: p.name, pricePesos: p.price, packageAddons: addons }
+        : {};
     };
+
+    const previousPackageServiceById =
+      previous.packageVersionId === pkg?.version_id
+        ? packageServiceById
+        : new Map(
+            (await loadPackageServices(trx, previous.packageVersionId ? [previous.packageVersionId] : []))
+              .map((service) => [service.service_id, service]),
+          );
 
     const serviceSnapshot = (
       item: (typeof selectedServices)[number] | undefined,
+      includedServices: typeof packageServiceById,
     ): JsonObject => {
-      const s = services.find((entry) => entry.id === item?.serviceId);
+      if (!item) return {};
 
-      return item && s
+      const included = includedServices.get(item.serviceId);
+
+      const s = included ?? services.find((entry) => entry.id === item.serviceId);
+
+      const terms = included && packageServiceTerms(included);
+
+      return s
         ? {
-            id: s.id,
+            id: item.serviceId,
             name: s.name,
-            pricingMode: s.pricing_mode,
-            basePriceMinor: Number(s.base_price_minor),
-            rateUnit: s.rate_unit,
-            minimumPax: s.minimum_pax,
-            includedPax: s.included_pax,
-            includedMinutes: s.included_minutes,
-            extraPaxRateMinor:
-              s.extra_pax_rate_minor === null
+            pricingMode: terms ? terms.pricingMode : s.pricing_mode,
+            basePriceMinor: terms
+              ? terms.basePriceMinor
+              : Number(s.base_price_minor),
+            rateUnit: terms ? terms.rateUnit : s.rate_unit,
+            includedPax: terms ? terms.includedPax : s.included_pax,
+            includedMinutes: terms ? terms.includedMinutes : s.included_minutes,
+            allowExtraGuests: terms?.allowExtraGuests ?? null,
+            allowExtraHours: terms?.allowExtraHours ?? null,
+            extraPaxRateMinor: terms
+              ? terms.extraPaxRateMinor
+              : s.extra_pax_rate_minor === null
                 ? null
                 : Number(s.extra_pax_rate_minor),
-            extraHourRateMinor:
-              s.extra_hour_rate_minor === null
+            extraHourRateMinor: terms
+              ? terms.extraHourRateMinor
+              : s.extra_hour_rate_minor === null
                 ? null
                 : Number(s.extra_hour_rate_minor),
             requestedHours: item.requestedHours,
@@ -508,18 +660,21 @@ async function savePlan(
     const changes: Parameters<typeof recordDayQuotationReviews>[1]["changes"] =
       [];
 
-    if (previous.venueId !== day.venueId)
+    if (
+      previous.venueId !== venueId ||
+      previous.venueExcessMinutes !== venueExcess
+    )
       changes.push({
         type: "venue",
-        previous: venueSnapshot(previous.venueId),
-        current: venueSnapshot(day.venueId),
+        previous: venueSnapshot(previous.venueId, previous.venueExcessMinutes),
+        current: venueSnapshot(venueId, venueExcess),
       });
 
-    if (previous.packageId !== day.packageId)
+    if (packageChanged)
       changes.push({
         type: "package",
-        previous: packageSnapshot(previous.packageId),
-        current: packageSnapshot(day.packageId),
+        previous: packageSnapshot(previous.packageId, oldPackageAddons),
+        current: packageSnapshot(day.packageId, packageAddons),
       });
 
     if (
@@ -560,8 +715,8 @@ async function savePlan(
       if (!isDeepStrictEqual(before, after))
         changes.push({
           type: "service",
-          previous: serviceSnapshot(before),
-          current: serviceSnapshot(after),
+          previous: serviceSnapshot(before, previousPackageServiceById),
+          current: serviceSnapshot(after, packageServiceById),
         });
     }
 
@@ -573,7 +728,7 @@ async function savePlan(
     });
   }
 
-  return { id: row.id, groups };
+  return { id: row.id };
 }
 
 function eventDayNotification(
@@ -621,6 +776,117 @@ export async function applyInquiryDayAction(
   }
 
   switch (action.kind) {
+    case "confirm_day": {
+      if (previous?.status !== "requested")
+        return dayError("Only requested days can be confirmed", 409);
+
+      const decision = state.dayDecisions.find(
+        ({ eventDayId }) => eventDayId === previous.id,
+      )!;
+
+      if (decision.blockedReason) return dayError(decision.blockedReason, 409);
+
+      if (decision.confirmedAt) return null;
+
+      await trx
+        .updateTable("event_days")
+        .set({
+          decision_at: at,
+          decision_by: actorId,
+          decision_snapshot: sql`public.event_day_decision_scope(${previous.id}::uuid)`,
+        })
+        .where("id", "=", previous.id)
+        .execute();
+
+      return {
+        summary: "Event day confirmed for planning",
+        scope: [scopeDetail("Date", previous.date)],
+      };
+    }
+    case "decline_day": {
+      if (previous?.status !== "requested")
+        return dayError("Only requested days can be declined", 409);
+
+      await outdateEventDayQuotationData(trx, previous.id);
+      await trx
+        .updateTable("event_days")
+        .set({
+          status: "declined",
+          decline_reason: action.reason,
+          decision_at: null,
+          decision_by: null,
+          decision_snapshot: null,
+          updated_at: at,
+        })
+        .where("id", "=", previous.id)
+        .execute();
+
+      const active = await trx
+        .selectFrom("event_days")
+        .select("id")
+        .where("booking_request_id", "=", booking.id)
+        .where("status", "in", ["requested", "scheduled", "postponed"])
+        .executeTakeFirst();
+
+      if (!active) {
+        await trx
+          .updateTable("booking_requests")
+          .set({ status: "declined" })
+          .where("id", "=", booking.id)
+          .execute();
+        const event = await addStatusHistoryData(
+          trx,
+          booking.id,
+          "declined",
+          actorId,
+          action.reason,
+        );
+
+        return {
+          summary: "Booking declined",
+          note: action.reason,
+          milestone: {
+            kind: "booking_declined",
+            body: `Booking declined
+${action.reason}`,
+          },
+          notification: {
+            sourceEventId: event.id,
+            content: {
+              type: "booking_status_updated",
+              payload: {
+                bookingRequestId: booking.id,
+                status: "declined",
+                reason: action.reason,
+              },
+            },
+          },
+        };
+      }
+
+      return {
+        summary: "Event day declined",
+        note: action.reason,
+        scope: [scopeDetail("Date", previous.date)],
+        milestone: {
+          kind: "event_day_declined",
+          body: `Event day on ${previous.date} was declined.
+${action.reason}`,
+        },
+        notification: {
+          sourceEventId: randomUUID(),
+          content: {
+            type: "event_day_declined",
+            payload: {
+              bookingRequestId: booking.id,
+              eventDayId: previous.id,
+              date: previous.date,
+              reason: action.reason,
+            },
+          },
+        },
+      };
+    }
     case "save_day": {
       if (previous && previous.status !== "requested")
         return dayError("Only requested days can be edited", 409);
@@ -640,6 +906,8 @@ export async function applyInquiryDayAction(
       if ("error" in result) return result;
 
       if ("unchanged" in result) return null;
+
+      await outdateBookingQuotationData(trx, booking.id);
 
       return {
         summary: previous ? "Event day updated" : "Event day added",
@@ -665,6 +933,8 @@ export async function applyInquiryDayAction(
         .where("id", "=", previous.id)
         .execute();
 
+      await outdateBookingQuotationData(trx, booking.id);
+
       return {
         summary: "Event day removed",
         scope: [scopeDetail("Date", previous.date)],
@@ -681,39 +951,15 @@ export async function applyInquiryDayAction(
         actorId,
         action.day,
         previous,
-        action.checks,
+        true,
       );
 
       if ("error" in result) return result;
 
       if ("unchanged" in result) return null;
 
-      const days = (await listBookingEventDaysData(trx, [booking.id])).get(
-        booking.id,
-      )!;
-
-      for (const group of result.groups)
-        await recordInquiryCheck(
-          trx,
-          { bookingId: booking.id, organizerId: booking.organizer_id },
-          {
-            group,
-            eventDayId: result.id,
-            status: action.checks[group]!.status,
-            stale: false,
-            note: action.checks[group]!.note,
-            checkedAt: at,
-            checkedBy: actorId,
-            scope: feasibilityScope(
-              { days, timeZone: state.bookingTimeZone },
-              group,
-              result.id,
-            ),
-          },
-          actorId,
-        );
-
       await endEventDayData(trx, previous.id, "moved", result.id);
+      await outdateBookingQuotationData(trx, booking.id);
 
       return {
         summary: "Event day moved",
@@ -746,6 +992,28 @@ export async function applyInquiryDayAction(
 
       await endEventDayData(trx, previous!.id, status, null);
 
+      if (status === "cancelled") {
+        const active = await trx
+          .selectFrom("event_days")
+          .select("id")
+          .where("booking_request_id", "=", booking.id)
+          .where("status", "in", ["requested", "scheduled", "postponed"])
+          .executeTakeFirst();
+
+        if (!active)
+          return applyInquiryDayAction(
+            trx,
+            booking,
+            state,
+            actorId,
+            {
+              kind: "cancel_booking",
+              reason: "All event days were cancelled",
+            },
+            at,
+          );
+      }
+
       return {
         summary: `Event day ${status}`,
         scope: [scopeDetail("Date", previous!.date)],
@@ -762,12 +1030,8 @@ export async function applyInquiryDayAction(
       };
     }
     case "cancel_booking": {
-      await trx
-        .updateTable("event_days")
-        .set({ status: "cancelled", updated_at: sql<Date>`clock_timestamp()` })
-        .where("booking_request_id", "=", booking.id)
-        .where("status", "in", ["scheduled", "postponed"])
-        .execute();
+      await cancelBookingEventDaysService(trx, booking.id);
+
       await trx
         .updateTable("booking_requests")
         .set({ status: "cancelled" })

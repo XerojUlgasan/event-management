@@ -5,6 +5,7 @@ import { CatalogThumbnail } from "@event-management/ui";
 import { getInquiryCatalog } from "../../lib/data/booking-requests/organizer-operations";
 import { getBookingPackage } from "../../lib/data/booking-requests/packages";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
+import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
 
 type CatalogPhoto = Pick<InquiryCatalogItem, "id" | "photoUrl">;
 
@@ -73,5 +74,10 @@ export function InquiryCatalogThumbnail({
   const selection = item ?? resolved;
   const photo = selection?.id === id ? selection?.photoUrl : null;
 
-  return <CatalogThumbnail src={photo && catalogMediaSrc(photo)} />;
+  return (
+    <CatalogThumbnail
+      src={photo && catalogMediaSrc(photo)}
+      fallbackIcon={catalogPlaceholderIcons[kind]}
+    />
+  );
 }

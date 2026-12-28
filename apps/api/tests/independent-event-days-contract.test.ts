@@ -17,7 +17,6 @@ import {
   confirmInquirySchema,
 } from "@event-management/contracts/inquiry-confirmation";
 import {
-  applicableInquiryDayChecks,
   inquiryPlanningScope,
   saveInquiryWorkflowSchema,
 } from "@event-management/contracts/inquiry-workflow";
@@ -243,11 +242,8 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
   );
   assert.equal(
     workflow({
-      kind: "record_check",
+      kind: "confirm_day",
       eventDayId: ids.first,
-      group: "date_and_crew",
-      status: "works",
-      note: null,
     }).success,
     true,
   );
@@ -260,7 +256,6 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
       kind: "move_day",
       eventDayId: ids.first,
       day: { ...baseDay, ...overnight },
-      checks: { date_and_crew: { status: "works", note: null } },
     }).success,
     true,
   );
@@ -269,7 +264,6 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
       kind: "move_day",
       eventDayId: ids.first,
       day: baseDay,
-      checks: { date_and_crew: { status: "works", note: null } },
     }).success,
     false,
   );
@@ -307,22 +301,21 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
   );
 });
 
-test("planning checks depend only on the selected day", () => {
+test("planning is available with a package, venue, or service", () => {
   assert.equal(inquiryPlanningScope(baseDay).available, false);
   assert.equal(
     inquiryPlanningScope({ ...baseDay, venueId: ids.venue }).available,
     true,
   );
-  assert.deepEqual(applicableInquiryDayChecks(baseDay), ["date_and_crew"]);
-  assert.deepEqual(
-    applicableInquiryDayChecks({
-      ...baseDay,
-      venueId: ids.venue,
-      services: [{ serviceId: ids.service }],
-    }),
-    ["date_and_crew", "venue_and_setup", "services"],
+  assert.equal(
+    inquiryPlanningScope({ ...baseDay, packageId: ids.package }).available,
+    true,
   );
-  assert.deepEqual(applicableInquiryDayChecks(baseDay), ["date_and_crew"]);
+  assert.equal(
+    inquiryPlanningScope({ ...baseDay, services: [{ serviceId: ids.service }] })
+      .available,
+    true,
+  );
 });
 
 test("a confirmed Friday leaves a requested Saturday editable", () => {
@@ -354,6 +347,15 @@ const item = {
   sortOrder: 0,
 };
 
+const sentItem = {
+  ...item,
+  part: "base",
+  addonId: null,
+  quantity: 1,
+  unitPriceMinor: 500000,
+  amountMinor: 600000,
+};
+
 const quoteDraft = {
   eventDayId: ids.first,
   expectedScopeRevision: "a".repeat(64),
@@ -364,14 +366,12 @@ const quoteDraft = {
   terms: null,
   revisionReason: null,
   items: [item],
+  reviewed: true,
 };
 
 test("daily quotation items validate references and whole centavo amounts", () => {
   assert.equal(quotationItemInputSchema.safeParse(item).success, true);
-  assert.equal(
-    quotationItemSchema.safeParse({ ...item, amountMinor: 600000 }).success,
-    true,
-  );
+  assert.equal(quotationItemSchema.safeParse(sentItem).success, true);
   assert.equal(
     quotationItemInputSchema.safeParse({ ...item, packageId: ids.package })
       .success,
@@ -393,11 +393,19 @@ test("daily quotation items validate references and whole centavo amounts", () =
   );
 });
 
-test("send and keep require distinct pending review IDs; confirmation targets one quote and day", () => {
+test("send and keep require distinct pending review IDs; confirmation targets the booking quotation", () => {
   const send = {
-    ...quoteDraft,
     requestId: ids.request,
-    expectedPendingReviewIds: [ids.review],
+    days: [
+      {
+        eventDayId: ids.first,
+        expectedDraftRevision: ids.review,
+        expectedPendingReviewIds: [ids.review],
+      },
+    ],
+    terms: null,
+    expiryDays: null,
+    downPayment: null,
   };
   const keep = {
     eventDayId: ids.first,
@@ -416,26 +424,21 @@ test("send and keep require distinct pending review IDs; confirmation targets on
   assert.equal(sendQuotationSchema.safeParse(send).success, true);
   assert.equal(keepQuotationSchema.safeParse(keep).success, true);
 
-  for (const schemaAndInput of [
-    [sendQuotationSchema, send],
-    [keepQuotationSchema, keep],
-  ] as const) {
-    const [schema, input] = schemaAndInput;
+  for (const expectedPendingReviewIds of [
+    undefined,
+    [ids.review, ids.review],
+    ["invalid"],
+  ]) {
     assert.equal(
-      schema.safeParse({ ...input, expectedPendingReviewIds: undefined })
+      keepQuotationSchema.safeParse({ ...keep, expectedPendingReviewIds })
         .success,
       false,
     );
     assert.equal(
-      schema.safeParse({
-        ...input,
-        expectedPendingReviewIds: [ids.review, ids.review],
+      sendQuotationSchema.safeParse({
+        ...send,
+        days: [{ ...send.days[0], expectedPendingReviewIds }],
       }).success,
-      false,
-    );
-    assert.equal(
-      schema.safeParse({ ...input, expectedPendingReviewIds: ["invalid"] })
-        .success,
       false,
     );
   }
@@ -445,11 +448,11 @@ test("send and keep require distinct pending review IDs; confirmation targets on
       eventDayId: ids.first,
       quotationId: ids.quote,
     }).success,
-    true,
+    false,
   );
   assert.equal(
     confirmInquirySchema.safeParse({ quotationId: ids.quote }).success,
-    false,
+    true,
   );
   assert.equal(
     confirmInquirySchema.safeParse({
@@ -476,7 +479,7 @@ test("public quotation excludes private review snapshots and organizer compariso
     updatedAt: at,
     sentAt: at,
     supersededAt: null,
-    items: [{ ...item, amountMinor: 600000 }],
+    items: [sentItem],
     totalAmountMinor: 600000,
   };
   const review = {
@@ -529,13 +532,50 @@ test("public quotation excludes private review snapshots and organizer compariso
     }).success,
     false,
   );
+  const {
+    items: _items,
+    eventDayId: _day,
+    revisionReason: _reason,
+    ...quoteHeader
+  } = quotation;
+  const currentQuotation = {
+    ...quoteHeader,
+    bookingRequestId: ids.request,
+    expiredAt: null,
+    days: [
+      {
+        ...quotation,
+        eventDate: "2027-01-10",
+        startsAt: null,
+        endsAt: null,
+        guestCount: null,
+        setup: null,
+      },
+    ],
+    downPaymentMinor: null,
+    expiryDays: null,
+    expiresAt: null,
+    customerResponse: null,
+    responseMessage: null,
+    respondedAt: null,
+    withdrawnAt: null,
+    canRespond: true,
+    canWithdraw: false,
+  };
   const pending = {
-    eventDayId: ids.first,
-    currentQuote: quotation,
+    bookingRequestId: ids.request,
+    timeZone: "Asia/Manila",
+    currentQuotation,
     canConfirm: false,
     readOnly: false,
-    brief: null,
-    blockers: [{ kind: "review", message: "Review the venue change" }],
+    confirmed: null,
+    blockers: [
+      {
+        kind: "review",
+        eventDayId: ids.first,
+        message: "Review the venue change",
+      },
+    ],
   };
   assert.equal(confirmationStateSchema.safeParse(pending).success, true);
   assert.equal(
@@ -544,11 +584,10 @@ test("public quotation excludes private review snapshots and organizer compariso
   );
 });
 
-test("quotation notifications and Realtime messages carry the selected day", () => {
+test("quotation notifications and Realtime messages link to the booking offer", () => {
   const payload = {
     bookingRequestId: ids.request,
     conversationId: ids.request,
-    eventDayId: ids.first,
     quotationId: ids.quote,
     version: 1,
   };
@@ -574,7 +613,6 @@ test("quotation notifications and Realtime messages carry the selected day", () 
       images: [],
       processing: null,
       quotationId: ids.quote,
-      eventDayId: ids.first,
       replyToMessageId: null,
       senderId: ids.request,
       senderRole: "admin",
@@ -587,7 +625,7 @@ test("quotation notifications and Realtime messages carry the selected day", () 
   assert.equal(
     conversationMessageAddedSchema.safeParse({
       ...event,
-      message: { ...event.message, eventDayId: undefined },
+      message: { ...event.message, quotationId: undefined },
     }).success,
     false,
   );

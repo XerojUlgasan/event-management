@@ -1,3 +1,13 @@
+import {
+  revisePackageFixture,
+  reviseVenueFixture,
+  insertVenueFixture,
+  insertPackageFixture,
+  insertServiceFixture,
+  insertDayPackageFixture,
+  insertDayVenueFixture,
+} from "./helpers/catalog-versions.js";
+import { sql } from "kysely";
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import { overviewSchema } from "@event-management/contracts/organizer-overview";
 import { inquiryWorkflowSchema } from "@event-management/contracts/inquiry-workflow";
@@ -186,10 +196,13 @@ async function historicalDraft(
     .values([
       {
         quotation_id: quote.id,
+        part: "base",
         item_type: "package",
         package_id: pkg.id,
+        package_version_id: (await db.selectFrom("packages").select("current_version_id").where("id", "=", pkg.id).executeTakeFirstOrThrow()).current_version_id,
         name: pkg.name,
         fixed_price_minor: pkg.amount,
+        unit_price_minor: pkg.amount,
         sort_order: 0,
       },
       ...(discount
@@ -199,6 +212,7 @@ async function historicalDraft(
               item_type: "discount" as const,
               name: discount.name,
               fixed_price_minor: discount.amount,
+              unit_price_minor: discount.amount,
               sort_order: 1,
             },
           ]
@@ -223,6 +237,12 @@ async function deliverHistoricalQuote(
         .where("id", "=", previousId)
         .execute();
 
+    await sql`update event_days d set decision_at=${sentAt},
+      decision_by=q.created_by, decision_snapshot=public.event_day_decision_scope(d.id)
+      from booking_quotations q join event_days_quotations s on s.booking_quotation_id=q.id
+      where q.id=${id}::uuid and d.id=s.event_day_id and d.status='requested'`.execute(
+      trx,
+    );
     await trx
       .updateTable("booking_quotations")
       .set({ status: "sent", sent_at: sentAt })
@@ -253,25 +273,17 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       account("super_admin"),
     ]);
   const venueName = "Hilltop Pavilion";
-  const venue = await db
-    .insertInto("venues")
-    .values({
-      organizer_id: second.id,
-      slug: "hilltop-pavilion",
-      name: venueName,
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const privateVenue = await db
-    .insertInto("venues")
-    .values({
-      organizer_id: first.id,
-      slug: "private-hall",
-      name: "Private Hall",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const venue = await insertVenueFixture(db, {
+    organizer_id: second.id,
+    slug: "hilltop-pavilion",
+    name: venueName,
+    published_at: new Date(),
+  });
+  const privateVenue = await insertVenueFixture(db, {
+    organizer_id: first.id,
+    slug: "private-hall",
+    name: "Private Hall",
+  });
   const organizerPath = "/organizer-operations";
   const path = `/organizers/${second.id}/inquiries`;
   const requestedDate = "2099-03-01";
@@ -467,17 +479,13 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     customerThread.messages.map(({ body }: { body: string }) => body),
     [initialMessage, reply.body],
   );
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      organizer_id: second.id,
-      name: "Example Package",
-      slug: "example-package",
-      max_guests: 50,
-      price: 1000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: second.id,
+    name: "Example Package",
+    slug: "example-package",
+    max_guests: 50,
+    price: 1000,
+  });
   const eventDayId = requested[0].id;
   const originalSent = new Date("2099-01-01T00:00:00.000Z");
   const firstSent = new Date("2099-01-02T01:00:00.000Z");
@@ -567,6 +575,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     amountMinor: 150000,
     currency: "PHP",
     sentAt: replacementSent.toISOString(),
+    expiredAt: null,
   };
   assert.deepEqual(list.quotations, [
     summary,
@@ -606,6 +615,10 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     name: pkgLine.name,
     description: null,
     fixedPriceMinor: price,
+    part: "base",
+    addonId: null,
+    quantity: 1,
+    unitPriceMinor: price,
     totalHours: null,
     sortOrder: 0,
     amountMinor: price,
@@ -665,6 +678,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
         {
           ...packageItem(replaced.lineIds[1]!, deduction.amount),
           type: "discount",
+          part: null,
           packageId: null,
           name: deduction.name,
           sortOrder: 1,
@@ -701,16 +715,12 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
   assert.deepEqual((await call(schedulePath, 200, firstAdmin)).eventDays, []);
 
   // Each requested day needs at least one selection.
-  const firstVenue = await db
-    .insertInto("venues")
-    .values({
-      organizer_id: first.id,
-      slug: "open-hall",
-      name: "Open Hall",
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const firstVenue = await insertVenueFixture(db, {
+    organizer_id: first.id,
+    slug: "open-hall",
+    name: "Open Hall",
+    published_at: new Date(),
+  });
   const secondReceipt = await call(
     `/organizers/${first.id}/inquiries`,
     201,
@@ -777,16 +787,12 @@ test("one inbox pages through linked events, standalone chats and events without
       role: "customer",
     })
     .execute();
-  const venue = await db
-    .insertInto("venues")
-    .values({
-      organizer_id: organizer.id,
-      slug: "garden",
-      name: "Garden",
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const venue = await insertVenueFixture(db, {
+    organizer_id: organizer.id,
+    slug: "garden",
+    name: "Garden",
+    published_at: new Date(),
+  });
   const receipt = await call(
     `/organizers/${organizer.id}/inquiries`,
     201,
@@ -837,14 +843,6 @@ test("one inbox pages through linked events, standalone chats and events without
       booking_request_id: offline.id,
       event_date: "2099-03-18",
       status: "requested",
-    })
-    .execute();
-  await db
-    .insertInto("conversations")
-    .values({
-      organizer_id: organizer.id,
-      customer_id: customer.id,
-      ai_handoff: { visibility: "customer_only" },
     })
     .execute();
   const path = "/organizer-operations/conversation-inbox";
@@ -929,23 +927,22 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     account("admin", other.id),
     account("customer"),
   ]);
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      organizer_id: studio.id,
-      name: "Cove reception",
-      slug: "cove-reception",
-      max_guests: 25,
-      price: 15000,
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: studio.id,
+    name: "Cove reception",
+    slug: "cove-reception",
+    addons: JSON.stringify([
+      { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 10000 },
+    ]),
+    duration_minutes: 180,
+    max_guests: 25,
+    price: 15000,
+    published_at: new Date(),
+  });
 
-  const [service, foreign] = await db
-    .insertInto("services")
-    .values(
-      [studio, other].map(({ id }) => ({
+  const [service, foreign] = await Promise.all(
+    [studio, other].map(({ id }) =>
+      insertServiceFixture(db, {
         organizer_id: id,
         name: "Acoustic music",
         slug: "acoustic-music",
@@ -955,10 +952,9 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
         included_minutes: 60,
         extra_hour_rate_minor: 120000,
         published_at: new Date(),
-      })),
-    )
-    .returning(["id", "name"])
-    .execute();
+      }),
+    ),
+  );
 
   const path = `/organizers/${studio.id}/inquiries`;
   const requestedDay = {
@@ -1006,7 +1002,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
   const { bookingRequest: original } = await call(customerPath, 200, customer);
   const { bookingRequest: internal } = await call(desk, 200, admin);
   const dayId = original.eventDays[0].id;
-  assert.equal(original.eventDays[0].guestCount, 22);
+  assert.equal(original.eventDays[0].guestCount, 25);
   assert.equal(original.inquiryDetails.notes, input.notes);
   assert.equal(original.inquiryDetails.budget, input.budget);
   assert.equal(original.eventDays[0].packageId, pkg.id);
@@ -1040,6 +1036,21 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     revisionReason: string | null = null,
     expectedPendingReviewIds: string[] = [],
   ) {
+    const workflow = inquiryWorkflowSchema.parse(
+      await call(`${desk}/workflow`, 200, admin),
+    );
+
+    if (
+      !workflow.dayDecisions.find(({ eventDayId }) => eventDayId === dayId)
+        ?.confirmedAt
+    )
+      await call(`${desk}/workflow`, 200, admin, {
+        requestId: randomUUID(),
+        expectedRevision: workflow.revision,
+        expectedBookingRevision: workflow.bookingRevision,
+        action: { kind: "confirm_day", eventDayId: dayId },
+      });
+
     const current = await prepare();
 
     const { draft } = await call(`${desk}/quotations/draft`, 200, admin, {
@@ -1183,17 +1194,17 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     (await call(sendPath, 200, admin, revision)).quotation,
   );
   assert.equal(revised.previousQuotationId, first.id);
-  assert.equal(revised.totalAmountMinor, 1_980_000);
+  assert.equal(revised.totalAmountMinor, 2_030_000);
   assert.equal(
     revised.days[0]?.items.find(({ type }) => type === "service")?.totalHours,
     4,
   );
-  const superseded = bookingQuotationSchema.parse(
+  const outdated = bookingQuotationSchema.parse(
     (await call(`/quotations/${first.id}`, 200, customer)).quotation,
   );
-  assert.equal(superseded.status, "superseded");
-  assert.equal(superseded.totalAmountMinor, first.totalAmountMinor);
-  assert.deepEqual(superseded.days[0]?.items, first.days[0]?.items);
+  assert.equal(outdated.status, "outdated");
+  assert.equal(outdated.totalAmountMinor, first.totalAmountMinor);
+  assert.deepEqual(outdated.days[0]?.items, first.days[0]?.items);
   const stored = await db
     .selectFrom("event_days")
     .select(["id", "guest_count", "status"])
@@ -1284,17 +1295,13 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       ])
       .returning("id")
       .execute();
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      organizer_id: organizer.id,
-      name: "Preparation Package",
-      slug: "preparation-package",
-      max_guests: 50,
-      price: 1000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: organizer.id,
+    name: "Preparation Package",
+    slug: "preparation-package",
+    max_guests: 50,
+    price: 1000,
+  });
   const quoteDate = new Date("2000-02-25T12:00:00.000Z");
   const quote = await historicalDraft(first.id, owner.id, 1, quoteDate, {
     ...pkg,
@@ -1311,6 +1318,21 @@ test("confirmed organizers can manage private booking lists and per-day preparat
         guestCount: null,
         startsAt: null,
         endsAt: null,
+        setup: null,
+      }),
+      reviewed_at: quoteDate,
+    })
+    .execute();
+  await db
+    .insertInto("event_days_quotations")
+    .values({
+      event_day_id: second.id,
+      booking_quotation_id: quote.id,
+      day_snapshot: JSON.stringify({
+        eventDate: "2000-03-02",
+        guestCount: null,
+        startsAt: "2000-03-02T02:00:00.000Z",
+        endsAt: "2000-03-02T05:00:00.000Z",
         setup: null,
       }),
       reviewed_at: quoteDate,
@@ -1339,11 +1361,6 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       organizer_id: organizer.id,
       quotation_id: quote.dayId,
       confirmed_by: owner.id,
-      rule_snapshot: JSON.stringify({
-        authority: "owner",
-        evidencePrompt: "Agreement reference",
-        revision: randomUUID(),
-      }),
       evidence: "Signed agreement",
       tasks: JSON.stringify([
         { action: "Existing delivery task", dueOn: null },
@@ -2289,7 +2306,7 @@ test("confirmed organizers can manage private booking lists and per-day preparat
   );
 });
 
-test("confirmation isolates each day, rejects pending and stale offers, and preserves retries", async () => {
+test("booking confirmation rejects pending and stale offers and preserves retries", async () => {
   const organizer = await db
     .insertInto("organizers")
     .values({
@@ -2334,17 +2351,35 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
       booking_request_id: booking.id,
     })
     .execute();
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      organizer_id: organizer.id,
-      name: "Daily package",
-      slug: `daily-${randomUUID()}`,
-      max_guests: 100,
-      price: 1000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+
+  const [includedVenue, separateVenue] = await Promise.all(
+    [
+      {
+        organizer_id: organizer.id,
+        name: "Daily included venue",
+        slug: `included-${randomUUID()}`,
+      },
+      {
+        organizer_id: organizer.id,
+        name: "Daily separate venue",
+        slug: `separate-${randomUUID()}`,
+      },
+    ].map((row) => insertVenueFixture(db, row)),
+  );
+
+  assert.ok(includedVenue && separateVenue);
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: organizer.id,
+    name: "Daily package",
+    duration_minutes: 180,
+    addons: JSON.stringify([
+      { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 10000 },
+    ]),
+    venue_id: includedVenue.id,
+    slug: `daily-${randomUUID()}`,
+    max_guests: 100,
+    price: 1000,
+  });
   const days = await db
     .insertInto("event_days")
     .values([
@@ -2365,15 +2400,24 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     .execute();
 
   for (const day of days)
-    await db
-      .insertInto("event_days_package")
-      .values({
-        event_day_id: day.id,
-        package_id: pkg.id,
-        added_by: "customer",
-        notes: null,
-      })
-      .execute();
+    await insertDayPackageFixture(db, {
+      event_day_id: day.id,
+      package_id: pkg.id,
+      addon_quantities: JSON.stringify([{ addonId: "hour", quantity: 2 }]),
+      added_by: "customer",
+      notes: null,
+    });
+
+  await insertDayVenueFixture(db, {
+    event_day_id: days[1]!.id,
+    excess_minutes: 120,
+    venue_id: separateVenue.id,
+    added_by: "customer",
+  });
+  const venueBreakdown = [
+    { name: "Daily included venue", count: 1 },
+    { name: "Daily separate venue", count: 1 },
+  ];
 
   const overview = "/organizer-operations/overview?period=day&category=";
   await call(overview + "bookings", 401);
@@ -2410,7 +2454,10 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
       1,
     );
     assert.equal(summary.latest[0]?.id, booking.id);
-    assert.deepEqual(summary.breakdown, [{ name: "Packages", count: 2 }]);
+    assert.deepEqual(summary.breakdown, [
+      { name: "Packages", count: 2 },
+      { name: "Venues", count: 2 },
+    ]);
   }
 
   for (const period of ["day", "week", "month", "year"]) {
@@ -2424,8 +2471,11 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
       );
       assert.equal(
         result.values.reduce((a, b) => a + b, 0),
-        category === "packages" ? 2 : 0,
+        category === "packages" || category === "venues" ? 2 : 0,
       );
+
+      if (category === "venues")
+        assert.deepEqual(result.breakdown, venueBreakdown);
 
       if (category === "packages") {
         assert.deepEqual(result.breakdown, [
@@ -2434,6 +2484,21 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
         assert.equal(result.latest[0]?.id, pkg.id);
       }
     }
+  }
+
+  const workflowPath = `/organizer-operations/inquiries/${booking.id}/workflow`;
+
+  for (const day of days) {
+    const workflow = await call(workflowPath, 200, manager);
+    await call(workflowPath, 200, manager, {
+      requestId: randomUUID(),
+      expectedRevision: workflow.revision,
+      expectedBookingRevision: workflow.bookingRevision,
+      action: {
+        kind: "confirm_day",
+        eventDayId: day.id,
+      },
+    });
   }
 
   const header = await db
@@ -2445,7 +2510,7 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const quotes = [];
+  const quotes: { id: string }[] = [];
 
   for (const [index, day] of days.entries()) {
     const { dailyBasis } =
@@ -2488,24 +2553,6 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     .where("id", "=", header.id)
     .execute();
 
-  const workflowPath = `/organizer-operations/inquiries/${booking.id}/workflow`;
-
-  for (const day of days) {
-    const workflow = await call(workflowPath, 200, manager);
-    await call(workflowPath, 200, manager, {
-      requestId: randomUUID(),
-      expectedRevision: workflow.revision,
-      expectedBookingRevision: workflow.bookingRevision,
-      action: {
-        kind: "record_check",
-        eventDayId: day.id,
-        group: "date_and_crew",
-        status: "works",
-        note: null,
-      },
-    });
-  }
-
   await db
     .insertInto("event_days_quotation_reviews")
     .values({
@@ -2519,9 +2566,9 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     })
     .execute();
   const path = `/organizer-operations/inquiries/${booking.id}/confirmation`;
-  await call(`${path}?eventDayId=${days[0]!.id}`, 404, outsider);
-  const ready = await call(`${path}?eventDayId=${days[0]!.id}`, 200, manager);
-  const pending = await call(`${path}?eventDayId=${days[1]!.id}`, 200, manager);
+  await call(path, 404, outsider);
+  const ready = await call(path, 200, manager);
+  const pending = await call(path, 200, manager);
   assert.equal(ready.canConfirm, false);
   assert.equal(pending.canConfirm, false);
   assert.ok(
@@ -2530,11 +2577,9 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     ),
   );
   await call(path, 409, manager, {
-    eventDayId: days[0]!.id,
     quotationId: quotes[1]!.id,
   });
   await call(path, 409, manager, {
-    eventDayId: days[1]!.id,
     quotationId: quotes[1]!.id,
   });
   await db
@@ -2552,22 +2597,19 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     .returning("id")
     .executeTakeFirstOrThrow();
   await call(path, 409, manager, {
-    eventDayId: days[0]!.id,
-    quotationId: quotes[0]!.id,
+    quotationId: header.id,
   });
   await db.deleteFrom("event_days").where("id", "=", added.id).execute();
   const [first, retry] = await Promise.all([
     call(path, 200, manager, {
-      eventDayId: days[0]!.id,
-      quotationId: quotes[0]!.id,
+      quotationId: header.id,
     }),
     call(path, 200, manager, {
-      eventDayId: days[0]!.id,
-      quotationId: quotes[0]!.id,
+      quotationId: header.id,
     }),
   ]);
-  assert.equal(first.brief.quotation.id, quotes[0]!.id);
-  assert.equal(retry.brief.quotation.id, quotes[0]!.id);
+  assert.equal(first.confirmed.quotation.id, header.id);
+  assert.deepEqual(retry, first);
   const persisted = await db
     .selectFrom("event_days")
     .select(["id", "status"])
@@ -2579,29 +2621,29 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
   );
   assert.equal(
     persisted.find((day) => day.id === days[1]!.id)?.status,
-    "requested",
+    "scheduled",
   );
   const briefs = await db
     .selectFrom("inquiry_event_briefs")
     .select(["event_day_id", "quotation_id"])
     .where("booking_request_id", "=", booking.id)
     .execute();
-  assert.deepEqual(briefs, [
-    { event_day_id: days[0]!.id, quotation_id: quotes[0]!.id },
-  ]);
+  assert.deepEqual(
+    new Map(
+      briefs.map(({ event_day_id, quotation_id }) => [
+        event_day_id,
+        quotation_id,
+      ]),
+    ),
+    new Map(days.map(({ id }, index) => [id, quotes[index]!.id])),
+  );
   const preparationPath = `/organizer-operations/inquiries/${booking.id}/preparation`;
   const preparation = await call(preparationPath, 200, manager);
   assert.deepEqual(
     preparation.days.map((day: { id: string }) => day.id),
-    [days[0]!.id],
+    days.map(({ id }) => id),
   );
   await call(preparationPath, 404, outsider);
-  await call(
-    `${preparationPath}/days/${days[1]!.id}/staff-link`,
-    404,
-    manager,
-    { action: "create" },
-  );
   const agenda = await call(
     `/organizer-operations/schedule?month=2099-03-01`,
     200,
@@ -2611,13 +2653,17 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
     agenda.eventDays.some((day: { id: string }) => day.id === days[0]!.id),
   );
   assert.ok(
-    !agenda.eventDays.some((day: { id: string }) => day.id === days[1]!.id),
+    agenda.eventDays.some((day: { id: string }) => day.id === days[1]!.id),
   );
-  await db
-    .updateTable("packages")
-    .set({ name: "Renamed package" })
-    .where("id", "=", pkg.id)
-    .execute();
+  await revisePackageFixture(db, pkg.id, {
+    name: "Renamed package",
+    addons: "[]",
+    duration_minutes: 240,
+  });
+  await reviseVenueFixture(db, includedVenue.id, { name: "Renamed venue" });
+  await reviseVenueFixture(db, separateVenue.id, {
+    name: "Renamed separate venue",
+  });
   const workflow = await call(workflowPath, 200, manager);
 
   const confirmedDay = workflow.days.find(
@@ -2625,26 +2671,37 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
   );
 
   assert.equal(confirmedDay.packageName, "Daily package");
+  assert.equal(confirmedDay.packageVenueName, "Daily included venue");
+  assert.equal(confirmedDay.venueId, null);
+  assert.equal(confirmedDay.packageIncludedMinutes, 180);
+  assert.equal(confirmedDay.packageAddons[0].quantity, 2);
+  assert.equal(
+    workflow.days.find((day: { id: string }) => day.id === days[1]!.id)
+      .venueExcessMinutes,
+    120,
+  );
+  assert.deepEqual(
+    overviewSchema.parse(await call(overview + "venues", 200, manager))
+      .breakdown,
+    venueBreakdown,
+  );
   const overviewBooking = overviewSchema.parse(
     await call(overview + "bookings", 200, manager),
   ).latest[0]!;
   assert.equal(overviewBooking.milestone, "booking_confirmed");
   assert.deepEqual(overviewBooking.eventDays.map((day) => day.status).sort(), [
-    "requested",
+    "scheduled",
     "scheduled",
   ]);
   assert.deepEqual(
     overviewSchema.parse(await call(overview + "packages", 200, manager))
       .breakdown,
-    [
-      { name: "Daily package", count: 1 },
-      { name: "Renamed package", count: 1 },
-    ],
+    [{ name: "Daily package", count: 2 }],
   );
   assert.equal(
     workflow.days.find((day: { id: string }) => day.id === days[1]!.id)
       .packageName,
-    "Renamed package",
+    "Daily package",
   );
 
   const beforeMove = await call(
@@ -2684,7 +2741,6 @@ test("confirmation isolates each day, rejects pending and stale offers, and pres
         notes: confirmedDay.notes,
         services: [],
       },
-      checks: { date_and_crew: { status: "works", note: null } },
     },
   });
 

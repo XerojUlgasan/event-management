@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { packageAddonSchema } from "./catalog-service-terms.js";
 import {
   inquiryDetailsSchema,
   organizerInquirySchema,
@@ -20,6 +21,8 @@ export const eventDayStatusSchema = z.enum([
   "postponed",
   "moved",
   "cancelled",
+  // The organizer turned down a requested day. It stays visible with a reason.
+  "declined",
 ]);
 
 export type EventDayStatus = z.infer<typeof eventDayStatusSchema>;
@@ -32,13 +35,29 @@ const instant = z.iso.datetime({ offset: true });
 
 export const selectionAddedBySchema = z.enum(["customer", "organizer"]);
 
+const count = z.int().positive();
+
 export const bookingDayServiceSchema = z.object({
   serviceId: id,
+  serviceVersionId: id,
+  latestServiceVersionId: id,
   name: z.string(),
   requestedHours: z.number().positive().nullable(),
   requestedPax: z.int().positive().nullish(),
   notes: z.string().nullable(),
   included: z.boolean(),
+  // The service's own base, from its service page.
+  includedPax: count.nullable(),
+  includedMinutes: count.nullable(),
+  allowExtraGuests: z.boolean(),
+  allowExtraHours: z.boolean(),
+  extraPaxRateMinor: z.number().int().nonnegative().nullable(),
+  extraHourRateMinor: z.number().int().nonnegative().nullable(),
+});
+
+/** One hour or item add-on chosen for a day's package. */
+export const bookingDayPackageAddonSchema = packageAddonSchema.extend({
+  quantity: count,
 });
 
 export const bookingEventDaySchema = z.object({
@@ -49,19 +68,46 @@ export const bookingEventDaySchema = z.object({
   endDate: date.nullable(),
   guestCount: z.int().positive().nullable(),
   venueId: id.nullable(),
+  venueVersionId: id.nullable(),
+  latestVenueVersionId: id.nullable(),
   venueName: z.string().nullable(),
+  // True when the venue is charged apart from the package.
+  venueIsSeparate: z.boolean(),
+  venueMaxGuests: count.nullable(),
+  venueIncludedMinutes: count.nullable(),
+  venueExcessMinutes: z.int().nonnegative(),
+  venueOvertimeRateMinor: z.int().nonnegative().nullable(),
   packageId: id.nullable(),
+  packageVersionId: id.nullable(),
+  latestPackageVersionId: id.nullable(),
   packageName: z.string().nullable(),
+  // Guests covered by the package price.
   packageMaxGuests: z.int().positive().nullable(),
+  packageIncludedMinutes: count.nullable(),
+  packageAddons: z.array(bookingDayPackageAddonSchema),
+  unavailablePackageAddonCount: z.int().nonnegative().optional(),
+  packageVenueId: id.nullable(),
+  packageVenueName: z.string().nullable(),
+  packageVenueMaxGuests: count.nullable(),
   setup: z.string().nullable(),
   notes: z.string().nullable(),
   services: z.array(bookingDayServiceSchema),
   status: eventDayStatusSchema,
   replacementEventDayId: id.nullable(),
+  // Shown to the customer. Set only when the status is "declined".
+  declineReason: z.string().nullable(),
   updatedAt: instant,
 });
 
 export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
+
+export const dayChangeDeclineReasonMaxLength = 500;
+
+export const dayChangeDeclineReasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(dayChangeDeclineReasonMaxLength);
 
 export type DayChangeRequest = {
   id: string;
@@ -76,6 +122,7 @@ export type DayChangeRequest = {
   kind: "cancel" | "reschedule";
   proposedDate: string | null;
   status: "pending" | "approved" | "declined";
+  declineReason: string | null;
   replacementDayId: string | null;
   createdAt: string;
   decidedAt: string | null;

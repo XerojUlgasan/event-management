@@ -51,7 +51,7 @@ test("standalone worker resumes after an idle database disconnect and exits on S
     const insert = async () =>
       (
         await databasePool.query<{ id: string }>(
-          "INSERT INTO background_jobs(type,payload) VALUES('embed_package','{}') RETURNING id",
+          "INSERT INTO background_jobs(type,payload) VALUES('send_notification_email','{}') RETURNING id",
         )
       ).rows[0].id;
 
@@ -64,8 +64,6 @@ test("standalone worker resumes after an idle database disconnect and exits on S
         env: {
           ...process.env,
           SUPABASE_DB_URL: testDatabaseUrl(database),
-          AI_GATEWAY_API_KEY: "",
-          EMBEDDING_MODEL: "",
         },
         stdio: ["ignore", "pipe", "pipe"],
       },

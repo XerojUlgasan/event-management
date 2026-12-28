@@ -3,10 +3,18 @@ import {
   type QuotationItemInput,
 } from "@event-management/contracts/quotations";
 import type { Kysely } from "kysely";
-import { quotationItemAmount } from "../../data/quotations/find-quotation.js";
+import {
+  mapQuotationLineFields,
+  quotationItemAmount,
+} from "../../data/quotations/find-quotation.js";
 import type { DB, EventDaysQuotationsItems } from "../../db/types.js";
 import type { Selectable } from "kysely";
-import { dailyBasis, draftRevision } from "./daily-quotation.js";
+import {
+  dailyBasis,
+  draftRevision,
+  matchesLegacyQuotationRevisions,
+  quotationItemKey,
+} from "./daily-quotation.js";
 import { serviceError } from "../../utils/service-result.js";
 
 export function draftItem(
@@ -20,6 +28,7 @@ export function draftItem(
     serviceId: row.service_id,
     name: row.name,
     description: row.description,
+    ...mapQuotationLineFields(row),
     fixedPriceMinor: Number(row.fixed_price_minor),
     totalHours: row.total_hours === null ? null : Number(row.total_hours),
     sortOrder: row.sort_order,
@@ -56,23 +65,26 @@ export async function prepareQuotationService(
           (Number.isSafeInteger(item.totalHours) && item.totalHours > 0);
         const safeItem = validHours ? item : { ...item, totalHours: null };
         const amount = validHours ? quotationItemAmount(safeItem) : null;
+        const key = quotationItemKey(item);
+        const carried = basis.carriedKeys.has(key);
         const line =
-          item.type === "service" && item.serviceId
-            ? basis.serviceLines.get(item.serviceId)
+          item.type === "service" && !carried
+            ? basis.serviceBlockers.get(item.serviceId)
             : undefined;
-
-        const inactive =
-          (item.type === "package" && basis.pkg?.archived_at) ||
-          (item.type === "venue" && basis.venue?.archived_at) ||
-          (item.type === "service" &&
-            basis.services.find((s) => s.id === item.serviceId)?.archived_at);
+        const inactive = !carried && basis.archivedKeys.has(key);
 
         const blockers = inactive
           ? [`${item.name} is unavailable`]
-          : line && !line.ok
-            ? [line.message]
+          : line
+            ? [line]
             : amount === null
-              ? [`Set valid pricing and whole hours for ${item.name}`]
+              ? [
+                  item.type === "service" &&
+                  item.part !== "base" &&
+                  item.unitPriceMinor === null
+                    ? `${item.name} is missing an excess rate`
+                    : `Set a fixed price for ${item.name}`,
+                ]
               : [];
 
         return {
@@ -85,6 +97,10 @@ export async function prepareQuotationService(
       return {
         bookingRequestId: bookingId,
         eventDayId,
+        agreedAmountMinor: basis.agreed?.total_amount_minor ?? null,
+        unpricedVenueExcessMinutes: basis.unpricedVenueExcessMinutes,
+        unchangedExtraKeys: basis.unchangedExtraKeys,
+        unavailablePackageAddonCount: basis.unavailablePackageAddonCount,
         expectedScopeRevision: basis.scopeRevision,
         expectedPricingRevision: basis.pricingRevision,
         expectedDayUpdatedAt: basis.day.revision,
@@ -92,7 +108,9 @@ export async function prepareQuotationService(
           ? { id: basis.offer.id, updatedAt: basis.offer.revision }
           : null,
         blockers: [
-          ...(basis.day.workflow_closed_at
+          ...(basis.day.workflow_closed_at ||
+          ["cancelled", "declined"].includes(basis.day.booking_status) ||
+          !["requested", "scheduled"].includes(basis.day.status)
             ? ["This event day is closed for quotation"]
             : []),
           ...items.flatMap((item) => item.blockers),
@@ -112,8 +130,9 @@ export async function prepareQuotationService(
                     ? JSON.parse(basis.draft.day_snapshot)
                     : basis.draft.day_snapshot;
 
-                return snapshot.scopeRevision === basis.scopeRevision &&
-                  snapshot.pricingRevision === basis.pricingRevision
+                return (snapshot.scopeRevision === basis.scopeRevision &&
+                  snapshot.pricingRevision === basis.pricingRevision) ||
+                  matchesLegacyQuotationRevisions(basis, snapshot)
                   ? (basis.draft.reviewed_at?.toISOString() ?? null)
                   : null;
               })(),

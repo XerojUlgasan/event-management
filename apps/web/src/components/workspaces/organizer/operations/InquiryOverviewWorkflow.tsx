@@ -27,7 +27,7 @@ import {
   shiftInquiryDate,
 } from "../../../booking-requests/InquiryDatePicker";
 import { InquiryConsultations } from "./InquiryConsultations";
-import { formatWorkflowValue } from "./InquiryPlanning";
+import { formatWorkflowValue } from "../../../../lib/utils/booking-requests/workflow-display";
 import type { WorkflowSection } from "./InquiryWorkflowPanel";
 
 type Editor = "follow-up" | "close";

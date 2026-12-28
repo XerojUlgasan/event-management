@@ -27,26 +27,7 @@ type WorkspaceProfile = {
   organizerInquiryMemberships?: OrganizerMembership[];
 };
 
-export const adminAiPaths = {
-  agent: "/app/ai/agent",
-  knowledge: "/app/ai/knowledge",
-  documents: "/app/ai/documents",
-} as const;
-
-export type AdminAiSection = keyof typeof adminAiPaths;
-
-export function adminAiSection(path: string): AdminAiSection | null {
-  const normalized = normalizePath(path);
-
-  const found = (
-    Object.entries(adminAiPaths) as [AdminAiSection, string][]
-  ).find(([, href]) => href === normalized);
-
-  return found?.[0] ?? null;
-}
-
 export const adminPaths: Record<NavKey, string> = {
-  AI: adminAiPaths.knowledge,
   Overview: "/app/overview",
   Bookings: "/app/bookings",
   Messages: "/app/messages",
@@ -75,8 +56,6 @@ export const customerPaths: Record<CustomerTab, string> = {
 
 export function adminKey(path: string) {
   if (adminBookingRequestId(path)) return "Bookings";
-
-  if (adminAiSection(path)) return "AI";
 
   const found = (Object.entries(adminPaths) as [NavKey, string][]).find(
     ([, href]) => href === path,
@@ -238,20 +217,6 @@ export const starterLoginHref = LOGIN_PATH;
 
 // Stored for a Starter link opened without its dialog; never an address.
 export const starterLoginDestination = `${LOGIN_PATH}?starter=1`;
-
-export function guestLoginDestination(conversationId: string) {
-  return `${LOGIN_PATH}?guest=${encodeURIComponent(conversationId)}`;
-}
-
-export function guestLoginConversationId(
-  destination: string | null | undefined,
-) {
-  if (!destination?.startsWith(`${LOGIN_PATH}?`)) return null;
-
-  const { searchParams } = new URL(destination, "https://clemora.invalid");
-
-  return searchParams.size === 1 ? searchParams.get("guest") || null : null;
-}
 
 function isStarterLogin(params: URLSearchParams) {
   return params.size === 1 && params.get("starter") === "1";
@@ -457,8 +422,6 @@ export function loginDestinationLabel(destination: string): string {
 
     if (url.pathname === LOGIN_PATH) {
       if (isStarterLogin(url.searchParams)) return "your organizer workspace";
-
-      if (guestLoginConversationId(destination)) return "your conversation";
 
       return fallback;
     }

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  adminAiSection,
   adminBookingRequestId,
   adminBookingRequestPath,
   adminKey,
@@ -9,8 +8,6 @@ import {
   appHome,
   customerPaths,
   customerTab,
-  guestLoginDestination,
-  guestLoginConversationId,
   isStorefrontInquiryLogin,
   loginDestinationLabel,
   loginDestinationWorkspace,
@@ -202,46 +199,14 @@ test("business information is an admin workspace route", () => {
   assert.equal(allowedWorkspacePath(customer, path), false);
 });
 
-test("knowledge catalog is an admin workspace with a role-scoped return path", () => {
-  const path = "/app/ai/knowledge";
-  assert.equal(adminKey(path), "AI");
-  assert.equal(allowedWorkspacePath(admin, path), true);
-  assert.equal(workspaceReturnPath(admin, path), path);
-
-  for (const profile of [customer, staff]) {
-    assert.equal(allowedWorkspacePath(profile, path), false);
-    assert.equal(workspaceReturnPath(profile, path), null);
-  }
-});
-
-test("agent settings are available only in the admin AI workspace", () => {
-  const path = "/app/ai/agent";
-  assert.equal(adminAiSection(path), "agent");
-  assert.equal(adminKey(path), "AI");
-  assert.equal(allowedWorkspacePath(admin, path), true);
-  assert.equal(workspaceReturnPath(admin, path), path);
-
-  for (const profile of [customer, staff]) {
-    assert.equal(allowedWorkspacePath(profile, path), false);
-    assert.equal(workspaceReturnPath(profile, path), null);
-  }
-});
-
-test("supporting documents stay beside knowledge on the admin AI workspace", () => {
-  const path = "/app/ai/documents";
-  assert.equal(adminAiSection("/app/ai/knowledge"), "knowledge");
-  assert.equal(adminAiSection(path), "documents");
-  assert.equal(adminAiSection(`${path}/`), "documents");
-  assert.equal(adminKey(path), "AI");
-  assert.equal(adminKey("/app/ai/knowledge"), "AI");
-  assert.equal(adminKey("/app/ai"), null);
-  assert.equal(adminKey(`${path}/extra`), null);
-  assert.equal(allowedWorkspacePath(admin, path), true);
-  assert.equal(workspaceReturnPath(admin, path), path);
-
-  for (const profile of [customer, staff]) {
-    assert.equal(allowedWorkspacePath(profile, path), false);
-    assert.equal(workspaceReturnPath(profile, path), null);
+test("AI workspace routes are unavailable", () => {
+  for (const path of [
+    "/app/ai/knowledge",
+    "/app/ai/agent",
+    "/app/ai/documents",
+  ]) {
+    assert.equal(adminKey(path), null);
+    assert.equal(allowedWorkspacePath(admin, path), false);
   }
 });
 
@@ -633,34 +598,12 @@ test("a login destination selects its matching workspace", () => {
 test("saved login destinations receive safe labels", () => {
   assert.equal(
     loginDestinationLabel("/login?guest=private-id"),
-    "your conversation",
+    "your requested page",
   );
   assert.equal(loginDestinationLabel("/app/bookings"), "Bookings");
-  assert.equal(loginDestinationLabel("/private-id"), "your requested page");
-});
-
-test("guest login markers encode the conversation and receive a private label", () => {
-  const id = "private/id +&?#";
-  const destination = guestLoginDestination(id);
-
-  assert.equal(destination, "/login?guest=private%2Fid%20%2B%26%3F%23");
-  assert.equal(guestLoginConversationId(destination), id);
-  assert.equal(loginDestinationLabel(destination), "your conversation");
-
-  for (const other of [
-    "?guest=private",
-    "/app/messages?guest=private",
-    "/login?guest=",
-    "/login?guest=one&guest=two",
-    "/login?guest=private&next=%2Fapp%2Fhome",
-    "https://example.test/login?guest=private",
-  ]) {
-    assert.equal(guestLoginConversationId(other), null);
-    assert.notEqual(loginDestinationLabel(other), "your conversation");
-  }
-
   assert.equal(
     loginDestinationLabel("/app/messages?conversation=private"),
     "Messages",
   );
+  assert.equal(loginDestinationLabel("/private-id"), "your requested page");
 });

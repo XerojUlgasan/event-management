@@ -17,6 +17,7 @@ export async function getAdminPackageService(
       return row
         ? packageDto(trx, row, {
             resolveReferences: true,
+            serviceVersions: true,
           })
         : null;
     });

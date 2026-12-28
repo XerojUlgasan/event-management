@@ -96,16 +96,6 @@ export async function parseMessageInput(
 
   const customerJson = audience === "customer" && !multipart;
 
-  if (
-    !customerJson &&
-    raw &&
-    typeof raw === "object" &&
-    "reviewMessageId" in raw
-  )
-    throw new HTTPException(400, {
-      message: "Review replies require signed-in text chat",
-    });
-
   const parsed = customerJson
     ? customerMessageBodySchema.safeParse(raw)
     : audience === "admin" && !multipart
@@ -116,10 +106,6 @@ export async function parseMessageInput(
     throw new HTTPException(400, { message: "Invalid message fields" });
 
   const input = parsed.data;
-  const reviewMessageId =
-    "reviewMessageId" in input && typeof input.reviewMessageId === "string"
-      ? input.reviewMessageId.toLowerCase()
-      : undefined;
   const body = input.body ?? "";
   const inquiryReply =
     audience === "admin"
@@ -148,7 +134,6 @@ export async function parseMessageInput(
   return {
     ...input,
     body,
-    reviewMessageId,
     inquiryReply,
     images: await checkMessageImages(files),
   };

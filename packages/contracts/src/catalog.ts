@@ -4,6 +4,9 @@ import type {
   PackageAddon,
   PackageContents,
   PackageInclusionUnit,
+  PackageServiceCard,
+  PackageServiceInput,
+  PackageServiceVersion,
   ServiceCategory,
   ServicePricingTerms,
   ServiceRateUnit,
@@ -77,7 +80,6 @@ export type ServiceContent = {
   pricing?: ServicePricingTerms;
   pricingMode?: "fixed" | "base_excess" | "rate";
   rateUnit?: ServiceRateUnit | null;
-  minimumPax?: number | null;
   galleryMediaIds?: string[];
   gallery?: CatalogGalleryImage[];
   basePriceMinor?: number | null;
@@ -85,8 +87,6 @@ export type ServiceContent = {
   includedMinutes?: number | null;
   extraPaxRateMinor?: number | null;
   extraHourRateMinor?: number | null;
-  maximumPax?: number | null;
-  maximumMinutes?: number | null;
 };
 
 export type PackagePrice = {
@@ -106,13 +106,14 @@ export type PackageContent = {
   venueId?: string | null;
   venueIsOptional?: boolean;
   contents?: PackageContents;
+  services?: PackageServiceInput[];
   details?: PackageDetails;
   galleryMediaIds?: string[];
   gallery?: CatalogGalleryImage[];
   addons?: PackageAddon[];
 };
 
-export type CatalogPackage = PackageContent & {
+export type CatalogPackage = Omit<PackageContent, "services"> & {
   packageType: "catalog" | "custom";
   customForBookingRequestId: string | null;
   id: string;
@@ -134,6 +135,8 @@ export type CatalogPackage = PackageContent & {
   venueIsOptional: boolean;
   /** Ordered inclusions and exclusions. */
   contents: PackageContents;
+  /** Version fields are present in organizer and admin responses only. */
+  services: (PackageServiceCard & Partial<PackageServiceVersion>)[];
   /** Resolved inclusion names and linked venue for public rendering. */
   details?: PackageDetails;
   /** Ordered gallery images. `imageUrl` remains the cover. */

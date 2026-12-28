@@ -1,3 +1,4 @@
+import { currentCatalog } from "../../data/catalog/catalog-version.js";
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import { sql } from "kysely";
 import { seedAssetUpload } from "./asset-upload.js";
@@ -91,13 +92,49 @@ export async function seedVenue(
   const slug = catalogSlug(venue.name);
   const id = scenarioId(`venue:${organizerId}:${slug}`);
 
+  const versionId = scenarioId(`catalog:v1:${id}`);
+
   const row = await db
     .insertInto("venues")
     .values({
       id,
       organizer_id: organizerId,
-      name: venue.name,
       slug,
+      current_version_id: versionId,
+      created_at: now,
+      updated_at: now,
+    })
+    .onConflict((conflict) => conflict.doNothing())
+    .returning("id")
+    .executeTakeFirst();
+
+  if (!row) {
+    const stored = await db
+      .selectFrom(currentCatalog("venues", "venues"))
+      .selectAll()
+      .where("id", "=", id)
+      .where("organizer_id", "=", organizerId)
+      .executeTakeFirst();
+
+    if (stored) return stored;
+
+    return db
+      .selectFrom(currentCatalog("venues", "venues"))
+      .selectAll()
+      .where("organizer_id", "=", organizerId)
+      .where("slug", "=", slug)
+      .executeTakeFirstOrThrow();
+  }
+
+  await db
+    .insertInto("venue_versions")
+    .values({
+      id: versionId,
+      organizer_id: organizerId,
+      venue_id: id,
+      version_no: 1,
+      created_at: now,
+      name: venue.name,
       description: venue.description,
       location: venue.location,
       max_guests: venue.maxGuests,
@@ -108,30 +145,8 @@ export async function seedVenue(
       cleanup_minutes: 60,
       house_rules: sql<JsonValue>`${JSON.stringify(seedHouseRules)}::jsonb`,
       published_at: now,
-      created_at: now,
-      updated_at: now,
     })
-    .onConflict((conflict) => conflict.doNothing())
-    .returning("id")
-    .executeTakeFirst();
-
-  if (!row) {
-    const stored = await db
-      .selectFrom("venues")
-      .selectAll()
-      .where("id", "=", id)
-      .where("organizer_id", "=", organizerId)
-      .executeTakeFirst();
-
-    if (stored) return stored;
-
-    return db
-      .selectFrom("venues")
-      .selectAll()
-      .where("organizer_id", "=", organizerId)
-      .where("slug", "=", slug)
-      .executeTakeFirstOrThrow();
-  }
+    .execute();
 
   const mediaIds: string[] = [];
 
@@ -163,7 +178,7 @@ export async function seedVenue(
     .execute();
 
   return db
-    .selectFrom("venues")
+    .selectFrom(currentCatalog("venues", "venues"))
     .selectAll()
     .where("id", "=", id)
     .where("organizer_id", "=", organizerId)

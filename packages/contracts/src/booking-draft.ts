@@ -4,10 +4,13 @@ import {
   MAX_BOOKING_ADDON_SERVICES,
   MAX_CONTACT_NAME_LENGTH,
   MAX_EVENT_TYPE_LENGTH,
+  MAX_PACKAGE_ADDON_QUANTITY,
   MAX_PHONE_NUMBER_LENGTH,
   MAX_SPECIAL_REQUESTS_LENGTH,
   MAX_TIME_ZONE_LENGTH,
+  MAX_VENUE_MINUTES,
 } from "./limits/booking-requests.js";
+import { MAX_PACKAGE_ADDONS } from "./limits/catalog.js";
 
 const text = (max: number) =>
   z
@@ -72,6 +75,21 @@ const dayServices = z
     "Choose each service only once per day",
   );
 
+/** Hour and item add-ons. Additional guests come from the guest count. */
+export const packageAddonChoiceSchema = z.strictObject({
+  addonId: z.string().min(1).max(100),
+  quantity: z.number().int().positive().max(MAX_PACKAGE_ADDON_QUANTITY),
+});
+
+export const packageAddonChoicesSchema = z
+  .array(packageAddonChoiceSchema)
+  .max(MAX_PACKAGE_ADDONS)
+  .refine(
+    (items) =>
+      new Set(items.map(({ addonId }) => addonId)).size === items.length,
+    "Choose each package add-on only once",
+  );
+
 export const requestedDaySchema = z.strictObject({
   eventDayId: id.optional(),
   date,
@@ -81,7 +99,16 @@ export const requestedDaySchema = z.strictObject({
   setup: text(300).nullable().optional(),
   notes: text(MAX_SPECIAL_REQUESTS_LENGTH).nullable().optional(),
   venueId: id.nullable().optional(),
+  /** Total time at a separately chosen venue, not only the overtime. */
+  venueMinutes: z
+    .number()
+    .int()
+    .positive()
+    .max(MAX_VENUE_MINUTES)
+    .nullable()
+    .optional(),
   packageId: id.nullable().optional(),
+  packageAddons: packageAddonChoicesSchema.optional(),
   services: dayServices.optional(),
 });
 
@@ -129,19 +156,6 @@ const scalarFields = {
   specialRequests: text(MAX_SPECIAL_REQUESTS_LENGTH),
   budget: text(MAX_EVENT_TYPE_LENGTH),
 };
-
-export const assistantDraftDetailsSchema = z
-  .strictObject({
-    contact: z
-      .strictObject({
-        name: scalarFields.contactName,
-        phoneNumber: phoneNumberSchema,
-      })
-      .partial(),
-    notes: scalarFields.specialRequests,
-    budget: scalarFields.budget,
-  })
-  .partial();
 
 export const bookingDraftFieldsSchema = z
   .strictObject({
@@ -238,6 +252,13 @@ export function applyBookingDraftPatch(
       eventDayId,
       bookingDraftDaySchema.parse({
         ...previous,
+        // Add-ons and venue time belong to the listing they were chosen for.
+        ...(change.packageId !== undefined &&
+          change.packageId !== previous?.packageId && {
+            packageAddons: undefined,
+          }),
+        ...(change.venueId !== undefined &&
+          change.venueId !== previous?.venueId && { venueMinutes: undefined }),
         ...change,
         eventDayId,
       }),

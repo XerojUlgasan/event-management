@@ -8,9 +8,9 @@ import {
   validateCatalogImages,
 } from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
-import { packageDto, parseContents } from "./package-response.js";
-import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
-import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
+import { packageDto } from "./package-response.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceInput } from "./package-service-card.js";
 import {
   error,
   nextUpdate,
@@ -56,35 +56,23 @@ export async function updatePackageService(
         organizerId ?? current.organizer_id ?? initialOrganizerId,
         {
           venueId: current.venue_id,
-          contents: parseContents(current.contents),
+          services: (
+            await loadPackageServices(trx, [current.version_id])
+          ).map(packageServiceInput),
         },
       );
 
       if (referenceError) return referenceError;
 
       await validateCatalogImages(trx, actorId, content, current, organizerId);
-      const row = await updatePackageData(
-        trx,
-        id,
-        content,
-        title.slug,
-        now,
-        organizerId,
-      );
+      const row = await updatePackageData(trx, current, content, title.slug, now);
 
       if (current.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
 
       previousMediaIds.push(...current.gallery_media_ids);
 
-      const chunks = await syncCatalogKnowledge(trx, { kind: "package", id });
-
-      if (chunks.length)
-        await enqueueBackgroundJobService(trx, "embed_package", {
-          packageId: id,
-        });
-
-      return packageDto(trx, row);
+      return packageDto(trx, row, { serviceVersions: true });
     });
 
     if (!("status" in outcome)) {

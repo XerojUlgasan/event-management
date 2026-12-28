@@ -1,4 +1,6 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import type { Kysely, Transaction } from "kysely";
+import { packageGuestFilter } from "./package-guest-filter.js";
 import type { DB } from "../../db/types.js";
 import {
   catalogTextMatch,
@@ -19,7 +21,7 @@ export function listPublicPackagesPageData(
   organizerId?: string,
 ) {
   let query = db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .where((eb) =>
       eb.exists(
         eb
@@ -43,8 +45,10 @@ export function listPublicPackagesPageData(
   if (options.maxPricePesos !== undefined)
     query = query.where("price", "<=", options.maxPricePesos);
 
-  if (options.guests !== undefined)
-    query = query.where("max_guests", ">=", options.guests);
+  const { guests } = options;
+
+  if (guests !== undefined)
+    query = query.where((eb) => packageGuestFilter(eb, guests));
 
   if (options.eventType !== undefined)
     query = query.where("event_type", "=", options.eventType);

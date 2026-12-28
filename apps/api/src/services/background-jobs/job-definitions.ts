@@ -2,7 +2,6 @@ import type { BackgroundJobLease } from "../../data/background-jobs/assert-job-l
 import { z } from "zod";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
-import { imageMessageJobPayloadSchema } from "../../types/image-message-job.js";
 
 export const backgroundJobSettings = {
   pollIntervalMs: 3_000,
@@ -50,60 +49,6 @@ const uuid = z.uuid().transform((id) => id.toLowerCase());
 const retryDelaysMs = [10_000, 60_000, 300_000] as const;
 
 export const jobDefinitions = {
-  process_image_message: defineJob({
-    payloadSchema: imageMessageJobPayloadSchema,
-    dedupeKey: (payload) => payload.messageId,
-    handler: async (db, payload, signal, lease) =>
-      (
-        await import("./handlers/process-image-message.js")
-      ).processImageMessageJob(db, payload, signal, lease),
-    retryDelaysMs,
-    timeoutMs: 240_000,
-  }),
-  embed_package: defineJob({
-    payloadSchema: z.object({ packageId: uuid }).strict(),
-    dedupeKey: (payload) => payload.packageId,
-    handler: async (db, payload, signal) =>
-      (await import("./handlers/embed-package.js")).embedPackageJob(
-        db,
-        payload,
-        signal,
-      ),
-    retryDelaysMs,
-    timeoutMs: 120_000,
-  }),
-  embed_service: defineJob({
-    payloadSchema: z.object({ serviceId: uuid }).strict(),
-    dedupeKey: (payload) => payload.serviceId,
-    handler: async (db, payload, signal) =>
-      (await import("./handlers/embed-service.js")).embedServiceJob(
-        db,
-        payload,
-        signal,
-      ),
-    retryDelaysMs,
-    timeoutMs: 120_000,
-  }),
-  extract_supporting_document: defineJob({
-    payloadSchema: z.object({ documentId: uuid }).strict(),
-    dedupeKey: (payload) => payload.documentId,
-    handler: async (db, payload, signal, lease) =>
-      (
-        await import("./handlers/extract-supporting-document.js")
-      ).extractSupportingDocumentJob(db, payload, signal, lease),
-    retryDelaysMs,
-    timeoutMs: 120_000,
-  }),
-  embed_document_chunk: defineJob({
-    payloadSchema: z.object({ chunkId: uuid }).strict(),
-    dedupeKey: (payload) => payload.chunkId,
-    handler: async (db, payload, signal, lease) =>
-      (
-        await import("./handlers/embed-document-chunk.js")
-      ).embedDocumentChunkJob(db, payload, signal, lease),
-    retryDelaysMs,
-    timeoutMs: 60_000,
-  }),
   send_notification_email: defineJob({
     payloadSchema: z.object({ notificationId: uuid }).strict(),
     dedupeKey: (payload) => payload.notificationId,

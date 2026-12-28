@@ -9,7 +9,6 @@ import {
   isCurrentSubscription,
   isIncomingMessage,
   isPermanentTokenFailure,
-  shouldRefreshAiMetadata,
   realtimeRefreshDelay,
 } from "../../src/lib/services/messages/realtime-event";
 import {
@@ -23,12 +22,10 @@ const message = (n: number): ChatMessage => ({
   id: `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
   body: `message ${n}`,
   images: [],
-  processing: null,
   quotationId: null,
-  replyToMessageId: null,
   senderId: null,
-  senderRole: "assistant" as const,
-  senderName: "Assistant",
+  senderRole: "admin" as const,
+  senderName: "Admin",
   createdAt: `2026-01-01T00:00:0${n}.000Z`,
   readAt: null,
 });
@@ -214,65 +211,6 @@ test("signed-in polling defers the initial read until the thread is visible", as
       delete (globalThis as { window?: Window }).window;
     else globalThis.window = originalWindow;
   }
-});
-
-test("only messages that can change AI metadata request a refresh", () => {
-  const enabled = { aiEnabled: true, aiReplyPending: false };
-  const disabled = { aiEnabled: false, aiReplyPending: false };
-  const image = {
-    ...message(1),
-    senderRole: "customer" as const,
-    processing: {
-      status: "queued" as const,
-      errorCode: null,
-      canRetry: false,
-      replyPending: true,
-    },
-  };
-  assert.equal(shouldRefreshAiMetadata(enabled, image), true);
-  assert.equal(
-    shouldRefreshAiMetadata(enabled, { ...message(1), senderRole: "customer" }),
-    false,
-  );
-  assert.equal(shouldRefreshAiMetadata(enabled, message(1)), true);
-  assert.equal(
-    shouldRefreshAiMetadata(enabled, { ...message(1), senderRole: "admin" }),
-    true,
-  );
-  assert.equal(shouldRefreshAiMetadata(disabled, message(1)), false);
-  assert.equal(
-    shouldRefreshAiMetadata(
-      { aiEnabled: false, aiReplyPending: true },
-      message(1),
-    ),
-    true,
-  );
-});
-
-test("admin takeover refreshes a paused pending handoff", () => {
-  const pendingHandoff = {
-    aiEnabled: false,
-    aiReplyPending: false,
-    aiHandoff: {
-      pending: true,
-      reason: "customer_requested" as const,
-      summary: "Please assist",
-    },
-  };
-  assert.equal(
-    shouldRefreshAiMetadata(pendingHandoff, {
-      ...message(1),
-      senderRole: "admin",
-    }),
-    true,
-  );
-  assert.equal(
-    shouldRefreshAiMetadata(pendingHandoff, {
-      ...message(1),
-      senderRole: "customer",
-    }),
-    false,
-  );
 });
 
 test("cookie-limited realtime tokens do not reconnect every second", () => {

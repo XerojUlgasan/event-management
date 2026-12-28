@@ -1,14 +1,15 @@
+import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
+import { packageAddonsSchema } from "@event-management/contracts/catalog-service-terms";
+import { currentCatalog } from "../../data/catalog/catalog-version.js";
 import { isDeepStrictEqual } from "node:util";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
 import {
-  applicableInquiryDayChecks,
-  inquiryPlanningScope,
-  noInquiryPlanning,
   inquiryWorkflowHistorySchema,
   saveInquiryWorkflowSchema,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
   type SaveInquiryWorkflow,
+  type UseLatestDaySelectionVersionInput,
 } from "@event-management/contracts/inquiry-workflow";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
@@ -21,12 +22,10 @@ import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import {
   bookingRevision,
   nextBookingRevision,
+  touchBookingRevisionData,
 } from "../../data/booking-requests/booking-revision.js";
 import {
-  listInquiryChecks,
   listInquiryConsultations,
-  markStaleInquiryChecks,
-  recordInquiryCheck,
   writeInquiryConsultation,
 } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
@@ -38,15 +37,8 @@ import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import type { DB } from "../../db/types.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
-import { requestedDayReadinessError } from "./requested-day-times.js";
-import {
-  feasibilityScope,
-  inquiryCheckLabels,
-  scopeDetail,
-  visibleWorkflowChecks,
-  workflowChecks,
-} from "./inquiry-workflow-scope.js";
+import { listDayDecisions } from "./inquiry-day-decisions.js";
+import { scopeDetail } from "./inquiry-workflow-scope.js";
 import {
   applyConsultation,
   conflict,
@@ -60,8 +52,6 @@ type InquiryTarget = {
 };
 
 const historyPageSize = 20;
-
-const checkStatus = { unchecked: "Unchecked", works: "Works", issue: "Issue" };
 
 const closureReasons = {
   date_unavailable: "Date unavailable",
@@ -95,32 +85,29 @@ async function loadWorkflowForBooking(
   if (!booking.time_zone)
     throw new Error("Submitted inquiry requires a time zone");
 
-  const [row, profile, savedChecks, consultations, daysByBooking] =
-    await Promise.all([
-      selectInquiryWorkflow(db, booking.id)
-        .select([
-          "workflow.revision",
-          "workflow.closed_at",
-          "workflow.follow_up_action",
-          "workflow.follow_up_time_zone",
-          sql<string | null>`workflow.follow_up_due_on::text`.as("due_on"),
-        ])
-        .executeTakeFirst(),
-      db
-        .selectFrom("business_information")
-        .select("information")
-        .where("organizer_id", "=", booking.organizer_id)
-        .where("id", "=", 1)
-        .executeTakeFirst(),
-      listInquiryChecks(db, target),
-      listInquiryConsultations(db, target),
-      listBookingEventDaysData(db, [booking.id]),
-    ]);
+  const [row, profile, consultations, daysByBooking] = await Promise.all([
+    selectInquiryWorkflow(db, booking.id)
+      .select([
+        "workflow.revision",
+        "workflow.closed_at",
+        "workflow.follow_up_action",
+        "workflow.follow_up_time_zone",
+        sql<string | null>`workflow.follow_up_due_on::text`.as("due_on"),
+      ])
+      .executeTakeFirst(),
+    db
+      .selectFrom("business_information")
+      .select("information")
+      .where("organizer_id", "=", booking.organizer_id)
+      .where("id", "=", 1)
+      .executeTakeFirst(),
+    listInquiryConsultations(db, target),
+    listBookingEventDaysData(db, [booking.id]),
+  ]);
   const zone = businessInformationSchema.shape.hours.safeParse(
     (profile?.information as { hours?: unknown } | undefined)?.hours,
   );
   const days = daysByBooking.get(booking.id) ?? [];
-  const context = { days, timeZone: booking.time_zone };
   const state: InquiryWorkflow = {
     days,
     canManageDays: !storefrontOnly,
@@ -130,7 +117,12 @@ async function loadWorkflowForBooking(
     closedAt: row?.closed_at?.toISOString() ?? null,
     bookingTimeZone: booking.time_zone,
     timeZone: (zone.success && zone.data.timeZone) || "Asia/Manila",
-    checks: workflowChecks(context, savedChecks),
+    dayDecisions: await listDayDecisions(
+      db,
+      booking.id,
+      booking.time_zone,
+      days,
+    ),
     followUp:
       row?.follow_up_action && row.follow_up_time_zone
         ? {
@@ -145,26 +137,6 @@ async function loadWorkflowForBooking(
   };
 
   return { state };
-}
-
-// Call after updating requested days or service offers under the booking lock.
-// Only a manual recheck may replace the original snapshot or clear its flag.
-export async function refreshInquiryCheckStaleness(
-  trx: Transaction<DB>,
-  bookingId: string,
-) {
-  const booking = await findBookingRequestData(trx, bookingId);
-
-  if (!booking) return;
-
-  const target = { organizerId: booking.organizer_id, bookingId };
-  const checks = await listInquiryChecks(trx, target);
-
-  if (!checks.some((check) => !check.stale && check.status !== "unchecked"))
-    return;
-
-  const { state } = await loadWorkflowForBooking(trx, booking);
-  await markStaleInquiryChecks(trx, target, state.checks);
 }
 
 const historyAction = "inquiry.workflow_changed";
@@ -191,7 +163,7 @@ async function loadHistory(
     return {
       ...state,
       days: state.days.map(hidePrivateDayNotes),
-      checks: [],
+      dayDecisions: [],
       followUp: null,
       consultations: state.consultations.map((entry) => ({
         ...entry,
@@ -223,10 +195,6 @@ async function loadHistory(
 
   return {
     ...state,
-    checks: visibleWorkflowChecks(
-      { ...state, timeZone: state.bookingTimeZone },
-      state.checks,
-    ),
     history: page.map((row) =>
       inquiryWorkflowHistorySchema.parse({
         id: row.id,
@@ -290,67 +258,12 @@ function applyAction(
     Parameters<typeof applyInquiryDayAction>[4]
   >,
   at: string,
-  actorId: string,
 ):
   | PrivateUpdate
   | ReturnType<typeof conflict>
   | { error: string; status: 404 }
   | null {
   switch (action.kind) {
-    case "record_check": {
-      const day = state.days.find(({ id }) => id === action.eventDayId);
-
-      if (!day) return { error: "Event day not found", status: 404 } as const;
-
-      if (day.status !== "requested")
-        return conflict("Only requested days can be checked");
-
-      if (!inquiryPlanningScope(day).available)
-        return conflict(noInquiryPlanning);
-
-      if (!applicableInquiryDayChecks(day).includes(action.group))
-        return conflict("This check does not apply to the event day.");
-
-      const error = requestedDayReadinessError(
-        day,
-        state.bookingTimeZone,
-        action.group,
-      );
-
-      if (error) return conflict(error);
-
-      const scope = feasibilityScope(
-        { ...state, timeZone: state.bookingTimeZone },
-        action.group,
-        action.eventDayId,
-      );
-      state.checks = state.checks.map((check) =>
-        check.group === action.group && check.eventDayId === action.eventDayId
-          ? {
-              eventDayId: action.eventDayId,
-              group: action.group,
-              status: action.status,
-              note: action.note,
-              scope,
-              stale: false,
-              checkedBy: action.status === "unchecked" ? null : actorId,
-              checkedAt: action.status === "unchecked" ? null : at,
-            }
-          : check,
-      );
-
-      return {
-        summary: [
-          day?.date,
-          inquiryCheckLabels[action.group],
-          checkStatus[action.status],
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        note: action.note,
-        scope,
-      };
-    }
     case "set_follow_up": {
       const wasSet = state.followUp !== null;
       state.followUp = {
@@ -496,7 +409,6 @@ export async function recordApprovedChange(
   const input = { requestId, expectedRevision: state.revision, action };
   state.revision++;
   await persistWorkflow(trx, target, state);
-  await markStaleInquiryChecks(trx, target, state.checks);
   await recordWorkflowHistory(
     trx,
     target,
@@ -514,7 +426,7 @@ export async function recordApprovedChange(
       .where("booking_request_id", "=", bookingId)
       .where("organizer_id", "=", booking.organizer_id)
       .where("customer_id", "=", booking.customer_id)
-      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+
       .forUpdate()
       .executeTakeFirst();
 
@@ -570,7 +482,7 @@ export async function saveInquiryWorkflow(
     const action = input.action;
     const dayAction = isInquiryDayAction(action);
 
-    if (dayAction || action.kind === "record_check") {
+    if (dayAction) {
       const membership = await trx
         .selectFrom("organizer_memberships")
         .select("role")
@@ -595,10 +507,7 @@ export async function saveInquiryWorkflow(
         "This inquiry changed. Reload its workflow and try again.",
       );
 
-    if (
-      (dayAction || action.kind === "record_check") &&
-      input.expectedBookingRevision !== booking.revision
-    )
+    if (dayAction && input.expectedBookingRevision !== booking.revision)
       return conflict(
         "The event brief changed. Reload the workflow before saving.",
       );
@@ -626,18 +535,6 @@ export async function saveInquiryWorkflow(
         );
     }
 
-    if (action.kind === "record_check") {
-      const day = await trx
-        .selectFrom("event_days")
-        .select("id")
-        .where("booking_request_id", "=", booking.id)
-        .where("id", "=", action.eventDayId)
-        .forUpdate()
-        .executeTakeFirst();
-
-      if (!day) return { error: "Event day not found", status: 404 } as const;
-    }
-
     const { now } = await sql<{ now: Date }>`select clock_timestamp() as now`
       .execute(trx)
       .then((result) => result.rows[0]!);
@@ -653,13 +550,7 @@ export async function saveInquiryWorkflow(
             action,
             now.toISOString(),
           )
-        : applyAction(
-            target.bookingId,
-            loaded,
-            action,
-            now.toISOString(),
-            actorId,
-          );
+        : applyAction(target.bookingId, loaded, action, now.toISOString());
 
     if (!update) return loadHistory(trx, target, loaded);
 
@@ -672,7 +563,7 @@ export async function saveInquiryWorkflow(
         .where("booking_request_id", "=", target.bookingId)
         .where("organizer_id", "=", target.organizerId)
         .where("customer_id", "=", booking.customer_id)
-        .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+
         .forUpdate()
         .executeTakeFirst();
 
@@ -706,19 +597,6 @@ export async function saveInquiryWorkflow(
     state.revision++;
     await persistWorkflow(trx, target, state);
 
-    if (input.action.kind === "record_check") {
-      const { group, eventDayId } = input.action;
-
-      const check = state.checks.find(
-        (item) => item.group === group && item.eventDayId === eventDayId,
-      )!;
-
-      await recordInquiryCheck(trx, target, check, actorId);
-    }
-
-    if (dayAction) await refreshInquiryCheckStaleness(trx, booking.id);
-    else await markStaleInquiryChecks(trx, target, state.checks);
-
     if (update.consultationChange) {
       await writeInquiryConsultation(
         trx,
@@ -750,5 +628,193 @@ export async function saveInquiryWorkflow(
       target,
       await loadWorkflowForBooking(trx, updated, target.storefrontOnly),
     );
+  });
+}
+
+export function useLatestDaySelectionVersion(
+  db: Kysely<DB>,
+  target: InquiryTarget,
+  actorId: string,
+  input: UseLatestDaySelectionVersionInput,
+) {
+  return db.transaction().execute(async (trx) => {
+    const booking = await scopedInquiry(trx, target)
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!booking) return notFound;
+
+    const loaded = await loadWorkflowForBooking(
+      trx,
+      booking,
+      target.storefrontOnly,
+    );
+    const { state } = loaded;
+
+    const day = state.days.find(({ id }) => id === input.eventDayId);
+
+    if (!day) return { error: "Event day not found", status: 404 } as const;
+
+    if (day.status !== "requested" || state.closedAt || state.terminalState)
+      return conflict(
+        "Only an open requested day can use a new catalog version",
+      );
+
+    if (Date.parse(day.updatedAt) !== Date.parse(input.expectedDayUpdatedAt))
+      return conflict("The event day changed. Refresh and try again.");
+
+    const now = sql<Date>`greatest(clock_timestamp(), updated_at + interval '1 millisecond')`;
+    let previousVersionId: string;
+    let versionId: string;
+
+    if (input.kind === "package") {
+      if (day.packageId !== input.itemId || !day.packageVersionId)
+        return conflict("This package is no longer selected");
+
+      const latest = await trx
+        .selectFrom(currentCatalog("packages", "p"))
+        .selectAll()
+        .where("p.organizer_id", "=", target.organizerId)
+        .where("p.id", "=", input.itemId)
+        .forShare()
+        .executeTakeFirst();
+
+      if (
+        !latest ||
+        latest.archived_at ||
+        (latest.package_type === "catalog" && !latest.published_at)
+      )
+        return conflict("The latest package version is unavailable");
+
+      previousVersionId = day.packageVersionId;
+      versionId = latest.version_id;
+
+      if (versionId === previousVersionId)
+        return loadHistory(trx, target, loaded);
+
+      const addonIds = new Set(
+        packageAddonsSchema.parse(latest.addons).filter(({ unit }) => unit !== "guest").map(({ id }) => id),
+      );
+
+      const selection = await trx
+        .selectFrom("event_days_package")
+        .select("addon_quantities")
+        .where("event_day_id", "=", day.id)
+        .executeTakeFirstOrThrow();
+
+      const choices = packageAddonChoicesSchema
+        .parse(selection.addon_quantities)
+        .filter(({ addonId }) => addonIds.has(addonId));
+
+      await trx
+        .updateTable("event_days_package")
+        .set({
+          package_version_id: versionId,
+          addon_quantities: JSON.stringify(choices),
+          updated_at: now,
+        })
+        .where("event_day_id", "=", day.id)
+        .execute();
+    } else if (input.kind === "venue") {
+      if (day.venueId !== input.itemId || !day.venueVersionId)
+        return conflict("This venue is no longer selected");
+
+      const latest = await trx
+        .selectFrom(currentCatalog("venues", "v"))
+        .selectAll()
+        .where("v.organizer_id", "=", target.organizerId)
+        .where("v.id", "=", input.itemId)
+        .forShare()
+        .executeTakeFirst();
+
+      if (!latest || latest.archived_at || !latest.published_at)
+        return conflict("The latest venue version is unavailable");
+
+      previousVersionId = day.venueVersionId;
+      versionId = latest.version_id;
+
+      if (versionId === previousVersionId)
+        return loadHistory(trx, target, loaded);
+
+      const minutes = (day.venueIncludedMinutes ?? 0) + day.venueExcessMinutes;
+      const excessMinutes =
+        latest.included_minutes === day.venueIncludedMinutes
+          ? day.venueExcessMinutes
+          : latest.included_minutes === null
+            ? 0
+            : Math.max(0, minutes - latest.included_minutes);
+      await trx
+        .updateTable("event_days_venue")
+        .set({
+          venue_version_id: versionId,
+          excess_minutes: excessMinutes,
+          updated_at: now,
+        })
+        .where("event_day_id", "=", day.id)
+        .execute();
+    } else {
+      const selected = day.services.find(
+        ({ serviceId }) => serviceId === input.itemId,
+      );
+
+      if (!selected || selected.included)
+        return conflict("Choose a separately selected service");
+
+      const latest = await trx
+        .selectFrom(currentCatalog("services", "s"))
+        .selectAll()
+        .where("s.organizer_id", "=", target.organizerId)
+        .where("s.id", "=", input.itemId)
+        .forShare()
+        .executeTakeFirst();
+
+      if (!latest || latest.archived_at || !latest.published_at)
+        return conflict("The latest service version is unavailable");
+
+      previousVersionId = selected.serviceVersionId;
+      versionId = latest.version_id;
+
+      if (versionId === previousVersionId)
+        return loadHistory(trx, target, loaded);
+
+      await trx
+        .updateTable("event_days_services")
+        .set({ service_version_id: versionId, updated_at: now })
+        .where("event_day_id", "=", day.id)
+        .where("service_id", "=", input.itemId)
+        .execute();
+    }
+
+    const draftSections = trx
+      .selectFrom("event_days_quotations as section")
+      .innerJoin(
+        "booking_quotations as quote",
+        "quote.id",
+        "section.booking_quotation_id",
+      )
+      .select("section.id")
+      .where("section.event_day_id", "=", day.id)
+      .where("quote.status", "=", "draft");
+
+    await trx
+      .deleteFrom("event_days_quotations")
+      .where("id", "in", draftSections)
+      .execute();
+    await trx
+      .updateTable("event_days")
+      .set({ updated_at: now })
+      .where("id", "=", day.id)
+      .execute();
+    await touchBookingRevisionData(trx, booking.id);
+    await createAuditEventData(trx, {
+      organizer_id: target.organizerId,
+      actor_id: actorId,
+      action: "booking.day_selection_version_updated",
+      entity_type: "booking_request",
+      entity_id: booking.id,
+      metadata: JSON.stringify({ ...input, previousVersionId, versionId }),
+    });
+
+    return loadInquiryWorkflow(trx, target);
   });
 }

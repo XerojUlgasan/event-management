@@ -136,8 +136,12 @@
 }
 .notification-details {
   color: var(--text-secondary);
+  display: -webkit-box;
+  overflow: hidden;
   font-size: 0.8125rem;
   line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
 }
 .notification-item-meta {
   display: flex;

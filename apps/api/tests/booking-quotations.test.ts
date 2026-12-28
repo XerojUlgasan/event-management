@@ -1,3 +1,35 @@
+import {
+  insertServiceFixture,
+  insertVenueFixture,
+  insertPackageFixture,
+  insertDayPackageFixture,
+  insertQuoteItemFixture,
+  insertDayVenueFixture,
+  insertDayServiceFixture,
+  reviseServiceFixture,
+  revisePackageFixture,
+  reviseVenueFixture,
+  insertPackageServiceFixture,
+} from "./helpers/catalog-versions.js";
+import { currentCatalog } from "../src/data/catalog/catalog-version.js";
+import { priceBookingDay } from "@event-management/contracts/booking-day-price";
+import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
+import {
+  inquiryWorkflowSchema,
+  type EventDayPlan,
+  type InquiryWorkflowAction,
+} from "@event-management/contracts/inquiry-workflow";
+import {
+  bookingQuotationSchema,
+  quotationPreparationSchema,
+  type QuotationItemInput,
+} from "@event-management/contracts/quotations";
+import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
+import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-service-terms";
+import { loadPackageServices } from "../src/data/packages/load-package-services.js";
+import { readBookingDayCatalog } from "../src/data/booking-requests/read-booking-draft-catalog.js";
+import { packageServiceCard } from "../src/services/packages/package-service-card.js";
+import { resolveCustomerDay } from "../src/services/booking-requests/resolve-customer-day.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -20,15 +52,20 @@ let db: typeof import("../src/db/client.js").db;
 let adminPool: Pool;
 let pool: Pool;
 let adminCookie: string;
+let adminId: string;
 let customerCookie: string;
 let otherCookie: string;
+let memberCookie: string;
 let foreignAdminCookie: string;
 let foreignOrganizerId: string;
 let customerId: string;
 let serviceId: string;
+let secondServiceId: string;
+let thirdServiceId: string;
+let venueId: string;
+let packageId: string;
 
 before(async () => {
-  setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   assert.ok(
     ["localhost", "127.0.0.1", "::1"].includes(
       process.env.DB_HOST ?? "localhost",
@@ -45,11 +82,14 @@ before(async () => {
   pool = new Pool({ ...connection, database });
   const root = new URL("../prisma/migrations/", import.meta.url);
 
-  for (const entry of (await readdir(root, { withFileTypes: true }))
-    .filter((e) => e.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name)))
+  const migrations = (await readdir(root, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+
+  for (const migration of migrations)
     await pool.query(
-      await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
+      await readFile(new URL(`${migration}/migration.sql`, root), "utf8"),
     );
 
   await prepareLegacyOrganizer(pool);
@@ -74,10 +114,17 @@ before(async () => {
   }
   const admin = await session("admin");
   adminCookie = admin.cookie;
+  adminId = admin.id;
   const customer = await session("customer");
   customerId = customer.id;
   customerCookie = customer.cookie;
   otherCookie = (await session("customer")).cookie;
+  const member = await session("customer");
+  memberCookie = member.cookie;
+  await pool.query(
+    "insert into organizer_memberships (organizer_id,user_id,role) values ($1,$2,'customer')",
+    [testOrganizerId, member.id],
+  );
   foreignOrganizerId = randomUUID();
   await pool.query(
     "insert into organizers (id, slug, name, published_at) values ($1,$2,'Foreign organizer',now())",
@@ -93,10 +140,60 @@ before(async () => {
     [foreignOrganizerId, foreignAdmin.id],
   );
   serviceId = randomUUID();
-  await pool.query(
-    "insert into services (id, organizer_id, slug, name, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor) values ($1,$2,$3,'DJ','Music','base_excess',500000,240,50000)",
-    [serviceId, testOrganizerId, `dj-${serviceId}`],
-  );
+  await insertServiceFixture(db, {
+    id: serviceId,
+    organizer_id: testOrganizerId,
+    slug: `dj-${serviceId}`,
+    name: "DJ",
+    description: "Music",
+    pricing_mode: "base_excess",
+    base_price_minor: 500000,
+    included_minutes: 240,
+    extra_hour_rate_minor: 50000,
+  });
+  secondServiceId = randomUUID();
+  thirdServiceId = randomUUID();
+  venueId = randomUUID();
+  packageId = randomUUID();
+  await Promise.all([
+    insertServiceFixture(db, {
+      id: secondServiceId,
+      organizer_id: testOrganizerId,
+      slug: "sound",
+      name: "Sound",
+      description: "Audio",
+      pricing_mode: "fixed",
+      base_price_minor: 50000,
+      published_at: new Date(),
+    }),
+    insertServiceFixture(db, {
+      id: thirdServiceId,
+      organizer_id: testOrganizerId,
+      slug: "lighting",
+      name: "Lighting",
+      description: "Lights",
+      pricing_mode: "fixed",
+      base_price_minor: 75000,
+      published_at: new Date(),
+    }),
+  ]);
+  await insertVenueFixture(db, {
+    id: venueId,
+    organizer_id: testOrganizerId,
+    slug: "hall",
+    name: "Hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
+  });
+  await insertPackageFixture(db, {
+    id: packageId,
+    organizer_id: testOrganizerId,
+    slug: "package",
+    name: "Reception",
+    price: 2000,
+    max_guests: 60,
+    published_at: new Date(),
+  });
 });
 
 after(async () => {
@@ -136,7 +233,10 @@ async function read(response: Response, status: number): Promise<any> {
   return response.json();
 }
 
-async function fixture(withConversation = true) {
+async function fixture(
+  withConversation = true,
+  source: "storefront" | "manual" = "storefront",
+) {
   const bookingId = randomUUID(),
     friday = randomUUID(),
     saturday = randomUUID();
@@ -145,19 +245,31 @@ async function fixture(withConversation = true) {
     [bookingId, testOrganizerId, customerId],
   );
   await pool.query(
-    "insert into event_days (id, booking_request_id, event_date) values ($1,$3,'2099-01-01'),($2,$3,'2099-01-02')",
+    "insert into event_days (id, booking_request_id, event_date, starts_at, ends_at) values ($1,$3,'2099-01-01','2099-01-01 08:00Z','2099-01-01 10:00Z'),($2,$3,'2099-01-02','2099-01-02 08:00Z','2099-01-02 10:00Z')",
     [friday, saturday, bookingId],
   );
-  await pool.query(
-    "insert into event_days_services (event_day_id, service_id, requested_hours, added_by) values ($1,$3,6,'customer'),($2,$3,3,'customer')",
-    [friday, saturday, serviceId],
-  );
+  await Promise.all([
+    insertDayServiceFixture(db, {
+      event_day_id: friday,
+      service_id: serviceId,
+      requested_hours: 6,
+      added_by: "customer",
+    }),
+    insertDayServiceFixture(db, {
+      event_day_id: saturday,
+      service_id: serviceId,
+      requested_hours: 3,
+      added_by: "customer",
+    }),
+  ]);
 
   if (withConversation)
     await pool.query(
       "insert into conversations (organizer_id, booking_request_id, customer_id) values ($1,$2,$3)",
       [testOrganizerId, bookingId, customerId],
     );
+
+  await recordSubmissionAudit(pool, bookingId, source);
 
   return { bookingId, friday, saturday };
 }
@@ -242,6 +354,19 @@ test("booking quotation protects drafts, pricing and customer response", async (
     expiryDays: 7,
     downPayment: { type: "percentage", value: 25 },
   };
+  const confirmationPath = `${inquiryPath(bookingId)}/confirmation`;
+  assert.match(
+    (await read(await call(`${prefix}/send`, "POST", input), 409)).error,
+    /Confirm every requested day/,
+  );
+  await changeDay(bookingId, { kind: "confirm_day", eventDayId: friday });
+  await read(await call(`${prefix}/send`, "POST", input), 409);
+  await changeDay(bookingId, { kind: "confirm_day", eventDayId: saturday });
+  assert.equal(
+    confirmationStateSchema.parse(await read(await call(confirmationPath), 200))
+      .canConfirm,
+    false,
+  );
   const sent = (await read(await call(`${prefix}/send`, "POST", input), 200))
     .quotation;
   assert.equal(sent.id, draft.rows[0].id);
@@ -355,4 +480,2485 @@ test("booking quotation protects drafts, pricing and customer response", async (
   assert.ok(
     emails.some((email) => email!.subject.includes("withdrew their quotation")),
   );
+});
+
+const inquiryPath = (bookingId: string) =>
+  `/organizer-operations/inquiries/${bookingId}`;
+
+async function workflow(bookingId: string) {
+  return inquiryWorkflowSchema.parse(
+    await read(await call(`${inquiryPath(bookingId)}/workflow`), 200),
+  );
+}
+
+async function changeDay(
+  bookingId: string,
+  action: InquiryWorkflowAction,
+  status = 200,
+  cookie = adminCookie,
+) {
+  const current = await workflow(bookingId);
+
+  return read(
+    await call(
+      `${inquiryPath(bookingId)}/workflow`,
+      "POST",
+      {
+        requestId: randomUUID(),
+        expectedRevision: current.revision,
+        expectedBookingRevision: current.bookingRevision,
+        action,
+      },
+      cookie,
+    ),
+    status,
+  );
+}
+
+async function preparation(bookingId: string, eventDayId: string) {
+  return quotationPreparationSchema.parse(
+    (
+      await read(
+        await call(
+          `${inquiryPath(bookingId)}/quotations/prepare?eventDayId=${eventDayId}`,
+        ),
+        200,
+      )
+    ).preparation,
+  );
+}
+
+test("included service drafts and day edits use the complete package-pinned service version", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+  const service = await insertServiceFixture(db, {
+    slug: `included-sound-${randomUUID()}`,
+    name: "Hourly sound",
+    description: "Sound for the booked event",
+    pricing_mode: "rate",
+    rate_unit: "hour",
+    base_price_minor: 14000,
+  });
+  const pkg = await insertPackageFixture(db, {
+    slug: `included-sound-package-${randomUUID()}`,
+    name: "Sound package",
+    price: 1000,
+    max_guests: 100,
+  });
+
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_minutes: 120,
+    allow_extra_hours: true,
+  });
+  const newerVersionId = await reviseServiceFixture(db, service.id, {
+    name: "Fixed base sound",
+    pricing_mode: "base_excess",
+    rate_unit: null,
+    base_price_minor: 90000,
+    included_minutes: 60,
+    extra_hour_rate_minor: 33000,
+  });
+
+  await db
+    .deleteFrom("event_days_services")
+    .where("event_day_id", "=", friday)
+    .execute();
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg.id,
+    added_by: "customer",
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: friday,
+    service_id: service.id,
+    added_by: "customer",
+    requested_hours: 3,
+  });
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday)!;
+
+  assert.equal(day.services[0]?.serviceVersionId, newerVersionId);
+  assert.equal(day.services[0]?.includedMinutes, 120);
+  const basis = await preparation(bookingId, friday);
+
+  const items = basis.items.map(({ item }) => item);
+
+  const extra = items.find((item) => item.serviceId === service.id);
+
+  assert.ok(extra);
+  assert.equal(extra.part, "hours");
+  assert.equal(extra.fixedPriceMinor, 14000);
+
+  await read(
+    await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+      eventDayId: friday,
+      expectedScopeRevision: basis.expectedScopeRevision,
+      expectedPricingRevision: basis.expectedPricingRevision,
+      expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
+      expectedDraftRevision: null,
+      currentOffer: basis.currentOffer,
+      items,
+      terms: null,
+      revisionReason: null,
+      reviewed: false,
+    }),
+    200,
+  );
+  const { rows } = await pool.query(
+    `select i.service_version_id, q.day_snapshot->'servicePricing'->$3 as breakdown
+       from event_days_quotations q join event_days_quotations_items i on i.quotation_id=q.id
+       where q.event_day_id=$1 and i.service_id=$2`,
+    [friday, service.id, `service:${service.id}`],
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].service_version_id, service.version_id);
+  assert.equal(rows[0].breakdown.pricingMode, "rate");
+  assert.equal(rows[0].breakdown.rateUnit, "hour");
+  assert.equal(rows[0].breakdown.basePriceMinor, 14000);
+  assert.equal(rows[0].breakdown.extraHourRateMinor, 14000);
+
+  const plan = {
+    date: day.date,
+    startsAt: day.startsAt,
+    endsAt: day.endsAt,
+    guestCount: day.guestCount,
+    setup: day.setup,
+    notes: "Use the package's sound service hours",
+    packageId: day.packageId,
+    venueId: day.venueId,
+    services: [{ serviceId: service.id, requestedHours: 3 }],
+  };
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: plan,
+  });
+  // Longer requests are accepted; the service sets no maximum.
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: { ...plan, services: [{ serviceId: service.id, requestedHours: 5 }] },
+  });
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: plan,
+  });
+
+  const sent = await deliver(bookingId);
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: {
+      ...plan,
+      packageId: null,
+      services: [{ serviceId: service.id, requestedHours: 2 }],
+    },
+  });
+  const review = await db
+    .selectFrom("event_days_quotation_reviews as r")
+    .innerJoin("event_days_quotations as q", "q.id", "r.quotation_id")
+    .select(["r.previous_snapshot", "r.current_snapshot"])
+    .where("q.booking_quotation_id", "=", sent.id)
+    .where("q.event_day_id", "=", friday)
+    .where("r.change_type", "=", "service")
+    .executeTakeFirstOrThrow();
+  const { previous_snapshot: before, current_snapshot: after } = review;
+
+  assert.ok(before && typeof before === "object" && !Array.isArray(before));
+  assert.ok(after && typeof after === "object" && !Array.isArray(after));
+  assert.deepEqual(
+    [before.name, before.pricingMode, before.basePriceMinor],
+    ["Hourly sound", "rate", 14000],
+  );
+  assert.deepEqual(
+    [after.name, after.pricingMode, after.basePriceMinor],
+    ["Fixed base sound", "base_excess", 90000],
+  );
+});
+
+test("catalog edits leave quote prices pinned until an organizer updates one selection", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const addonId = randomUUID();
+  const suffix = randomUUID();
+  const service = await insertServiceFixture(db, {
+    slug: `pinned-service-${suffix}`,
+    name: "Pinned sound",
+    description: "Sound",
+    pricing_mode: "base_excess",
+    base_price_minor: 30000,
+    included_minutes: 120,
+    extra_hour_rate_minor: 14000,
+  });
+  const pkg = await insertPackageFixture(db, {
+    slug: `pinned-package-${suffix}`,
+    name: "Pinned package",
+    price: 1000,
+    max_guests: 50,
+    addons: JSON.stringify([
+      { id: addonId, label: "Album", unit: "item", priceMinor: 8000 },
+    ]),
+  });
+  const venue = await insertVenueFixture(db, {
+    slug: `pinned-venue-${suffix}`,
+    name: "Pinned venue",
+    fixed_price_pesos: 500,
+    included_minutes: 120,
+    overtime_rate_minor: 9000,
+  });
+  await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+  await db
+    .deleteFrom("event_days_services")
+    .where("event_day_id", "=", friday)
+    .execute();
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    // Follows the service, so a repin moves to the newer extra rate.
+    service_id: service.id,
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg.id,
+    added_by: "customer",
+    addon_quantities: JSON.stringify([{ addonId, quantity: 1 }]),
+  });
+  await insertDayVenueFixture(db, {
+    event_day_id: friday,
+    venue_id: venue.id,
+    added_by: "customer",
+    excess_minutes: 60,
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: friday,
+    service_id: service.id,
+    added_by: "customer",
+    requested_hours: 3,
+  });
+
+  const lineAmount = async (type: string, part: string) =>
+    (await preparation(bookingId, friday)).items.find(
+      ({ item }) => item.type === type && item.part === part,
+    )?.item.fixedPriceMinor;
+
+  assert.equal(await lineAmount("package", "base"), 100000);
+  assert.equal(await lineAmount("package", "item"), 8000);
+  assert.equal(await lineAmount("service", "hours"), 14000);
+  assert.equal(await lineAmount("venue", "overtime"), 9000);
+
+  const sent = await deliver(bookingId);
+  const before = await pool.query(
+    "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id where q.booking_quotation_id=$1 order by i.id",
+    [sent.id],
+  );
+  const savedBasis = await preparation(bookingId, friday);
+
+  const { draft } = await read(
+    await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+      eventDayId: friday,
+      expectedScopeRevision: savedBasis.expectedScopeRevision,
+      expectedPricingRevision: savedBasis.expectedPricingRevision,
+      expectedDayUpdatedAt: savedBasis.expectedDayUpdatedAt,
+      currentOffer: savedBasis.currentOffer,
+      expectedDraftRevision: null,
+      items: savedBasis.items.map(({ item }) => item),
+      terms: "Retain these prices until a version is selected",
+      revisionReason: "Prepare a replacement quotation",
+      reviewed: false,
+    }),
+    200,
+  );
+
+  const original = await preparation(bookingId, friday);
+  const nextService = await reviseServiceFixture(db, service.id, {
+    extra_hour_rate_minor: 21000,
+  });
+  const nextPackage = await revisePackageFixture(db, pkg.id, {
+    price: 1500,
+    addons: "[]",
+  });
+  const nextVenue = await reviseVenueFixture(db, venue.id, {
+    name: "Updated venue",
+    overtime_rate_minor: 17000,
+  });
+  assert.notEqual(nextService, service.version_id);
+
+  const unchanged = await preparation(bookingId, friday);
+  assert.equal(unchanged.draft?.revision, draft.revision);
+  assert.equal(
+    unchanged.expectedPricingRevision,
+    original.expectedPricingRevision,
+  );
+  assert.equal(await lineAmount("package", "item"), 8000);
+  assert.equal(await lineAmount("service", "hours"), 14000);
+  assert.equal(await lineAmount("venue", "overtime"), 9000);
+
+  const state = await workflow(bookingId);
+
+  const day = state.days.find(({ id }) => id === friday)!;
+
+  assert.equal(day.packageVersionId, pkg.version_id);
+  assert.equal(day.latestPackageVersionId, nextPackage);
+  assert.equal(day.venueVersionId, venue.version_id);
+  assert.equal(day.latestVenueVersionId, nextVenue);
+  await assert.rejects(
+    db
+      .updateTable("event_days_package")
+      .set({ package_version_id: nextVenue })
+      .where("event_day_id", "=", friday)
+      .execute(),
+    { code: "23503" },
+  );
+  await assert.rejects(
+    db
+      .updateTable("service_versions")
+      .set({ name: "Modified version" })
+      .where("id", "=", service.version_id)
+      .execute(),
+    { code: "23514" },
+  );
+  const path = `${inquiryPath(bookingId)}/use-latest-version`;
+  const payload = {
+    kind: "package",
+    itemId: pkg.id,
+    eventDayId: friday,
+    expectedDayUpdatedAt: day.updatedAt,
+  };
+  await read(await call(path, "POST", payload, foreignAdminCookie), 404);
+  await read(
+    await call(path, "POST", {
+      ...payload,
+      expectedDayUpdatedAt: "2000-01-01T00:00:00Z",
+    }),
+    409,
+  );
+  const revised = inquiryWorkflowSchema.parse(
+    await read(await call(path, "POST", payload), 200),
+  );
+
+  const revisedDay = revised.days.find(({ id }) => id === friday)!;
+
+  assert.equal(revisedDay.packageVersionId, nextPackage);
+  assert.equal(revisedDay.venueVersionId, venue.version_id);
+  assert.equal(revisedDay.services[0].serviceVersionId, service.version_id);
+  assert.equal((await preparation(bookingId, friday)).draft, null);
+  assert.equal(await lineAmount("package", "base"), 150000);
+  assert.equal(await lineAmount("package", "item"), undefined);
+  assert.equal(await lineAmount("service", "hours"), 21000);
+  assert.equal(await lineAmount("venue", "overtime"), 9000);
+  assert.deepEqual(
+    (
+      await pool.query(
+        "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id where q.booking_quotation_id=$1 order by i.id",
+        [sent.id],
+      )
+    ).rows,
+    before.rows,
+  );
+
+  await revisePackageFixture(db, pkg.id, { venue_id: venue.id });
+
+  const withVenue = inquiryWorkflowSchema
+    .parse(
+      await read(
+        await call(path, "POST", {
+          ...payload,
+          expectedDayUpdatedAt: revisedDay.updatedAt,
+        }),
+        200,
+      ),
+    )
+    .days.find(({ id }) => id === friday)!;
+
+  assert.equal(withVenue.packageVenueName, "Updated venue");
+  assert.equal(withVenue.venueName, "Pinned venue");
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: {
+      date: withVenue.date,
+      startsAt: withVenue.startsAt,
+      endsAt: withVenue.endsAt,
+      guestCount: withVenue.guestCount,
+      setup: withVenue.setup,
+      notes: "Update the day without changing its venue",
+      packageId: pkg.id,
+      venueId: venue.id,
+    },
+  });
+
+  const savedDay = (await workflow(bookingId)).days.find(
+    ({ id }) => id === friday,
+  )!;
+
+  assert.equal(savedDay.venueVersionId, venue.version_id);
+  assert.equal(savedDay.venueName, "Pinned venue");
+});
+
+async function deliver(
+  bookingId: string,
+  repricedDay?: string,
+  adjustments: number[] = [],
+  editItems: (
+    items: QuotationItemInput[],
+    dayId: string,
+  ) => QuotationItemInput[] = (items) => items,
+) {
+  const days = [];
+  const state = await workflow(bookingId);
+
+  for (const day of state.days.filter(
+    ({ status }) => status === "requested" || status === "scheduled",
+  )) {
+    if (
+      day.status === "requested" &&
+      !state.dayDecisions.find(({ eventDayId }) => eventDayId === day.id)
+        ?.confirmedAt
+    )
+      await changeDay(bookingId, { kind: "confirm_day", eventDayId: day.id });
+
+    const basis = await preparation(bookingId, day.id);
+
+    const items = editItems(
+      basis.items.map(({ item }) => item),
+      day.id,
+    );
+
+    for (const adjustment of day.id === repricedDay ? adjustments : []) {
+      items.push({
+        id: randomUUID(),
+        type: adjustment >= 0 ? "fee" : "discount",
+        packageId: null,
+        venueId: null,
+        serviceId: null,
+        name: adjustment >= 0 ? "Evening staffing" : "Repeat booking discount",
+        description: null,
+        fixedPriceMinor: Math.abs(adjustment),
+        totalHours: null,
+        sortOrder: items.length,
+      });
+    }
+
+    const { draft } = await read(
+      await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+        eventDayId: day.id,
+        expectedScopeRevision: basis.expectedScopeRevision,
+        expectedPricingRevision: basis.expectedPricingRevision,
+        expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
+        currentOffer: basis.currentOffer,
+        expectedDraftRevision: basis.draft?.revision ?? null,
+        terms: null,
+        revisionReason: day.id === repricedDay ? "Updated booking terms" : null,
+        reviewed: true,
+        items,
+      }),
+      200,
+    );
+
+    days.push({
+      eventDayId: day.id,
+      expectedDraftRevision: draft.revision,
+      expectedPendingReviewIds: [],
+    });
+  }
+
+  return bookingQuotationSchema.parse(
+    (
+      await read(
+        await call(`${inquiryPath(bookingId)}/quotations/send`, "POST", {
+          requestId: randomUUID(),
+          days,
+          terms: null,
+          expiryDays: null,
+          downPayment: { type: "percentage", value: 25 },
+        }),
+        200,
+      )
+    ).quotation,
+  );
+}
+
+async function answer(
+  id: string,
+  action: "accepted" | "declined" | "withdraw",
+  status = 200,
+) {
+  return read(
+    await call(
+      `/quotations/${id}/response`,
+      "POST",
+      {
+        action,
+        message: null,
+      },
+      customerCookie,
+    ),
+    status,
+  );
+}
+
+async function confirm(bookingId: string, quotationId: string, status = 200) {
+  const result = await read(
+    await call(`${inquiryPath(bookingId)}/confirmation`, "POST", {
+      quotationId,
+    }),
+    status,
+  );
+
+  return status === 200 ? confirmationStateSchema.parse(result) : result;
+}
+
+test("one booking confirmation schedules both days and concurrent retries deliver once", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const quotation = await deliver(bookingId);
+  assert.equal(quotation.totalAmountMinor, 1_100_000);
+  assert.equal(quotation.downPaymentMinor, 275_000);
+
+  await confirm(bookingId, quotation.id, 409);
+  const accepted = await answer(quotation.id, "accepted");
+  assert.equal(accepted.quotation.canWithdraw, true);
+  const [first, second] = await Promise.all([
+    confirm(bookingId, quotation.id),
+    confirm(bookingId, quotation.id),
+  ]);
+  assert.deepEqual(first, second);
+  assert.equal(first.confirmed?.quotation.id, quotation.id);
+  assert.equal(first.currentQuotation?.canWithdraw, false);
+  assert.deepEqual(await confirm(bookingId, quotation.id), first);
+  await answer(quotation.id, "withdraw", 409);
+  await changeDay(
+    bookingId,
+    { kind: "decline_day", eventDayId: friday, reason: "Use cancellation" },
+    409,
+  );
+
+  const state = await workflow(bookingId);
+  assert.deepEqual(
+    state.days.map(({ status }) => status),
+    ["scheduled", "scheduled"],
+  );
+  const briefs = await pool.query(
+    `select brief.event_day_id, section.booking_quotation_id
+       from inquiry_event_briefs brief join event_days_quotations section
+         on section.id = brief.quotation_id where brief.booking_request_id = $1`,
+    [bookingId],
+  );
+  assert.deepEqual(
+    new Set(briefs.rows.map(({ event_day_id }) => event_day_id)),
+    new Set([friday, saturday]),
+  );
+  assert.ok(
+    briefs.rows.every(
+      ({ booking_quotation_id }) => booking_quotation_id === quotation.id,
+    ),
+  );
+  const { rows: notifications } = await pool.query(
+    `select n.*, o.name as organizer_name,
+      (select count(*)::int from messages m join conversations c on c.id=m.conversation_id
+       where c.booking_request_id=$1::text::uuid and m.inquiry_milestone='booking_confirmed') as milestones
+      from notifications n join organizers o on o.id=n.organizer_id
+      join notification_emails e on e.notification_id=n.id
+      where n.payload->>'bookingRequestId'=$1 and n.type='booking_confirmed'`,
+    [bookingId],
+  );
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].milestones, 1);
+  assert.deepEqual(notifications[0].payload.dates, [
+    "2099-01-01",
+    "2099-01-02",
+  ]);
+  const email = await buildNotificationEmail(db, notifications[0]);
+  assert.match(email!.text, /Your booking is confirmed/);
+  await assert.rejects(
+    pool.query("update booking_quotations set withdrawn_at=now() where id=$1", [
+      quotation.id,
+    ]),
+    { code: "23514" },
+  );
+});
+
+for (const decision of ["accepted", "declined", "withdraw"] as const) {
+  test(`scheduled prices stay pinned until the whole replacement is confirmed after ${decision}`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+
+    const originalDay = (await workflow(bookingId)).days.find(
+      ({ id }) => id === saturday,
+    )!;
+
+    await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+    const original = await deliver(bookingId, friday, [5_000]);
+    await answer(original.id, "accepted");
+    await confirm(bookingId, original.id);
+
+    await changeDay(bookingId, {
+      kind: "save_day",
+      eventDayId: null,
+      day: {
+        date: originalDay.date,
+        startsAt: originalDay.startsAt,
+        endsAt: originalDay.endsAt,
+        guestCount: originalDay.guestCount,
+        venueId: null,
+        packageId: null,
+        setup: null,
+        notes: null,
+        services: [{ serviceId, requestedHours: 3 }],
+      },
+    });
+    const prep = await preparation(bookingId, friday);
+    assert.equal(prep.agreedAmountMinor, 605_000);
+    assert.deepEqual(
+      prep.items.map(({ item }) => item.fixedPriceMinor),
+      [500_000, 100_000, 5_000],
+    );
+
+    // A newer catalog price must not silently replace the amount already agreed.
+    await reviseServiceFixture(db, serviceId, { base_price_minor: 700000 });
+
+    try {
+      assert.deepEqual(
+        (await preparation(bookingId, friday)).items.map(
+          ({ item }) => item.fixedPriceMinor,
+        ),
+        [500_000, 100_000, 5_000],
+      );
+      const replacement = await deliver(bookingId, friday, [-10_000]);
+      assert.equal(replacement.version, 2);
+      assert.equal(replacement.canRespond, true);
+      assert.deepEqual(
+        replacement.days.map(({ totalAmountMinor }) => totalAmountMinor),
+        [595_000, 500_000],
+      );
+      assert.deepEqual(
+        replacement.days.map(({ agreedAmountMinor }) => agreedAmountMinor),
+        [605_000, undefined],
+      );
+      const customerQuote = await read(
+        await call(
+          `/quotations/${replacement.id}`,
+          "GET",
+          undefined,
+          customerCookie,
+        ),
+        200,
+      );
+      assert.equal(
+        bookingQuotationSchema.parse(customerQuote.quotation).days[0]
+          .agreedAmountMinor,
+        605_000,
+      );
+
+      const heldVersion = async () =>
+        confirmationStateSchema.parse(
+          await read(await call(`${inquiryPath(bookingId)}/confirmation`), 200),
+        ).confirmed?.quotation.version;
+
+      assert.equal(await heldVersion(), 1);
+      assert.equal((await workflow(bookingId)).days[0].status, "scheduled");
+
+      if (decision === "withdraw") {
+        assert.equal(
+          (await answer(replacement.id, "accepted")).quotation.canWithdraw,
+          true,
+        );
+        assert.ok(
+          (await answer(replacement.id, "withdraw")).quotation.withdrawnAt,
+        );
+        assert.equal(await heldVersion(), 1);
+        await confirm(bookingId, replacement.id, 409);
+      } else {
+        await answer(replacement.id, decision);
+        assert.equal(await heldVersion(), 1);
+
+        if (decision === "accepted") {
+          const result = await confirm(bookingId, replacement.id);
+          assert.equal(result.confirmed?.quotation.version, 2);
+          assert.equal(
+            result.confirmed?.quotation.days[0].agreedAmountMinor,
+            undefined,
+          );
+          assert.equal(
+            (await preparation(bookingId, friday)).agreedAmountMinor,
+            595_000,
+          );
+          const { rows } = await pool.query(
+            `select q.version from inquiry_event_briefs b
+             join event_days_quotations s on s.id=b.quotation_id
+             join booking_quotations q on q.id=s.booking_quotation_id
+             where b.event_day_id=$1 order by q.version`,
+            [friday],
+          );
+          assert.deepEqual(
+            rows.map(({ version }) => version),
+            [1, 2],
+          );
+        } else {
+          await confirm(bookingId, replacement.id, 409);
+          assert.equal(
+            (await preparation(bookingId, friday)).agreedAmountMinor,
+            605_000,
+          );
+        }
+      }
+    } finally {
+      await reviseServiceFixture(db, serviceId, { base_price_minor: 500000 });
+    }
+  });
+}
+
+test("decline validates access and reason, outdates the offer, and closes the last open day", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const sent = await deliver(bookingId);
+  const action = {
+    kind: "decline_day",
+    eventDayId: friday,
+    reason: "  Venue is unavailable  ",
+  } as const;
+  await changeDay(bookingId, action, 403, memberCookie);
+  await changeDay(bookingId, action, 404, foreignAdminCookie);
+  await changeDay(bookingId, { ...action, reason: "" }, 400);
+  await changeDay(bookingId, { ...action, reason: "x".repeat(501) }, 400);
+  const declined = inquiryWorkflowSchema.parse(
+    await changeDay(bookingId, action),
+  );
+  assert.equal(declined.days[0].status, "declined");
+  assert.equal(declined.days[0].declineReason, "Venue is unavailable");
+  const { notifications } = await read(
+    await call("/notifications", "GET", undefined, customerCookie),
+    200,
+  );
+  assert.ok(
+    notifications.some(
+      ({ type, payload }: { type: string; payload: Record<string, unknown> }) =>
+        type === "event_day_declined" &&
+        payload.eventDayId === friday &&
+        payload.reason === "Venue is unavailable",
+    ),
+  );
+
+  const { bookingRequest } = await read(
+    await call(
+      `/booking-requests/${bookingId}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  assert.equal(
+    bookingRequest.eventDays[0].declineReason,
+    "Venue is unavailable",
+  );
+  const outdated = (
+    await read(
+      await call(`/quotations/${sent.id}`, "GET", undefined, customerCookie),
+      200,
+    )
+  ).quotation;
+  assert.equal(outdated.status, "outdated");
+  assert.equal(outdated.canRespond, false);
+  const latest = await deliver(bookingId);
+  assert.deepEqual(
+    latest.days.map(({ eventDayId }) => eventDayId),
+    [saturday],
+  );
+
+  const restored = inquiryWorkflowSchema.parse(
+    await changeDay(bookingId, {
+      kind: "save_day",
+      eventDayId: null,
+      day: {
+        date: "2099-01-01",
+        startsAt: null,
+        endsAt: null,
+        guestCount: null,
+        venueId: null,
+        packageId: null,
+        setup: null,
+        notes: null,
+      },
+    }),
+  );
+
+  const replacement = restored.days.find(
+    ({ date, status }) => date === "2099-01-01" && status === "requested",
+  );
+
+  assert.ok(replacement);
+  await changeDay(bookingId, {
+    kind: "remove_day",
+    eventDayId: replacement.id,
+  });
+
+  const reason = "x".repeat(500);
+  const closed = inquiryWorkflowSchema.parse(
+    await changeDay(bookingId, { ...action, eventDayId: saturday, reason }),
+  );
+  assert.equal(closed.terminalState, "declined");
+  const { rows: notices } = await pool.query(
+    `select n.*, o.name as organizer_name from notifications n
+      join organizers o on o.id=n.organizer_id
+      join notification_emails e on e.notification_id=n.id
+      where n.payload->>'bookingRequestId'=$1 and n.type in ('event_day_declined','booking_status_updated')
+      order by n.created_at`,
+    [bookingId],
+  );
+  assert.deepEqual(
+    notices.map(({ type }) => type),
+    ["event_day_declined", "booking_status_updated"],
+  );
+  assert.equal(notices[0].payload.reason, "Venue is unavailable");
+  assert.equal(notices[0].payload.date, "2099-01-01");
+  assert.equal(notices[1].payload.status, "declined");
+  assert.equal(notices[1].payload.reason, reason);
+  const dayEmail = await buildNotificationEmail(db, notices[0]);
+  assert.match(dayEmail!.text, /Venue is unavailable/);
+  assert.match(dayEmail!.text, /January 1, 2099/);
+  const manual = await fixture(true, "manual");
+  const { listBookingRequestDailyCountsService } =
+    await import("../src/services/booking-requests/list-booking-request-daily-counts.js");
+
+  const countForFirst = async () => {
+    const dailyCounts = await listBookingRequestDailyCountsService(
+      db,
+      adminId,
+      "2099-01",
+    );
+
+    return (
+      dailyCounts.find(({ preferredDate }) => preferredDate === "2099-01-01")
+        ?.count ?? 0
+    );
+  };
+
+  const activeBefore = await countForFirst();
+  assert.ok(activeBefore > 0);
+  await changeDay(manual.bookingId, { ...action, eventDayId: manual.friday });
+  assert.equal(await countForFirst(), activeBefore - 1);
+});
+
+for (const scenario of [
+  { label: "both times missing", startsAt: null, endsAt: null, last: false },
+  {
+    label: "only the start time",
+    startsAt: "2099-01-01T08:00:00.000Z",
+    endsAt: null,
+    last: false,
+  },
+  {
+    label: "only the end time",
+    startsAt: null,
+    endsAt: "2099-01-01T10:00:00.000Z",
+    last: false,
+  },
+  {
+    label: "both times missing on the last open day",
+    startsAt: null,
+    endsAt: null,
+    last: true,
+  },
+]) {
+  test(`a requested day can be declined with ${scenario.label}`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+
+    if (scenario.last)
+      await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+
+    await pool.query(
+      "update event_days set starts_at=$2, ends_at=$3 where id=$1",
+      [friday, scenario.startsAt, scenario.endsAt],
+    );
+
+    const reason = "The venue is unavailable";
+    const result = inquiryWorkflowSchema.parse(
+      await changeDay(bookingId, {
+        kind: "decline_day",
+        eventDayId: friday,
+        reason,
+      }),
+    );
+
+    const day = result.days.find(({ id }) => id === friday);
+
+    assert.ok(day);
+    assert.equal(day.status, "declined");
+    assert.equal(day.declineReason, reason);
+    assert.equal(day.startsAt, scenario.startsAt);
+    assert.equal(day.endsAt, scenario.endsAt);
+    assert.equal(result.terminalState, scenario.last ? "declined" : null);
+
+    const { rows } = await pool.query(
+      `select n.type, n.payload, e.notification_id is not null as email_queued
+       from notifications n
+       left join notification_emails e on e.notification_id=n.id
+       where n.payload->>'bookingRequestId'=$1 and n.recipient_user_id=$2`,
+      [bookingId, customerId],
+    );
+
+    assert.deepEqual(rows, [
+      {
+        type: scenario.last ? "booking_status_updated" : "event_day_declined",
+        payload: scenario.last
+          ? { bookingRequestId: bookingId, status: "declined", reason }
+          : {
+              bookingRequestId: bookingId,
+              eventDayId: friday,
+              date: day.date,
+              reason,
+            },
+        email_queued: true,
+      },
+    ]);
+  });
+}
+
+test("readiness blocks decisions and every material plan input clears a confirmed day", async () => {
+  const { bookingId, friday } = await fixture();
+  await pool.query("update event_days set starts_at=null where id=$1", [
+    friday,
+  ]);
+
+  const before = await workflow(bookingId);
+  assert.match(before.dayDecisions[0].blockedReason!, /Enter the start time/);
+  const confirmDay = { kind: "confirm_day", eventDayId: friday } as const;
+  await changeDay(bookingId, confirmDay, 409);
+
+  const service = { serviceId, requestedHours: 6 };
+  const plan: EventDayPlan = {
+    date: "2099-01-01",
+    startsAt: "2099-01-01T08:00:00Z",
+    endsAt: "2099-01-01T10:00:00Z",
+    guestCount: 25,
+    venueId,
+    packageId,
+    setup: "Dinner",
+    notes: null,
+    services: [service],
+  };
+  const save = { kind: "save_day", eventDayId: friday, day: plan } as const;
+  await changeDay(bookingId, save);
+  const confirmed = inquiryWorkflowSchema.parse(
+    await changeDay(bookingId, confirmDay),
+  );
+  assert.ok(confirmed.dayDecisions[0].confirmedAt);
+  assert.deepEqual(
+    (await changeDay(bookingId, save)).dayDecisions,
+    confirmed.dayDecisions,
+  );
+
+  // The API requires start time and date to agree. Isolate the date in the database trigger.
+  await pool.query(
+    "update event_days set event_date='2099-01-03' where id=$1",
+    [friday],
+  );
+  assert.equal(
+    (await workflow(bookingId)).dayDecisions[0].confirmedAt,
+    null,
+    "date",
+  );
+
+  const edits: Record<string, Partial<EventDayPlan>> = {
+    start: { startsAt: "2099-01-01T08:30:00Z" },
+    end: { endsAt: "2099-01-01T10:30:00Z" },
+    guests: { guestCount: 26 },
+    setup: { setup: "Ceremony" },
+    venue: { venueId: null },
+    package: { packageId: null },
+    "service added": { services: [service, { serviceId: secondServiceId }] },
+    "service removed": { services: [] },
+    "service hours": { services: [{ ...service, requestedHours: 7 }] },
+    "service pax": { services: [{ ...service, requestedPax: 10 }] },
+    "service note": { services: [{ ...service, notes: "Quiet until dinner" }] },
+    "day note": { notes: "Set up after lunch" },
+  };
+
+  for (const [field, edit] of Object.entries(edits)) {
+    await changeDay(bookingId, save);
+    const restored = await changeDay(bookingId, confirmDay);
+    assert.ok(restored.dayDecisions[0].confirmedAt, field);
+    const changed = await changeDay(bookingId, {
+      ...save,
+      day: { ...plan, ...edit },
+    });
+    assert.equal(changed.dayDecisions[0].confirmedAt, null, field);
+  }
+
+  await changeDay(bookingId, save);
+  assert.equal((await workflow(bookingId)).dayDecisions[0].confirmedAt, null);
+});
+
+async function organizerMove(
+  bookingId: string,
+  eventDayId: string,
+  date: string,
+  services?: EventDayPlan["services"],
+  choices?: Pick<EventDayPlan, "guestCount" | "packageAddons" | "venueMinutes">,
+) {
+  const previous = (await workflow(bookingId)).days.find(
+    ({ id }) => id === eventDayId,
+  );
+
+  assert.ok(previous);
+
+  const moved = inquiryWorkflowSchema.parse(
+    await changeDay(bookingId, {
+      kind: "move_day",
+      eventDayId,
+      day: {
+        date,
+        startsAt: `${date}T08:00:00Z`,
+        endsAt: `${date}T10:00:00Z`,
+        guestCount: previous.guestCount,
+        setup: previous.setup,
+        notes: previous.notes,
+        venueId: previous.venueId,
+        packageId: previous.packageId,
+        ...(services && { services }),
+        ...choices,
+      },
+    }),
+  );
+
+  const replacement = moved.days.find(
+    ({ id }) => id === eventDayId,
+  )?.replacementEventDayId;
+
+  assert.ok(replacement);
+
+  return replacement;
+}
+
+for (const scenario of [
+  "catalog price change",
+  "two moves",
+  "service swap",
+  "approved reschedule",
+] as const) {
+  test(`a replacement day carries its agreed quote through ${scenario}`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+    await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+
+    if (scenario === "service swap")
+      await insertDayServiceFixture(db, {
+        event_day_id: friday,
+        service_id: secondServiceId,
+        added_by: "organizer",
+      });
+
+    if (scenario === "catalog price change") {
+      await insertDayPackageFixture(db, {
+        event_day_id: friday,
+        package_id: packageId,
+        added_by: "organizer",
+      });
+      await insertDayVenueFixture(db, {
+        event_day_id: friday,
+        venue_id: venueId,
+        added_by: "organizer",
+      });
+    }
+
+    const original = await deliver(bookingId, friday, [5000, -1000]);
+    await answer(original.id, "accepted");
+    await confirm(bookingId, original.id);
+    await reviseServiceFixture(db, serviceId, { base_price_minor: 700000 });
+
+    try {
+      if (scenario === "catalog price change") {
+        await revisePackageFixture(db, packageId, { price: 3000 });
+        await reviseVenueFixture(db, venueId, { fixed_price_pesos: 1500 });
+      }
+
+      let replacement: string;
+
+      if (scenario === "approved reschedule") {
+        const { request } = await read(
+          await call(
+            `/booking-requests/${bookingId}/days/${friday}/change-requests`,
+            "POST",
+            { kind: "reschedule", proposedDate: "2099-01-03" },
+            customerCookie,
+          ),
+          201,
+        );
+        const { request: approved } = await read(
+          await call(
+            `/organizers/test-organizer/change-requests/${request.id}/decision`,
+            "POST",
+            { decision: "approve", availabilityConfirmed: true },
+          ),
+          200,
+        );
+        assert.equal(approved.status, "approved");
+        replacement = approved.replacementDayId;
+      } else {
+        replacement = await organizerMove(
+          bookingId,
+          friday,
+          "2099-01-03",
+          scenario === "service swap"
+            ? [{ serviceId, requestedHours: 6 }, { serviceId: thirdServiceId }]
+            : undefined,
+        );
+
+        if (scenario === "two moves")
+          replacement = await organizerMove(
+            bookingId,
+            replacement,
+            "2099-01-04",
+          );
+      }
+
+      const prep = await preparation(bookingId, replacement);
+
+      const lines = new Map<string, number>();
+
+      for (const { item } of prep.items) {
+        const key = item.serviceId ?? item.type;
+        lines.set(key, (lines.get(key) ?? 0) + (item.fixedPriceMinor ?? 0));
+      }
+
+      assert.equal(lines.get(serviceId), 600000);
+
+      if (scenario === "catalog price change") {
+        assert.equal(lines.get("package"), 200000);
+        assert.equal(lines.get("venue"), 100000);
+      }
+
+      assert.equal(lines.get("fee"), 5000);
+      assert.equal(lines.get("discount"), 1000);
+      assert.equal(prep.agreedAmountMinor, original.totalAmountMinor);
+      assert.equal(lines.has(secondServiceId), false);
+      assert.equal(
+        lines.get(thirdServiceId),
+        scenario === "service swap" ? 75000 : undefined,
+      );
+
+      const quote = await deliver(bookingId);
+      assert.equal(quote.version, 2);
+      assert.equal(quote.canRespond, true);
+      assert.deepEqual(
+        quote.days.map(({ eventDayId }) => eventDayId),
+        [replacement],
+      );
+      assert.equal(
+        quote.totalAmountMinor,
+        scenario === "service swap" ? 679000 : original.totalAmountMinor,
+      );
+
+      const { rows: before } = await pool.query(
+        "select event_day_id from inquiry_event_briefs where booking_request_id=$1",
+        [bookingId],
+      );
+      assert.deepEqual(before, [{ event_day_id: friday }]);
+      await answer(quote.id, "accepted");
+      const confirmed = await confirm(bookingId, quote.id);
+      assert.equal(confirmed.confirmed?.quotation.id, quote.id);
+      assert.equal(
+        (await preparation(bookingId, replacement)).agreedAmountMinor,
+        quote.totalAmountMinor,
+      );
+      const { rows: after } = await pool.query(
+        `select b.event_day_id, s.booking_quotation_id from inquiry_event_briefs b
+         join event_days_quotations s on s.id=b.quotation_id
+         where b.booking_request_id=$1 order by b.confirmed_at`,
+        [bookingId],
+      );
+      assert.deepEqual(after, [
+        { event_day_id: friday, booking_quotation_id: original.id },
+        { event_day_id: replacement, booking_quotation_id: quote.id },
+      ]);
+    } finally {
+      if (scenario === "catalog price change") {
+        await revisePackageFixture(db, packageId, { price: 2000 });
+        await reviseVenueFixture(db, venueId, { fixed_price_pesos: 1000 });
+      }
+
+      await reviseServiceFixture(db, serviceId, { base_price_minor: 500000 });
+    }
+  });
+}
+
+test("a failed confirmation delivery rolls back every schedule and brief", async () => {
+  const { bookingId } = await fixture();
+  const quotation = await deliver(bookingId);
+  await answer(quotation.id, "accepted");
+  await pool.query(`
+    CREATE FUNCTION reject_test_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Injected delivery failure'; END $$;
+    CREATE TRIGGER reject_test_confirmation BEFORE INSERT ON messages
+      FOR EACH ROW WHEN (NEW.inquiry_milestone = 'booking_confirmed')
+      EXECUTE FUNCTION reject_test_confirmation();
+  `);
+
+  try {
+    await confirm(bookingId, quotation.id, 500);
+    const state = await workflow(bookingId);
+    assert.ok(state.days.every(({ status }) => status === "requested"));
+    const {
+      rows: [effects],
+    } = await pool.query(
+      `
+      select (select count(*)::int from inquiry_event_briefs where booking_request_id=$1::text::uuid) as briefs,
+        (select count(*)::int from notifications where payload->>'bookingRequestId'=$1 and type='booking_confirmed') as notifications
+    `,
+      [bookingId],
+    );
+    assert.deepEqual(effects, { briefs: 0, notifications: 0 });
+  } finally {
+    await pool.query(
+      "DROP TRIGGER reject_test_confirmation ON messages; DROP FUNCTION reject_test_confirmation()",
+    );
+  }
+
+  assert.equal(
+    (await confirm(bookingId, quotation.id)).confirmed?.quotation.id,
+    quotation.id,
+  );
+});
+
+async function storedQuotationStatus(id: string) {
+  const {
+    rows: [row],
+  } = await pool.query("select status from booking_quotations where id=$1", [
+    id,
+  ]);
+
+  return row.status;
+}
+
+async function addRequestedDay(bookingId: string) {
+  return changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: null,
+    day: {
+      date: "2099-01-03",
+      startsAt: "2099-01-03T08:00:00Z",
+      endsAt: "2099-01-03T10:00:00Z",
+      guestCount: 25,
+      venueId: null,
+      packageId: null,
+      setup: null,
+      notes: null,
+      services: [{ serviceId, requestedHours: 3 }],
+    },
+  });
+}
+
+for (const entryPoint of ["organizer", "customer"] as const) {
+  test(`${entryPoint} closes every live day and clears requested-day decisions`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+    const reason = "Plans changed";
+    const quote = await deliver(bookingId);
+    let requestedIds: string[] = [friday, saturday];
+
+    if (entryPoint === "organizer") {
+      await answer(quote.id, "accepted");
+      await confirm(bookingId, quote.id);
+      await changeDay(bookingId, {
+        kind: "postpone_day",
+        eventDayId: saturday,
+      });
+      const added = inquiryWorkflowSchema.parse(
+        await addRequestedDay(bookingId),
+      );
+
+      const requestedDay = added.days.find(
+        ({ status }) => status === "requested",
+      )!;
+
+      requestedIds = [requestedDay.id];
+      await changeDay(bookingId, {
+        kind: "confirm_day",
+        eventDayId: requestedDay.id,
+      });
+      await changeDay(bookingId, { kind: "cancel_booking", reason });
+    } else {
+      await read(
+        await call(
+          `/booking-requests/${bookingId}/cancel`,
+          "PATCH",
+          { reason },
+          customerCookie,
+        ),
+        200,
+      );
+    }
+
+    const { rows } = await pool.query(
+      "select id, status, decision_at, decision_by, decision_snapshot from event_days where booking_request_id=$1",
+      [bookingId],
+    );
+    assert.equal(rows.length, entryPoint === "organizer" ? 3 : 2);
+    assert.ok(rows.every(({ status }) => status === "cancelled"));
+
+    for (const { id, decision_at, decision_by, decision_snapshot } of rows) {
+      if (requestedIds.includes(id))
+        assert.deepEqual(
+          [decision_at, decision_by, decision_snapshot],
+          [null, null, null],
+        );
+    }
+
+    assert.equal(await storedQuotationStatus(quote.id), "outdated");
+    const {
+      rows: [briefs],
+    } = await pool.query(
+      "select count(*)::int as count from inquiry_event_briefs where event_day_id=$1",
+      [friday],
+    );
+    assert.equal(briefs.count, entryPoint === "organizer" ? 1 : 0);
+  });
+}
+
+test("restoring a requested day note cannot revive an accepted quotation", async () => {
+  const { bookingId, friday } = await fixture();
+  const quote = await deliver(bookingId);
+  await answer(quote.id, "accepted");
+  const plan: EventDayPlan = {
+    date: "2099-01-01",
+    startsAt: "2099-01-01T08:00:00Z",
+    endsAt: "2099-01-01T10:00:00Z",
+    guestCount: null,
+    venueId: null,
+    packageId: null,
+    setup: null,
+    notes: null,
+    services: [{ serviceId, requestedHours: 6 }],
+  };
+
+  const save = (day: EventDayPlan) =>
+    changeDay(bookingId, { kind: "save_day", eventDayId: friday, day });
+
+  const before = await workflow(bookingId);
+  assert.deepEqual((await save(plan)).dayDecisions, before.dayDecisions);
+  assert.equal(await storedQuotationStatus(quote.id), "sent");
+
+  await save({ ...plan, notes: "Loading dock closes at 5" });
+  const afterFirstEdit = await storedQuotationStatus(quote.id);
+  await save(plan);
+  await changeDay(bookingId, { kind: "confirm_day", eventDayId: friday });
+  await confirm(bookingId, quote.id, 409);
+  assert.equal(afterFirstEdit, "outdated");
+});
+
+for (const state of ["sent", "accepted", "confirmed"] as const) {
+  test(`adding a requested day outdates a ${state} quotation and retains confirmed prices`, async () => {
+    const { bookingId, friday } = await fixture();
+    const quote = await deliver(bookingId);
+
+    if (state !== "sent") await answer(quote.id, "accepted");
+
+    if (state === "confirmed") await confirm(bookingId, quote.id);
+
+    await addRequestedDay(bookingId);
+
+    assert.equal(await storedQuotationStatus(quote.id), "outdated");
+    assert.equal(
+      (await preparation(bookingId, friday)).agreedAmountMinor,
+      state === "confirmed" ? 600_000 : null,
+    );
+  });
+}
+
+test("OpenAPI identifies preparation as a day section of the whole-booking quotation", async () => {
+  const spec = await read(await app.request("/openapi.json"), 200);
+  assert.equal(
+    spec.paths["/v1/organizer-operations/inquiries/{id}/quotations/prepare"].get
+      .responses[200].description,
+    "Day section preparation for the whole-booking quotation",
+  );
+});
+
+for (const edit of ["times", "date"] as const) {
+  test(`customer changing a requested day's ${edit} outdates its quotation`, async () => {
+    const { bookingId, friday } = await fixture();
+    const quote = await deliver(bookingId);
+    await answer(quote.id, "accepted");
+    const bookingPath = `/booking-requests/${bookingId}`;
+
+    const revision = async () =>
+      (
+        await read(
+          await call(bookingPath, "GET", undefined, customerCookie),
+          200,
+        )
+      ).bookingRequest.updatedAt;
+
+    if (edit === "times") {
+      const path = `${bookingPath}/requested-days/${friday}/times`;
+      const current = {
+        startsAt: "2099-01-01T08:00:00Z",
+        endsAt: "2099-01-01T10:00:00Z",
+      };
+      await read(
+        await call(
+          path,
+          "PATCH",
+          { ...current, expectedUpdatedAt: await revision() },
+          customerCookie,
+        ),
+        200,
+      );
+      assert.equal(await storedQuotationStatus(quote.id), "sent");
+      await read(
+        await call(
+          path,
+          "PATCH",
+          {
+            ...current,
+            endsAt: "2099-01-01T11:00:00Z",
+            expectedUpdatedAt: await revision(),
+          },
+          customerCookie,
+        ),
+        200,
+      );
+    } else {
+      await read(
+        await call(
+          `${bookingPath}/days/${friday}/requested-change`,
+          "POST",
+          {
+            kind: "reschedule",
+            proposedDate: "2099-01-03",
+            expectedUpdatedAt: await revision(),
+          },
+          customerCookie,
+        ),
+        200,
+      );
+    }
+
+    assert.equal(await storedQuotationStatus(quote.id), "outdated");
+    assert.equal(
+      (await workflow(bookingId)).dayDecisions.find(
+        ({ eventDayId }) => eventDayId === friday,
+      )?.confirmedAt,
+      null,
+    );
+  });
+}
+
+test("editing a selected private package creates versions and preserves its day and sent quote", async () => {
+  const { bookingId, friday } = await fixture();
+  const path = `${inquiryPath(bookingId)}/custom-package`;
+  const content = {
+    eventDayId: friday,
+    name: "Private reception",
+    price: { kind: "fixed", currency: "PHP", amountMinor: 10_000 },
+    maxGuests: 50,
+  };
+  const { package: pkg } = await read(
+    await call(path, "POST", {
+      ...content,
+      expectedBookingUpdatedAt: (await workflow(bookingId)).bookingRevision,
+    }),
+    200,
+  );
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: {
+      date: "2099-01-01",
+      startsAt: "2099-01-01T08:00:00Z",
+      endsAt: "2099-01-01T10:00:00Z",
+      guestCount: null,
+      venueId: null,
+      packageId: pkg.id,
+      setup: null,
+      notes: null,
+      services: [{ serviceId, requestedHours: 6 }],
+    },
+  });
+  const quote = await deliver(bookingId);
+
+  const save = async (maxGuests: number, expectedUpdatedAt: string) =>
+    read(
+      await call(path, "PATCH", {
+        ...content,
+        maxGuests,
+        expectedUpdatedAt,
+        expectedBookingUpdatedAt: (await workflow(bookingId)).bookingRevision,
+      }),
+      200,
+    );
+
+  const noOp = await save(50, pkg.updatedAt);
+  const { quotation } = await read(
+    await call(`/quotations/${quote.id}`, "GET", undefined, customerCookie),
+    200,
+  );
+  assert.equal(quotation.status, "sent");
+  assert.equal(quotation.canRespond, true);
+  assert.notEqual(noOp.package.updatedAt, pkg.updatedAt);
+  await save(60, noOp.package.updatedAt);
+  assert.equal(await storedQuotationStatus(quote.id), "sent");
+  const state = await workflow(bookingId);
+
+  const day = state.days.find(({ id }) => id === friday)!;
+
+  assert.equal(day.packageMaxGuests, 50);
+  assert.ok(state.dayDecisions[0].confirmedAt);
+  const updated = inquiryWorkflowSchema.parse(
+    await read(
+      await call(`${inquiryPath(bookingId)}/use-latest-version`, "POST", {
+        eventDayId: friday,
+        kind: "package",
+        itemId: pkg.id,
+        expectedDayUpdatedAt: day.updatedAt,
+      }),
+      200,
+    ),
+  );
+  assert.equal(
+    updated.days.find(({ id }) => id === friday)?.packageMaxGuests,
+    60,
+  );
+  assert.equal(updated.dayDecisions[0].confirmedAt, null);
+  assert.equal(await storedQuotationStatus(quote.id), "sent");
+});
+
+test("saved add-on and venue time changes invalidate day confirmation and create quotation reviews", async () => {
+  const { bookingId, friday } = await fixture();
+
+  const venue = (
+    await insertVenueFixture(db, {
+      organizer_id: testOrganizerId,
+      name: "Review venue",
+      slug: "choices-review",
+      included_minutes: 300,
+      fixed_price_pesos: 1000,
+      published_at: new Date(),
+    }).then((row) => ({ rows: [row] }))
+  ).rows[0].id;
+
+  const pkg = (
+    await insertPackageFixture(db, {
+      organizer_id: testOrganizerId,
+      name: "Review package",
+      slug: "choices-review",
+      max_guests: 50,
+      price: 1000,
+      addons: JSON.stringify([
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 100000 },
+        {
+          id: "guest",
+          label: "Extra guest",
+          unit: "guest",
+          priceMinor: 5000,
+        },
+      ]),
+    }).then((row) => ({ rows: [row] }))
+  ).rows[0].id;
+
+  const plan: EventDayPlan = {
+    date: "2099-01-01",
+    startsAt: "2099-01-01T08:00:00Z",
+    endsAt: "2099-01-01T10:00:00Z",
+    guestCount: 65,
+    packageId: pkg,
+    venueId: venue,
+    setup: null,
+    notes: null,
+  };
+  const addOns = [{ addonId: "hour", quantity: 2 }];
+  const save = { kind: "save_day", eventDayId: friday, day: plan } as const;
+  const confirmDay = { kind: "confirm_day", eventDayId: friday } as const;
+  const incomplete = await changeDay(bookingId, {
+    ...save,
+    day: { ...plan, endsAt: null },
+  });
+  assert.equal(incomplete.days[0].endsAt, null);
+  assert.match(incomplete.dayDecisions[0].blockedReason, /end time/);
+  await changeDay(bookingId, confirmDay, 409);
+  await changeDay(bookingId, {
+    ...save,
+    day: { ...plan, packageAddons: addOns, venueMinutes: 420 },
+  });
+  const quote = await deliver(bookingId);
+  const unchanged = await changeDay(bookingId, save);
+  assert.ok(unchanged.dayDecisions[0].confirmedAt);
+  assert.equal(unchanged.days[0].packageAddons[0].quantity, 2);
+  assert.equal(unchanged.days[0].venueExcessMinutes, 120);
+  assert.equal(unchanged.days[0].endsAt, "2099-01-01T10:00:00.000Z");
+  const changedAddOns = await changeDay(bookingId, {
+    ...save,
+    day: { ...plan, packageAddons: [{ addonId: "hour", quantity: 3 }] },
+  });
+  assert.equal(changedAddOns.dayDecisions[0].confirmedAt, null);
+  assert.equal(changedAddOns.days[0].packageAddons[0].quantity, 3);
+  assert.equal(changedAddOns.days[0].venueExcessMinutes, 120);
+  await changeDay(bookingId, confirmDay);
+  const changedVenue = await changeDay(bookingId, {
+    ...save,
+    day: { ...plan, venueMinutes: 480 },
+  });
+  assert.equal(changedVenue.dayDecisions[0].confirmedAt, null);
+  assert.equal(changedVenue.days[0].packageAddons[0].quantity, 3);
+  assert.equal(changedVenue.days[0].venueExcessMinutes, 180);
+
+  const { rows: reviews } = await pool.query(
+    `select change_type,
+        previous_snapshot->'packageAddons' as previous_addons, current_snapshot->'packageAddons' as current_addons,
+        previous_snapshot->'excessMinutes' as previous_excess, current_snapshot->'excessMinutes' as current_excess
+     from event_days_quotation_reviews where quotation_id=$1 order by change_type`,
+    [quote.days.find(({ eventDayId }) => eventDayId === friday)!.id],
+  );
+
+  const byType = new Map(reviews.map((review) => [review.change_type, review]));
+
+  assert.equal(byType.size, 2);
+  assert.deepEqual(byType.get("package").previous_addons, addOns);
+  assert.deepEqual(byType.get("package").current_addons, [
+    { addonId: "hour", quantity: 3 },
+  ]);
+  assert.equal(byType.get("venue").previous_excess, 120);
+  assert.equal(byType.get("venue").current_excess, 180);
+});
+
+for (const scenario of [
+  "unchanged",
+  "changed",
+  "overtime quantity changed",
+  "overtime removed",
+] as const) {
+  test(`a replacement day retains eligible agreed extras when choices are ${scenario}`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+    await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+    const pkg = randomUUID();
+    const venue = randomUUID();
+    const hour = randomUUID();
+    const album = randomUUID();
+    const newItem = randomUUID();
+    const removed = randomUUID();
+    const addons = [
+      { id: hour, label: "Extra hour", unit: "hour", priceMinor: 10000 },
+      { id: album, label: "Album", unit: "item", priceMinor: 20000 },
+      { id: removed, label: "Print", unit: "item", priceMinor: 30000 },
+      { id: newItem, label: "Guestbook", unit: "item", priceMinor: 40000 },
+      { id: randomUUID(), label: "Guest", unit: "guest", priceMinor: 5000 },
+    ];
+    const choices = [
+      { addonId: hour, quantity: 2 },
+      { addonId: album, quantity: 1 },
+      { addonId: removed, quantity: 1 },
+    ];
+    await insertPackageFixture(db, {
+      id: pkg,
+      organizer_id: testOrganizerId,
+      name: `Bundle for ${scenario}`,
+      slug: pkg,
+      max_guests: 50,
+      price: 1000,
+      addons: JSON.stringify(addons),
+    });
+    await insertVenueFixture(db, {
+      id: venue,
+      organizer_id: testOrganizerId,
+      name: `Venue for ${scenario}`,
+      slug: venue,
+      included_minutes: 120,
+      fixed_price_pesos: 500,
+      overtime_rate_minor: 25000,
+      published_at: new Date(),
+    });
+    await pool.query("update event_days set guest_count=55 where id=$1", [
+      friday,
+    ]);
+    await insertDayPackageFixture(db, {
+      event_day_id: friday,
+      package_id: pkg,
+      added_by: "customer",
+      addon_quantities: JSON.stringify(choices),
+    });
+    await insertDayVenueFixture(db, {
+      event_day_id: friday,
+      venue_id: venue,
+      added_by: "customer",
+      excess_minutes: 90,
+    });
+
+    const original = await deliver(bookingId, undefined, [], (items) =>
+      items
+        .filter((item) => scenario !== "unchanged" || item.addonId !== hour)
+        .map((item) =>
+          item.part === "overtime"
+            ? {
+                ...item,
+                quantity: 3,
+                unitPriceMinor: 17000,
+                fixedPriceMinor: 51000,
+              }
+            : item,
+        ),
+    );
+
+    await answer(original.id, "accepted");
+    await confirm(bookingId, original.id);
+
+    await revisePackageFixture(db, pkg, {
+      price: 2000,
+      addons: JSON.stringify(
+        addons.map((addon) => ({ ...addon, priceMinor: addon.priceMinor * 2 })),
+      ),
+    });
+    await reviseVenueFixture(db, venue, {
+      fixed_price_pesos: 1000,
+      overtime_rate_minor: 50000,
+    });
+
+    const moved = await organizerMove(
+      bookingId,
+      friday,
+      "2099-01-03",
+      undefined,
+      {
+        guestCount: scenario === "changed" ? 56 : 55,
+        packageAddons:
+          scenario === "changed"
+            ? [
+                { addonId: hour, quantity: 3 },
+                choices[1],
+                { addonId: newItem, quantity: 1 },
+              ]
+            : [...choices].reverse(),
+        venueMinutes: {
+          unchanged: 210,
+          changed: 220,
+          "overtime quantity changed": 250,
+          "overtime removed": 120,
+        }[scenario],
+      },
+    );
+    const prep = await preparation(bookingId, moved);
+
+    const amounts = (items: QuotationItemInput[]) =>
+      new Map(
+        items.map((item) => [
+          `${item.type}:${item.part}:${item.addonId ?? ""}`,
+          [item.quantity, item.unitPriceMinor, item.fixedPriceMinor],
+        ]),
+      );
+
+    const actual = amounts(prep.items.map(({ item }) => item));
+
+    const expected = amounts(original.days[0].items);
+
+    if (scenario === "changed") {
+      expected.set("package:guests:", [6, 5000, 30000]);
+      expected.set(`package:hours:${hour}`, [3, 10000, 30000]);
+      expected.delete(`package:item:${removed}`);
+      expected.set(`package:item:${newItem}`, [1, 40000, 40000]);
+    } else if (scenario === "overtime quantity changed") {
+      expected.set("venue:overtime:", [3, 25000, 75000]);
+    } else if (scenario === "overtime removed") {
+      expected.delete("venue:overtime:");
+    }
+
+    assert.deepEqual(actual, expected);
+    assert.equal(prep.items.length, expected.size);
+  });
+}
+
+test("the first quote prices a fixed service for any number of guests", async () => {
+  const { bookingId, friday } = await fixture();
+  const fixedService = randomUUID();
+  await insertServiceFixture(db, {
+    id: fixedService,
+    organizer_id: testOrganizerId,
+    slug: fixedService,
+    name: "Large fixed service",
+    description: "A fixed service",
+    pricing_mode: "fixed",
+    base_price_minor: 100000,
+  });
+  await pool.query("update event_days set guest_count=150 where id=$1", [
+    friday,
+  ]);
+  await pool.query("delete from event_days_services where event_day_id=$1", [
+    friday,
+  ]);
+  await insertDayServiceFixture(db, {
+    event_day_id: friday,
+    service_id: fixedService,
+    added_by: "customer",
+  });
+  const prepared = await preparation(bookingId, friday);
+  const estimate = priceBookingDay({
+    guestCount: 150,
+    package: null,
+    packageAddons: [],
+    venue: null,
+    services: [
+      {
+        id: fixedService,
+        name: "Large fixed service",
+        pricingMode: "fixed",
+        basePriceMinor: 100000,
+        includedPax: null,
+        includedMinutes: null,
+        extraPaxRateMinor: null,
+        extraHourRateMinor: null,
+      },
+    ],
+  });
+  assert.equal(estimate.totalMinor, prepared.items[0]?.amountMinor);
+  assert.deepEqual(prepared.blockers, []);
+  assert.equal(prepared.items[0]?.amountMinor, 100000);
+  const sent = await deliver(bookingId);
+  assert.equal(
+    sent.days.find(({ eventDayId }) => eventDayId === friday)?.totalAmountMinor,
+    100000,
+  );
+});
+
+test("an old writer can insert a base line and the new API reads, revises and sends it", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+  await pool.query("delete from event_days_services where event_day_id=$1", [
+    friday,
+  ]);
+  await insertDayVenueFixture(db, {
+    event_day_id: friday,
+    venue_id: venueId,
+    added_by: "customer",
+  });
+  const headerId = randomUUID();
+  const sectionId = randomUUID();
+  const lineId = randomUUID();
+  await pool.query(
+    "insert into booking_quotations (id,booking_request_id,version,created_by) values ($1,$2,1,$3)",
+    [headerId, bookingId, adminId],
+  );
+  await pool.query(
+    "insert into event_days_quotations (id,booking_quotation_id,event_day_id,day_snapshot) values ($1,$2,$3,'{}')",
+    [sectionId, headerId, friday],
+  );
+  await insertQuoteItemFixture(db, {
+    id: lineId,
+    quotation_id: sectionId,
+    item_type: "venue",
+    venue_id: venueId,
+    name: "Hall",
+    fixed_price_minor: 100000,
+    sort_order: 0,
+  });
+  const draft = (await preparation(bookingId, friday)).draft;
+  assert.equal(draft?.items[0]?.part, "base");
+  assert.equal(draft?.items[0]?.unitPriceMinor, 100000);
+
+  const sent = await deliver(bookingId, friday, [5000], (items) =>
+    items.map((item) => ({ ...item, id: lineId })),
+  );
+
+  assert.equal(sent.totalAmountMinor, 105000);
+  assert.deepEqual(
+    sent.days[0]?.items.map(({ type, part }) => [type, part]),
+    [
+      ["venue", "base"],
+      ["fee", null],
+    ],
+  );
+});
+
+test("a date-only move keeps a charged legacy package venue", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+  const pkg = randomUUID();
+  await insertPackageFixture(db, {
+    id: pkg,
+    organizer_id: testOrganizerId,
+    slug: pkg,
+    name: "Legacy venue package",
+    max_guests: 50,
+    price: 1000,
+    venue_id: venueId,
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg,
+    added_by: "customer",
+  });
+  await insertDayVenueFixture(db, {
+    event_day_id: friday,
+    venue_id: venueId,
+    added_by: "customer",
+  });
+
+  // Send while the venue is treated as separate, then reproduce the legacy
+  // shape with the package's own venue already charged in the agreed quote.
+  await revisePackageFixture(db, pkg, { venue_id: null });
+  const sent = await deliver(bookingId);
+  await answer(sent.id, "accepted");
+  await confirm(bookingId, sent.id);
+  await revisePackageFixture(db, pkg, { venue_id: venueId });
+  const moved = await organizerMove(bookingId, friday, "2099-01-03");
+  const prepared = await preparation(bookingId, moved);
+
+  assert.deepEqual(
+    prepared.items.map(({ item }) => [
+      item.type,
+      item.name,
+      item.fixedPriceMinor,
+    ]),
+    sent.days[0]?.items.map((item) => [
+      item.type,
+      item.name,
+      item.fixedPriceMinor,
+    ]),
+  );
+  assert.equal(
+    prepared.items.reduce(
+      (total, { amountMinor }) => total + (amountMinor ?? 0),
+      0,
+    ),
+    sent.totalAmountMinor,
+  );
+});
+
+test("removed package add-ons remain saved, appear as a notice and can be cleared", async () => {
+  const { bookingId, friday } = await fixture();
+  const missing = randomUUID();
+  const choices = [{ addonId: missing, quantity: 2 }];
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: packageId,
+    added_by: "customer",
+    addon_quantities: JSON.stringify(choices),
+  });
+
+  const readChoices = async () =>
+    (
+      await pool.query(
+        "select addon_quantities from event_days_package where event_day_id=$1",
+        [friday],
+      )
+    ).rows[0]?.addon_quantities;
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday);
+
+  assert.equal(day?.unavailablePackageAddonCount, 1);
+  const prepared = await preparation(bookingId, friday);
+  assert.equal(prepared.unavailablePackageAddonCount, 1);
+  assert.deepEqual(prepared.blockers, []);
+  assert.ok(!prepared.items.some(({ item }) => item.addonId === missing));
+
+  const plan = {
+    date: day.date,
+    startsAt: day.startsAt,
+    endsAt: day.endsAt,
+    guestCount: day.guestCount,
+    setup: day.setup,
+    notes: "Keep the selection",
+    packageId: day.packageId,
+    venueId: day.venueId,
+  };
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: plan,
+  });
+  assert.deepEqual(await readChoices(), choices);
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: { ...plan, packageAddons: [] },
+  });
+  assert.deepEqual(await readChoices(), []);
+  assert.equal(
+    (await preparation(bookingId, friday)).unavailablePackageAddonCount,
+    0,
+  );
+});
+
+test("an add-on changed to per guest remains pinned until the day uses the latest version", async () => {
+  const { bookingId, friday } = await fixture();
+  const pkg = randomUUID();
+  const addon = { id: randomUUID(), label: "Souvenirs", priceMinor: 5000 };
+  await insertPackageFixture(db, {
+    id: pkg,
+    organizer_id: testOrganizerId,
+    slug: pkg,
+    name: "Changed add-on",
+    max_guests: 500,
+    price: 1000,
+    addons: JSON.stringify([{ ...addon, unit: "item" }]),
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: pkg,
+    added_by: "customer",
+    addon_quantities: JSON.stringify([{ addonId: addon.id, quantity: 2 }]),
+  });
+  assert.equal(
+    (await preparation(bookingId, friday)).unavailablePackageAddonCount,
+    0,
+  );
+
+  await revisePackageFixture(db, pkg, {
+    addons: JSON.stringify([{ ...addon, unit: "guest" }]),
+  });
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday);
+
+  assert.equal(day?.unavailablePackageAddonCount, 0);
+  assert.equal(day?.packageAddons[0].quantity, 2);
+  const updated = inquiryWorkflowSchema.parse(
+    await read(
+      await call(`${inquiryPath(bookingId)}/use-latest-version`, "POST", {
+        kind: "package",
+        itemId: pkg,
+        eventDayId: friday,
+        expectedDayUpdatedAt: day!.updatedAt,
+      }),
+      200,
+    ),
+  );
+  assert.deepEqual(
+    updated.days.find(({ id }) => id === friday)?.packageAddons,
+    [],
+  );
+});
+
+test("a guest change updates the extras of a separate service", async () => {
+  const { bookingId, saturday } = await fixture();
+  const service = randomUUID();
+  await insertServiceFixture(db, {
+    id: service,
+    organizer_id: testOrganizerId,
+    slug: service,
+    name: "Buffet",
+    description: "A buffet",
+    pricing_mode: "base_excess",
+    base_price_minor: 100000,
+    included_pax: 50,
+    extra_pax_rate_minor: 1000,
+  });
+  await pool.query("update event_days set guest_count=150 where id=$1", [
+    saturday,
+  ]);
+  await insertDayServiceFixture(db, {
+    event_day_id: saturday,
+    service_id: service,
+    added_by: "customer",
+  });
+  await deliver(bookingId);
+
+  const key = `service:${service}:guests:`;
+
+  const unchangedKeys = async (guests: number) => {
+    await pool.query("update event_days set guest_count=$2 where id=$1", [
+      saturday,
+      guests,
+    ]);
+
+    return (await preparation(bookingId, saturday)).unchangedExtraKeys ?? [];
+  };
+
+  assert.ok((await unchangedKeys(150)).includes(key));
+  assert.ok(!(await unchangedKeys(160)).includes(key));
+  assert.ok(!(await unchangedKeys(110)).includes(key));
+});
+
+test("preparation identifies which sent extras have the same saved choices per day", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const pkg = randomUUID();
+  const guestAddon = {
+    id: randomUUID(),
+    label: "Additional guests",
+    unit: "guest",
+    priceMinor: 10000,
+  };
+  const hourAddon = {
+    id: randomUUID(),
+    label: "Additional hours",
+    unit: "hour",
+    priceMinor: 20000,
+  };
+  await insertPackageFixture(db, {
+    id: pkg,
+    organizer_id: testOrganizerId,
+    slug: pkg,
+    name: "Revision package",
+    max_guests: 50,
+    price: 1000,
+    addons: JSON.stringify([guestAddon, hourAddon]),
+  });
+  await pool.query("update event_days set guest_count=52 where id=$1", [
+    saturday,
+  ]);
+  await insertDayPackageFixture(db, {
+    event_day_id: saturday,
+    package_id: pkg,
+    added_by: "customer",
+    addon_quantities: JSON.stringify([{ addonId: hourAddon.id, quantity: 1 }]),
+  });
+
+  const sent = await deliver(bookingId, undefined, [], (items, dayId) =>
+    dayId !== saturday
+      ? items
+      : items
+          .filter(({ addonId }) => addonId !== hourAddon.id)
+          .map((item) =>
+            item.type === "package" && item.part === "guests"
+              ? {
+                  ...item,
+                  quantity: 1,
+                  unitPriceMinor: 15000,
+                  fixedPriceMinor: 15000,
+                }
+              : item,
+          ),
+  );
+
+  const second = sent.days.find(({ eventDayId }) => eventDayId === saturday)!;
+
+  const guestKey = `package:${pkg}:guests:`;
+  const hourKey = `package:${pkg}:hours:${hourAddon.id}`;
+  const prepared = await preparation(bookingId, saturday);
+  assert.deepEqual(prepared.unchangedExtraKeys, [guestKey, hourKey]);
+  assert.ok(!second.items.some(({ addonId }) => addonId === hourAddon.id));
+
+  const revised = await deliver(bookingId, friday, [1234], (items, dayId) =>
+    dayId === saturday
+      ? second.items.map(({ amountMinor: _amountMinor, ...item }) => item)
+      : items,
+  );
+
+  const revisedSecond = revised.days.find(
+    ({ eventDayId }) => eventDayId === saturday,
+  )!;
+
+  assert.deepEqual(
+    revisedSecond.items.map(({ amountMinor }) => amountMinor),
+    second.items.map(({ amountMinor }) => amountMinor),
+  );
+  assert.equal(revisedSecond.totalAmountMinor, second.totalAmountMinor);
+
+  const day = (await workflow(bookingId)).days.find(
+    ({ id }) => id === saturday,
+  )!;
+
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: saturday,
+    day: {
+      date: day.date,
+      startsAt: day.startsAt,
+      endsAt: day.endsAt,
+      guestCount: 53,
+      setup: day.setup,
+      notes: day.notes,
+      packageId: day.packageId,
+      venueId: day.venueId,
+    },
+  });
+  const changed = await preparation(bookingId, saturday);
+  assert.deepEqual(changed.unchangedExtraKeys, [hourKey]);
+  assert.equal(
+    changed.items.find(
+      ({ item }) => item.type === "package" && item.part === "guests",
+    )?.item.quantity,
+    3,
+  );
+});
+
+test("private package decision scope changes only when the day uses the latest terms", async () => {
+  const { bookingId, friday } = await fixture(false);
+  const id = randomUUID();
+  await insertPackageFixture(db, {
+    id: id,
+    organizer_id: testOrganizerId,
+    slug: `private-${id}`,
+    name: "Private",
+    price: 1000,
+    max_guests: 50,
+    package_type: "custom",
+    custom_for_booking_request_id: bookingId,
+    published_at: null,
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: friday,
+    package_id: id,
+    added_by: "organizer",
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: id,
+    service_id: serviceId,
+    included_minutes: 120,
+    allow_extra_hours: true,
+  });
+  const before = (
+    await pool.query("select public.event_day_decision_scope($1) as scope", [
+      friday,
+    ])
+  ).rows[0].scope;
+  await revisePackageFixture(db, id, {}, (terms) =>
+    terms.map((term) => ({ ...term, included_minutes: 180 })),
+  );
+  assert.deepEqual(
+    (
+      await pool.query("select public.event_day_decision_scope($1) as scope", [
+        friday,
+      ])
+    ).rows[0].scope,
+    before,
+  );
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday)!;
+
+  await read(
+    await call(`${inquiryPath(bookingId)}/use-latest-version`, "POST", {
+      kind: "package",
+      itemId: id,
+      eventDayId: friday,
+      expectedDayUpdatedAt: day.updatedAt,
+    }),
+    200,
+  );
+  const after = (
+    await pool.query("select public.event_day_decision_scope($1) as scope", [
+      friday,
+    ])
+  ).rows[0].scope;
+  assert.notDeepEqual(after, before);
+});
+
+test("package loader and organizer catalog read included service rows", async () => {
+  const { loadPackageServices } =
+    await import("../src/data/packages/load-package-services.js");
+  const { packageDto } =
+    await import("../src/services/packages/package-response.js");
+  const { listOrganizerCatalog } =
+    await import("../src/services/venues/organizer-catalog.js");
+  await Promise.all([
+    insertPackageServiceFixture(db, {
+      organizer_id: testOrganizerId,
+      package_id: packageId,
+      service_id: serviceId,
+      included_minutes: 180,
+      allow_extra_hours: true,
+      sort_order: 2,
+    }),
+    insertPackageServiceFixture(db, {
+      organizer_id: testOrganizerId,
+      package_id: packageId,
+      service_id: secondServiceId,
+      included_minutes: null,
+      allow_extra_hours: false,
+      sort_order: 1,
+    }),
+  ]);
+
+  try {
+    const current = await db
+      .selectFrom("packages")
+      .select("current_version_id")
+      .where("id", "=", packageId)
+      .executeTakeFirstOrThrow();
+    const rows = await loadPackageServices(db, [current.current_version_id]);
+    assert.deepEqual(
+      rows.map((row) => row.service_id),
+      [secondServiceId, serviceId],
+    );
+    const pkg = await db
+      .selectFrom(currentCatalog("packages", "packages"))
+      .selectAll()
+      .where("id", "=", packageId)
+      .executeTakeFirstOrThrow();
+    const dto = await packageDto(db, pkg, { resolveReferences: true });
+    assert.deepEqual(
+      dto.services.map((row) => row.serviceId),
+      [secondServiceId, serviceId],
+    );
+    assert.equal(dto.services[1]?.includedMinutes, 180);
+    const service = rows[1]!;
+    assert.deepEqual(dto.services[1]?.standalone, {
+      pricingMode: service.pricing_mode,
+      rateUnit: service.rate_unit,
+      basePriceMinor: Number(service.base_price_minor),
+      includedPax: service.service_included_pax,
+      includedMinutes: service.service_included_minutes,
+      extraPaxRateMinor:
+        service.service_extra_pax_rate_minor === null
+          ? null
+          : Number(service.service_extra_pax_rate_minor),
+      extraHourRateMinor:
+        service.service_extra_hour_rate_minor === null
+          ? null
+          : Number(service.service_extra_hour_rate_minor),
+    });
+    assert.deepEqual(
+      (await listOrganizerCatalog(db, testOrganizerId, true)).find(
+        (row) => row.id === packageId,
+      )?.includedServiceIds,
+      [secondServiceId, serviceId],
+    );
+  } finally {
+    await revisePackageFixture(db, packageId, {}, () => []);
+  }
+});
+
+test("A2 A4 A15 A16: estimate, submit, day editor and quote agree", async () => {
+  const suffix = randomUUID();
+  const service = await insertServiceFixture(db, {
+    slug: `shared-service-${suffix}`,
+    name: "Shared catering",
+    description: "Catering",
+    pricing_mode: "base_excess",
+    base_price_minor: 999900,
+    included_pax: 50,
+    extra_pax_rate_minor: 10000,
+  });
+  const pkg = await insertPackageFixture(db, {
+    slug: `shared-package-${suffix}`,
+    name: "Shared package",
+    price: 1000,
+    max_guests: 100,
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+  });
+
+  async function booking() {
+    const { bookingId, friday, saturday } = await fixture();
+    await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+    await db
+      .deleteFrom("event_days_services")
+      .where("event_day_id", "=", friday)
+      .execute();
+    await insertDayPackageFixture(db, {
+      event_day_id: friday,
+      package_id: pkg.id,
+      added_by: "customer",
+    });
+    await insertDayServiceFixture(db, {
+      event_day_id: friday,
+      service_id: service.id,
+      added_by: "customer",
+      requested_pax: 60,
+    });
+
+    return { bookingId, friday };
+  }
+
+  // The estimate prices a public card; submit checks the same resolved terms.
+  async function estimateAndSubmit() {
+    const rows = await loadPackageServices(db, [
+      (
+        await db
+          .selectFrom("packages")
+          .select("current_version_id")
+          .where("id", "=", pkg.id)
+          .executeTakeFirstOrThrow()
+      ).current_version_id,
+    ]);
+    const card = packageServiceCard(rows[0]);
+    const terms = resolvePackageServiceTerms(card.standalone, card);
+    const estimate = priceBookingDay({
+      guestCount: 60,
+      package: {
+        id: pkg.id,
+        name: "Shared package",
+        priceMinor: 100000,
+        includedGuests: 100,
+        addons: [],
+        venueId: null,
+        includedServiceIds: [service.id],
+      },
+      packageAddons: [],
+      venue: null,
+      services: [
+        {
+          id: service.id,
+          name: card.name,
+          ...terms,
+          packageTerms: terms,
+          requestedPax: 60,
+        },
+      ],
+    });
+    const choices = {
+      packageId: pkg.id,
+      guestCount: 60,
+      services: [{ serviceId: service.id, requestedPax: 60 }],
+    };
+
+    const submitted = await db
+      .transaction()
+      .execute(async (trx) =>
+        resolveCustomerDay(
+          choices,
+          await readBookingDayCatalog(trx, testOrganizerId, [choices], false),
+        ),
+      );
+
+    assert.equal(submitted.addonError, null);
+
+    return estimate.totalMinor;
+  }
+
+  async function quoted(day: { bookingId: string; friday: string }) {
+    const { items } = await preparation(day.bookingId, day.friday);
+
+    const amounts = items
+      .filter(({ item }) => item.type === "service")
+      .map(({ item }) => [item.part, item.fixedPriceMinor]);
+
+    return amounts.filter(([, amount]) => amount);
+  }
+
+  async function editorRate(day: { bookingId: string; friday: string }) {
+    const state = await workflow(day.bookingId);
+
+    return state.days.find(({ id }) => id === day.friday)!.services[0]
+      .extraPaxRateMinor;
+  }
+
+  const first = await booking();
+  // 100,000 package + 10 guests x 10,000. The service's 999,900 is never added.
+  assert.equal(await estimateAndSubmit(), 200000);
+  assert.equal(await editorRate(first), 10000);
+  assert.deepEqual(await quoted(first), [["guests", 100000]]);
+
+  const sent = await deliver(first.bookingId);
+
+  const sentItems = () =>
+    pool.query(
+      "select i.* from event_days_quotations_items i join event_days_quotations q on q.id=i.quotation_id where q.booking_quotation_id=$1 order by i.id",
+      [sent.id],
+    );
+
+  const before = (await sentItems()).rows;
+  await reviseServiceFixture(db, service.id, { extra_pax_rate_minor: 12000 });
+  await revisePackageFixture(db, pkg.id, {});
+
+  assert.deepEqual((await sentItems()).rows, before);
+  assert.deepEqual(await quoted(first), [["guests", 100000]]);
+
+  const later = await booking();
+  assert.equal(await estimateAndSubmit(), 220000);
+  assert.equal(await editorRate(later), 12000);
+  assert.deepEqual(await quoted(later), [["guests", 120000]]);
+
+  const state = await workflow(first.bookingId);
+  await read(
+    await call(`${inquiryPath(first.bookingId)}/use-latest-version`, "POST", {
+      kind: "package",
+      itemId: pkg.id,
+      eventDayId: first.friday,
+      expectedDayUpdatedAt: state.days.find(({ id }) => id === first.friday)!
+        .updatedAt,
+    }),
+    200,
+  );
+  assert.equal(await editorRate(first), 12000);
+  assert.deepEqual(await quoted(first), [["guests", 120000]]);
 });

@@ -1,3 +1,4 @@
+import { currentCatalog } from "./catalog-version.js";
 import { sql, type Kysely, type SqlBool, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -9,7 +10,7 @@ export function findCatalogTitleData(
   organizerId?: string,
 ) {
   let query = db
-    .selectFrom(table)
+    .selectFrom(currentCatalog(table, "listing"))
     .select("id")
     .where(
       sql<SqlBool>`(lower(name) = ${title.name.toLowerCase()} or slug = ${title.slug})`,

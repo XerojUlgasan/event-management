@@ -1,3 +1,10 @@
+import type { CatalogItem } from "../../data/catalog/catalog-version.js";
+import { pinnedCatalog } from "../../data/catalog/catalog-version.js";
+import {
+  packageServiceCard,
+  packageServiceVersion,
+} from "./package-service-card.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import {
   packageAddonsSchema,
@@ -18,6 +25,8 @@ import type { Database } from "../../data/catalog/catalog-types.js";
 export type CatalogResponseOptions = {
   /** Resolve inclusion service names and the linked venue for detail reads. */
   resolveReferences?: boolean;
+  /** Include pinned and latest service versions. Never set for public reads. */
+  serviceVersions?: boolean;
 };
 
 const EMPTY_CONTENTS: PackageContents = { inclusions: [], exclusions: [] };
@@ -36,42 +45,25 @@ export const parseAddons = (raw: unknown) => {
 
 export async function resolvePackageDetails(
   db: Database,
-  row: Selectable<Packages>,
+  row: CatalogItem<"packages">,
   contents: PackageContents = parseContents(row.contents),
 ): Promise<PackageDetails> {
-  const serviceIds = contents.inclusions.flatMap((item) =>
-    item.type === "service" ? [item.service_id] : [],
-  );
-
-  const [services, venue] = await Promise.all([
-    serviceIds.length
-      ? db
-          .selectFrom("services")
-          .select(["id", "slug", "name", "thumbnail_media_id"])
-          .where("organizer_id", "=", row.organizer_id)
-          .where("id", "in", serviceIds)
-          .where("archived_at", "is", null)
-          .execute()
-      : Promise.resolve([]),
-    row.venue_id
-      ? db
-          .selectFrom("venues")
-          .select([
-            "id",
-            "slug",
-            "name",
-            "location",
-            "thumbnail_media_id",
-            "fixed_price_pesos",
-          ])
-          .where("organizer_id", "=", row.organizer_id)
-          .where("id", "=", row.venue_id)
-          .where("archived_at", "is", null)
-          .executeTakeFirst()
-      : Promise.resolve(undefined),
-  ]);
-
-  const byId = new Map(services.map((service) => [service.id, service]));
+  const venue = await (row.venue_id
+    ? db
+        .selectFrom(pinnedCatalog("venues", "venues"))
+        .select([
+          "id",
+          "slug",
+          "name",
+          "location",
+          "thumbnail_media_id",
+          "fixed_price_pesos",
+        ])
+        .where("organizer_id", "=", row.organizer_id)
+        .where("version_id", "=", row.venue_version_id!)
+        .where("archived_at", "is", null)
+        .executeTakeFirst()
+    : Promise.resolve(undefined));
 
   const thumbnail = (id: string | null) =>
     id ? `/v1/catalog-media/${id}` : null;
@@ -86,19 +78,7 @@ export async function resolvePackageDetails(
           unit: item.unit,
         };
 
-      if (item.type === "note") return { type: "note", text: item.text };
-
-      const service = byId.get(item.service_id);
-
-      return {
-        type: "service",
-        serviceId: item.service_id,
-        name: service?.name ?? null,
-        slug: service?.slug ?? null,
-        imageUrl: thumbnail(service?.thumbnail_media_id ?? null),
-        ...(item.pax !== undefined ? { pax: item.pax } : {}),
-        ...(item.minutes !== undefined ? { minutes: item.minutes } : {}),
-      };
+      return { type: "note", text: item.text };
     },
   );
 
@@ -119,13 +99,20 @@ export async function resolvePackageDetails(
 
 export async function packageDto(
   db: Database,
-  row: Selectable<Packages>,
+  row: CatalogItem<"packages">,
   options?: CatalogResponseOptions,
 ) {
   const thumbnailUrl = row.thumbnail_media_id
     ? `/v1/catalog-media/${row.thumbnail_media_id}`
     : null;
   const contents = parseContents(row.contents);
+  const serviceRows = await loadPackageServices(db, [row.version_id]);
+
+  const services = serviceRows.map((service) => ({
+    ...packageServiceCard(service),
+    ...(options?.serviceVersions ? packageServiceVersion(service) : {}),
+  }));
+
   const details = options?.resolveReferences
     ? await resolvePackageDetails(db, row, contents)
     : undefined;
@@ -157,6 +144,7 @@ export async function packageDto(
     venueId: row.venue_id,
     venueIsOptional: row.venue_is_optional,
     contents,
+    services,
     gallery: galleryDto(row.gallery_media_ids),
     addons: parseAddons(row.addons),
     ...(details ? { details } : {}),

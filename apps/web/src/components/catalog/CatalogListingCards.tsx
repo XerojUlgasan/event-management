@@ -5,9 +5,7 @@ import {
   type PublicPackage,
 } from "../../lib/data/catalog/packages";
 import type { PublicService } from "../../lib/data/catalog/services";
-import {
-  priceLabel,
-} from "../../lib/utils/formatting/money";
+import { priceLabel } from "../../lib/utils/formatting/money";
 import { serviceListingLabels } from "../../lib/utils/catalog/organizer-catalog";
 
 type CardAction =
@@ -82,7 +80,7 @@ export function PackageCard({
       kind="package"
       item={item}
       price={priceLabel(item.price)}
-      secondary={`Up to ${item.maxGuests} guests`}
+      secondary={`${item.maxGuests} guests included`}
       action={action}
     />
   );

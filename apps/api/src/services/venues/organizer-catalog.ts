@@ -1,3 +1,6 @@
+import { currentCatalog, type CatalogItem } from "../../data/catalog/catalog-version.js";
+import { packageServiceCard } from "../packages/package-service-card.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import {
   businessInformationSchema,
@@ -30,7 +33,7 @@ import { findListingGalleryData } from "../../data/catalog-media/find-listing-ga
 import { galleryDto } from "../../utils/catalog-gallery.js";
 
 type ListingRow = Pick<
-  Selectable<DB["venues"]>,
+  CatalogItem<"venues">,
   | "id"
   | "slug"
   | "name"
@@ -39,7 +42,7 @@ type ListingRow = Pick<
   | "published_at"
   | "archived_at"
 > &
-  Partial<Pick<Selectable<DB["venues"]>, "location" | "max_guests">>;
+  Partial<Pick<CatalogItem<"venues">, "location" | "max_guests">>;
 
 export function catalogCard(row: ListingRow) {
   return {
@@ -69,14 +72,14 @@ const cardColumns = [
 
 const packagesQuery = (db: Database, organizerId: string) =>
   db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .where("organizer_id", "=", organizerId)
     .where("package_type", "=", "catalog")
     .where("archived_at", "is", null);
 
 const servicesQuery = (db: Database, organizerId: string) =>
   db
-    .selectFrom("services")
+    .selectFrom(currentCatalog("services", "services"))
     .where("organizer_id", "=", organizerId)
     .where("archived_at", "is", null)
     .where(pricedService());
@@ -85,35 +88,35 @@ const showcasesQuery = (db: Database, organizerId: string) =>
   db.selectFrom("showcase_records").where("organizer_id", "=", organizerId);
 
 const packageCard = (
-  row: ListingRow & { price: number; contents: unknown },
+  row: ListingRow &
+    Pick<
+      CatalogItem<"packages">,
+      "price" | "contents" | "duration_minutes" | "addons" | "venue_id"
+    >,
+  includedServiceIds: string[],
+  packageServices?: OrganizerCatalogItem["packageServices"],
 ): OrganizerCatalogItem => {
-  const contents = packageContentsSchema.safeParse(row.contents);
-
   return {
     ...catalogCard(row),
     collection: "packages",
     pricePesos: row.price,
-    includedServiceIds: (contents.success
-      ? contents.data.inclusions
-      : []
-    ).flatMap((item) =>
-      item.type === "service" ? [item.service_id.toLowerCase()] : [],
-    ),
+    durationMinutes: row.duration_minutes,
+    packageAddons: parseAddons(row.addons),
+    packageVenueId: row.venue_id,
+    includedServiceIds,
+    packageServices,
   };
 };
 
 const servicePricingTerms = (
   row: Pick<
-    Selectable<DB["services"]>,
+    CatalogItem<"services">,
     | "pricing_mode"
     | "base_price_minor"
     | "included_pax"
     | "included_minutes"
     | "extra_pax_rate_minor"
     | "extra_hour_rate_minor"
-    | "maximum_pax"
-    | "maximum_minutes"
-    | "minimum_pax"
     | "rate_unit"
   >,
 ): ServicePricingTerms | undefined => {
@@ -127,9 +130,6 @@ const servicePricingTerms = (
     includedMinutes: row.included_minutes,
     extraPaxRateMinor: minor(row.extra_pax_rate_minor),
     extraHourRateMinor: minor(row.extra_hour_rate_minor),
-    maximumPax: row.maximum_pax,
-    maximumMinutes: row.maximum_minutes,
-    minimumPax: row.minimum_pax,
     rateUnit: row.rate_unit,
   });
 
@@ -139,16 +139,13 @@ const servicePricingTerms = (
 const serviceCard = (
   row: ListingRow &
     Pick<
-      Selectable<DB["services"]>,
+      CatalogItem<"services">,
       | "pricing_mode"
       | "base_price_minor"
       | "included_pax"
       | "included_minutes"
       | "extra_pax_rate_minor"
       | "extra_hour_rate_minor"
-      | "maximum_pax"
-      | "maximum_minutes"
-      | "minimum_pax"
       | "rate_unit"
     >,
 ): OrganizerCatalogItem => ({
@@ -157,18 +154,22 @@ const serviceCard = (
   pricePesos: null,
   pricingMode: row.pricing_mode,
   rateUnit: row.rate_unit as ServiceRateUnit | null,
-  minimumPax: row.minimum_pax,
-  maximumPax: row.maximum_pax,
-  maximumMinutes: row.maximum_minutes,
   pricing: servicePricingTerms(row),
 });
 
 const venueCard = (
-  row: ListingRow & Pick<Selectable<DB["venues"]>, "fixed_price_pesos">,
+  row: ListingRow &
+    Pick<
+      CatalogItem<"venues">,
+      "fixed_price_pesos" | "included_minutes" | "overtime_rate_minor"
+    >,
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
   collection: "venues",
   pricePesos: row.fixed_price_pesos,
+  includedMinutes: row.included_minutes,
+  overtimeRateMinor:
+    row.overtime_rate_minor === null ? null : Number(row.overtime_rate_minor),
 });
 
 function showcaseCard(
@@ -225,6 +226,17 @@ export async function findStorefrontOrganizer(db: Database, slug: string) {
   };
 }
 
+function packageServiceCards(
+  rows: Awaited<ReturnType<typeof loadPackageServices>>,
+): NonNullable<OrganizerCatalogItem["packageServices"]> {
+  return rows.flatMap((row) => {
+    const card = packageServiceCard(row);
+    const parsed = servicePricingTermsSchema.safeParse(card.standalone);
+
+    return parsed.success ? [{ ...card, standalone: parsed.data }] : [];
+  });
+}
+
 export async function listOrganizerCatalog(
   db: Database,
   organizerId: string,
@@ -232,7 +244,16 @@ export async function listOrganizerCatalog(
 ) {
   const [packages, services, venues, showcases] = await Promise.all([
     packagesQuery(db, organizerId)
-      .select([...cardColumns, "price", "max_guests", "contents"])
+      .select([
+        ...cardColumns,
+        "price",
+        "max_guests",
+        "contents",
+        "version_id",
+        "duration_minutes",
+        "addons",
+        "venue_id",
+      ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
       )
@@ -248,10 +269,8 @@ export async function listOrganizerCatalog(
         "included_minutes",
         "extra_pax_rate_minor",
         "extra_hour_rate_minor",
-        "maximum_pax",
-        "maximum_minutes",
-        "minimum_pax",
         "rate_unit",
+        "version_id",
       ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
@@ -260,7 +279,14 @@ export async function listOrganizerCatalog(
       .orderBy("id")
       .execute(),
     activeVenues(db, organizerId)
-      .select([...cardColumns, "location", "max_guests", "fixed_price_pesos"])
+      .select([
+        ...cardColumns,
+        "location",
+        "max_guests",
+        "fixed_price_pesos",
+        "included_minutes",
+        "overtime_rate_minor",
+      ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
       )
@@ -277,11 +303,30 @@ export async function listOrganizerCatalog(
       .execute(),
   ]);
 
+  const packageServices = await loadPackageServices(
+    db,
+    packages.map(({ version_id }) => version_id),
+  );
+
   const covers = await findAssetsForRecordsData(db, showcases);
 
   return [
-    ...packages.map(packageCard),
-    ...services.map(serviceCard),
+    ...packages.map((row) =>
+      packageCard(
+        row,
+        packageServices
+          .filter((service) => service.package_id === row.id)
+          .map((service) => service.service_id),
+        packageServiceCards(
+          packageServices.filter((service) => service.package_id === row.id),
+        ),
+      ),
+    ),
+    ...services.map((row) => ({
+      ...serviceCard(row),
+      // The package editor pins the latest version of a newly added service.
+      ...(onlyPublished ? {} : { serviceVersionId: row.version_id }),
+    })),
     ...venues.map(venueCard),
     ...showcases.map((row) =>
       showcaseCard(
@@ -347,18 +392,28 @@ export async function getPublicCatalogListing(
         contents.success ? contents.data : undefined,
       );
 
-      return detail(row, packageCard(row), {
-        packageDetails: {
-          durationMinutes: row.duration_minutes,
-          defaultDownPaymentMinor:
-            row.default_down_payment_minor === null
-              ? null
-              : Number(row.default_down_payment_minor),
-          venueIsOptional: row.venue_is_optional,
-          addons: parseAddons(row.addons),
-          ...resolved,
+      const serviceRows = await loadPackageServices(db, [row.version_id]);
+
+      return detail(
+        row,
+        packageCard(
+          row,
+          serviceRows.map((service) => service.service_id),
+          packageServiceCards(serviceRows),
+        ),
+        {
+          packageDetails: {
+            durationMinutes: row.duration_minutes,
+            defaultDownPaymentMinor:
+              row.default_down_payment_minor === null
+                ? null
+                : Number(row.default_down_payment_minor),
+            venueIsOptional: row.venue_is_optional,
+            addons: parseAddons(row.addons),
+            ...resolved,
+          },
         },
-      });
+      );
     }
     case "services": {
       const row = await servicesQuery(db, organizerId)
@@ -384,9 +439,6 @@ export async function getPublicCatalogListing(
           includedMinutes: row.included_minutes,
           extraPaxRateMinor: minor(row.extra_pax_rate_minor),
           extraHourRateMinor: minor(row.extra_hour_rate_minor),
-          maximumPax: row.maximum_pax,
-          maximumMinutes: row.maximum_minutes,
-          minimumPax: row.minimum_pax,
           rateUnit: row.rate_unit as ServiceRateUnit | null,
         },
       });

@@ -36,8 +36,6 @@ const conversation = (
   eventType: null,
   eventStartsAt: null,
   eventEndsAt: null,
-  aiEnabled: true,
-  aiVersion: 0,
   lastMessage: body === null ? null : message(`message-${id}`, body),
   unreadCount: 0,
   updatedAt: "2026-11-14T09:00:00.000Z",
@@ -73,27 +71,6 @@ test("refresh moves recent rows to the head and preserves the loaded tail", () =
   );
   assert.equal(result[1]?.lastMessage?.body, "updated b");
   assert.equal(result[2], loaded[1]);
-});
-
-test("a stale inbox page cannot restore handoff pending after a reply", () => {
-  const old = {
-    ...conversation("a"),
-    aiVersion: 2,
-    aiHandoff: {
-      reason: "customer_requested" as const,
-      summary: "Help",
-      pending: true,
-    },
-  };
-  const confirmed = {
-    ...old,
-    aiVersion: 3,
-    aiEnabled: false,
-    aiHandoff: { ...old.aiHandoff, pending: false },
-  };
-  const result = refreshConversations([confirmed], [old]);
-  assert.equal(result[0]?.aiVersion, 3);
-  assert.equal(result[0]?.aiHandoff?.pending, false);
 });
 
 test("recent read bridges new rows across pages until it reaches a known row", async () => {

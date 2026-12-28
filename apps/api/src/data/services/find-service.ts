@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -9,7 +10,7 @@ export const findServiceData = (
   organizerId?: string,
 ) =>
   db
-    .selectFrom("services")
+    .selectFrom(currentCatalog("services", "services"))
     .selectAll()
     .where("id", "=", id)
     .$if(organizerId !== undefined, (query) =>

@@ -1,4 +1,5 @@
 import type {
+  CatalogPackage,
   PackageContent,
   PackageInclusion,
   PackageInclusionUnit,
@@ -25,20 +26,17 @@ import {
   centavosToPesos,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
+import {
+  addedRow,
+  pinnedService,
+  type PricingType,
+} from "../../lib/utils/catalog/package-service-settings";
+import type {
+  PackageReferenceOption,
+  PackageReferences,
+} from "../../lib/utils/catalog/package-references";
 import { CatalogChoiceGrid } from "./CatalogChoiceGrid";
-
-export type PackageReferenceOption = {
-  id: string;
-  name: string;
-  imageUrl?: string | null;
-  location?: string | null;
-  priceLabel?: string;
-};
-
-export type PackageReferences = {
-  services: PackageReferenceOption[];
-  venues: PackageReferenceOption[];
-};
+import { PackageServiceSettings } from "./PackageServiceSettings";
 
 type FieldsProps = {
   content: PackageContent;
@@ -55,9 +53,6 @@ const UNIT_LABELS: Record<PackageInclusionUnit, string> = {
 
 const contentsOf = (content: PackageContent) =>
   content.contents ?? { inclusions: [], exclusions: [] };
-
-const optionalNumber = (value: string) =>
-  value === "" ? undefined : Number(value);
 
 function move<T>(list: T[], from: number, to: number): T[] {
   const next = [...list];
@@ -110,11 +105,9 @@ export function RowTools({
 
 function InclusionFields({
   inclusion,
-  references,
   onChange,
 }: {
   inclusion: PackageInclusion;
-  references?: PackageReferences;
   onChange: (next: PackageInclusion) => void;
 }) {
   if (inclusion.type === "note")
@@ -191,74 +184,7 @@ function InclusionFields({
       </>
     );
 
-  return (
-    <>
-      <FormField label="Service" className="full">
-        {(field) => (
-          <Select
-            {...field}
-            value={inclusion.service_id}
-            onChange={(event) =>
-              onChange({ ...inclusion, service_id: event.target.value })
-            }
-          >
-            <option value="" disabled>
-              Choose a service…
-            </option>
-            {(references?.services ?? []).map((service) => (
-              <option key={service.id} value={service.id}>
-                {service.name}
-              </option>
-            ))}
-            {inclusion.service_id &&
-              !references?.services.some(
-                (service) => service.id === inclusion.service_id,
-              ) && <option value={inclusion.service_id}>Linked service</option>}
-          </Select>
-        )}
-      </FormField>
-      <FormField label="Guests">
-        {(field) => (
-          <InputGroup trailing={<span>guests</span>}>
-            <Input
-              {...field}
-              variant="plain"
-              type="number"
-              min="1"
-              step="1"
-              value={inclusion.pax ?? ""}
-              onChange={(event) =>
-                onChange({
-                  ...inclusion,
-                  pax: optionalNumber(event.target.value),
-                })
-              }
-            />
-          </InputGroup>
-        )}
-      </FormField>
-      <FormField label="Time">
-        {(field) => (
-          <InputGroup trailing={<span>minutes</span>}>
-            <Input
-              {...field}
-              variant="plain"
-              type="number"
-              min="1"
-              step="1"
-              value={inclusion.minutes ?? ""}
-              onChange={(event) =>
-                onChange({
-                  ...inclusion,
-                  minutes: optionalNumber(event.target.value),
-                })
-              }
-            />
-          </InputGroup>
-        )}
-      </FormField>
-    </>
-  );
+  return null;
 }
 
 /** Above this many options the grid gets a search field. */
@@ -338,9 +264,21 @@ export function PackageInclusionsFields({
   content,
   onChange,
   references,
+  savedServices = [],
+  fieldErrors = {},
+  onClearFieldErrors,
+  pricingTypes,
+  onPricingTypeChange,
 }: FieldsProps & {
   /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
+  /** Included services as last saved, with their pinned and latest terms. */
+  savedServices?: CatalogPackage["services"];
+  fieldErrors?: Record<string, string>;
+  onClearFieldErrors?: (serviceId: string, fields: string[]) => void;
+  /** Pricing types picked while editing, by service id. */
+  pricingTypes: Record<string, PricingType | undefined>;
+  onPricingTypeChange: (serviceId: string, type?: PricingType) => void;
 }) {
   const contents = contentsOf(content);
   const { inclusions } = contents;
@@ -350,6 +288,8 @@ export function PackageInclusionsFields({
 
   const venues = references?.venues ?? [];
   const services = references?.services ?? [];
+
+  const venue = venues.find((item) => item.id === content.venueId);
 
   return (
     <>
@@ -377,6 +317,18 @@ export function PackageInclusionsFields({
             })
           }
         />
+        {venue?.maxGuests != null && content.maxGuests > venue.maxGuests && (
+          <p role="status">
+            Package guests exceed the venue maximum of {venue.maxGuests}.
+          </p>
+        )}
+        {venue?.includedMinutes != null &&
+          content.durationMinutes != null &&
+          content.durationMinutes > venue.includedMinutes && (
+            <p role="status">
+              Package hours exceed the venue’s included hours.
+            </p>
+          )}
         <div className="form-grid">
           {content.venueId && (
             <FormField label="Venue requirement">
@@ -407,24 +359,97 @@ export function PackageInclusionsFields({
             type="checkbox"
             icon="spark"
             options={services}
-            selected={inclusions.flatMap((inclusion) =>
-              inclusion.type === "service" ? [inclusion.service_id] : [],
-            )}
-            onSelect={(serviceId, checked) =>
-              set(
-                checked
-                  ? [...inclusions, { type: "service", service_id: serviceId }]
-                  : inclusions.filter(
-                      (inclusion) =>
-                        inclusion.type !== "service" ||
-                        inclusion.service_id !== serviceId,
-                    ),
-              )
-            }
+            selected={(content.services ?? []).map((row) => row.serviceId)}
+            onSelect={(serviceId, checked) => {
+              const rows = content.services ?? [];
+
+              const service = services.find(
+                (option) => option.id === serviceId,
+              );
+
+              const next =
+                checked && service
+                  ? [...rows, addedRow(service, rows.length)]
+                  : rows.filter((row) => row.serviceId !== serviceId);
+
+              onChange({
+                ...content,
+                services: next.map((row, sortOrder) => ({ ...row, sortOrder })),
+              });
+            }}
           />
         ) : (
           <p>No services available to add.</p>
         )}
+        {(content.services ?? []).map((row, index) => {
+          const service = services.find(
+            (option) => option.id === row.serviceId,
+          );
+
+          const saved = savedServices.find(
+            (item) => item.serviceId === row.serviceId,
+          );
+
+          const name = service?.name ?? saved?.name ?? "Included service";
+          const pinned = pinnedService(row, saved, service);
+          const prefix = `services.${row.serviceId}.`;
+
+          return (
+            <div className="pes-row pes-service-row" key={row.serviceId}>
+              <h4>{name}</h4>
+              <PackageServiceSettings
+                picked={pricingTypes[row.serviceId]}
+                onPick={(type) => onPricingTypeChange(row.serviceId, type)}
+                row={row}
+                pinned={pinned.terms}
+                versionNumber={pinned.versionNumber}
+                latest={pinned.latest}
+                errors={Object.fromEntries(
+                  Object.entries(fieldErrors).flatMap(([key, message]) =>
+                    key.startsWith(prefix)
+                      ? [[key.slice(prefix.length), message]]
+                      : [],
+                  ),
+                )}
+                onChange={(next) => {
+                  onClearFieldErrors?.(
+                    row.serviceId,
+                    (Object.keys(next) as (keyof typeof next)[]).filter(
+                      (field) => next[field] !== row[field],
+                    ),
+                  );
+                  onChange({
+                    ...content,
+                    services: (content.services ?? []).map((item) =>
+                      item.serviceId === row.serviceId ? next : item,
+                    ),
+                  });
+                }}
+              />
+              <RowTools
+                name={name}
+                index={index}
+                count={(content.services ?? []).length}
+                onMove={(to) =>
+                  onChange({
+                    ...content,
+                    services: move(content.services ?? [], index, to).map(
+                      (item, sortOrder) => ({ ...item, sortOrder }),
+                    ),
+                  })
+                }
+                onRemove={() =>
+                  onChange({
+                    ...content,
+                    services: (content.services ?? [])
+                      .filter((item) => item.serviceId !== row.serviceId)
+                      .map((item, sortOrder) => ({ ...item, sortOrder })),
+                  })
+                }
+              />
+            </div>
+          );
+        })}
         {inclusions.length > 0 && (
           <ul className="pes-rows">
             {inclusions.map((inclusion, index) => (
@@ -432,7 +457,6 @@ export function PackageInclusionsFields({
                 <div className="form-grid">
                   <InclusionFields
                     inclusion={inclusion}
-                    references={references}
                     onChange={(next) =>
                       set(
                         inclusions.map((item, i) =>
@@ -590,7 +614,16 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
                     </InputGroup>
                   )}
                 </FormField>
-                <FormField label="Charged per">
+                <FormField
+                  label="Charged per"
+                  error={
+                    addon.unit !== "item" &&
+                    addons.findIndex((other) => other.unit === addon.unit) !==
+                      index
+                      ? `Only one per-${addon.unit} add-on is allowed`
+                      : undefined
+                  }
+                >
                   {(field) => (
                     <Select
                       {...field}

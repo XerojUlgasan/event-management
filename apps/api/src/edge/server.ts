@@ -8,7 +8,6 @@ import {
   CATALOG_JSON_BODY_LIMIT_BYTES,
   MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
   SMALL_JSON_BODY_LIMIT_BYTES,
-  AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES,
   BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES,
   bookingBodyLimit,
 } from "../constants/http.js";
@@ -22,11 +21,7 @@ import {
 
 const loaders = {
   "message-images": () => import("../controllers/message-images/index.js"),
-  "guest-chat": () => import("../controllers/guest-chat/index.js"),
   "staff-timeline": () => import("../controllers/staff-timeline/index.js"),
-  ai: () => import("../controllers/ai/index.js"),
-  "ai-agent-settings": () =>
-    import("../controllers/ai-agent-settings/index.js"),
   organizers: () => import("../controllers/organizers/index.js"),
   health: () => import("../controllers/health/index.js"),
   webhooks: () => import("../controllers/webhooks/index.js"),
@@ -56,24 +51,6 @@ const loaders = {
 const bodyLimits: Partial<
   Record<RouteFamilyId, ReadonlyArray<{ path: string; maxSize: number }>>
 > = {
-  "ai-agent-settings": [
-    { path: "/admin/ai/agent-settings", maxSize: SMALL_JSON_BODY_LIMIT_BYTES },
-    {
-      path: "/admin/ai/agent-settings/preview",
-      maxSize: AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES,
-    },
-  ],
-  "guest-chat": [{ path: "/guest/*", maxSize: SMALL_JSON_BODY_LIMIT_BYTES }],
-  ai: [
-    {
-      path: "/admin/ai/knowledge/search",
-      maxSize: SMALL_JSON_BODY_LIMIT_BYTES,
-    },
-    {
-      path: "/admin/ai/knowledge/index",
-      maxSize: SMALL_JSON_BODY_LIMIT_BYTES,
-    },
-  ],
   "event-days": [
     { path: "/admin/event-days", maxSize: SMALL_JSON_BODY_LIMIT_BYTES },
     { path: "/admin/event-days/*", maxSize: SMALL_JSON_BODY_LIMIT_BYTES },
@@ -173,7 +150,7 @@ async function createFamilyApp(id: RouteFamilyId) {
     family.use(limit.path, (c, next) =>
       bodyLimit({
         maxSize:
-          id === "messages" || id === "guest-chat"
+          id === "messages"
             ? messageBodyLimit(c.req.path, c.req.header("content-type"))
             : id === "booking-requests"
               ? bookingBodyLimit(c.req.path)

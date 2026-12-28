@@ -158,6 +158,11 @@ export function CustomerEventTimeline({
             )
             .sort((a, b) => a.date.localeCompare(b.date));
 
+          const history = requests.filter(
+            (entry) =>
+              entry.bookingId === item.id && entry.status !== "pending",
+          );
+
           const terminal = inquiryTerminalState(item);
 
           const canViewQuotation =
@@ -221,6 +226,9 @@ export function CustomerEventTimeline({
                           >
                             <time dateTime={day.date}>{dayLabel}</time>
                           </Button>
+                          {day.status === "declined" && day.declineReason && (
+                            <p>{day.declineReason}</p>
+                          )}
                           {day.startsAt && (
                             <span>
                               {bookingEventDayTime(day, item.timeZone)}
@@ -233,7 +241,9 @@ export function CustomerEventTimeline({
                               ? "warning"
                               : day.status === "scheduled"
                                 ? "success"
-                                : "neutral"
+                                : day.status === "declined"
+                                  ? "danger"
+                                  : "neutral"
                           }
                         >
                           {pending
@@ -365,6 +375,38 @@ export function CustomerEventTimeline({
                     eventDays={item.eventDays}
                   />
                 </div>
+              )}
+              {history.length > 0 && (
+                <details className="customer-change-history">
+                  <summary>Change request history</summary>
+                  <ul>
+                    {history.map((entry) => (
+                      <li key={entry.id}>
+                        <time dateTime={entry.date}>
+                          {bookingDate(entry.date)}
+                        </time>
+                        {" · "}
+                        {entry.kind === "cancel"
+                          ? "Cancellation"
+                          : "Reschedule"}
+                        {entry.proposedDate &&
+                          ` · Proposed: ${bookingDate(entry.proposedDate)}`}{" "}
+                        <Badge
+                          tone={
+                            entry.status === "approved" ? "success" : "danger"
+                          }
+                        >
+                          {entry.status === "approved"
+                            ? "Approved"
+                            : "Declined"}
+                        </Badge>
+                        {entry.declineReason && (
+                          <p>Reason: {entry.declineReason}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
             </li>
           );

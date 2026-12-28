@@ -4,6 +4,7 @@ import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import {
   capacityLabel,
   organizerListingPrice,
+  serviceListingLabels,
   type DiscoveryListing,
 } from "../../lib/utils/catalog/organizer-catalog";
 
@@ -27,7 +28,13 @@ function OrganizerListingCard({ organizer, listing }: DiscoveryListing) {
     venues: "venue",
   } as const;
 
-  const secondary = [listing.location, capacityLabel(listing.maxGuests)]
+  const secondary = [
+    listing.location,
+    capacityLabel(listing.maxGuests, listing.collection),
+    listing.collection === "services"
+      ? serviceListingLabels(listing).excess
+      : null,
+  ]
     .filter(Boolean)
     .join(" · ");
 

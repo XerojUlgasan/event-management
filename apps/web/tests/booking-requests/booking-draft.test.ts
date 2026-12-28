@@ -60,7 +60,39 @@ test("package-free draft restores each day's identity and details", () => {
       ],
     },
   };
+  draft.wizard = {
+    dayChoiceVersion: 2,
+    fields: {
+      eventType: "Wedding",
+      contactName: "Customer",
+      phoneNumber: "09171234567",
+      details: "",
+      budget: "",
+      timeZone: "Asia/Manila",
+    },
+    days: [
+      {
+        id: "day-one",
+        date: "2099-06-12",
+        startsAt: "2099-06-12T22:00:00+08:00",
+        guestCount: "65",
+        notes: "",
+        selections: {
+          package: { id: "package", name: "Reception" },
+          packageAddons: [{ addonId: "hour", quantity: 2 }],
+          venue: { id: "venue", name: "Hall" },
+          venueHours: "7",
+          services: [{ id: "booth", name: "Photo booth", requestedPax: "60" }],
+        },
+      },
+    ],
+  };
   saveBookingDraft(draft);
+  assert.deepEqual(readBookingDraft(), draft);
+  saveBookingDraft(draft, "conversation-a");
+  assert.deepEqual(readBookingDraft("conversation-a"), draft);
+  assert.equal(readBookingDraft("conversation-b"), null);
+  clearBookingDraft("conversation-a");
   assert.deepEqual(readBookingDraft(), draft);
   const [key, value] = [...storage.entries()][0];
   const incomplete = JSON.parse(value);
@@ -71,6 +103,19 @@ test("package-free draft restores each day's identity and details", () => {
   delete incompleteService.fields.days[0].services[0].notes;
   storage.set(key, JSON.stringify(incompleteService));
   assert.equal(readBookingDraft(), null);
+  const brokenWizard = JSON.parse(value);
+  brokenWizard.wizard.days[0].selections.services.unshift(null, {
+    name: "Missing ID",
+  });
+  brokenWizard.wizard.days[0].selections.packageAddons.unshift({ quantity: 1 });
+  storage.set(key, JSON.stringify(brokenWizard));
+  assert.equal(readBookingDraft(), null);
+  delete brokenWizard.fields.attemptCustomerId;
+  storage.set(key, JSON.stringify(brokenWizard));
+  assert.deepEqual(
+    readBookingDraft()?.wizard?.days[0].selections,
+    draft.wizard.days[0].selections,
+  );
   saveBookingDraft(draft);
   clearBookingDraft();
   assert.equal(readBookingDraft(), null);

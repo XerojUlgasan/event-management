@@ -1,22 +1,37 @@
+import type { CatalogItem } from "../catalog/catalog-version.js";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { columns } from "./service-columns.js";
 
-export const updateServiceData = (
+export async function updateServiceData(
   db: Transaction<DB>,
-  id: string,
+  current: CatalogItem<"services">,
   data: ServiceContent,
   slug: string,
   now: Date,
-  organizerId?: string,
-) =>
-  db
-    .updateTable("services")
-    .set({ ...columns(data, slug), updated_at: now })
-    .where("id", "=", id)
-    .$if(organizerId !== undefined, (query) =>
-      query.where("organizer_id", "=", organizerId!),
-    )
+) {
+  const { slug: listingSlug, thumbnail_media_id, gallery_media_ids, ...values } = columns(data, slug);
+  const { id: _previousId, ...previous } = await db
+    .selectFrom("service_versions")
+    .selectAll()
+    .where("id", "=", current.current_version_id)
+    .executeTakeFirstOrThrow();
+  const version = await db
+    .insertInto("service_versions")
+    .values({ ...previous, ...values, version_no: previous.version_no + 1, created_at: now })
     .returningAll()
     .executeTakeFirstOrThrow();
+  const row = await db
+    .updateTable("services")
+    .set({
+      slug: listingSlug, thumbnail_media_id, gallery_media_ids,
+      current_version_id: version.id, updated_at: now,
+    })
+    .where("id", "=", current.id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const { id: version_id, service_id: _serviceId, ...fields } = version;
+
+  return { ...fields, ...row, version_id };
+}

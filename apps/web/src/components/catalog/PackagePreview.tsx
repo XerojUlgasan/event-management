@@ -9,6 +9,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PublicPackage } from "../../lib/data/catalog/packages";
+import { catalogInquiryHref } from "../../lib/services/salikha/storefront-intent";
 import { PackageDetail } from "./CatalogContent";
 import { CatalogDetailSurface } from "./CatalogDetailSurface";
 import { BookingRequestDialog } from "../booking-requests/BookingRequestDialog";
@@ -86,18 +87,24 @@ export function PackagePreview({
           item={item}
           organizerName={organizerName}
           bookingAction={
-            showBookingAction ? (
-              publicInquiry && allowBooking ? (
-                <ActionLink
-                  variant="solid"
-                  href={`/packages/${encodeURIComponent(item.slug)}?catalogId=${encodeURIComponent(item.id)}&inquiry=start`}
-                >
-                  Inquire about this package
-                </ActionLink>
-              ) : (
-                <Button onClick={book}>Book now</Button>
-              )
-            ) : undefined
+            !showBookingAction ? undefined : publicInquiry && allowBooking ? (
+              (choices, render) =>
+                render(
+                  <ActionLink variant="solid" href={catalogInquiryHref(item)}>
+                    Inquire about this package
+                  </ActionLink>,
+                  choices && (
+                    <ActionLink
+                      variant="solid"
+                      href={catalogInquiryHref(item, choices)}
+                    >
+                      Inquire with this estimate
+                    </ActionLink>
+                  ),
+                )
+            ) : (
+              <Button onClick={book}>Book now</Button>
+            )
           }
         />
       )}

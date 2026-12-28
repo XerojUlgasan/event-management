@@ -1,10 +1,18 @@
 import { CatalogThumbnail, Icon } from "@event-management/ui";
 import { useEffect, useState } from "react";
-import type { BookingRequest } from "@event-management/contracts/booking-requests";
+import { additionalGuests } from "@event-management/contracts/booking-day-choices";
+import type {
+  BookingEventDay,
+  BookingRequest,
+} from "@event-management/contracts/booking-requests";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import { getPackage } from "../../lib/data/catalog/packages";
 import { getService } from "../../lib/data/catalog/services";
-import { formatBudget } from "../../lib/utils/formatting/money";
+import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
+import {
+  formatBudget,
+  formatQuotationMoney,
+} from "../../lib/utils/formatting/money";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 
 function CatalogPhoto({
@@ -34,7 +42,12 @@ function CatalogPhoto({
     };
   }, [kind, id]);
 
-  return photo ? <CatalogThumbnail src={photo} /> : null;
+  return photo ? (
+    <CatalogThumbnail
+      src={photo}
+      fallbackIcon={catalogPlaceholderIcons[kind]}
+    />
+  ) : null;
 }
 
 function ServiceGroup({
@@ -50,6 +63,12 @@ function ServiceGroup({
     requestedHours: number | null;
     requestedPax?: number | null;
     notes: string | null;
+    includedPax?: number | null;
+    includedMinutes?: number | null;
+    allowExtraGuests?: boolean;
+    allowExtraHours?: boolean;
+    extraPaxRateMinor?: number | null;
+    extraHourRateMinor?: number | null;
   }[];
 }) {
   if (!items.length) return null;
@@ -59,7 +78,22 @@ function ServiceGroup({
   const remaining = items.length - previewCount;
 
   const rows = items.map(
-    ({ serviceId, name, requestedHours, requestedPax, notes }, index) => (
+    (
+      {
+        serviceId,
+        name,
+        requestedHours,
+        requestedPax,
+        notes,
+        includedPax,
+        includedMinutes,
+        allowExtraGuests,
+        allowExtraHours,
+        extraPaxRateMinor,
+        extraHourRateMinor,
+      },
+      index,
+    ) => (
       <li key={`${serviceId ?? name}-${index}`}>
         {serviceId && index < previewCount && (
           <CatalogPhoto kind="service" id={serviceId} />
@@ -68,6 +102,12 @@ function ServiceGroup({
           {name}
           {requestedHours != null && ` · ${requestedHours} h`}
           {requestedPax != null && ` · ${requestedPax} pax`}
+          {includedPax != null && ` · ${includedPax} guests included`}
+          {includedMinutes != null && ` · ${includedMinutes / 60} h included`}
+          {allowExtraGuests !== undefined &&
+            ` · Extra guests: ${allowExtraGuests ? (extraPaxRateMinor == null ? "Price on request" : `${formatQuotationMoney(extraPaxRateMinor)} per guest`) : "Not available"}`}
+          {allowExtraHours !== undefined &&
+            ` · Extra hours: ${allowExtraHours ? (extraHourRateMinor == null ? "Price on request" : `${formatQuotationMoney(extraHourRateMinor)} per hour`) : "Not available"}`}
           {showPlanningNotes && notes && ` · ${notes}`}
         </span>
       </li>
@@ -89,6 +129,35 @@ function ServiceGroup({
       )}
     </section>
   );
+}
+
+function venueSummary(day: BookingEventDay) {
+  if (!day.venueName)
+    return day.packageVenueName
+      ? `${day.packageVenueName} · included in package`
+      : "Not provided";
+
+  if (!(day.venueExcessMinutes > 0)) return day.venueName;
+
+  const overtime = `${day.venueExcessMinutes / 60} hr overtime`;
+
+  return day.venueIncludedMinutes == null
+    ? `${day.venueName} · ${overtime}`
+    : `${day.venueName} · ${day.venueIncludedMinutes / 60} hr included + ${overtime}`;
+}
+
+function guestSummary({ guestCount, packageMaxGuests }: BookingEventDay) {
+  if (guestCount == null) return "Not provided";
+
+  const total = guestCount.toLocaleString("en-PH");
+  const extra =
+    packageMaxGuests == null
+      ? 0
+      : additionalGuests(guestCount, packageMaxGuests);
+
+  return extra
+    ? `${total} (${packageMaxGuests?.toLocaleString("en-PH")} included + ${extra.toLocaleString("en-PH")} additional)`
+    : total;
 }
 
 export function BookingOverview({
@@ -118,15 +187,13 @@ export function BookingOverview({
                 <dt>
                   <Icon name="location" size={18} /> Requested venue
                 </dt>
-                <dd>{day.venueName ?? "Not provided"}</dd>
+                <dd>{venueSummary(day)}</dd>
               </div>
               <div>
                 <dt>
                   <Icon name="users" size={18} /> Guests
                 </dt>
-                <dd>
-                  {day.guestCount?.toLocaleString("en-PH") ?? "Not provided"}
-                </dd>
+                <dd>{guestSummary(day)}</dd>
               </div>
             </dl>
             {day.setup && <p>Setup: {day.setup}</p>}
@@ -145,6 +212,13 @@ export function BookingOverview({
                     <div>
                       <h3>Package</h3>
                       <p>{day.packageName}</p>
+                      {day.packageAddons
+                        ?.filter(({ unit }) => unit !== "guest")
+                        .map(({ id, label, quantity }) => (
+                          <p key={id}>
+                            {label} × {quantity}
+                          </p>
+                        ))}
                     </div>
                   </div>
                 )}

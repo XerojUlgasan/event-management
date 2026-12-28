@@ -1,3 +1,4 @@
+import { serviceContentForSave } from "../../utils/catalog/service-terms";
 import type { PublicCatalogPageQuery } from "@event-management/contracts/catalog-filters";
 import type { ServiceContent } from "@event-management/contracts/catalog";
 import { request } from "../../http/request";
@@ -15,7 +16,10 @@ export type PublicService = ServiceContent & {
   publishedAt: string;
 };
 
-export type AdminService = PublicService;
+export type AdminService = PublicService & {
+  /** The version a new package inclusion pins. */
+  serviceVersionId?: string;
+};
 
 export const getAdminServices = (page?: CatalogPageQuery) =>
   request<{
@@ -40,7 +44,7 @@ export const createService = (
   thumbnailMediaId?: string | null,
 ) =>
   request<AdminService>("/admin/services", {
-    ...content,
+    ...serviceContentForSave(content),
     ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
   });
 
@@ -49,12 +53,14 @@ export const updateService = (
   content: ServiceContent,
   expectedUpdatedAt: string,
   thumbnailMediaId?: string | null,
+  confirmedPackageIds?: string[],
 ) =>
   request<AdminService>(
     `/admin/services/${encodeURIComponent(id)}`,
     {
-      ...content,
+      ...serviceContentForSave(content),
       expectedUpdatedAt,
+      ...(confirmedPackageIds ? { confirmedPackageIds } : {}),
       ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
     },
     undefined,

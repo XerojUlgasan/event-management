@@ -96,11 +96,13 @@ test("Node and Edge path policies accept the cap and reject the first extra byte
 });
 
 test("route families follow the longest owned prefix", () => {
-  assert.equal(matchRouteFamily("/v1/admin/ai/knowledge"), "ai");
-  assert.equal(matchRouteFamily("/v1/admin/ai/knowledge/search"), "ai");
-  assert.equal(matchRouteFamily("/v1/admin/ai/knowledge/package/id"), "ai");
-  assert.equal(matchRouteFamily("/v1/admin/ai/documents"), "ai");
-  assert.equal(matchRouteFamily("/v1/admin/ai/documents/id/retry"), "ai");
+  assert.equal(matchRouteFamily("/v1/ai/agent-profile"), null);
+  assert.equal(matchRouteFamily("/v1/admin/ai/agent-settings"), null);
+  assert.equal(matchRouteFamily("/v1/admin/ai/knowledge"), null);
+  assert.equal(matchRouteFamily("/v1/admin/ai/knowledge/search"), null);
+  assert.equal(matchRouteFamily("/v1/admin/ai/knowledge/package/id"), null);
+  assert.equal(matchRouteFamily("/v1/admin/ai/documents"), null);
+  assert.equal(matchRouteFamily("/v1/admin/ai/documents/id/retry"), null);
   assert.equal(matchRouteFamily("/v1/health"), "health");
   assert.equal(matchRouteFamily("/v1/webhooks/xendit"), "webhooks");
   assert.equal(matchRouteFamily("/v1/organizer-directory"), "platform");
