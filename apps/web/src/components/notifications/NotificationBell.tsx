@@ -31,6 +31,7 @@ import {
   realtimeRefreshDelay,
 } from "../../lib/services/messages/realtime-event";
 import {
+  organizerBillingHref,
   organizerBookingHref,
   organizerChangeRequestsHref,
   organizerWorkspaceHref,
@@ -95,6 +96,34 @@ function presentation(
             )
           : adminBookingRequestPath(content.payload.bookingRequestId),
       };
+    case "subscription_reminder": {
+      const { kind, expiresAt, graceEndsAt, organizerId } = content.payload;
+
+      const onDate = (value: string) =>
+        new Date(value).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+          timeZone: "Asia/Manila",
+        });
+
+      const ending = kind === "week" || kind === "day";
+
+      return {
+        title: {
+          week: "Your subscription ends soon",
+          day: "Your subscription ends within 24 hours",
+          expired: "Your subscription ended",
+          grace_ending: "Your workspace becomes read only soon",
+        }[kind],
+        details: ending
+          ? `Ends ${onDate(expiresAt)}, then messages only until ${onDate(graceEndsAt)}`
+          : `Messages only until ${onDate(graceEndsAt)}, then read only`,
+        icon: "alert",
+        action: "Open Billing",
+        path: organizerBillingHref(organizerId),
+      };
+    }
     case "booking_status_updated":
       return {
         title: statusTitles[content.payload.status],

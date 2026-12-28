@@ -124,6 +124,17 @@ const quotationResponded = z.strictObject({
   }),
 });
 
+// Sent to owners and admins before and after their subscription ends.
+const subscriptionReminder = z.strictObject({
+  type: z.literal("subscription_reminder"),
+  payload: z.strictObject({
+    organizerId: z.uuid(),
+    kind: z.enum(["week", "day", "expired", "grace_ending"]),
+    expiresAt: z.iso.datetime(),
+    graceEndsAt: z.iso.datetime(),
+  }),
+});
+
 export const notificationContentSchema = z.discriminatedUnion("type", [
   bookingRequestCreated,
   bookingStatusUpdated,
@@ -136,6 +147,7 @@ export const notificationContentSchema = z.discriminatedUnion("type", [
   dayChangeRequested,
   bookingCancelledByCustomer,
   quotationResponded,
+  subscriptionReminder,
 ]);
 
 const notificationFields = {
@@ -166,6 +178,7 @@ export const notificationSchema = z.discriminatedUnion("type", [
   dayChangeRequested.extend(bookingNotificationFields),
   bookingCancelledByCustomer.extend(bookingNotificationFields),
   quotationResponded.extend(bookingNotificationFields),
+  subscriptionReminder.extend(notificationFields),
 ]);
 
 export const notificationPageSchema = z.strictObject({

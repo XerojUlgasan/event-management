@@ -124,6 +124,19 @@ const cases = [
   [answer("changes_requested"), "Quotation changes requested", inquiry],
   [answer("declined"), "Quotation declined", inquiry],
   [answer("withdrawn"), "Quotation acceptance withdrawn", inquiry],
+  [
+    {
+      type: "subscription_reminder",
+      payload: {
+        organizerId,
+        kind: "expired",
+        expiresAt: "2027-02-12T20:00:00.000Z",
+        graceEndsAt: "2027-02-19T20:00:00.000Z",
+      },
+    },
+    "Your subscription ended",
+    `${workspace}/billing`,
+  ],
 ];
 
 test("the bell names each change and opens the page that handles it", async () => {
@@ -257,6 +270,13 @@ test("the bell names each change and opens the page that handles it", async () =
         assert.match(
           item.querySelector(".notification-details").textContent,
           /The last requested day is unavailable/,
+        );
+
+      // 20:00 UTC is already the next day in Manila.
+      if (title === "Your subscription ended")
+        assert.match(
+          item.querySelector(".notification-details").textContent,
+          /Feb 20, 2027/,
         );
 
       await act(async () => item.click());

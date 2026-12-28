@@ -88,7 +88,8 @@ export const listNotificationsRouteHandler: AppRouteHandler<
   for (const { notification, sourceEventId } of items) {
     if (
       query.includeBookingDetails &&
-      notification.type !== "quotation_sent"
+      notification.type !== "quotation_sent" &&
+      notification.type !== "subscription_reminder"
     )
       bookingIds.add(notification.payload.bookingRequestId.toLowerCase());
 
@@ -134,6 +135,8 @@ export const listNotificationsRouteHandler: AppRouteHandler<
             },
           };
         }
+
+        if (notification.type === "subscription_reminder") return notification;
 
         const booking = bookings.get(
           notification.payload.bookingRequestId.toLowerCase(),

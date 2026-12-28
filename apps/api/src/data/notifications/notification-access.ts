@@ -2,6 +2,7 @@ import { sql } from "kysely";
 import { canAdminAccessOrganizer } from "../auth/can-admin-access-organizer.js";
 import { isOrganizerMember } from "../organizers/storefront-conversation.js";
 import { hasBookingSubmissionSource } from "../booking-requests/submission-source.js";
+import { subscriptionReminderId } from "../subscriptions/reminders.js";
 
 export function visibleNotification(userId: string) {
   return sql<boolean>`case
@@ -34,6 +35,18 @@ export function visibleNotification(userId: string) {
           and inquiry.organizer_id = notifications.organizer_id
           and inquiry.submitted_at is not null
           and ${hasBookingSubmissionSource("inquiry", "storefront")}
+      )
+    when notifications.type = 'subscription_reminder'
+    then notifications.payload->>'organizerId' = notifications.organizer_id::text
+      and ${canAdminAccessOrganizer(sql.ref("notifications.organizer_id"), userId)}
+      and exists (
+        select 1 from organizer_subscriptions subscription
+        where subscription.organizer_id = notifications.organizer_id
+          and notifications.source_event_id = ${subscriptionReminderId(
+            sql.ref("subscription.organizer_id"),
+            sql`notifications.payload->>'kind'`,
+            sql.ref("subscription.expires_at"),
+          )}
       )
     when notifications.payload ? 'organizerId'
     then notifications.payload->>'organizerId' = notifications.organizer_id::text
