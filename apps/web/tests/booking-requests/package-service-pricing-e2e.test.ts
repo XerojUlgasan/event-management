@@ -179,6 +179,32 @@ async function catalogFixture(browser: Browser, baseURL: string) {
         },
       ],
     });
+    const noExtras = await create("admin/organizer-catalog/packages", {
+      name: `No extras ${suffix}`,
+      description: "No extra guests.",
+      maxGuests: 50,
+      durationMinutes: 300,
+      venueId: packageVenue.id,
+      price: { kind: "fixed", currency: "PHP", amountMinor: 14800000 },
+      contents: { inclusions: [], exclusions: [] },
+      services: [
+        {
+          serviceId: ownService.id,
+          serviceVersionId: ownService.serviceVersionId,
+          useStandaloneConfig: false,
+          pricingMode: "base_excess",
+          rateUnit: null,
+          basePriceMinor: 100000,
+          includedPax: 50,
+          includedMinutes: null,
+          allowExtraGuests: false,
+          extraPaxRateMinor: null,
+          allowExtraHours: false,
+          extraHourRateMinor: null,
+          sortOrder: 0,
+        },
+      ],
+    });
     const edited = await page.request.put(
       new URL(`admin/organizer-catalog/services/${ownService.id}`, api).href,
       {
@@ -282,6 +308,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       dessert,
       ownPackage,
       ownService,
+      noExtras,
       bothService,
       bothPackage,
       rateService,
@@ -399,6 +426,7 @@ test("a followed service adds only its excess guest charge to a booking", async 
     booth,
     ownPackage,
     ownService,
+    noExtras,
     bothService,
     bothPackage,
     rateService,
@@ -494,5 +522,17 @@ test("a followed service adds only its excess guest charge to a booking", async 
       expect.objectContaining({ serviceId: rateService.id, requestedPax: 60 }),
     ]),
   );
+  await openPackageWizard(
+    page,
+    `/o/${slug}/packages/${noExtras.slug}`,
+    "Inquire about this package",
+  );
+  await enterDetails(page);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await scheduleDay(page, "In a week");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByLabel(`Additional guests for ${ownService.name}`),
+  ).toHaveCount(0);
   await page.request.post(new URL("auth/logout", api).href);
 });
