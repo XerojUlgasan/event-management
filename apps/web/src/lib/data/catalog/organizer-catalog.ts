@@ -151,12 +151,14 @@ export const updateAdminOrganizerService = (
   content: ServiceContent,
   expectedUpdatedAt: string,
   thumbnailMediaId?: string | null,
+  confirmedPackageIds?: string[],
 ) =>
   request<AdminService>(
     `/admin/organizer-catalog/services/${encodeURIComponent(id)}`,
     {
       ...serviceContentForSave(content),
       expectedUpdatedAt,
+      ...(confirmedPackageIds ? { confirmedPackageIds } : {}),
       ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
     },
     undefined,

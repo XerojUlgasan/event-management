@@ -4583,6 +4583,34 @@ const pinnedRows = async (packageId: string) =>
     )
   ).rows;
 
+test("a service save proceeds when the confirmed package is no longer affected", async () => {
+  const input = { ...guestService, name: `Empty alert ${randomUUID()}` };
+  const service = await createService(input);
+  const pkg = await createPackage([packageService(service)]);
+  const change = {
+    ...input,
+    extraPaxRateMinor: 12000,
+    expectedUpdatedAt: service.updatedAt,
+  };
+  const alert = await patchService(service.id, change, 409);
+  assert.deepEqual(alert.packages, [{ id: pkg.id, name: pkg.name }]);
+  await read(
+    await call(
+      `/admin/packages/${pkg.id}/archive`,
+      "POST",
+      undefined,
+      adminCookie,
+    ),
+    200,
+  );
+  await patchService(
+    service.id,
+    { ...change, confirmedPackageIds: [pkg.id] },
+    200,
+  );
+  assert.equal(await versionCount(service.id), 2);
+});
+
 test("A1 A3 A4 A9 A10: a service save confirms the packages that follow it", async () => {
   const input = { ...guestService, name: `Alert ${randomUUID()}` };
   const service = await createService(input);

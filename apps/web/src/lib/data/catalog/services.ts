@@ -50,12 +50,14 @@ export const updateService = (
   content: ServiceContent,
   expectedUpdatedAt: string,
   thumbnailMediaId?: string | null,
+  confirmedPackageIds?: string[],
 ) =>
   request<AdminService>(
     `/admin/services/${encodeURIComponent(id)}`,
     {
       ...serviceContentForSave(content),
       expectedUpdatedAt,
+      ...(confirmedPackageIds ? { confirmedPackageIds } : {}),
       ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
     },
     undefined,

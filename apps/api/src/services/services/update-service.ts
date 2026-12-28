@@ -89,8 +89,9 @@ export async function updateServiceService(
       );
 
       if (
-        confirmed.size !== affected.length ||
-        !affected.every((pkg) => confirmed.has(pkg.id.toLowerCase()))
+        affected.length > 0 &&
+        (confirmed.size !== affected.length ||
+          !affected.every((pkg) => confirmed.has(pkg.id.toLowerCase())))
       )
         return {
           ...error("Confirm the packages that use this service", 409),

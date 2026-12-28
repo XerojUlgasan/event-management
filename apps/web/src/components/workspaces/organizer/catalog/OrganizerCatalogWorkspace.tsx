@@ -577,7 +577,7 @@ function OrganizerCatalogContent({
           catalogScope="organizer"
           onClose={() => setEdit(null)}
           onSaved={() => handleSaved("services", !edit.record)}
-          onSave={async (content, thumbnailMediaId) => {
+          onSave={async (content, thumbnailMediaId, confirmedPackageIds) => {
             if (edit.record)
               await updateAdminOrganizerService(
                 organizerSlug,
@@ -585,6 +585,7 @@ function OrganizerCatalogContent({
                 content,
                 edit.record.updatedAt,
                 thumbnailMediaId,
+                confirmedPackageIds,
               );
             else
               await createAdminOrganizerService(
