@@ -1,29 +1,12 @@
 import { request } from "../../http/request";
 
-export type OrganizerSummary = {
-  id: string;
-  slug: string;
-  name: string;
-};
+import type { Profile } from "@event-management/contracts/profile";
 
-export type OrganizerMembership = OrganizerSummary & {
-  role: "admin" | "owner" | "customer";
-  isPublic?: boolean;
-  setupRequired?: boolean;
-};
-
-export type Profile = {
-  id: string;
-  firebaseUid: string | null;
-  hasPassword: boolean;
-  email: string;
-  displayName: string | null;
-  role: "admin" | "customer" | "super_admin";
-  organizerMemberships: OrganizerMembership[];
-  organizerInquiryMemberships?: OrganizerMembership[];
-  createdAt: string;
-  updatedAt: string;
-};
+export type {
+  Profile,
+  OrganizerMembership,
+  OrganizerSummary,
+} from "@event-management/contracts/profile";
 
 export const syncSession = (idToken: string) =>
   request<Profile>("/auth/sync", {}, idToken);

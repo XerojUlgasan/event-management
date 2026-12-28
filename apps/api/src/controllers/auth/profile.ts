@@ -5,34 +5,13 @@ import { listOrganizerInquiryMembershipsData } from "../../data/auth/list-organi
 
 export const errorSchema = z.object({ error: z.string() });
 
-export const organizerSummarySchema = z.object({
-  id: z.string().uuid(),
-  slug: z.string(),
-  name: z.string(),
-});
+export {
+  organizerSummarySchema,
+  profileSchema,
+} from "@event-management/contracts/profile";
+import type { Profile } from "@event-management/contracts/profile";
 
-const organizerMembershipSchema = organizerSummarySchema.extend({
-  role: z.enum(["admin", "owner"]),
-  isPublic: z.boolean(),
-  setupRequired: z.boolean(),
-});
-
-export const profileSchema = z.object({
-  id: z.string().uuid(),
-  firebaseUid: z.string().nullable(),
-  hasPassword: z.boolean(),
-  email: z.string(),
-  displayName: z.string().nullable(),
-  role: z.enum(["admin", "customer", "super_admin"]),
-  organizerMemberships: z.array(organizerMembershipSchema),
-  organizerInquiryMemberships: z.array(
-    organizerMembershipSchema.extend({ role: z.literal("customer") }),
-  ),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export type Profile = z.infer<typeof profileSchema>;
+export type { Profile } from "@event-management/contracts/profile";
 
 export async function toProfile(
   db: Kysely<DB>,
@@ -57,11 +36,32 @@ export async function toProfile(
     organizerMemberships: memberships.flatMap((membership) =>
       membership.role === "customer"
         ? []
-        : [{ ...membership, role: membership.role }],
+        : [
+            {
+              ...membership,
+              role: membership.role,
+              expiresAt: membership.expiresAt
+                ? new Date(membership.expiresAt).toISOString()
+                : null,
+              graceEndsAt: membership.graceEndsAt
+                ? new Date(membership.graceEndsAt).toISOString()
+                : null,
+            },
+          ],
     ),
     organizerInquiryMemberships: memberships.flatMap((membership) =>
       membership.role === "customer"
-        ? [{ ...membership, role: membership.role }]
+        ? [
+            {
+              id: membership.id,
+              slug: membership.slug,
+              name: membership.name,
+              role: membership.role,
+              isPublic: membership.isPublic,
+              setupRequired: membership.setupRequired,
+              status: membership.status,
+            },
+          ]
         : [],
     ),
     createdAt: new Date(row.created_at).toISOString(),

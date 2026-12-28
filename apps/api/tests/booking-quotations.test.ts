@@ -44,6 +44,7 @@ import {
 } from "./helpers/legacy-admin-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 import { testOrganizerId } from "./helpers/test-organizer.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_quote_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -130,6 +131,7 @@ before(async () => {
     "insert into organizers (id, slug, name, published_at) values ($1,$2,'Foreign organizer',now())",
     [foreignOrganizerId, `foreign-${foreignOrganizerId}`],
   );
+  await activateOrganizerSubscription(pool, foreignOrganizerId);
   const foreignAdmin = await session("customer");
   foreignAdminCookie = foreignAdmin.cookie;
   await pool.query("update users set role='admin' where id=$1", [
