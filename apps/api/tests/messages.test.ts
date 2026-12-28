@@ -1647,3 +1647,84 @@ test("unlinked customer conversation has no preparation and denies other custome
   await read(await call(path, "GET", undefined, otherCustomerCookie), 404);
   assert.equal((await call(path, "POST", {}, customerCookie)).status, 404);
 });
+
+test("storefront conversations require active subscriptions only when created", async () => {
+  const organizerId = randomUUID();
+  const slug = `status-${randomUUID()}`;
+  await pool.query(
+    "insert into organizers (id, slug, name, published_at) values ($1, $2, 'Status test', now())",
+    [organizerId, slug],
+  );
+  const path = `/messages/conversation?organizerSlug=${slug}`;
+  try {
+    for (const expiresAt of [
+      null,
+      new Date(Date.now() - 3600000),
+      new Date(Date.now() - 9 * 86400000),
+    ]) {
+      await pool.query(
+        "insert into organizer_subscriptions (organizer_id, expires_at) values ($1, $2) on conflict (organizer_id) do update set expires_at = excluded.expires_at",
+        [organizerId, expiresAt],
+      );
+      const denied = await read(
+        await call(path, "GET", undefined, customerCookie),
+        403,
+      );
+      assert.equal(denied.code, "subscription_inactive");
+      const post = await read(
+        await call(
+          "/messages/conversations",
+          "POST",
+          { organizerSlug: slug },
+          customerCookie,
+        ),
+        403,
+      );
+      assert.equal(post.code, "subscription_inactive");
+      const count = await pool.query(
+        "select count(*)::int as count from conversations where organizer_id = $1",
+        [organizerId],
+      );
+      assert.equal(count.rows[0].count, 0);
+    }
+    await pool.query(
+      "update organizer_subscriptions set expires_at = now() + interval '1 day' where organizer_id = $1",
+      [organizerId],
+    );
+    const created = await read(
+      await call(path, "GET", undefined, customerCookie),
+      200,
+    );
+    await pool.query(
+      "update organizer_subscriptions set expires_at = now() - interval '9 days' where organizer_id = $1",
+      [organizerId],
+    );
+    const existing = await read(
+      await call(path, "GET", undefined, customerCookie),
+      200,
+    );
+    assert.equal(existing.conversation.id, created.conversation.id);
+    await pool.query(
+      "update organizer_subscriptions set expires_at = now() + interval '1 day' where organizer_id = $1",
+      [organizerId],
+    );
+    await read(
+      await call(
+        "/messages/conversations",
+        "POST",
+        { organizerSlug: slug },
+        otherCustomerCookie,
+      ),
+      201,
+    );
+  } finally {
+    await pool.query("delete from conversations where organizer_id = $1", [
+      organizerId,
+    ]);
+    await pool.query(
+      "delete from organizer_subscriptions where organizer_id = $1",
+      [organizerId],
+    );
+    await pool.query("delete from organizers where id = $1", [organizerId]);
+  }
+});
