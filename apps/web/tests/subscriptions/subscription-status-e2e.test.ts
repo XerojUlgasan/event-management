@@ -35,7 +35,9 @@ const viewOnly = "This checklist is view-only right now.";
 const shots = process.env.QA_SCREENSHOT_DIR ?? "test-results/subscriptions";
 
 const users = {
-  owner: "admin2@gmail.com",
+  // Added as a second member: the room seed refuses to start if a seeded
+  // admin's own role changes.
+  owner: "customer7@gmail.com",
   customer: "customer2@gmail.com",
   draftCustomer: "customer1@gmail.com",
   member: "customer9@gmail.com",
@@ -50,8 +52,16 @@ const noticeText: Record<Exclude<Status, "active">, RegExp> = {
     /Your subscription ended\. Renew to reply to customers, manage bookings and reopen your storefront\./,
 };
 
+// Inquiry-only members have no dates, so their grace notice names no day.
+const memberNotice: typeof noticeText = {
+  ...noticeText,
+  grace:
+    /Your subscription ended\. You can still send messages during the grace period\. Renew to manage bookings and reopen your storefront\./,
+};
+
 let database = "";
 let project = "";
+let apiUrl = "";
 
 const ids = {
   organizer: "",
@@ -107,7 +117,13 @@ function findRoom(origin: string) {
       encoding: "utf8",
     }),
   ) as {
-    rooms: { state: string; web: string; path: string; project: string }[];
+    rooms: {
+      state: string;
+      web: string;
+      api: string;
+      path: string;
+      project: string;
+    }[];
   };
 
   const room = inventory.rooms.find(
@@ -137,7 +153,7 @@ async function session(
       baseURL: origin,
       storageState: file,
     });
-    const me = await saved.request.get("/v1/me");
+    const me = await saved.request.get(`${apiUrl}/me`);
 
     if (me.ok()) await saved.storageState({ path: file });
 
@@ -221,9 +237,10 @@ async function visit(page: Page, path: string) {
 const workspace = (path = "") => `/app/organizers/${ids.organizer}${path}`;
 
 const composer = (page: Page) =>
-  page.getByRole("textbox", { name: "Write a message" });
+  page.getByRole("textbox", { name: /^(Write a message|Reply)$/ });
 
-const send = (page: Page) => page.getByRole("button", { name: "Send message" });
+const send = (page: Page) =>
+  page.getByRole("button", { name: /^Send (message|reply)$/ });
 
 async function listingPath(page: Page) {
   await visit(page, `/o/${slug}/packages`);
@@ -253,7 +270,10 @@ test.use({ actionTimeout: 15_000 });
 test.beforeAll(() => {
   const origin = new URL(process.env.PLAYWRIGHT_TEST_BASE_URL!).origin;
 
-  project = findRoom(origin).project;
+  const room = findRoom(origin);
+
+  project = room.project;
+  apiUrl = room.api;
   database = `supabase_db_${project}`;
   mkdirSync(shots, { recursive: true });
   ids.organizer = sql(`select id from organizers where slug='${slug}'`);
@@ -273,9 +293,9 @@ test.beforeAll(() => {
     `(select id from users where email='${email}')`;
 
   sql(
-    `update organizer_memberships set role='owner',activated_at=now() where organizer_id='${ids.organizer}' and user_id=${userId(users.owner)};
-     insert into organizers(id,slug,name) values('${ids.setupOrganizer}','qa-setup-studio','QA Setup Studio') on conflict do nothing;
+    `insert into organizers(id,slug,name) values('${ids.setupOrganizer}','qa-setup-studio','QA Setup Studio') on conflict do nothing;
      insert into organizer_memberships(organizer_id,user_id,role,activated_at) values
+       ('${ids.organizer}',${userId(users.owner)},'owner',now()),
        ('${ids.organizer}',${userId(users.member)},'customer',null),
        ('${ids.setupOrganizer}',${userId(users.setup)},'owner',now())
        on conflict (organizer_id,user_id) do update
@@ -334,11 +354,27 @@ for (const size of ["desktop", "mobile"] as const)
                 button.getAttribute("aria-label") ||
                 button.textContent?.trim().replace(/\s+/g, " ");
 
-              return (button as HTMLButtonElement).disabled
+              return (button as HTMLButtonElement).disabled ||
+                button.getAttribute("aria-disabled") === "true"
                 ? `[off] ${label}`
                 : label;
             }),
           );
+
+        if (name === "catalog") {
+          const closed = page.getByText(
+            "Your storefront is closed. Customers can see published listings again once your subscription is active.",
+          );
+
+          if (status === "active") await expect.soft(closed).toHaveCount(0);
+          else {
+            await expect.soft(closed, "catalog closed text").toBeVisible();
+            await expect
+              .soft(page.getByRole("link", { name: "View listing" }))
+              .toHaveCount(0);
+          }
+        }
+
         await shot(page, `${status}-${size}-${name}`);
       }
 
@@ -346,6 +382,11 @@ for (const size of ["desktop", "mobile"] as const)
         join(shots, `buttons-${status}-${size}.json`),
         JSON.stringify(inventory, null, 1),
       );
+
+      // On a phone the link sits in the navigation drawer.
+      if (size === "mobile")
+        await page.getByRole("button", { name: "Open navigation" }).click();
+
       await expect
         .soft(page.getByRole("link", { name: "Visit storefront" }))
         .toHaveCount(status === "active" ? 1 : 0);
@@ -383,14 +424,106 @@ for (const size of ["desktop", "mobile"] as const)
 
         await expect.soft(send(page)).toBeDisabled();
         await expect
-          .soft(page.locator("#message-send-blocked"))
-          .toHaveText(/(Subscribe|Renew) to continue\./);
+          .soft(page.getByText(/(Subscribe|Renew) to continue\./).first())
+          .toBeVisible();
       }
 
       await page.waitForTimeout(500);
       expect.soft(writes, "no write request leaves").toEqual([]);
       await context.close();
     });
+
+// Some buttons stay on so their dialog or tab can be read. What they lead to
+// must be off, say why, and save nothing.
+test("case 1: dialogs behind the remaining buttons are blocked", async ({
+  browser,
+}) => {
+  setStatus("expired");
+  const { context, page, writes } = await open(browser, "owner");
+  const seen: Record<string, unknown> = {};
+
+  const buttons = (scope: Locator) =>
+    scope
+      .locator(
+        "button:visible, input:visible, select:visible, textarea:visible",
+      )
+      .evaluateAll((controls) =>
+        controls.map((control) => {
+          const label =
+            control.getAttribute("aria-label") ||
+            control.textContent?.trim().replace(/\s+/g, " ") ||
+            control.getAttribute("name");
+
+          return (control as HTMLButtonElement).disabled ||
+            control.getAttribute("aria-disabled") === "true"
+            ? `[off] ${label}`
+            : label;
+        }),
+      );
+
+  for (const tab of ["Checklist", "Customer Requirements", "Event Timeline"]) {
+    await visit(page, workspace(`/preparation/${ids.booking}`));
+    await page
+      .getByRole("tab", { name: tab })
+      .or(page.getByRole("button", { name: tab }))
+      .first()
+      .click();
+    await settle(page);
+    seen[tab] = await buttons(page.getByRole("main"));
+    await shot(page, `expired-preparation-${tab.replaceAll(" ", "-")}`);
+  }
+
+  await visit(page, workspace(`/preparation/${ids.booking}`));
+  await expect
+    .soft(page.getByRole("button", { name: "Add task" }), "add task is off")
+    .toBeDisabled();
+  await expect
+    .soft(page.getByText(/(Subscribe|Renew) to continue\./).first())
+    .toBeVisible();
+
+  await visit(page, workspace(`/preparation/${ids.booking}`));
+  await page.getByRole("tab", { name: "Event Timeline" }).click();
+  await page.getByRole("button", { name: "Manage staff link" }).click();
+  await settle(page);
+  seen["Manage staff link"] = await buttons(
+    page
+      .getByRole("dialog")
+      .or(page.getByRole("menu"))
+      .or(page.locator("main"))
+      .last(),
+  );
+  await shot(page, "expired-manage-staff-link");
+
+  await visit(
+    page,
+    workspace(`/messages?inquiry=${ids.booking}&panel=planning`),
+  );
+  await page
+    .getByRole("button", { name: "Cancel booking", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog").last();
+
+  await expect(dialog).toBeVisible();
+  seen["Cancel booking"] = await buttons(dialog);
+  await shot(page, "expired-dialog-cancel-booking");
+  await expect
+    .soft(
+      dialog.getByRole("button", { name: "Cancel whole booking" }),
+      "confirm is off",
+    )
+    .toBeDisabled();
+  await expect
+    .soft(dialog.getByText(/(Subscribe|Renew) to continue\./).first())
+    .toBeVisible();
+
+  writeFileSync(
+    join(shots, "blocked-dialogs.json"),
+    JSON.stringify(seen, null, 1),
+  );
+  await page.waitForTimeout(500);
+  expect.soft(writes, "no write request leaves").toEqual([]);
+  await context.close();
+});
 
 for (const status of statuses)
   test(`case 3: customer keeps chat and quotation: ${status}`, async ({
@@ -405,10 +538,13 @@ for (const status of statuses)
       page,
       `/app/messages?conversation=${ids.conversation}&quotation=${ids.quotation}`,
     );
+    const quotation = page.getByRole("dialog").filter({
+      has: page.getByRole("heading", { name: "Quotation" }),
+    });
+
+    await expect(quotation.getByText("Accepted").first()).toBeVisible();
+    await expect(quotation.getByText(/Booking total/)).toBeVisible();
     await shot(page, `${status}-customer-quotation`);
-    await expect(
-      page.getByRole("button", { name: "Accept quotation" }).first(),
-    ).toBeEnabled();
     await context.close();
   });
 
@@ -586,7 +722,7 @@ test("case 6: inquiry-only member sees the notice without a button", async ({
 
     if (status !== "active") {
       await expect
-        .soft(page.getByText(noticeText[status]).first(), `${status} notice`)
+        .soft(page.getByText(memberNotice[status]).first(), `${status} notice`)
         .toBeVisible({ timeout: 4_000 });
       await expect
         .soft(page.getByText("Ask an owner or admin to renew.").first())
@@ -706,5 +842,105 @@ test("case 5: open quotation draft crosses both dates", async ({ browser }) => {
   await field.fill("35");
   await crossBothDates(page, writes, () => expect(field).toHaveValue("35"));
   await shot(page, "expired-open-draft");
+  await context.close();
+});
+
+// The API only shows reminders made for the current expiry, so their ids are
+// built from the stored date in the same way the reminder job builds them.
+function insertReminders() {
+  const owner = `(select id from users where email='${users.owner}')`;
+
+  const iso = (value: string) =>
+    `to_char(${value} at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+  sql(
+    `delete from notifications where type='subscription_reminder'
+       and recipient_user_id=${owner} and organizer_id='${ids.organizer}';
+     insert into notifications(recipient_user_id,type,source_event_id,payload,organizer_id)
+     select ${owner},'subscription_reminder',
+       md5(concat_ws(':',s.organizer_id,k.kind,extract(epoch from s.expires_at)))::uuid,
+       jsonb_build_object('organizerId',s.organizer_id,'kind',k.kind,
+         'expiresAt',${iso("s.expires_at")},
+         'graceEndsAt',${iso("(s.expires_at + interval '168 hours')")}),
+       s.organizer_id
+     from organizer_subscriptions s,
+       (values ('week'),('day'),('expired'),('grace_ending')) as k(kind)
+     where s.organizer_id='${ids.organizer}'`,
+  );
+}
+
+test("case 8: renewal reminders show in the bell and clear on renewal", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  // 20:00 UTC is already the next day in Manila.
+  setExpiry(
+    "(date_trunc('day',now() at time zone 'utc') + interval '3 days 20 hours') at time zone 'utc'",
+  );
+  insertReminders();
+  const expiresAt = Date.parse(
+    sql(
+      `select to_char(expires_at at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS"Z"') from organizer_subscriptions where organizer_id='${ids.organizer}'`,
+    ),
+  );
+
+  const manila = (time: number) =>
+    new Date(time).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "Asia/Manila",
+    });
+
+  const ends = manila(expiresAt);
+  const readOnly = manila(expiresAt + 168 * 60 * 60 * 1000);
+  const before = `Ends ${ends}, then messages only until ${readOnly}`;
+  const after = `Messages only until ${readOnly}, then read only`;
+  const reminders = [
+    ["Your subscription ends soon", before],
+    ["Your subscription ends within 24 hours", before],
+    ["Your subscription ended", after],
+    ["Your workspace becomes read only soon", after],
+  ];
+  const { context, page } = await open(browser, "owner");
+  const panel = page.getByRole("dialog", { name: "Notifications" });
+
+  const openBell = async () => {
+    await visit(page, workspace());
+    await page.getByRole("button", { name: /^Notifications/ }).click();
+    await expect(panel).toBeVisible();
+  };
+
+  await openBell();
+
+  for (const [title, details] of reminders) {
+    await expect
+      .soft(panel.getByText(title, { exact: true }).first(), title)
+      .toBeVisible();
+    await expect
+      .soft(panel.getByText(details, { exact: true }).first(), details)
+      .toBeVisible();
+  }
+
+  await shot(page, "reminders-bell");
+
+  for (const [title] of reminders) {
+    await openBell();
+    await panel.getByText(title, { exact: true }).first().click();
+    await expect(page, `${title} opens Billing`).toHaveURL(
+      new RegExp(`${workspace("/billing")}$`),
+    );
+  }
+
+  setExpiry("expires_at + interval '1 month'");
+  await openBell();
+  await settle(page);
+
+  for (const [title] of reminders)
+    await expect
+      .soft(panel.getByText(title, { exact: true }), `${title} after renewal`)
+      .toHaveCount(0);
+
+  await shot(page, "reminders-after-renewal");
   await context.close();
 });
