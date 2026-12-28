@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useId, useEffect, useRef, useState, type SubmitEvent } from "react";
 import {
   Button,
   FormField,
@@ -128,6 +128,7 @@ export function OrganizerDetailsPage({
   slug: string;
   onSaved: (name: string) => void;
 }) {
+  const lineId = useId();
   const [saved, setSaved] = useState<OrganizerDetailsResponse>();
   const [draft, setDraft] = useState<OrganizerDetails>();
   const [serviceCoverageOpen, setServiceCoverageOpen] = useState(false);
@@ -633,12 +634,12 @@ export function OrganizerDetailsPage({
             </Toast>
           )}
         </div>
-        {manageBlocked && <p id="details-blocked">{manageBlocked}</p>}
+        {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
         <Button
           type="submit"
           pending={saving}
           disabled={!!manageBlocked}
-          aria-describedby={manageBlocked ? "details-blocked" : undefined}
+          aria-describedby={manageBlocked ? lineId : undefined}
         >
           {saving ? "Saving…" : "Save changes"}
         </Button>

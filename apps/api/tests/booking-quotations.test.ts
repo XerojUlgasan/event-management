@@ -462,6 +462,32 @@ test("booking quotation protects drafts, pricing and customer response", async (
     stored.map((row) => buildNotificationEmail(db, row)),
   );
 
+  // The response email asks to renew only while the organizer cannot manage.
+  const responded = stored.find((row) => row.type === "quotation_responded");
+
+  const asksToRenew = async () =>
+    (await buildNotificationEmail(db, responded))?.text.includes(
+      "Renew to respond",
+    );
+
+  const setExpiry = (expiresAt: Date) =>
+    pool.query(
+      "update organizer_subscriptions set expires_at = $2 where organizer_id = $1",
+      [responded.organizer_id, expiresAt],
+    );
+
+  const {
+    rows: [subscription],
+  } = await pool.query(
+    "select expires_at from organizer_subscriptions where organizer_id = $1",
+    [responded.organizer_id],
+  );
+
+  assert.equal(await asksToRenew(), false);
+  await setExpiry(new Date(Date.now() - 30 * 86_400_000));
+  assert.equal(await asksToRenew(), true);
+  await setExpiry(subscription.expires_at);
+
   assert.equal(emails.length, 3);
 
   for (const email of emails) assert.match(email!.text, /₱11,000\.00/);

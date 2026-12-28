@@ -4,6 +4,7 @@ import { sql, type Kysely } from "kysely";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import type { DB } from "../../db/types.js";
 import { config } from "../../env.js";
+import { subscriptionStatus } from "../../data/subscriptions/status.js";
 import { bookingQuotationDto } from "../quotations/booking-quotation.js";
 import {
   clockTime,
@@ -18,6 +19,7 @@ import {
   weekdayDate,
   zoneLabel,
 } from "./email-format.js";
+import { isSubscriptionReminderDueData } from "../../data/subscriptions/reminders.js";
 
 type StoredNotification = {
   type: string;
@@ -102,6 +104,29 @@ export async function buildNotificationEmail(
     senderName: `${organizerName} via SALIKHA`,
   });
 
+  if (content.type === "subscription_reminder") {
+    // A renewal, or the next reminder, makes a queued one out of date.
+    const due = await isSubscriptionReminderDueData(
+      db,
+      notification.organizer_id,
+      notification.source_event_id,
+    );
+
+    if (!due) return null;
+
+    const { kind, expiresAt, graceEndsAt } = content.payload;
+
+    return toOrganizer(
+      messages.subscriptionReminder({
+        organizerName,
+        kind,
+        expiresOn: shortDateAt(expiresAt, "Asia/Manila"),
+        graceEndsOn: shortDateAt(graceEndsAt, "Asia/Manila"),
+        url: appUrl(`${workspace}/billing`),
+      }),
+    );
+  }
+
   const booking = await findBooking(db, content.payload.bookingRequestId);
 
   if (!booking) return null;
@@ -121,6 +146,18 @@ export async function buildNotificationEmail(
     eventType: booking.event_type,
     url: appUrl(`${workspace}/messages`, { inquiry: booking.id }),
   };
+
+  const renewToRespond =
+    content.type === "quotation_responded" ||
+    content.type === "day_change_requested"
+      ? (
+          await db
+            .selectFrom("organizer_subscriptions")
+            .select(subscriptionStatus(sql.ref("expires_at")).as("status"))
+            .where("organizer_id", "=", notification.organizer_id)
+            .executeTakeFirst()
+        )?.status !== "active"
+      : false;
 
   switch (content.type) {
     case "booking_request_created": {
@@ -211,6 +248,7 @@ export async function buildNotificationEmail(
       return toOrganizer(
         message({
           ...organizer,
+          renewToRespond,
           date,
           total,
           version,
@@ -336,6 +374,7 @@ export async function buildNotificationEmail(
         : toOrganizer(
             messages.dayChangeRequested({
               ...organizer,
+              renewToRespond,
               ...change,
               url: appUrl(`${workspace}/change-requests`),
             }),

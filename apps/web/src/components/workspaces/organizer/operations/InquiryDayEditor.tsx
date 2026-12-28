@@ -125,6 +125,7 @@ export function InquiryDayEditor({
   onCancel: () => void;
   navigationRef?: Ref<DayEditorNavigation>;
 }) {
+  const submitId = useId();
   const { manageBlocked } = useWriteAccess();
   const zone = state.bookingTimeZone;
   const timeErrorId = useId();
@@ -572,7 +573,8 @@ export function InquiryDayEditor({
         size="small"
         variant="secondary"
         aria-label={`Use latest version of ${name}`}
-        disabled={pending || loadingSelection || dirty}
+        aria-describedby={manageBlocked ? submitId : undefined}
+        disabled={!!manageBlocked || pending || loadingSelection || dirty}
         onClick={() =>
           onUseLatestVersion({
             eventDayId: day.id,
@@ -1120,8 +1122,9 @@ export function InquiryDayEditor({
           >
             Cancel
           </Button>
+          {manageBlocked && <p id={submitId}>{manageBlocked}</p>}
           <Button
-            aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+            aria-describedby={manageBlocked ? submitId : undefined}
             type="submit"
             pending={pending}
             disabled={!!manageBlocked || loadingSelection}

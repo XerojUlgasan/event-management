@@ -105,6 +105,7 @@ export async function createBookingRequestService(
     const subscription = await trx
       .selectNoFrom(activeSubscription(sql`${initialOrganizerId}`).as("active"))
       .executeTakeFirstOrThrow();
+
     if (!subscription.active)
       return {
         message: "This organizer isn't accepting new inquiries right now.",

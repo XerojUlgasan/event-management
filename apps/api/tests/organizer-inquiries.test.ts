@@ -643,6 +643,8 @@ test("unpublished organizers stay out of public discovery and inquiries, includi
     ),
   );
 
+  // Public pages need publication and an active subscription.
+  await activateOrganizerSubscription(pool, privateId);
   await pool.query("update organizers set published_at = now() where id = $1", [
     privateId,
   ]);

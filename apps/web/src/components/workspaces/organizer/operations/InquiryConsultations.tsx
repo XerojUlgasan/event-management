@@ -23,7 +23,7 @@ import {
   formatEnPhDate,
 } from "../../../../lib/utils/formatting/dates";
 import "../../../../styles/workspaces/organizer/inquiry-consultations.css";
-import { useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../write-access";
 
 type Save = (action: InquiryWorkflowAction) => Promise<boolean | undefined>;
 
@@ -74,6 +74,7 @@ function AppointmentForm({
   onClose: () => void;
   onViewChange: (view: AppointmentView) => void;
 }) {
+  const submitId = useId();
   const { manageBlocked } = useWriteAccess();
 
   const [today] = useState(() => calendarDateInTimeZone(new Date(), timeZone));
@@ -105,7 +106,7 @@ function AppointmentForm({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (pending) return;
+        if (pending || manageBlocked) return;
 
         const data = new FormData(event.currentTarget);
         const details = { type, date, time, location: value(data, "location") };
@@ -169,10 +170,6 @@ function AppointmentForm({
               <div className="inquiry-consultation-options inquiry-consultation-slots">
                 {timeSlots.map((slot) => (
                   <Button
-                    aria-describedby={
-                      manageBlocked ? "workflow-blocked" : undefined
-                    }
-                    disabled={!!manageBlocked}
                     key={slot}
                     size="small"
                     variant="secondary"
@@ -227,8 +224,9 @@ function AppointmentForm({
         <Button variant="secondary" disabled={pending} onClick={onClose}>
           Close
         </Button>
+        {manageBlocked && <p id={submitId}>{manageBlocked}</p>}
         <Button
-          aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+          aria-describedby={manageBlocked ? submitId : undefined}
           disabled={!!manageBlocked}
           type="submit"
           pending={pending}
@@ -255,6 +253,7 @@ function AppointmentDialog({
   feedback: ReactNode;
   onClose: (openerRemoved?: boolean) => void;
 }) {
+  const submitId = useId();
   const { manageBlocked } = useWriteAccess();
   const [view, setView] = useState<AppointmentView>("schedule");
   const back = useRef<HTMLButtonElement>(null);
@@ -366,8 +365,9 @@ function AppointmentDialog({
             >
               Back
             </Button>
+            {manageBlocked && <p id={submitId}>{manageBlocked}</p>}
             <Button
-              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+              aria-describedby={manageBlocked ? submitId : undefined}
               disabled={!!manageBlocked}
               type="submit"
               pending={pending}
@@ -397,8 +397,9 @@ function AppointmentDialog({
             >
               Keep consultation
             </Button>
+            {manageBlocked && <p id={submitId}>{manageBlocked}</p>}
             <Button
-              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+              aria-describedby={manageBlocked ? submitId : undefined}
               disabled={!!manageBlocked}
               variant="danger"
               pending={pending}
@@ -429,6 +430,7 @@ export function InquiryConsultations({
   save: Save;
   feedback: (id?: string) => ReactNode;
 }) {
+  const lineId = useBlockedLineId();
   const { manageBlocked } = useWriteAccess();
   const titleId = useId();
   const add = useRef<HTMLButtonElement>(null);
@@ -492,9 +494,7 @@ export function InquiryConsultations({
                 </div>
                 {editable && item.status === "scheduled" && (
                   <Button
-                    aria-describedby={
-                      manageBlocked ? "workflow-blocked" : undefined
-                    }
+                    aria-describedby={manageBlocked ? lineId : undefined}
                     variant="plain"
                     size="icon"
                     icon="edit"
@@ -513,7 +513,7 @@ export function InquiryConsultations({
       )}
       {editable && (
         <Button
-          aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+          aria-describedby={manageBlocked ? lineId : undefined}
           ref={add}
           className="event-overview-action"
           variant="secondary"

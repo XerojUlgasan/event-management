@@ -31,6 +31,7 @@ import {
   realtimeRefreshDelay,
 } from "../../lib/services/messages/realtime-event";
 import {
+  organizerBillingHref,
   organizerBookingHref,
   organizerChangeRequestsHref,
   organizerWorkspaceHref,
@@ -68,7 +69,10 @@ type NotificationPresentation = {
   path: string;
 };
 
-function presentation(content: Notification, canManage = true): NotificationPresentation {
+function presentation(
+  content: Notification,
+  canManage = true,
+): NotificationPresentation {
   const booking = "booking" in content ? content.booking : undefined;
   const eventType = booking?.eventType.trim();
   const requestedDate = booking?.preferredDate
@@ -92,6 +96,34 @@ function presentation(content: Notification, canManage = true): NotificationPres
             )
           : adminBookingRequestPath(content.payload.bookingRequestId),
       };
+    case "subscription_reminder": {
+      const { kind, expiresAt, graceEndsAt, organizerId } = content.payload;
+
+      const onDate = (value: string) =>
+        new Date(value).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+          timeZone: "Asia/Manila",
+        });
+
+      const ending = kind === "week" || kind === "day";
+
+      return {
+        title: {
+          week: "Your subscription ends soon",
+          day: "Your subscription ends within 24 hours",
+          expired: "Your subscription ended",
+          grace_ending: "Your workspace becomes read only soon",
+        }[kind],
+        details: ending
+          ? `Ends ${onDate(expiresAt)}, then messages only until ${onDate(graceEndsAt)}`
+          : `Messages only until ${onDate(graceEndsAt)}, then read only`,
+        icon: "alert",
+        action: "Open Billing",
+        path: organizerBillingHref(organizerId),
+      };
+    }
     case "booking_status_updated":
       return {
         title: statusTitles[content.payload.status],
@@ -193,11 +225,15 @@ function presentation(content: Notification, canManage = true): NotificationPres
           content.payload.kind === "cancel"
             ? "Event day cancellation requested"
             : "Event day move requested",
-        details: [eventType, bookingDate(content.payload.date), !canManage && "Renew to respond"]
+        details: [
+          eventType,
+          bookingDate(content.payload.date),
+          !canManage && "Renew to respond",
+        ]
           .filter(Boolean)
           .join(" · "),
         icon: "calendar",
-        action: canManage ? "Review request" : "Renew to respond",
+        action: "Review request",
         path: organizerChangeRequestsHref(
           organizerWorkspaceHref(content.payload.organizerId),
         ),
@@ -216,7 +252,9 @@ function presentation(content: Notification, canManage = true): NotificationPres
     case "quotation_responded":
       return {
         title: quotationResponseTitles[content.payload.response],
-        details: [eventType, !canManage && "Renew to respond"].filter(Boolean).join(" · "),
+        details: [eventType, !canManage && "Renew to respond"]
+          .filter(Boolean)
+          .join(" · "),
         icon: "clipboard",
         action: "View booking",
         path: organizerBookingHref(
@@ -601,7 +639,9 @@ export function NotificationBell({
   };
 
   const arrivalContent = arrival ? presentation(arrival, canManage) : null;
-  const announcementContent = announcement ? presentation(announcement, canManage) : null;
+  const announcementContent = announcement
+    ? presentation(announcement, canManage)
+    : null;
 
   return (
     <div className="notification-bell">

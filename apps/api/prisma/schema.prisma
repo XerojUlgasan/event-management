@@ -1042,6 +1042,7 @@ enum NotificationType {
 
   event_day_declined
   booking_confirmed
+  subscription_reminder
 
   @@map("notification_type")
 }

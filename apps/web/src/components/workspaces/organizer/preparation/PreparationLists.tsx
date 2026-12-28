@@ -15,6 +15,7 @@ import {
 import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
 import { StaffLinkControls } from "./StaffLinkControls";
 import type { PreparationEditor } from "./PreparationDialog";
+import { useBlockedLineId } from "../write-access";
 
 export type PreparationDay = EventPreparation["days"][number];
 
@@ -55,6 +56,8 @@ function ListToolbar({
   busy: boolean;
   onAdd: () => void;
 }) {
+  const lineId = useBlockedLineId();
+
   return (
     <div className="preparation-toolbar">
       <div className="preparation-count" role="status">
@@ -67,6 +70,7 @@ function ListToolbar({
         icon="plus"
         size="small"
         aria-disabled={busy || undefined}
+        aria-describedby={lineId}
         onClick={onAdd}
       >
         {action}
@@ -84,12 +88,15 @@ function RowTitle({
   children: ReactNode;
   onClick: () => void;
 }) {
+  const lineId = useBlockedLineId();
+
   return (
     <Button
       type="button"
       variant="plain"
       className="preparation-row-title"
       aria-disabled={busy || undefined}
+      aria-describedby={lineId}
       onClick={onClick}
     >
       {children}
@@ -130,6 +137,8 @@ function ChecklistTable({
   completedLabel?: string;
   completionVerb?: string;
 }) {
+  const lineId = useBlockedLineId();
+
   if (!rows.length) return <p className="preparation-empty">{emptyMessage}</p>;
 
   const List = target === "activity" ? "ol" : "ul";
@@ -171,6 +180,7 @@ function ChecklistTable({
                     variant="plain"
                     aria-label={`${checked ? "Reopen" : completionVerb} ${title}`}
                     aria-disabled={busy || undefined}
+                    aria-describedby={lineId}
                     checked={checked}
                     onChange={(event) => {
                       if (busy) return;
@@ -219,6 +229,7 @@ function ChecklistTable({
                   aria-label={`Show ${title} to customer`}
                   aria-checked={isCustomerVisible}
                   aria-disabled={busy || undefined}
+                  aria-describedby={lineId}
                   onClick={() => {
                     if (busy) return;
 
@@ -368,6 +379,7 @@ export function Timeline({
   onDayChange: (id: string) => void;
   onShare: (dayId: string, action: StaffLinkAction) => Promise<StaffLinkResult>;
 }) {
+  const lineId = useBlockedLineId();
   const dayPicker = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -442,6 +454,7 @@ export function Timeline({
               icon="plus"
               size="small"
               aria-disabled={busy || undefined}
+              aria-describedby={lineId}
               onClick={() => onEdit({ kind: "activity", day })}
             >
               Add activity

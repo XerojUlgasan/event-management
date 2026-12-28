@@ -15,10 +15,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, afterEach, before, beforeEach, test } from "node:test";
-import { Pool } from "pg";
+import { Pool, type Client } from "pg";
 import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
+import { sendSubscriptionRemindersService } from "../src/services/subscriptions/send-subscription-reminders.js";
 import { buildNotificationEmail } from "../src/services/notifications/build-notification-email.js";
 import { timeRange } from "../src/services/notifications/email-format.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
@@ -688,6 +690,42 @@ test("each notification rebuilds its approved email with the right sender and li
 
     if (text) assert.match(built.text, text, label);
   }
+
+  // The day change email asks a blocked organizer to renew.
+  const responds: NotificationContent[] = [
+    ...cases
+      .map(([content]) => content)
+      .filter(({ type }) => type === "day_change_requested"),
+  ];
+
+  assert.equal(responds.length, 1);
+
+  const asksToRenew = async (content: NotificationContent) => {
+    const built = await buildNotificationEmail(db, {
+      ...content,
+      source_event_id: history.id,
+      organizer_id: f.organizerId,
+      organizer_name: "Lumina Events",
+    });
+
+    assert.ok(built);
+
+    return built.text.includes("Renew to respond");
+  };
+
+  for (const content of responds)
+    assert.equal(await asksToRenew(content), true, content.type);
+
+  await db
+    .insertInto("organizer_subscriptions")
+    .values({
+      organizer_id: f.organizerId,
+      expires_at: new Date("2099-01-01T00:00:00Z"),
+    })
+    .execute();
+
+  for (const content of responds)
+    assert.equal(await asksToRenew(content), false, content.type);
 });
 
 test("an event that ends after midnight names the end date", () => {
@@ -711,4 +749,259 @@ test("email records are closed to browser database roles", async () => {
     );
     assert.equal(grants.rows[0]?.granted, false, role);
   }
+});
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+const fromNow = (ms: number) => new Date(Date.now() + ms);
+
+async function subscribed(expiresAt: Date) {
+  const { id } = await db
+    .insertInto("organizers")
+    .values({ slug: randomUUID(), name: "Lumina Events" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const admin = await user("admin");
+  const owner = await user();
+  const inquiryOnly = await user();
+  await user();
+  await db
+    .insertInto("organizer_memberships")
+    .values([
+      { organizer_id: id, user_id: admin.id, role: "admin" },
+      {
+        organizer_id: id,
+        user_id: owner.id,
+        role: "owner",
+        activated_at: new Date(),
+      },
+      { organizer_id: id, user_id: inquiryOnly.id, role: "customer" },
+    ])
+    .execute();
+  await activateOrganizerSubscription(pool, id, { expiresAt });
+
+  return { id, managers: [admin, owner] };
+}
+
+const reminded = async (organizerId: string) =>
+  (
+    await pool.query<{ recipient_user_id: string; kind: string }>(
+      `select recipient_user_id, payload->>'kind' as kind from notifications
+       where organizer_id = $1 and type = 'subscription_reminder'`,
+      [organizerId],
+    )
+  ).rows;
+
+async function drain() {
+  while (await work());
+}
+
+test("each reminder reaches owners and admins once at its moment", async () => {
+  const expiresAt = fromNow(30 * dayMs);
+  const { id, managers } = await subscribed(expiresAt);
+
+  const sweep = (offset: number) =>
+    sendSubscriptionRemindersService(
+      db,
+      new Date(expiresAt.getTime() + offset),
+    );
+
+  await sweep(-7 * dayMs - 1000);
+  assert.equal((await reminded(id)).length, 0);
+
+  const moments = [
+    [-7 * dayMs, "week"],
+    [-dayMs, "day"],
+    [0, "expired"],
+    [6 * dayMs, "grace_ending"],
+  ] as const;
+
+  for (const [index, [offset, kind]] of moments.entries()) {
+    await sweep(offset);
+    await sweep(offset + 1000);
+    const rows = await reminded(id);
+    assert.equal(rows.length, (index + 1) * 2, kind);
+    assert.deepEqual(
+      rows
+        .filter((row) => row.kind === kind)
+        .map((row) => row.recipient_user_id)
+        .sort(),
+      managers.map((manager) => manager.id).sort(),
+    );
+  }
+
+  await sweep(7 * dayMs);
+  assert.equal((await reminded(id)).length, 8);
+});
+
+test("reminder emails are dropped after renewal or once their moment passed", async () => {
+  const { id, managers } = await subscribed(fromNow(5 * dayMs));
+  await sendSubscriptionRemindersService(db);
+  assert.equal((await reminded(id)).length, 2);
+
+  await activateOrganizerSubscription(pool, id, {
+    expiresAt: fromNow(35 * dayMs),
+  });
+  await drain();
+  await sendSubscriptionRemindersService(db);
+  assert.equal(sent.length, 0);
+  assert.equal((await reminded(id)).length, 2);
+
+  const passed = fromNow(-8 * dayMs);
+  await activateOrganizerSubscription(pool, id, { expiresAt: passed });
+  await sendSubscriptionRemindersService(
+    db,
+    new Date(passed.getTime() - 7 * dayMs),
+  );
+  await drain();
+  assert.equal(sent.length, 0);
+
+  await activateOrganizerSubscription(pool, id, {
+    expiresAt: fromNow(dayMs / 2),
+  });
+  await sendSubscriptionRemindersService(db);
+  await drain();
+  assert.deepEqual(
+    sent.map((message) => message.to).sort(),
+    managers.map((manager) => manager.email).sort(),
+  );
+  assert.equal(sent[0]!.subject, "Your subscription ends within 24 hours");
+  assert.ok(
+    sent[0]!.text.includes(
+      `https://app.example.test/app/organizers/${id}/billing`,
+    ),
+  );
+});
+
+test("an idle queue still triggers the signed reminder schedule", async () => {
+  await pool.query(`
+    create schema net;
+    create table net.http_request_queue (method text, url text);
+    create table net.calls (url text, headers jsonb);
+    create function net.http_post(url text, headers jsonb, timeout_milliseconds integer)
+      returns void language sql as 'insert into net.calls values ($1, $2)';
+    create schema vault;
+    create table vault.decrypted_secrets (name text, decrypted_secret text);
+    create schema if not exists extensions;
+    create extension if not exists pgcrypto with schema extensions`);
+  const { emails, reminders } = edgeJobWorkers;
+
+  for (const { secret } of [emails, reminders])
+    await pool.query("insert into vault.decrypted_secrets values ($1, $2)", [
+      secret,
+      randomUUID(),
+    ]);
+
+  const { scheduleEdgeWorkers } =
+    await import("../scripts/schedule-edge-workers.js");
+  const { runEdgeJobRequest } = await import("../src/edge/run-edge-job.js");
+  const { app } = await import("../src/edge/server.js");
+  const schedules = new Map<unknown, unknown[]>();
+  await scheduleEdgeWorkers(
+    {
+      async query(text: string, params?: unknown[]) {
+        if (text.includes("cron.schedule")) schedules.set(params![0], params!);
+      },
+    } as unknown as Client,
+    new URL("https://api.example.test/functions/v1/api"),
+  );
+
+  // Run the stored cron command the way pg_cron would.
+  const tick = async (scheduleName: string) => {
+    const [, , command, url] = schedules.get(scheduleName)!;
+    const { rows } = await pool.query(
+      "select format($1::text, $2::text) as command",
+      [command, url],
+    );
+    await pool.query("delete from net.calls");
+    await pool.query(rows[0].command);
+
+    return (await pool.query("select url, headers from net.calls")).rows;
+  };
+
+  const send = async (
+    call: { url: string; headers: Record<string, string> },
+    worker: typeof emails | typeof reminders,
+  ) => {
+    const response = await runEdgeJobRequest(
+      new Request(call.url, { method: "POST", headers: call.headers }),
+      worker,
+    );
+
+    return { status: response.status, body: await response.json() };
+  };
+
+  const { id, managers } = await subscribed(fromNow(dayMs / 2));
+  assert.deepEqual(await tick(emails.scheduleName), []);
+  const [sweep] = await tick(reminders.scheduleName);
+  assert.ok(sweep.url.endsWith(reminders.path));
+
+  const unsigned = await app.request(reminders.path, { method: "POST" });
+  assert.equal(unsigned.status, 401);
+  assert.deepEqual(await unsigned.json(), { error: "Invalid worker token" });
+  assert.equal((await reminded(id)).length, 0);
+
+  assert.deepEqual((await send(sweep, reminders)).body, { swept: true });
+  assert.equal((await reminded(id)).length, managers.length);
+  assert.equal(sent.length, 0);
+
+  const [email] = await tick(emails.scheduleName);
+  assert.equal((await send(email, reminders)).status, 401);
+  assert.deepEqual((await send(email, emails)).body, { claimed: true });
+  assert.equal(sent.length, 1);
+});
+
+async function withNotificationTrigger(body: string, run: () => Promise<void>) {
+  await pool.query(`
+    create function reminder_test() returns trigger language plpgsql
+      as $$ begin ${body}; return new; end $$;
+    create trigger reminder_test after insert on notifications
+      for each row execute function reminder_test()`);
+
+  try {
+    await run();
+  } finally {
+    await pool.query("drop function reminder_test cascade");
+  }
+}
+
+test("one failing organizer does not stop the others", async (t) => {
+  const failing = await subscribed(fromNow(dayMs / 2));
+  const healthy = await subscribed(fromNow(dayMs / 2));
+
+  const errors = t.mock.method(console, "error", () => {});
+
+  await withNotificationTrigger(
+    `if new.organizer_id = '${failing.id}' then raise 'private detail'; end if`,
+    () => sendSubscriptionRemindersService(db),
+  );
+
+  assert.equal((await reminded(healthy.id)).length, 2);
+  assert.equal((await reminded(failing.id)).length, 0);
+  assert.deepEqual(
+    errors.mock.calls.map((call) => call.arguments),
+    [["subscription-reminder", { organizerId: failing.id }]],
+  );
+
+  await sendSubscriptionRemindersService(db);
+  assert.equal((await reminded(failing.id)).length, 2);
+});
+
+test("two concurrent sweeps create one notification per manager", async () => {
+  const { id, managers } = await subscribed(fromNow(dayMs / 2));
+
+  // The open first insert keeps the reminder looking unsent to the second sweep.
+  await withNotificationTrigger("perform pg_sleep(0.3)", async () => {
+    await Promise.all([
+      sendSubscriptionRemindersService(db),
+      sendSubscriptionRemindersService(db),
+    ]);
+  });
+
+  assert.equal((await reminded(id)).length, managers.length);
+  const { rows } = await pool.query(
+    "select 1 from background_jobs where organizer_id = $1",
+    [id],
+  );
+  assert.equal(rows.length, managers.length);
 });

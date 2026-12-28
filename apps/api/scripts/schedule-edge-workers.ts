@@ -9,6 +9,27 @@ import { config } from "../src/env.js";
 async function scheduleWorker(client: Client, worker: EdgeJobWorker, url: URL) {
   const jobTypes = worker.jobTypes.map((type) => `'${type}'`).join(", ");
 
+  // Queue workers are called only while a job waits. A sweep has no job types.
+  const waitingJob = jobTypes
+    ? `
+      and exists (
+        select 1 from public.background_jobs
+        where type in (${jobTypes})
+          and (
+            (status = 'pending' and available_at <= now())
+            or (status = 'running' and lease_expires_at <= now())
+          )
+      )
+      and (
+        select count(*) from (
+          select 1 from public.background_jobs
+          where type in (${jobTypes})
+            and status = 'running' and lease_expires_at > now()
+          limit 3
+        ) as active_jobs
+      ) < 3`
+    : "";
+
   // The command is stored by pg_cron. Only the URL is instance-specific, and
   // Postgres quotes it before adding it to the command. The token stays in Vault.
   const command = `
@@ -30,23 +51,7 @@ async function scheduleWorker(client: Client, worker: EdgeJobWorker, url: URL) {
       and not exists (
         select 1 from net.http_request_queue
         where method = 'POST' and url = %1$L
-      )
-      and exists (
-        select 1 from public.background_jobs
-        where type in (${jobTypes})
-          and (
-            (status = 'pending' and available_at <= now())
-            or (status = 'running' and lease_expires_at <= now())
-          )
-      )
-      and (
-        select count(*) from (
-          select 1 from public.background_jobs
-          where type in (${jobTypes})
-            and status = 'running' and lease_expires_at > now()
-          limit 3
-        ) as active_jobs
-      ) < 3
+      )${waitingJob}
   `;
 
   await client.query(

@@ -260,7 +260,7 @@ export function PackageEditor({
   };
 
   const cancel = () => {
-    gallery.cancelAndCleanup();
+    gallery.cancelAndCleanup(!!blockedReason);
     onClose();
   };
 
@@ -331,7 +331,7 @@ export function PackageEditor({
               await saveCustom(content, thumbnailId);
             } catch (error) {
               if (error instanceof ApiError && error.status === 409)
-                gallery.cancelAndCleanup();
+                gallery.cancelAndCleanup(!!blockedReason);
 
               throw error;
             }

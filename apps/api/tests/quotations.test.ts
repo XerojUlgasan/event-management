@@ -2392,3 +2392,71 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
   );
   assert.equal(await total(), 16_825_000);
 });
+
+test("existing quotations and requested days stay usable in every subscription status", async () => {
+  // Days from now until expiry: none, active, grace, expired.
+  for (const days of [null, 30, -1, -8]) {
+    await activateOrganizerSubscription(pool, testOrganizerId);
+    const { bookingId, friday, saturday } = await fixture();
+    const { quotation } = await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await ready(bookingId, [friday, saturday]),
+      ),
+      200,
+    );
+
+    if (days === null)
+      await pool.query(
+        "delete from organizer_subscriptions where organizer_id = $1",
+        [testOrganizerId],
+      );
+    else
+      await activateOrganizerSubscription(pool, testOrganizerId, {
+        expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000),
+      });
+
+    for (const path of [
+      `/booking-requests/${bookingId}/quotations`,
+      `/quotations/${quotation.id}`,
+    ])
+      await read(await call(path, "GET", undefined, customerCookie), 200);
+
+    for (const action of ["accepted", "withdraw"])
+      await read(
+        await call(
+          `/quotations/${quotation.id}/response`,
+          "POST",
+          { action, message: null },
+          customerCookie,
+        ),
+        200,
+      );
+
+    const { bookingRequest } = await read(
+      await call(
+        `/booking-requests/${bookingId}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    );
+    await read(
+      await call(
+        `/booking-requests/${bookingId}/days/${friday}/requested-change`,
+        "POST",
+        {
+          kind: "reschedule",
+          proposedDate: "2099-01-03",
+          expectedUpdatedAt: bookingRequest.updatedAt,
+        },
+        customerCookie,
+      ),
+      200,
+    );
+  }
+
+  await activateOrganizerSubscription(pool, testOrganizerId);
+});

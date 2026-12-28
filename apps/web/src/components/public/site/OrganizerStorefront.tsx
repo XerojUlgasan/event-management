@@ -122,7 +122,7 @@ function OrganizerStorefrontContent({
   if (unavailable) {
     content = (
       <section className="salikha-wrap salikha-section salikha-page-intro">
-        <h1>Storefront unavailable</h1>
+        <h1>Page unavailable</h1>
         <p>Browse this organizer’s published work from their storefront.</p>
         {inquiryIntent && (
           <StorefrontInquiry

@@ -21,7 +21,10 @@ export const createOrganizerInquiryRoute = createRoute({
     ),
     ...errors,
     409: response(
-      z.object({ error: z.string(), code: z.literal("subscription_inactive").optional() }),
+      z.object({
+        error: z.string(),
+        code: z.literal("subscription_inactive").optional(),
+      }),
       "Organizer unavailable",
     ),
     404: response(
