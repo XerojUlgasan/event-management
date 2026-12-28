@@ -131,11 +131,14 @@ function ServiceGroup({
   );
 }
 
-function venueSummary(day: BookingEventDay) {
+export function bookingDayVenueSummary(
+  day: BookingEventDay,
+  missing = "Not provided",
+) {
   if (!day.venueName)
     return day.packageVenueName
       ? `${day.packageVenueName} · included in package`
-      : "Not provided";
+      : missing;
 
   if (!(day.venueExcessMinutes > 0)) return day.venueName;
 
@@ -146,7 +149,10 @@ function venueSummary(day: BookingEventDay) {
     : `${day.venueName} · ${day.venueIncludedMinutes / 60} hr included + ${overtime}`;
 }
 
-function guestSummary({ guestCount, packageMaxGuests }: BookingEventDay) {
+export function bookingDayGuestSummary({
+  guestCount,
+  packageMaxGuests,
+}: BookingEventDay) {
   if (guestCount == null) return "Not provided";
 
   const total = guestCount.toLocaleString("en-PH");
@@ -158,6 +164,57 @@ function guestSummary({ guestCount, packageMaxGuests }: BookingEventDay) {
   return extra
     ? `${total} (${packageMaxGuests?.toLocaleString("en-PH")} included + ${extra.toLocaleString("en-PH")} additional)`
     : total;
+}
+
+export function BookingDayServices({
+  day,
+  showPlanningNotes = false,
+}: {
+  day: BookingEventDay;
+  showPlanningNotes?: boolean;
+}) {
+  if (!day.packageName && !day.services.length) return null;
+
+  const included = day.services.filter((service) => service.included);
+
+  const requested = day.services.filter((service) => !service.included);
+
+  return (
+    <div className="booking-overview-services">
+      {day.packageName && (
+        <div className="booking-overview-package">
+          {day.packageId && (
+            <CatalogPhoto
+              key={day.packageId}
+              kind="package"
+              id={day.packageId}
+            />
+          )}
+          <div>
+            <h3>Package</h3>
+            <p>{day.packageName}</p>
+            {day.packageAddons
+              ?.filter(({ unit }) => unit !== "guest")
+              .map(({ id, label, quantity }) => (
+                <p key={id}>
+                  {label} × {quantity}
+                </p>
+              ))}
+          </div>
+        </div>
+      )}
+      <ServiceGroup
+        title="Included services"
+        items={included}
+        showPlanningNotes={showPlanningNotes}
+      />
+      <ServiceGroup
+        title="Requested services"
+        items={requested}
+        showPlanningNotes={showPlanningNotes}
+      />
+    </div>
+  );
 }
 
 export function BookingOverview({
@@ -175,10 +232,6 @@ export function BookingOverview({
   return (
     <>
       {days.map((day) => {
-        const included = day.services.filter((service) => service.included);
-
-        const requested = day.services.filter((service) => !service.included);
-
         return (
           <section key={day.id}>
             <h3>{formatEnPhDate(new Date(`${day.date}T00:00:00Z`), "UTC")}</h3>
@@ -187,53 +240,21 @@ export function BookingOverview({
                 <dt>
                   <Icon name="location" size={18} /> Requested venue
                 </dt>
-                <dd>{venueSummary(day)}</dd>
+                <dd>{bookingDayVenueSummary(day)}</dd>
               </div>
               <div>
                 <dt>
                   <Icon name="users" size={18} /> Guests
                 </dt>
-                <dd>{guestSummary(day)}</dd>
+                <dd>{bookingDayGuestSummary(day)}</dd>
               </div>
             </dl>
             {day.setup && <p>Setup: {day.setup}</p>}
             {showPlanningNotes && day.notes && <p>{day.notes}</p>}
-            {(day.packageName || day.services.length > 0) && (
-              <div className="booking-overview-services">
-                {day.packageName && (
-                  <div className="booking-overview-package">
-                    {day.packageId && (
-                      <CatalogPhoto
-                        key={day.packageId}
-                        kind="package"
-                        id={day.packageId}
-                      />
-                    )}
-                    <div>
-                      <h3>Package</h3>
-                      <p>{day.packageName}</p>
-                      {day.packageAddons
-                        ?.filter(({ unit }) => unit !== "guest")
-                        .map(({ id, label, quantity }) => (
-                          <p key={id}>
-                            {label} × {quantity}
-                          </p>
-                        ))}
-                    </div>
-                  </div>
-                )}
-                <ServiceGroup
-                  title="Included services"
-                  items={included}
-                  showPlanningNotes={showPlanningNotes}
-                />
-                <ServiceGroup
-                  title="Requested services"
-                  items={requested}
-                  showPlanningNotes={showPlanningNotes}
-                />
-              </div>
-            )}
+            <BookingDayServices
+              day={day}
+              showPlanningNotes={showPlanningNotes}
+            />
           </section>
         );
       })}

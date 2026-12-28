@@ -1,4 +1,4 @@
-import { Badge, Button } from "@event-management/ui";
+import { Badge, Button, Icon } from "@event-management/ui";
 import { useRef } from "react";
 import type { CustomerEventPreparation } from "@event-management/contracts/event-preparation";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
@@ -53,9 +53,39 @@ export function ConversationEventPreparation({
 }) {
   const preparation = useRef<HTMLDivElement>(null);
 
+  return (
+    <div
+      ref={preparation}
+      tabIndex={-1}
+      className={
+        state.status === "loaded" && state.data
+          ? "conversation-preparation"
+          : undefined
+      }
+    >
+      <PreparationContent
+        state={state}
+        onRetry={onRetry}
+        focusContainer={() =>
+          preparation.current?.focus({ preventScroll: true })
+        }
+      />
+    </div>
+  );
+}
+
+function PreparationContent({
+  state,
+  onRetry,
+  focusContainer,
+}: {
+  state: ConversationPreparationState;
+  onRetry: () => void;
+  focusContainer: () => void;
+}) {
   if (state.status !== "loaded")
     return (
-      <div ref={preparation} tabIndex={-1}>
+      <>
         {state.status === "loading" ? (
           <p className="conversation-details-note" role="status">
             Loading event preparation…
@@ -66,7 +96,7 @@ export function ConversationEventPreparation({
             <Button
               variant="secondary"
               onClick={() => {
-                preparation.current?.focus({ preventScroll: true });
+                focusContainer();
                 onRetry();
               }}
             >
@@ -74,7 +104,7 @@ export function ConversationEventPreparation({
             </Button>
           </div>
         )}
-      </div>
+      </>
     );
 
   if (!state.data) return null;
@@ -89,11 +119,19 @@ export function ConversationEventPreparation({
     else days.set(item.eventDay, [item]);
   }
 
+  if (!requirements.length && !tasks.length && !activities.length)
+    return (
+      <div className="conversation-details-note">No planning shared yet.</div>
+    );
+
   return (
-    <div ref={preparation} className="conversation-preparation" tabIndex={-1}>
-      <section>
-        <h4>Customer Requirements</h4>
-        {requirements.length ? (
+    <details>
+      <summary>
+        Shared planning <Icon name="chevron" size={16} />
+      </summary>
+      {requirements.length > 0 && (
+        <section>
+          <h4>Customer Requirements</h4>
           <ul className="conversation-preparation-list">
             {requirements.map((item, index) => (
               <PreparationItem
@@ -108,13 +146,11 @@ export function ConversationEventPreparation({
               />
             ))}
           </ul>
-        ) : (
-          <p>No requirements shared yet.</p>
-        )}
-      </section>
-      <section>
-        <h4>Checklist</h4>
-        {tasks.length ? (
+        </section>
+      )}
+      {tasks.length > 0 && (
+        <section>
+          <h4>Checklist</h4>
           <ul className="conversation-preparation-list">
             {tasks.map((item, index) => (
               <PreparationItem
@@ -128,15 +164,13 @@ export function ConversationEventPreparation({
               />
             ))}
           </ul>
-        ) : (
-          <p>No tasks shared yet.</p>
-        )}
-      </section>
-      <section>
-        <h4>Event Timeline</h4>
-        <p>Times use {timeZone}.</p>
-        {days.size ? (
-          Array.from(days, ([day, items]) => (
+        </section>
+      )}
+      {activities.length > 0 && (
+        <section>
+          <h4>Event Timeline</h4>
+          <p>Times use {timeZone}.</p>
+          {Array.from(days, ([day, items]) => (
             <div key={day}>
               <h5>
                 <time dateTime={day}>{bookingDate(day)}</time>
@@ -156,11 +190,9 @@ export function ConversationEventPreparation({
                 ))}
               </ul>
             </div>
-          ))
-        ) : (
-          <p>No activities shared yet.</p>
-        )}
-      </section>
-    </div>
+          ))}
+        </section>
+      )}
+    </details>
   );
 }

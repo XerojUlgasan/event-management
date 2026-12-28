@@ -107,7 +107,7 @@ export const bookingEventDayStatusLabels: Record<EventDayStatus, string> = {
   declined: "Declined",
 };
 
-const eventDayTones: Record<EventDayStatus, BadgeTone> = {
+export const eventDayTones: Record<EventDayStatus, BadgeTone> = {
   requested: "neutral",
   scheduled: "success",
   postponed: "warning",
