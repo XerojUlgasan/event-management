@@ -6,6 +6,7 @@ import { seedBusinessInformation } from "./business-information.js";
 import { scenarioId, seedClock, type SeedDb } from "./context.js";
 import { seedRolloutCatalog } from "./rollout-catalog.js";
 import { seedRolloutInquiry } from "./rollout-inquiries.js";
+import { seedSubscription } from "./subscription.js";
 
 const { customerEmails, organizerAdminEmails, platformAdminEmail } = fixtures;
 
@@ -141,6 +142,8 @@ export async function seedRollout(db: SeedDb) {
         `Rollout organizer membership has changed: ${organizer.adminEmail}`,
       );
     }
+
+    await seedSubscription(db, id);
 
     admins.push({ ...admin, organizer: stored.slug });
   }
