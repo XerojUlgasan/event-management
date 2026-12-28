@@ -88,6 +88,9 @@ test("followed service confirmation preserves and updates the package pin", asyn
   const packageName = `Pinned package ${suffix}`;
   const editor = page.getByRole("dialog", { name: "Service editor" });
   const packageEditor = page.getByRole("dialog", { name: "Package editor" });
+  const serviceLimits = editor.getByText(
+    /(minimum|maximum) (pax|guests|time|hours)/i,
+  );
 
   try {
     await page.goto(`/app/organizers/${organizer.id}/catalog`);
@@ -97,15 +100,13 @@ test("followed service confirmation preserves and updates the package pin", asyn
       .getByRole("button", { name: "Add service", exact: true })
       .click();
     await editor.getByLabel("Service name").fill(serviceName);
-    await expect(
-      editor.getByText(/minimum guests|maximum guests|maximum hours/i),
-    ).toHaveCount(0);
     await editor.getByLabel("Description").fill("Pinned pricing test");
     await editor.getByLabel("Pricing type").selectOption("pax");
     await editor.getByLabel("How to charge").selectOption("base_excess");
     await editor.getByLabel("Base price").fill("4000");
     await editor.getByLabel("Included pax").fill("30");
     await editor.getByLabel("Excess rate per guest").fill("100");
+    await expect(serviceLimits).toHaveCount(0);
     await addPhotos(editor, serviceName);
     const serviceCreated = written(
       page,
@@ -180,6 +181,8 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
     await editor.getByLabel("How to charge").selectOption("rate");
     await editor.getByLabel("Rate per pax").fill("130");
+    // The old form showed its minimum only for "Rate only".
+    await expect(serviceLimits).toHaveCount(0);
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(confirm).toContainText(packageName);
     await confirm.getByRole("button", { name: "Save service" }).click();
