@@ -573,7 +573,8 @@ export function InquiryDayEditor({
         size="small"
         variant="secondary"
         aria-label={`Use latest version of ${name}`}
-        disabled={pending || loadingSelection || dirty}
+        aria-describedby={manageBlocked ? submitId : undefined}
+        disabled={!!manageBlocked || pending || loadingSelection || dirty}
         onClick={() =>
           onUseLatestVersion({
             eventDayId: day.id,

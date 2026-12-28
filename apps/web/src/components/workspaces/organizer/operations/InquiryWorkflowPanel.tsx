@@ -360,6 +360,7 @@ function WorkflowContent({
   async function useLatestVersion(input: UseLatestDaySelectionVersionInput) {
     if (
       !state ||
+      manageBlocked ||
       locked.current ||
       historyBusy ||
       refreshing ||

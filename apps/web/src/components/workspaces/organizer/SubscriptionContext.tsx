@@ -64,33 +64,43 @@ export function SubscriptionProvider({
   const [retry, setRetry] = useState(0);
   const [errored, setErrored] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const request = ++sequence.current;
+  const load = useCallback(
+    async (denied = false) => {
+      const request = ++sequence.current;
 
-    try {
-      const profile = await getMe();
+      try {
+        const profile = await getMe();
 
-      if (request !== sequence.current) return;
+        if (request !== sequence.current) return;
 
-      setErrored(false);
+        setErrored(false);
 
-      setMembership(
-        [
-          ...profile.organizerMemberships,
-          ...profile.organizerInquiryMemberships,
-        ].find((item) => item.id === organizerId),
-      );
-    } catch {
-      if (request === sequence.current) setErrored(true);
+        setMembership(
+          [
+            ...profile.organizerMemberships,
+            ...profile.organizerInquiryMemberships,
+          ].find((item) => item.id === organizerId),
+        );
+      } catch {
+        if (request === sequence.current) {
+          setErrored(true);
 
-      /* Keep the last confirmed status until the next refresh. */
-    } finally {
-      if (request === sequence.current) setRetry((value) => value + 1);
-    }
-  }, [organizerId]);
+          // A refused write proves the last status is stale. Otherwise keep it.
+          if (denied) setMembership(undefined);
+        }
+      } finally {
+        if (request === sequence.current) setRetry((value) => value + 1);
+      }
+    },
+    [organizerId],
+  );
+
+  const refresh = useCallback(() => load(), [load]);
 
   useEffect(() => {
     if (!initial) void refresh();
+
+    const onDenied = () => void load(true);
 
     const onVisible = () => {
       if (!document.hidden) void refresh();
@@ -98,15 +108,15 @@ export function SubscriptionProvider({
 
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("clemora:subscription-inactive", refresh);
+    window.addEventListener("clemora:subscription-inactive", onDenied);
 
     return () => {
       sequence.current++;
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("clemora:subscription-inactive", refresh);
+      window.removeEventListener("clemora:subscription-inactive", onDenied);
     };
-  }, [initial, refresh]);
+  }, [initial, load, refresh]);
   const expiresAt =
     membership && "expiresAt" in membership ? membership.expiresAt : null;
   const graceEndsAt =

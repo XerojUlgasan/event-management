@@ -327,12 +327,13 @@ function OrganizerCatalogContent({
               : `${resultCount} ${resultCount === 1 ? "listing" : "listings"}`}
         </p>
       </div>
-      {!storefrontPublic &&
+      {(!storefrontPublic || manageBlocked) &&
         visible?.some(({ publishedAt }) => publishedAt) &&
         !error && (
           <p className="organizer-catalog-note">
-            Your storefront is private. Customers can see published listings
-            once the storefront is public.
+            {storefrontPublic
+              ? "Your storefront is closed. Customers can see published listings again once your subscription is active."
+              : "Your storefront is private. Customers can see published listings once the storefront is public."}
           </p>
         )}
       {error ? (
@@ -361,7 +362,7 @@ function OrganizerCatalogContent({
               const opening = openingKey === key;
               const collection = item.collection;
               const canEdit = isEditableCollection(collection);
-              const canView = published && storefrontPublic;
+              const canView = published && storefrontPublic && !manageBlocked;
 
               const listingActions = canEdit
                 ? (["archive", "delete"] as const)

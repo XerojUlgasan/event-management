@@ -358,6 +358,40 @@ test("a refused write refreshes the status and keeps typed text", async () => {
   globalThis.fetch = originalFetch;
 });
 
+test("a refused write blocks changes when the status cannot be refreshed", async () => {
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = async () => Response.json({}, { status: 500 });
+  let value;
+
+  const view = await render(
+    provide(
+      active,
+      React.createElement(() => {
+        value = context.useSubscription();
+
+        return React.createElement("input", { defaultValue: "Kept" });
+      }),
+    ),
+  );
+
+  await React.act(async () => {
+    window.dispatchEvent(new window.Event("focus"));
+  });
+  await settle();
+  assert.equal(value.canManage, true);
+
+  await React.act(async () => {
+    window.dispatchEvent(new window.Event("clemora:subscription-inactive"));
+  });
+  await settle();
+  assert.equal(value.canManage, false);
+  assert.equal(value.failed, true);
+  assert.equal(view.container.querySelector("input").value, "Kept");
+  await view.close();
+  globalThis.fetch = originalFetch;
+});
+
 test("billing refreshes the status after reading the subscription", async () => {
   const originalFetch = globalThis.fetch;
   const { OrganizerBilling } = await server.ssrLoadModule(
