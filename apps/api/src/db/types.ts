@@ -505,6 +505,7 @@ export interface PackageVersions {
 export interface PackageVersionServices {
   allow_extra_guests: Generated<boolean>;
   allow_extra_hours: Generated<boolean>;
+  base_price_minor: Int8 | null;
   extra_hour_rate_minor: Int8 | null;
   extra_pax_rate_minor: Int8 | null;
   included_minutes: number | null;
@@ -512,9 +513,12 @@ export interface PackageVersionServices {
   organizer_id: string;
   package_id: string;
   package_version_id: string;
+  pricing_mode: ServicePricingMode | null;
+  rate_unit: string | null;
   service_id: string;
   service_version_id: string;
   sort_order: Generated<number>;
+  use_standalone_config: boolean;
 }
 
 export interface Services {
@@ -543,10 +547,7 @@ export interface ServiceVersions {
   id: Generated<string>;
   included_minutes: number | null;
   included_pax: number | null;
-  maximum_minutes: number | null;
-  maximum_pax: number | null;
   minimum_lead_days: Generated<number>;
-  minimum_pax: number | null;
   name: string;
   organizer_id: string;
   pricing_mode: Generated<ServicePricingMode>;

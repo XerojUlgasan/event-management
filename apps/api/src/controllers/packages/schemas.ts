@@ -9,7 +9,9 @@ import {
   packageAddonsInputSchema,
   packageAddonsSchema,
   packageContentsSchema,
-  packageServiceRowSchema,
+  packageServiceInputSchema,
+  packageServiceCardSchema,
+  packageServiceVersionSchema,
 } from "@event-management/contracts/catalog-service-terms";
 
 import {
@@ -56,7 +58,7 @@ export const contentSchema = z
     venueIsOptional: z.boolean().optional(),
     contents: packageContentsSchema.optional(),
     services: z
-      .array(packageServiceRowSchema)
+      .array(packageServiceInputSchema)
       .max(100)
       .refine(
         (rows) =>
@@ -93,11 +95,12 @@ export const publicSchema = z.object({
   venueId: z.string().uuid().nullable(),
   venueIsOptional: z.boolean(),
   contents: packageContentsSchema,
+  // Version fields are sent to organizers and admins only.
   services: z.array(
-    packageServiceRowSchema.extend({
-      name: z.string(),
-      slug: z.string(),
-      imageUrl: z.string().nullable(),
+    packageServiceCardSchema.extend({
+      ...packageServiceVersionSchema.partial().shape,
+      // Private package history snapshots are read with this schema and omit it.
+      standalone: packageServiceCardSchema.shape.standalone.optional(),
     }),
   ),
   gallery: z.array(catalogGalleryImageSchema),

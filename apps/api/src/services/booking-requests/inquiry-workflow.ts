@@ -1,8 +1,5 @@
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
-import {
-  packageAddonsSchema,
-  requestedServiceLimitError,
-} from "@event-management/contracts/catalog-service-terms";
+import { packageAddonsSchema } from "@event-management/contracts/catalog-service-terms";
 import { currentCatalog } from "../../data/catalog/catalog-version.js";
 import { isDeepStrictEqual } from "node:util";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
@@ -773,16 +770,6 @@ export function useLatestDaySelectionVersion(
 
       if (!latest || latest.archived_at || !latest.published_at)
         return conflict("The latest service version is unavailable");
-
-      const limit = requestedServiceLimitError(
-        {
-          maximumPax: latest.maximum_pax,
-          maximumMinutes: latest.maximum_minutes,
-        },
-        selected,
-      );
-
-      if (limit) return conflict(limit);
 
       previousVersionId = selected.serviceVersionId;
       versionId = latest.version_id;

@@ -58,7 +58,7 @@ export async function createPackageService(
         organizerId,
       );
 
-      return packageDto(trx, row);
+      return packageDto(trx, row, { serviceVersions: true });
     });
 
     if (!("status" in outcome)) {

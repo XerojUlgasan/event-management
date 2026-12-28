@@ -637,7 +637,6 @@ test("package service terms persist and compare across packages", async ({
     await serviceEditor.getByLabel("Base price").fill("4000");
     await serviceEditor.getByLabel("Included pax").fill("30");
     await serviceEditor.getByLabel("Excess rate per guest").fill("50");
-    await serviceEditor.getByLabel("Maximum pax").fill("100");
     await serviceEditor.getByLabel("Included time").fill("2");
     await serviceEditor.getByLabel("Excess rate per hour").fill("1500");
     await addPhotos(serviceEditor, serviceName);
@@ -670,34 +669,33 @@ test("package service terms persist and compare across packages", async ({
       const serviceRow = editor
         .locator(".pes-row")
         .filter({ has: page.getByRole("heading", { name: serviceName }) });
+      await serviceRow
+        .getByLabel("Use service’s standalone configuration")
+        .uncheck();
       await expect(
         serviceRow.getByLabel("Let customers add guests"),
       ).toBeChecked();
 
       if (index === 0) {
-        await serviceRow.getByLabel("Included guests").fill("101");
-        const rejected = written(
-          page,
-          "POST",
-          "/v1/admin/organizer-catalog/packages",
-        );
+        await serviceRow.getByLabel("Excess rate per guest").clear();
         await save.click();
-        expect((await rejected).status()).toBe(400);
-        await expect(serviceRow.getByRole("alert")).toBeVisible();
+        await expect(
+          serviceRow.getByText("Enter the extra guest rate."),
+        ).toBeVisible();
       }
 
       await serviceRow
-        .getByLabel("Included guests")
+        .getByLabel("Included pax")
         .fill(index === 0 ? "50" : "20");
       await expect(serviceRow.getByRole("alert")).toHaveCount(0);
       await serviceRow
-        .getByLabel("Included hours")
+        .getByLabel("Included time")
         .fill(index === 0 ? "3" : "2");
       await serviceRow
-        .getByLabel("Extra guest rate")
+        .getByLabel("Excess rate per guest")
         .fill(index === 0 ? "60" : "70");
       await serviceRow
-        .getByLabel("Extra hour rate")
+        .getByLabel("Excess rate per hour")
         .fill(index === 0 ? "1200" : "1700");
       const created = written(
         page,
@@ -719,16 +717,16 @@ test("package service terms persist and compare across packages", async ({
       const row = editor
         .locator(".pes-row")
         .filter({ has: page.getByRole("heading", { name: serviceName }) });
-      await expect(row.getByLabel("Included guests")).toHaveValue(
+      await expect(row.getByLabel("Included pax")).toHaveValue(
         index === 0 ? "50" : "20",
       );
-      await expect(row.getByLabel("Included hours")).toHaveValue(
+      await expect(row.getByLabel("Included time")).toHaveValue(
         index === 0 ? "3" : "2",
       );
-      await expect(row.getByLabel("Extra guest rate")).toHaveValue(
+      await expect(row.getByLabel("Excess rate per guest")).toHaveValue(
         index === 0 ? "60" : "70",
       );
-      await expect(row.getByLabel("Extra hour rate")).toHaveValue(
+      await expect(row.getByLabel("Excess rate per hour")).toHaveValue(
         index === 0 ? "1200" : "1700",
       );
       await editor.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -746,7 +744,7 @@ test("package service terms persist and compare across packages", async ({
           "₱1,500",
         ]);
       } else {
-        await expect(card.locator("del")).toHaveCount(0);
+        await expect(card.locator("del")).toContainText(["₱4,000"]);
       }
 
       await page.goto(catalogUrl);
@@ -768,30 +766,16 @@ test("package service terms persist and compare across packages", async ({
       editor
         .locator(".pes-row")
         .filter({ has: page.getByRole("heading", { name: serviceName }) })
-        .getByLabel("Included guests"),
+        .getByLabel("Included pax"),
     ).toHaveValue("50");
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
 
     await categories.getByRole("button", { name: "Services" }).click();
     await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
-    await serviceEditor.getByLabel("Maximum pax").fill("40");
     updated = written(page, "PUT", servicePath);
     await serviceEditor.getByRole("button", { name: "Save changes" }).click();
-    expect((await updated).status()).toBe(400);
-    await expect(serviceEditor.getByRole("alert")).toContainText(
-      packageNames[0],
-    );
-    await serviceEditor.getByLabel("Maximum pax").fill("100");
-    await serviceEditor.getByLabel("Pricing type").selectOption("fixed");
-    updated = written(page, "PUT", servicePath);
-    await serviceEditor.getByRole("button", { name: "Save changes" }).click();
-    expect((await updated).status()).toBe(400);
-    await expect(serviceEditor.getByRole("alert")).toContainText(
-      packageNames[0],
-    );
-    await serviceEditor
-      .getByRole("button", { name: "Cancel", exact: true })
-      .click();
+    expect((await updated).status()).toBe(200);
+    await expect(serviceEditor).toBeHidden();
 
     const rateName = `Rate service ${suffix}`;
     await categories.getByRole("button", { name: "Services" }).click();
@@ -853,15 +837,9 @@ test("package service terms persist and compare across packages", async ({
     const rateRow = editor
       .locator(".pes-row")
       .filter({ has: page.getByRole("heading", { name: rateName }) });
-    const invalid = written(
-      page,
-      "POST",
-      "/v1/admin/organizer-catalog/packages",
-    );
     await save.click();
-    expect((await invalid).status()).toBe(400);
-    await expect(rateRow.getByRole("alert")).toBeVisible();
-    await rateRow.getByLabel("Included guests").fill("50");
+    await expect(rateRow.getByText("Enter the included guests.")).toBeVisible();
+    await rateRow.getByLabel("Included pax").fill("50");
     const valid = written(page, "POST", "/v1/admin/organizer-catalog/packages");
     await save.click();
     expect((await valid).status()).toBe(201);

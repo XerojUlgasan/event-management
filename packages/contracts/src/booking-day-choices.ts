@@ -24,7 +24,6 @@ export type DayService = {
   pricingMode: ServicePricingMode;
   rateUnit?: ServiceRateUnit | null;
   includedPax: number | null;
-  maximumPax: number | null;
 };
 
 export type DayCatalog = {
@@ -160,14 +159,9 @@ export const chargesPerGuest = (
     ? service.rateUnit === "pax"
     : service.pricingMode === "base_excess" && service.includedPax !== null;
 
-/** A separate service starts at the day's guests or its own maximum. */
-export function defaultServicePax(
-  guestCount: number | null | undefined,
-  maximumPax: number | null,
-) {
-  if (guestCount == null) return undefined;
-
-  return maximumPax === null ? guestCount : Math.min(guestCount, maximumPax);
+/** A separate service starts at the day's guests. */
+export function defaultServicePax(guestCount: number | null | undefined) {
+  return guestCount ?? undefined;
 }
 
 /**
@@ -205,7 +199,7 @@ export function normalizeCustomerDay<Day extends CustomerDayChoices>(
     )
       return choice;
 
-    const requestedPax = defaultServicePax(guestCount, service.maximumPax);
+    const requestedPax = defaultServicePax(guestCount);
 
     return requestedPax === undefined ? choice : { ...choice, requestedPax };
   }) as NonNullable<Day["services"]>;

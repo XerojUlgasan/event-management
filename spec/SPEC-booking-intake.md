@@ -4,7 +4,7 @@
 
 ## Objective
 
-Align every booking intake and editing surface with two confirmed user decisions and the new dual-limit service model:
+Align every booking intake and editing surface with two confirmed user decisions and the new service model:
 1. **At-least-1-of-3 selection rule:** Customers can request **any combination of package, venue, and/or services, as long as at least 1 of the 3 is selected** (package only, venue only, services only, or any mix).
 2. **Per-service `pax` and duration (Option B):** Customers and organizers can specify `requested_pax` and duration (`requested_hours` / minutes) independently on each selected service.
 3. **Remove minimum-hours bug:** Shorter durations than `included_minutes` MUST be allowed; `included_minutes` (and `included_pax`) only mark where excess charges start, never minimums.
@@ -58,11 +58,10 @@ Intake pins the current versions of new selections and preserves versions alread
 
 1. **Selection requirement (per day):** `Boolean(packageId) || Boolean(venueId) || services.length > 0`. Replace all three separate required checks in `bookingChoiceError` (`BookingWizardChoices.tsx`) and matching server draft/submit validators.
 2. **Per-service inputs (Option B):**
-   - `requestedPax`: optional positive integer (`1..2147483647`). If `service.maximum_pax !== null`, reject values `> maximum_pax`.
-   - `requestedHours`: positive integer/decimal within `MAX_BOOKING_ADDON_HOURS`. **Remove the `hours < (baseHours(item) ?? 1)` floor.** Reject values whose minutes (`hours * 60`) exceed `service.maximum_minutes` when `maximum_minutes !== null`.
+   - `requestedPax`: optional positive integer (`1..2147483647`). Services have no guest maximum.
+   - `requestedHours`: positive integer/decimal within `MAX_BOOKING_ADDON_HOURS`. **Remove the `hours < (baseHours(item) ?? 1)` floor.** Services have no time maximum.
 3. **Included-service labeling:** Customer booking details (`list-booking-event-days.ts`) and organizer inquiry previews (`apps/api/src/data/inquiries/catalog.ts`) read included service IDs and package-specific guests, duration, allow flags and resolved rates from the selected package version and its pinned service versions. Confirmed days use the same pins.
-4. **Hard-limit error copy:** Tell the user which hard maximum was hit (`pax` or duration) rather than a generic invalid-hours message.
-5. **Dual-limit note on BookingNoteField:** Note that this spec branch is based on `main` (`a153a55f`); confirm any local uncommitted helper files in active implementation worktrees before editing `BookingWizardChoices.tsx`.
+4. **Note on BookingNoteField:** Note that this spec branch is based on `main` (`a153a55f`); confirm any local uncommitted helper files in active implementation worktrees before editing `BookingWizardChoices.tsx`.
 
 ## Code Style
 
@@ -86,7 +85,7 @@ Follow `/home/zxero/.codex/testing.md`.
 - Verify in one Playwright headless Chromium (`--workers=1`) end-to-end flow:
   1. Submit **package-only**, **venue-only**, and **services-only** booking requests; verify an **empty** selection (0 of 3) is blocked with inline validation.
   2. Add a `base_excess` service with `requestedPax` differing from day `guestCount` and duration **shorter than `included_minutes`**; verify accepted, persisted across reload, and reflected accurately in organizer inquiry day editors and reschedule replacements.
-  3. Attempt to exceed `maximum_pax` or `maximum_minutes`; verify inline rejection and no unintended write.
+  3. Request more than the included guests and hours; verify it is accepted and priced with the extra rates.
 - Inspect changed wizard and organizer day editor layouts with Computer Use / Browser Use on desktop and mobile.
 
 ## Boundaries
@@ -106,7 +105,7 @@ Follow `/home/zxero/.codex/testing.md`.
 ## Out of Scope (Deferred)
 
 - **Hard concurrency availability lock on venue/service booking dates** — Feasibility review only; no reservation locking redesign.
-- **Rate-only service selection rules** — `pricing_mode = 'rate'` remains disabled until confirmed.
+- **Rate-only service selection rules** — Standalone services charge per unit; package inclusions use their own rate and included amount, charging allowed extras at that rate.
 - **Quotation price math & sending** — Owned by [SPEC-quotations.md](SPEC-quotations.md).
 
 ## Open Questions

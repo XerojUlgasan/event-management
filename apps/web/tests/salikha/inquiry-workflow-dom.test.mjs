@@ -103,8 +103,6 @@ test("inquiry Overview and Planning workflows", async (t) => {
       allowExtraHours: false,
       extraPaxRateMinor: null,
       extraHourRateMinor: null,
-      maximumPax: null,
-      maximumMinutes: null,
       updatedAt: null,
     };
     const plannedDay = {
@@ -247,7 +245,9 @@ test("inquiry Overview and Planning workflows", async (t) => {
         replacementEventDayId: null,
         declineReason: null,
         venueVersionId: day.venueId ? plannedDay.venueVersionId : null,
-        latestVenueVersionId: day.venueId ? plannedDay.latestVenueVersionId : null,
+        latestVenueVersionId: day.venueId
+          ? plannedDay.latestVenueVersionId
+          : null,
         venueName: day.venueId === venueId ? "Lakeside Hall" : null,
         venueIsSeparate: Boolean(day.venueId),
         packageName: null,
@@ -270,8 +270,6 @@ test("inquiry Overview and Planning workflows", async (t) => {
           allowExtraHours: false,
           extraPaxRateMinor: null,
           extraHourRateMinor: null,
-          maximumPax: null,
-          maximumMinutes: null,
         })),
       };
     }

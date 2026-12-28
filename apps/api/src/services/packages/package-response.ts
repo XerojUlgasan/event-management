@@ -1,6 +1,9 @@
 import type { CatalogItem } from "../../data/catalog/catalog-version.js";
 import { pinnedCatalog } from "../../data/catalog/catalog-version.js";
-import { packageServiceCard } from "./package-service-card.js";
+import {
+  packageServiceCard,
+  packageServiceVersion,
+} from "./package-service-card.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import {
@@ -22,6 +25,8 @@ import type { Database } from "../../data/catalog/catalog-types.js";
 export type CatalogResponseOptions = {
   /** Resolve inclusion service names and the linked venue for detail reads. */
   resolveReferences?: boolean;
+  /** Include pinned and latest service versions. Never set for public reads. */
+  serviceVersions?: boolean;
 };
 
 const EMPTY_CONTENTS: PackageContents = { inclusions: [], exclusions: [] };
@@ -102,7 +107,12 @@ export async function packageDto(
     : null;
   const contents = parseContents(row.contents);
   const serviceRows = await loadPackageServices(db, [row.version_id]);
-  const services = serviceRows.map(packageServiceCard);
+
+  const services = serviceRows.map((service) => ({
+    ...packageServiceCard(service),
+    ...(options?.serviceVersions ? packageServiceVersion(service) : {}),
+  }));
+
   const details = options?.resolveReferences
     ? await resolvePackageDetails(db, row, contents)
     : undefined;

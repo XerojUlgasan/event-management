@@ -1,4 +1,3 @@
-import { currentCatalog } from "../../data/catalog/catalog-version.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
@@ -6,11 +5,9 @@ import { lockServiceData } from "../../data/services/lock-service.js";
 import { updateServiceData } from "../../data/services/update-service.js";
 import { error, nextUpdate } from "../packages/package-rules.js";
 import { servicePricingTerms } from "../../data/services/service-columns.js";
-import {
-  servicePricingTermsInputSchema,
-  validatePackageServiceTerms,
-} from "@event-management/contracts/catalog-service-terms";
+import { servicePricingTermsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { serviceDto } from "./service-response.js";
+import { listStandaloneServicePackagesData } from "../../data/catalog/structured-catalog-references.js";
 import {
   InvalidCatalogMedia,
   validateCatalogImages,
@@ -23,10 +20,20 @@ import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalo
 export async function updateServiceService(
   db: Kysely<DB>,
   id: string,
-  data: ServiceContent & { expectedUpdatedAt: string },
+  data: ServiceContent & {
+    expectedUpdatedAt: string;
+    confirmedPackageIds?: string[];
+  },
   actorId: string,
   organizerId?: string,
-) {
+): Promise<
+  | ReturnType<typeof serviceDto>
+  | ReturnType<typeof error>
+  | (ReturnType<typeof error> & {
+      code: "PACKAGES_AFFECTED";
+      packages: { id: string; name: string }[];
+    })
+> {
   let previousMedia: string[] = [];
 
   try {
@@ -41,11 +48,9 @@ export async function updateServiceService(
       if (current.updated_at.toISOString() !== data.expectedUpdatedAt)
         return error("Service changed. Refresh and try again", 409);
 
-      // Clients that omit these fields keep the stored values.
+      // Clients that omit the rate unit keep the stored value.
       const content = {
         ...data,
-        minimumPax:
-          data.minimumPax === undefined ? current.minimum_pax : data.minimumPax,
         rateUnit:
           data.rateUnit === undefined
             ? (current.rate_unit as "pax" | "hour" | null)
@@ -61,52 +66,6 @@ export async function updateServiceService(
           400,
         );
 
-      const allPackageTerms = await trx
-        .selectFrom("package_version_services as ps")
-        .innerJoin(currentCatalog("packages", "p"), "p.version_id", "ps.package_version_id")
-        .selectAll("ps")
-        .select(["p.id", "p.name"])
-        .where("ps.organizer_id", "=", current.organizer_id)
-        .where("ps.service_id", "=", id)
-        .orderBy("p.id")
-        .execute();
-
-      if (
-        current.pricing_mode !== "rate" &&
-        pricing.data.pricingMode === "rate" &&
-        allPackageTerms.length
-      )
-        return error(
-          `This service is included in: ${allPackageTerms.map((pkg) => pkg.name).join(", ")}`,
-          409,
-        );
-
-      const incompatible = allPackageTerms.filter(
-        (pkg) =>
-          validatePackageServiceTerms(pricing.data, {
-            serviceId: pkg.service_id,
-            includedPax: pkg.included_pax,
-            includedMinutes: pkg.included_minutes,
-            allowExtraGuests: pkg.allow_extra_guests,
-            extraPaxRateMinor:
-              pkg.extra_pax_rate_minor === null
-                ? null
-                : Number(pkg.extra_pax_rate_minor),
-            allowExtraHours: pkg.allow_extra_hours,
-            extraHourRateMinor:
-              pkg.extra_hour_rate_minor === null
-                ? null
-                : Number(pkg.extra_hour_rate_minor),
-            sortOrder: pkg.sort_order,
-          }).length > 0,
-      );
-
-      if (incompatible.length)
-        return error(
-          `This service has incompatible terms in: ${incompatible.map((pkg) => pkg.name).join(", ")}. Remove it from those packages first.`,
-          400,
-        );
-
       const title = catalogTitle(data.name);
 
       if (organizerId) title.slug = current.slug;
@@ -116,6 +75,30 @@ export async function updateServiceService(
 
       const now = nextUpdate(current.updated_at);
       await validateCatalogImages(trx, actorId, data, current, organizerId);
+
+      // The row lock above blocks package saves that would add this service, so
+      // no unseen package can join the list. With none left, nothing to confirm.
+      const affected = await listStandaloneServicePackagesData(
+        trx,
+        current.organizer_id,
+        id,
+      );
+
+      const confirmed = new Set(
+        data.confirmedPackageIds?.map((value) => value.toLowerCase()),
+      );
+
+      if (
+        affected.length > 0 &&
+        (confirmed.size !== affected.length ||
+          !affected.every((pkg) => confirmed.has(pkg.id.toLowerCase())))
+      )
+        return {
+          ...error("Confirm the packages that use this service", 409),
+          code: "PACKAGES_AFFECTED" as const,
+          packages: affected,
+        };
+
       const row = await updateServiceData(
         trx,
         current,
@@ -129,7 +112,7 @@ export async function updateServiceService(
 
       previousMedia.push(...current.gallery_media_ids);
 
-      return serviceDto(row);
+      return serviceDto(row, { versioned: true });
     });
 
     if (!("status" in outcome)) {

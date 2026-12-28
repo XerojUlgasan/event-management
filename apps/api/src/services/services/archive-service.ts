@@ -25,7 +25,7 @@ export async function archiveServiceService(db: Kysely<DB>, id: string, organize
       nextUpdate(s.updated_at),
     );
 
-    return serviceDto({ ...s, ...updated });
+    return serviceDto({ ...s, ...updated }, { versioned: true });
   });
 
   return outcome;

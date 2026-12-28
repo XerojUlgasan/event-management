@@ -1,4 +1,4 @@
-# Spec: Quotations, Dual-Limit Pricing & History Preservation (`quotations`) — V1
+# Spec: Quotations, Pricing & History Preservation (`quotations`) — V1
 
 ## Catalog versions
 
@@ -47,17 +47,17 @@ Update quotation calculation, draft revision hashing, and send checks so they re
 
 ## Pricing & Snapshot Rules
 
-1. **Inclusion lookup (no double-charging):** Load `package_version_services` rows for the selected package. Included service bases are covered; extras use the package’s included guests, duration, allow flags and resolved rates. Empty package rates follow the service rate, or are price on request if no rate exists.
+1. **Inclusion lookup (no double-charging):** Load `package_version_services` rows for the selected package. Included service bases are covered; extras use the package’s included guests, duration, allow flags and resolved rates. Follow the pinned service configuration when selected, otherwise use only the package’s own settings.
 2. **Service line pricing (delegated to shared `catalog-data` helper):**
-   - For `pricing_mode === "fixed"`: charge `base_price_minor`; still enforce `maximum_pax` and `maximum_minutes` when set.
+   - For `pricing_mode === "fixed"`: charge `base_price_minor`.
    - For `pricing_mode === "base_excess"`: use `pax = sel.requested_pax ?? day.guest_count` and `minutes = sel.requested_hours !== null ? Math.round(Number(sel.requested_hours) * 60) : null`. Compute:
      `total = base_price_minor + max(0, pax - included_pax) * extra_pax_rate_minor + ceil(max(0, minutes - included_minutes) / 60) * extra_hour_rate_minor`
      (applying each excess term only when its `included_*` is non-null).
-   - For `pricing_mode === "rate"`: reject draft/send until `rate` rules are confirmed.
+   - For `pricing_mode === "rate"`: charge standalone requested units at the rate; for an included service, charge only allowed units above the package’s included amount at its own rate.
    - Store the computed line amount and full breakdown (`pricingMode`, `basePriceMinor`, `pax`, `minutes`, `includedPax`, `includedMinutes`, `extraPax`, `extraHours`, `extraPaxRateMinor`, `extraHourRateMinor`) inside the existing quotation item / `day_snapshot` structure.
 3. **Stale-draft hash updates:**
    - Include `s.requested_pax` in `scopeRevision`.
-   - Include `pkg.contents`, `pkg.duration_minutes`, `pkg.default_down_payment_minor`, `pkg.venue_id`, `pkg.venue_is_optional`, and the new `services` dual-limit pricing columns (`pricing_mode`, `base_price_minor`, `included_pax`, `included_minutes`, `extra_pax_rate_minor`, `extra_hour_rate_minor`, `maximum_pax`, `maximum_minutes`) in `pricingRevision`.
+   - Include `pkg.contents`, `pkg.duration_minutes`, `pkg.default_down_payment_minor`, `pkg.venue_id`, `pkg.venue_is_optional`, and the new `services` pricing columns (`pricing_mode`, `base_price_minor`, `included_pax`, `included_minutes`, `extra_pax_rate_minor`, `extra_hour_rate_minor`) in `pricingRevision`.
 4. **Package default down payment:** Optionally prefill draft `down_payment_minor` from `pkg.default_down_payment_minor` when creating a fresh draft if the organizer has not overridden it. Do not change send/confirmation payment gates.
 5. **Immutable history:** Never rewrite or recalculate `sent` or `superseded` quotations, `event_days_quotations.day_snapshot`, or `event_days_quotations_items` rows created before this change. `mapQuotationItem` MUST continue reading legacy hourly/fixed rows cleanly.
 
@@ -82,7 +82,7 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification).
   1. Package containing a linked service in `package_version_services`: selecting that same service on the event day does **not** double-charge it.
   2. Dual `base_excess` service with `requested_pax` override and partial extra minutes (e.g., 10 extra pax + 15 extra minutes → 10 extra pax + 1 extra started hour).
   3. Shorter-than-included service charges `base_price_minor` with zero excess.
-  4. Hard cap violation (`maximum_pax` or `maximum_minutes`) blocks send/draft pricing with a clear error.
+  4. A request above the included guests or time is priced with the extra rates; services have no maximum.
   5. Editing the catalog leaves the existing draft revision intact. Using the latest version changes the day’s revision and the next draft uses the new terms.
   6. Pre-existing sent/confirmed quotation snapshot reads back with its original total unchanged.
 
@@ -96,7 +96,7 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification).
 
 - Zero active reads of `pkg.canvas` remain in `daily-quotation.ts`.
 - Included services in `package_version_services` are never double-charged.
-- Dual-limit `base_excess` totals and hard-limit rejections match `catalog-data` exactly.
+- `base_excess` totals match `catalog-data` exactly.
 - `scopeRevision` and `pricingRevision` detect changes to day choices and catalog version pins.
 - Existing sent and confirmed quotes display identical historical totals after deployment.
 - Checkpoint B quotation tests pass with DB read-back evidence.
@@ -105,9 +105,9 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification).
 
 - **Payment collection & proof-of-receipt confirmation gate** — Confirmation still requires existing accepted-quote + organizer checks.
 - **Automatic multi-day deposit aggregation rules** — Organizer edits `down_payment_minor` explicitly on the quote.
-- **`rate` pricing mode billing** — Rejected until user confirms semantics.
+- **`rate` pricing mode billing** — Charges per guest or hour; included services charge only permitted extras above their included amount.
 
 ## Open Questions
 
 1. **Venue overtime in V1 quotes:** Should `venues.included_minutes` and `venues.overtime_rate_minor` automatically calculate an overtime fee on quotes when day duration exceeds `included_minutes`, or remain organizer-editable reference terms only for V1?
-2. **Stored breakdown columns vs JSON snapshot:** Confirm whether dual-limit pax/excess breakdown should live inside existing `event_days_quotations.day_snapshot` JSONB (minimal schema delta) or add new columns to `event_days_quotations_items`.
+2. **Stored breakdown columns vs JSON snapshot:** Confirm whether pax/excess breakdown should live inside existing `event_days_quotations.day_snapshot` JSONB (minimal schema delta) or add new columns to `event_days_quotations_items`.

@@ -42,8 +42,6 @@ const booth: PricedService = {
   includedMinutes: 180,
   extraPaxRateMinor: 10_000,
   extraHourRateMinor: 100_000,
-  maximumPax: 100,
-  maximumMinutes: 480,
 };
 
 const rooftop = {
@@ -157,7 +155,8 @@ test("prices separate services with both extras, fixed and rate modes", () => {
     extraHourRateMinor: null,
   } as const;
 
-  assert.equal(total({ ...rate, rateUnit: "pax", minimumPax: 80 }), 4_000_000);
+  // A per-guest rate has no minimum billing.
+  assert.equal(total({ ...rate, rateUnit: "pax", requestedPax: 5 }), 250_000);
   assert.equal(
     total({ ...rate, rateUnit: "hour", requestedHours: 1.5 }),
     75_000,
@@ -172,23 +171,19 @@ test("prices separate services with both extras, fixed and rate modes", () => {
   assert.equal(missing.totalMinor, 0);
 });
 
-test("reports a service over its own maximum", () => {
+test("accepts a service request of any size", () => {
   const { problems } = priceBookingDay({
     ...ana,
-    services: [{ ...booth, requestedPax: 130 }],
+    services: [{ ...booth, requestedPax: 1000, requestedHours: 100 }],
   });
 
-  assert.deepEqual(
-    problems.map(({ sourceId }) => sourceId),
-    ["booth"],
-  );
+  assert.deepEqual(problems, []);
 });
 
 const dessert = {
   id: "dessert",
   pricingMode: "base_excess",
   includedPax: 30,
-  maximumPax: 120,
 } as const;
 
 const catalog = {
@@ -213,7 +208,7 @@ test("derives guests, end time and venue hours from the package", () => {
   assert.equal(day.endsAt, "2027-06-12T13:00:00.000Z");
   assert.equal(day.venueMinutes, 420);
   assert.deepEqual(day.services, [
-    { serviceId: "dessert", requestedPax: 120 },
+    { serviceId: "dessert", requestedPax: 150 },
     { serviceId: "booth" },
   ]);
   assert.equal(normalizeCustomerDay({}, catalog).guestCount, 50);
@@ -287,7 +282,7 @@ test("a package saved with two per-guest add-ons stays readable but can't be sav
   assert.equal(packageAddonsInputSchema.safeParse(addons).success, false);
 });
 
-test("a service capped at its base with no extra rate stays readable but can't be saved again", () => {
+test("an included amount requires its excess rate, and removed limits are rejected", () => {
   const terms = {
     pricingMode: "base_excess",
     basePriceMinor: 1_500_000,
@@ -295,17 +290,30 @@ test("a service capped at its base with no extra rate stays readable but can't b
     includedMinutes: 180,
     extraPaxRateMinor: 10_000,
     extraHourRateMinor: null,
-    maximumPax: null,
-    maximumMinutes: 180,
   };
 
-  assert.equal(servicePricingTermsSchema.safeParse(terms).success, true);
   assert.deepEqual(
-    servicePricingTermsInputSchema
+    servicePricingTermsSchema
       .safeParse(terms)
       .error?.issues.map(({ path }) => path),
     [["extraHourRateMinor"]],
   );
+  assert.equal(servicePricingTermsInputSchema.safeParse(terms).success, false);
+
+  const complete = { ...terms, extraHourRateMinor: 10_000 };
+
+  assert.equal(
+    servicePricingTermsInputSchema.safeParse(complete).success,
+    true,
+  );
+
+  for (const removed of ["minimumPax", "maximumPax", "maximumMinutes"])
+    assert.equal(
+      servicePricingTermsInputSchema.safeParse({ ...complete, [removed]: 200 })
+        .success,
+      false,
+      removed,
+    );
 });
 
 test("a quote can select individual lines even when the full estimate exceeds safe money", () => {
@@ -319,8 +327,8 @@ test("a quote can select individual lines even when the full estimate exceeds sa
   assert.equal(quote.lines[1]?.amountMinor, 975_000);
 });
 
-test("a standalone fixed service defaults to its own capacity", () => {
-  const service = { ...booth, pricingMode: "fixed" as const, maximumPax: 50 };
+test("a standalone service accepts any number of guests", () => {
+  const service = { ...booth, pricingMode: "fixed" as const };
   const input = {
     ...ana,
     package: null,
@@ -332,11 +340,13 @@ test("a standalone fixed service defaults to its own capacity", () => {
   assert.deepEqual(estimate.problems, []);
   assert.equal(estimate.totalMinor, 1_500_000);
   assert.equal(estimate.complete, true);
-  assert.match(
-    priceBookingDay({ ...input, services: [{ ...service, requestedPax: 65 }] })
-      .problems[0]?.message ?? "",
-    /exceeds/,
-  );
+  const large = priceBookingDay({
+    ...input,
+    services: [{ ...service, requestedPax: 500, requestedHours: 100 }],
+  });
+
+  assert.deepEqual(large.problems, []);
+  assert.equal(large.totalMinor, 1_500_000);
 });
 
 test("saving a service requires the included amount beside a configured extra rate", () => {
@@ -347,8 +357,6 @@ test("saving a service requires the included amount beside a configured extra ra
     includedMinutes: null,
     extraPaxRateMinor: 1000,
     extraHourRateMinor: 2000,
-    maximumPax: null,
-    maximumMinutes: null,
   };
   assert.ok(servicePricingTermsSchema.safeParse(terms).success);
   const saved = servicePricingTermsInputSchema.safeParse(terms);
@@ -425,7 +433,7 @@ test("included rate services charge only for guests beyond the package allowance
   assert.equal(price.totalMinor, 16_075_000);
 });
 
-test("package service fallback rates, validation and request restrictions", () => {
+test("package service terms come from the service or the package, never both", () => {
   const service = {
     pricingMode: "base_excess" as const,
     basePriceMinor: 400_000,
@@ -433,75 +441,105 @@ test("package service fallback rates, validation and request restrictions", () =
     includedMinutes: 120,
     extraPaxRateMinor: 5_000,
     extraHourRateMinor: 150_000,
-    maximumPax: 100,
-    maximumMinutes: 480,
   };
-  const row = {
+  const checked = {
     serviceId: "00000000-0000-4000-8000-000000000001",
-    includedPax: 50,
-    includedMinutes: 180,
-    allowExtraGuests: true,
-    allowExtraHours: true,
-    extraPaxRateMinor: null,
-    extraHourRateMinor: 120_000,
-    sortOrder: 0,
-  };
-  assert.deepEqual(validatePackageServiceTerms(service, row), []);
-  assert.equal(
-    resolvePackageServiceTerms(service, row).extraPaxRateMinor,
-    5_000,
-  );
-  assert.equal(
-    resolvePackageServiceTerms({ ...service, extraPaxRateMinor: 6_000 }, row)
-      .extraPaxRateMinor,
-    6_000,
-  );
-  assert.equal(
-    resolvePackageServiceTerms(
-      { ...service, extraPaxRateMinor: 6_000 },
-      { ...row, extraPaxRateMinor: 5_000 },
-    ).extraPaxRateMinor,
-    5_000,
-  );
-  const disabled = resolvePackageServiceTerms(service, {
-    ...row,
+    useStandaloneConfig: true,
+    pricingMode: null,
+    rateUnit: null,
+    basePriceMinor: null,
+    includedPax: null,
+    includedMinutes: null,
     allowExtraGuests: false,
     allowExtraHours: false,
+    extraPaxRateMinor: null,
+    extraHourRateMinor: null,
+    sortOrder: 0,
+  };
+  assert.deepEqual(validatePackageServiceTerms(service, checked), []);
+  assert.deepEqual(resolvePackageServiceTerms(service, checked), {
+    ...service,
+    rateUnit: null,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+  });
+  // An included amount without a rate allows no extra.
+  const noRate = resolvePackageServiceTerms(
+    { ...service, extraPaxRateMinor: null },
+    checked,
+  );
+  assert.equal(noRate.allowExtraGuests, false);
+  assert.equal(
+    packageServiceRequestProblems(noRate, { requestedPax: 60 }).length,
+    1,
+  );
+
+  const own = {
+    ...checked,
+    useStandaloneConfig: false,
+    pricingMode: "base_excess" as const,
+    basePriceMinor: 2_500_000,
+    includedPax: 50,
+    includedMinutes: 300,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+    extraPaxRateMinor: 8_000,
+    extraHourRateMinor: 120_000,
+  };
+  assert.deepEqual(validatePackageServiceTerms(service, own), []);
+  const terms = resolvePackageServiceTerms(service, own);
+  assert.equal(terms.basePriceMinor, 2_500_000);
+  assert.equal(terms.extraPaxRateMinor, 8_000);
+  // A blank rate never falls back to the service.
+  assert.deepEqual(
+    validatePackageServiceTerms(service, {
+      ...own,
+      extraPaxRateMinor: null,
+    }).map(({ field }) => field),
+    ["extraPaxRateMinor"],
+  );
+  const disabled = resolvePackageServiceTerms(service, {
+    ...own,
+    allowExtraGuests: false,
+    allowExtraHours: false,
+    extraPaxRateMinor: null,
     extraHourRateMinor: null,
   });
+  assert.equal(disabled.extraPaxRateMinor, null);
   assert.equal(
-    packageServiceRequestProblems(disabled, service, {
+    packageServiceRequestProblems(disabled, {
       requestedPax: 60,
-      requestedHours: 4,
+      requestedHours: 6,
     }).length,
     2,
   );
-  assert.equal(
-    packageServiceRequestProblems(disabled, service, { requestedPax: 101 })
-      .length,
-    2,
-  );
+
   const rate = {
-    ...service,
+    ...own,
     pricingMode: "rate" as const,
     rateUnit: "pax" as const,
     basePriceMinor: 30_000,
-    includedPax: null,
-    includedMinutes: null,
-    extraPaxRateMinor: null,
-  };
-  const rateRow = {
-    ...row,
     includedMinutes: null,
     allowExtraHours: false,
+    extraPaxRateMinor: null,
     extraHourRateMinor: null,
   };
+  assert.deepEqual(validatePackageServiceTerms(service, rate), []);
   assert.equal(
-    resolvePackageServiceTerms(rate, rateRow).extraPaxRateMinor,
+    resolvePackageServiceTerms(service, rate).extraPaxRateMinor,
     30_000,
   );
-  assert.ok(
-    validatePackageServiceTerms(rate, { ...rateRow, includedPax: null }).length,
+  assert.deepEqual(
+    validatePackageServiceTerms(service, { ...rate, includedPax: null }).map(
+      ({ field }) => field,
+    ),
+    ["includedPax"],
+  );
+  assert.deepEqual(
+    validatePackageServiceTerms({ pricingMode: "rate" }, checked).map(
+      ({ field }) => field,
+    ),
+    ["useStandaloneConfig"],
   );
 });
 

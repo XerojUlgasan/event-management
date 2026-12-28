@@ -507,7 +507,6 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       UNION ALL
       SELECT s.slug FROM services s JOIN service_versions sv ON sv.id = s.current_version_id
       WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4
-        OR (minimum_pax IS NULL AND pricing_mode <> 'rate') OR maximum_pax IS NULL
       UNION ALL
       SELECT v.slug FROM venues v JOIN venue_versions vv ON vv.id = v.current_version_id
       WHERE cardinality(gallery_media_ids) NOT BETWEEN 1 AND 4

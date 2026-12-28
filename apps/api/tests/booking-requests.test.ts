@@ -1517,9 +1517,7 @@ test("AC-06: direct booking refuses disabled package service extras and maximum 
     included_pax: 20,
     included_minutes: 120,
     extra_hour_rate_minor: "1000",
-    maximum_minutes: 240,
     extra_pax_rate_minor: "100",
-    maximum_pax: 80,
   });
   const pkg = await insertPackageFixture(db, {
     name: "AC06 package",
@@ -2027,7 +2025,6 @@ test("customer day choices derive Manila end times and survive API and database 
     base_price_minor: "100000",
     included_pax: 50,
     extra_pax_rate_minor: "1000",
-    maximum_pax: 120,
   });
   const hour = {
     id: "hour",

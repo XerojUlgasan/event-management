@@ -6,7 +6,6 @@ import {
   separateVenueMinutes,
   venueExcessMinutes,
 } from "@event-management/contracts/booking-day-choices";
-import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import {
   getAdminOrganizerPackage,
   getAdminOrganizerService,
@@ -300,15 +299,6 @@ export function InquiryDayEditor({
 
   const plannedMinutes = selectedPackage.id ? packageMinutes : venueMinutes;
 
-  const serviceError = (service: Service) =>
-    requestedServiceLimitError(
-      {
-        maximumPax: service.maximumPax ?? null,
-        maximumMinutes: service.maximumMinutes ?? null,
-      },
-      service,
-    );
-
   function setDerivedEnd(nextStart: string, nextMinutes: number | null) {
     if (!date || !nextStart || nextMinutes === null) return;
 
@@ -439,14 +429,6 @@ export function InquiryDayEditor({
       return;
     }
 
-    const invalidService = services.find((service) => serviceError(service));
-
-    if (invalidService) {
-      setError(`${invalidService.name}: ${serviceError(invalidService)}`);
-
-      return;
-    }
-
     const parsed = eventDayPlanSchema.safeParse({
       date,
       startsAt,
@@ -570,8 +552,16 @@ export function InquiryDayEditor({
     pinned: string | null | undefined,
     latest: string | null | undefined,
   ) {
-    if (!day || day.status !== "requested" || move || !onUseLatestVersion ||
-        !itemId || !pinned || !latest || pinned === latest)
+    if (
+      !day ||
+      day.status !== "requested" ||
+      move ||
+      !onUseLatestVersion ||
+      !itemId ||
+      !pinned ||
+      !latest ||
+      pinned === latest
+    )
       return null;
 
     return (
@@ -581,12 +571,14 @@ export function InquiryDayEditor({
         variant="secondary"
         aria-label={`Use latest version of ${name}`}
         disabled={pending || loadingSelection || dirty}
-        onClick={() => onUseLatestVersion({
-          eventDayId: day.id,
-          kind,
-          itemId,
-          expectedDayUpdatedAt: day.updatedAt,
-        })}
+        onClick={() =>
+          onUseLatestVersion({
+            eventDayId: day.id,
+            kind,
+            itemId,
+            expectedDayUpdatedAt: day.updatedAt,
+          })
+        }
       >
         Use latest version
       </Button>
@@ -666,10 +658,24 @@ export function InquiryDayEditor({
             Add {kind}
           </Button>
         )}
-        {kind === "package" && selected.id === day?.packageId &&
-          versionAction(kind, selected.id, selected.name, day?.packageVersionId, day?.latestPackageVersionId)}
-        {kind === "venue" && selected.id === day?.venueId &&
-          versionAction(kind, selected.id, selected.name, day?.venueVersionId, day?.latestVenueVersionId)}
+        {kind === "package" &&
+          selected.id === day?.packageId &&
+          versionAction(
+            kind,
+            selected.id,
+            selected.name,
+            day?.packageVersionId,
+            day?.latestPackageVersionId,
+          )}
+        {kind === "venue" &&
+          selected.id === day?.venueId &&
+          versionAction(
+            kind,
+            selected.id,
+            selected.name,
+            day?.venueVersionId,
+            day?.latestVenueVersionId,
+          )}
         {kind === "package" &&
           privatePackage &&
           privatePackage.id !== selected.id && (
@@ -1046,35 +1052,46 @@ export function InquiryDayEditor({
             {services.length > 0 && (
               <ul className="planning-editor-services">
                 {services.map((service) => {
-                  const saved = day?.services.find((item) => item.serviceId === service.serviceId);
+                  const saved = day?.services.find(
+                    (item) => item.serviceId === service.serviceId,
+                  );
 
                   return (
-                  <InquiryServiceRow
-                    key={service.serviceId}
-                    {...context}
-                    service={service}
-                    item={catalog[service.serviceId]}
-                    versionAction={saved && !saved.included &&
-                      versionAction("service", service.serviceId, service.name, saved.serviceVersionId, saved.latestServiceVersionId)}
-                    onChange={(patch) => {
-                      setDirty(true);
-                      setServices((current) =>
-                        current.map((item) =>
-                          item.serviceId === service.serviceId
-                            ? { ...item, ...patch }
-                            : item,
-                        ),
-                      );
-                    }}
-                    onRemove={() => {
-                      setDirty(true);
-                      setServices((current) =>
-                        current.filter(
-                          (item) => item.serviceId !== service.serviceId,
-                        ),
-                      );
-                    }}
-                  />
+                    <InquiryServiceRow
+                      key={service.serviceId}
+                      {...context}
+                      service={service}
+                      item={catalog[service.serviceId]}
+                      versionAction={
+                        saved &&
+                        !saved.included &&
+                        versionAction(
+                          "service",
+                          service.serviceId,
+                          service.name,
+                          saved.serviceVersionId,
+                          saved.latestServiceVersionId,
+                        )
+                      }
+                      onChange={(patch) => {
+                        setDirty(true);
+                        setServices((current) =>
+                          current.map((item) =>
+                            item.serviceId === service.serviceId
+                              ? { ...item, ...patch }
+                              : item,
+                          ),
+                        );
+                      }}
+                      onRemove={() => {
+                        setDirty(true);
+                        setServices((current) =>
+                          current.filter(
+                            (item) => item.serviceId !== service.serviceId,
+                          ),
+                        );
+                      }}
+                    />
                   );
                 })}
               </ul>
@@ -1163,14 +1180,6 @@ export function InquiryDayEditor({
                             includedMinutes:
                               record?.pricing?.includedMinutes ??
                               record?.includedMinutes ??
-                              null,
-                            maximumPax:
-                              record?.pricing?.maximumPax ??
-                              record?.maximumPax ??
-                              null,
-                            maximumMinutes:
-                              record?.pricing?.maximumMinutes ??
-                              record?.maximumMinutes ??
                               null,
                           };
                         }),

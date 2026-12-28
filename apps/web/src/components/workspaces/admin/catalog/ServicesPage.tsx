@@ -110,13 +110,24 @@ export function ServicesPage() {
   const save = async (
     form: ServiceContent,
     thumbnailId: string | null | undefined,
+    confirmedPackageIds?: string[],
   ) => {
     try {
       if (editing)
-        await updateService(editing.id, form, editing.updatedAt, thumbnailId);
+        await updateService(
+          editing.id,
+          form,
+          editing.updatedAt,
+          thumbnailId,
+          confirmedPackageIds,
+        );
       else await createService(form, thumbnailId);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409)
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.code !== "PACKAGES_AFFECTED"
+      )
         throw new Error(
           `${err.message} This service changed. Close and reopen it to load the latest details.`,
         );

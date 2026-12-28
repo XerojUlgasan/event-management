@@ -117,9 +117,6 @@ const servicePricingTerms = (
     | "included_minutes"
     | "extra_pax_rate_minor"
     | "extra_hour_rate_minor"
-    | "maximum_pax"
-    | "maximum_minutes"
-    | "minimum_pax"
     | "rate_unit"
   >,
 ): ServicePricingTerms | undefined => {
@@ -133,9 +130,6 @@ const servicePricingTerms = (
     includedMinutes: row.included_minutes,
     extraPaxRateMinor: minor(row.extra_pax_rate_minor),
     extraHourRateMinor: minor(row.extra_hour_rate_minor),
-    maximumPax: row.maximum_pax,
-    maximumMinutes: row.maximum_minutes,
-    minimumPax: row.minimum_pax,
     rateUnit: row.rate_unit,
   });
 
@@ -152,9 +146,6 @@ const serviceCard = (
       | "included_minutes"
       | "extra_pax_rate_minor"
       | "extra_hour_rate_minor"
-      | "maximum_pax"
-      | "maximum_minutes"
-      | "minimum_pax"
       | "rate_unit"
     >,
 ): OrganizerCatalogItem => ({
@@ -163,9 +154,6 @@ const serviceCard = (
   pricePesos: null,
   pricingMode: row.pricing_mode,
   rateUnit: row.rate_unit as ServiceRateUnit | null,
-  minimumPax: row.minimum_pax,
-  maximumPax: row.maximum_pax,
-  maximumMinutes: row.maximum_minutes,
   pricing: servicePricingTerms(row),
 });
 
@@ -281,10 +269,8 @@ export async function listOrganizerCatalog(
         "included_minutes",
         "extra_pax_rate_minor",
         "extra_hour_rate_minor",
-        "maximum_pax",
-        "maximum_minutes",
-        "minimum_pax",
         "rate_unit",
+        "version_id",
       ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
@@ -336,7 +322,11 @@ export async function listOrganizerCatalog(
         ),
       ),
     ),
-    ...services.map(serviceCard),
+    ...services.map((row) => ({
+      ...serviceCard(row),
+      // The package editor pins the latest version of a newly added service.
+      ...(onlyPublished ? {} : { serviceVersionId: row.version_id }),
+    })),
     ...venues.map(venueCard),
     ...showcases.map((row) =>
       showcaseCard(
@@ -449,9 +439,6 @@ export async function getPublicCatalogListing(
           includedMinutes: row.included_minutes,
           extraPaxRateMinor: minor(row.extra_pax_rate_minor),
           extraHourRateMinor: minor(row.extra_hour_rate_minor),
-          maximumPax: row.maximum_pax,
-          maximumMinutes: row.maximum_minutes,
-          minimumPax: row.minimum_pax,
           rateUnit: row.rate_unit as ServiceRateUnit | null,
         },
       });

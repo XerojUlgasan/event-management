@@ -16,7 +16,10 @@ export type PublicService = ServiceContent & {
   publishedAt: string;
 };
 
-export type AdminService = PublicService;
+export type AdminService = PublicService & {
+  /** The version a new package inclusion pins. */
+  serviceVersionId?: string;
+};
 
 export const getAdminServices = (page?: CatalogPageQuery) =>
   request<{
@@ -50,12 +53,14 @@ export const updateService = (
   content: ServiceContent,
   expectedUpdatedAt: string,
   thumbnailMediaId?: string | null,
+  confirmedPackageIds?: string[],
 ) =>
   request<AdminService>(
     `/admin/services/${encodeURIComponent(id)}`,
     {
       ...serviceContentForSave(content),
       expectedUpdatedAt,
+      ...(confirmedPackageIds ? { confirmedPackageIds } : {}),
       ...(thumbnailMediaId !== undefined ? { thumbnailMediaId } : {}),
     },
     undefined,

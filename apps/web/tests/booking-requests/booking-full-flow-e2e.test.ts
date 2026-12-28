@@ -57,6 +57,49 @@ async function login(page: Page, email: string) {
   return { api, profile };
 }
 
+/** A package row that follows the pinned service, or owns the given terms. */
+function packageService(
+  service: { id: string; serviceVersionId?: string },
+  sortOrder: number,
+  own?: Record<string, string | number | boolean>,
+) {
+  return {
+    serviceId: service.id,
+    serviceVersionId: service.serviceVersionId,
+    useStandaloneConfig: !own,
+    pricingMode: null,
+    rateUnit: null,
+    basePriceMinor: null,
+    includedPax: null,
+    includedMinutes: null,
+    allowExtraGuests: false,
+    extraPaxRateMinor: null,
+    allowExtraHours: false,
+    extraHourRateMinor: null,
+    sortOrder,
+    ...own,
+  };
+}
+
+const ownBoothTerms = {
+  pricingMode: "base_excess",
+  basePriceMinor: 400_000,
+  includedPax: 50,
+  includedMinutes: 180,
+  allowExtraGuests: true,
+  extraPaxRateMinor: 5_000,
+  allowExtraHours: true,
+  extraHourRateMinor: 120_000,
+};
+
+const ownRateOnlyTerms = {
+  pricingMode: "rate",
+  rateUnit: "pax",
+  basePriceMinor: 30_000,
+  includedPax: 50,
+  allowExtraGuests: true,
+};
+
 async function createCatalog(
   page: Page,
   api: URL,
@@ -121,7 +164,6 @@ async function createCatalog(
     ...(issueExample && !rateOnly
       ? { includedMinutes: 120, extraHourRateMinor: 150_000 }
       : {}),
-    maximumPax: 120,
     ...(!rateOnly ? { extraPaxRateMinor: issueExample ? 5_000 : 10_000 } : {}),
   });
   const catering = issueExample
@@ -131,7 +173,6 @@ async function createCatalog(
         pricingMode: "base_excess",
         basePriceMinor: 2_500_000,
         includedPax: 50,
-        maximumPax: 120,
         extraPaxRateMinor: 50_000,
       })
     : null;
@@ -144,30 +185,12 @@ async function createCatalog(
     price: { kind: "fixed", currency: "PHP", amountMinor: 14_800_000 },
     contents: { inclusions: [], exclusions: [] },
     services: [
-      {
-        serviceId: booth.id,
-        includedPax: 50,
-        includedMinutes: issueExample && !rateOnly ? 180 : null,
-        allowExtraGuests: true,
-        extraPaxRateMinor: null,
-        allowExtraHours: issueExample && !rateOnly,
-        extraHourRateMinor: issueExample && !rateOnly ? 120_000 : null,
-        sortOrder: 0,
-      },
-      ...(catering
-        ? [
-            {
-              serviceId: catering.id,
-              includedPax: 50,
-              includedMinutes: null,
-              allowExtraGuests: true,
-              extraPaxRateMinor: null,
-              allowExtraHours: false,
-              extraHourRateMinor: null,
-              sortOrder: 1,
-            },
-          ]
-        : []),
+      packageService(
+        booth,
+        0,
+        rateOnly ? ownRateOnlyTerms : issueExample ? ownBoothTerms : undefined,
+      ),
+      ...(catering ? [packageService(catering, 1)] : []),
     ],
     addons: [
       { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65_000 },
@@ -914,26 +937,15 @@ test("package service terms carry through estimate and first quotation", async (
             },
           ],
           services: [
-            {
-              serviceId: booth.id,
-              includedPax: 50,
-              includedMinutes: 180,
-              allowExtraGuests: true,
-              extraPaxRateMinor: null,
-              allowExtraHours: true,
+            packageService(booth, 0, {
+              ...ownBoothTerms,
               extraHourRateMinor: 180_000,
-              sortOrder: 0,
-            },
-            {
-              serviceId: catering.id,
+            }),
+            packageService(catering, 1, {
+              pricingMode: "base_excess",
+              basePriceMinor: 2_500_000,
               includedPax: 50,
-              includedMinutes: null,
-              allowExtraGuests: false,
-              extraPaxRateMinor: null,
-              allowExtraHours: false,
-              extraHourRateMinor: null,
-              sortOrder: 1,
-            },
+            }),
           ],
           expectedUpdatedAt: current.updatedAt,
         },
@@ -1003,7 +1015,7 @@ test("package service terms carry through estimate and first quotation", async (
   }
 });
 
-test("new package estimates follow the service guest rate when the package rate is empty", async ({
+test("package estimates keep their own service settings after the service changes", async ({
   page,
   browser,
   baseURL,
@@ -1090,7 +1102,8 @@ test("new package estimates follow the service guest rate when the package rate 
     await editor.getByRole("button", { name: "Save changes" }).click();
     expect((await updated).status()).toBe(200);
     await expect(editor).toBeHidden();
-    await estimate("₱159,550");
+    // No package follows this service, so it saves without an alert.
+    await estimate("₱159,450");
   } finally {
     await adminContext.close();
   }

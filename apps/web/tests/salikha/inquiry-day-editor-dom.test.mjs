@@ -121,7 +121,6 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         return Response.json({
           id: request.pathname.split("/").at(-1),
           name: "Lighting",
-          maximumPax: 80,
         });
       }
 
@@ -167,7 +166,9 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       ),
     );
 
-    const latest = host.querySelector('button[aria-label="Use latest version of Private package"]');
+    const latest = host.querySelector(
+      'button[aria-label="Use latest version of Private package"]',
+    );
     assert.ok(latest);
     assert.equal(latest.disabled, false);
     await act(async () => latest.click());
@@ -416,8 +417,6 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         {
           ...day.services[0],
           requestedPax: 45,
-          maximumPax: 60,
-          maximumMinutes: 360,
         },
       ],
     };
@@ -447,6 +446,39 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         ),
       );
 
+    for (const [mode, guestRate, hourRate] of [
+      ["checked", 10000, 1000000],
+      ["own", 50000, 1000000],
+    ]) {
+      await renderSecond(`resolved-${mode}`, {
+        ...second,
+        services: [
+          {
+            ...day.services[0],
+            included: true,
+            includedPax: 50,
+            includedMinutes: 300,
+            requestedPax: 60,
+            requestedHours: 7,
+            allowExtraGuests: true,
+            allowExtraHours: true,
+            extraPaxRateMinor: guestRate,
+            extraHourRateMinor: hourRate,
+          },
+        ],
+      });
+      const summary = host.querySelector(
+        ".planning-service-name small",
+      ).textContent;
+      assert.match(summary, /50 included \+ 10 additional/);
+      assert.match(summary, /5 included \+ 2 additional/);
+      assert.match(
+        summary,
+        mode === "checked" ? /₱100 per guest/ : /₱500 per guest/,
+      );
+      assert.match(summary, /₱10,000 per hour/);
+    }
+
     await renderSecond("day-two", second);
     assert.equal(host.querySelector('[name="additionalGuests"]').value, "15");
     assert.equal(host.querySelector('[name="venueHours"]').value, "3");
@@ -468,15 +500,8 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     const pax = ".planning-service-quantity label:nth-child(2) input";
     saved = undefined;
     await setInput(pax, "61");
-    await submit();
-    assert.equal(saved, undefined);
-    assert.match(host.textContent, /maximum of 60/);
-    await setInput(pax, "60");
     await setInput(hours, "7");
-    await submit();
-    assert.equal(saved, undefined);
-    assert.match(host.textContent, /maximum of 360 minutes/);
-    await setInput(hours, "6");
+    assert.doesNotMatch(host.textContent, /Maximum \d/);
     await submit();
     assert.equal(saved.eventDayId, secondId);
     assert.equal(saved.day.guestCount, 70);

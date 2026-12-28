@@ -43,9 +43,6 @@ export const contentSchema = z.object({
   includedMinutes: optionalPositiveInt,
   extraPaxRateMinor: optionalMinor,
   extraHourRateMinor: optionalMinor,
-  maximumPax: optionalPositiveInt,
-  maximumMinutes: optionalPositiveInt,
-  minimumPax: optionalPositiveInt,
   rateUnit: serviceRateUnitSchema.nullable().optional(),
   galleryMediaIds: galleryMediaIdsSchema.optional(),
 });
@@ -64,7 +61,11 @@ export const serviceInputSchema = contentSchema
   });
 
 export const serviceEditSchema = contentSchema
-  .extend({ expectedUpdatedAt: z.string().datetime() })
+  .extend({
+    expectedUpdatedAt: z.string().datetime(),
+    /** The package ids shown in the last "packages affected" response. */
+    confirmedPackageIds: z.array(z.string().uuid()).optional(),
+  })
   .strict()
   .refine(validAvailability, {
     message: "An available unit is required when a quantity is set",
@@ -72,6 +73,8 @@ export const serviceEditSchema = contentSchema
 
 export const adminSchema = z.object({
   id: z.string().uuid(),
+  /** Sent to organizers and admins only. */
+  serviceVersionId: z.string().uuid().optional(),
   slug: z.string(),
   name: z.string(),
   category: serviceCategorySchema.nullable(),
@@ -85,9 +88,6 @@ export const adminSchema = z.object({
   includedMinutes: z.number().int().nullable(),
   extraPaxRateMinor: z.number().int().nullable(),
   extraHourRateMinor: z.number().int().nullable(),
-  maximumPax: z.number().int().nullable(),
-  maximumMinutes: z.number().int().nullable(),
-  minimumPax: z.number().int().nullable(),
   rateUnit: serviceRateUnitSchema.nullable(),
   gallery: z.array(catalogGalleryImageSchema),
   description: z.string(),
@@ -100,3 +100,11 @@ export const adminSchema = z.object({
 });
 
 export const publicSchema = adminSchema;
+
+export const updateConflictSchema = z.object({
+  error: z.string(),
+  code: z.literal("PACKAGES_AFFECTED").optional(),
+  packages: z
+    .array(z.object({ id: z.string().uuid(), name: z.string() }))
+    .optional(),
+});

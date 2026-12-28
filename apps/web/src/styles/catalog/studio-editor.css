@@ -225,12 +225,6 @@ dialog.pe-overlay.pe-studio-editor {
   margin-bottom: 0.75rem;
 }
 
-.pe-field-note {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
 @media (max-width: 900px) {
   .pes-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -275,27 +269,27 @@ dialog.pe-overlay.pe-studio-editor {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  margin-bottom: 0.75rem;
 }
 .pes-service-row > label {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
 }
-.pes-service-row > label:has(input[type="number"]) {
-  flex-direction: column;
-  align-items: stretch;
-}
-.pes-service-row > label input[type="number"] {
-  width: 100%;
-  min-width: 0;
-  padding: 0.625rem;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-control);
-  background: var(--surface-base);
-  color: var(--text-primary);
+.pes-service-row > label input {
+  flex: none;
 }
 .pes-service-row .pes-row-tools {
   align-self: flex-end;
+}
+.pes-service-row p {
+  margin: 0;
+}
+.pes-service-update {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
 }

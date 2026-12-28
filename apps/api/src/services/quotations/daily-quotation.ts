@@ -7,7 +7,6 @@ import {
 } from "@event-management/contracts/quotations";
 import {
   packageAddonsSchema,
-  resolvePackageServiceTerms,
   type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
@@ -26,6 +25,7 @@ import { sql, type Transaction } from "kysely";
 import { z } from "zod";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceTerms } from "../packages/package-service-card.js";
 import {
   findAgreedQuotation,
   findLatestDeliveredQuotation,
@@ -96,7 +96,7 @@ function serviceBreakdown(
       service.requestedPax ??
       (included
         ? null
-        : (defaultServicePax(guestCount, service.maximumPax) ?? null)),
+        : (defaultServicePax(guestCount) ?? null)),
     minutes:
       service.requestedHours == null
         ? null
@@ -314,9 +314,6 @@ export async function dailyBasis(
       "sv.included_minutes",
       "sv.extra_pax_rate_minor",
       "sv.extra_hour_rate_minor",
-      "sv.minimum_pax",
-      "sv.maximum_pax",
-      "sv.maximum_minutes",
     ])
     .select([
       "sel.requested_hours",
@@ -357,16 +354,6 @@ export async function dailyBasis(
       service_version_id: included.service_version_id,
       name: included.name,
       description: included.description,
-      pricing_mode: included.pricing_mode,
-      base_price_minor: included.base_price_minor,
-      rate_unit: included.rate_unit,
-      included_pax: included.service_included_pax,
-      included_minutes: included.service_included_minutes,
-      extra_pax_rate_minor: included.service_extra_pax_rate_minor,
-      extra_hour_rate_minor: included.service_extra_hour_rate_minor,
-      minimum_pax: included.minimum_pax,
-      maximum_pax: included.maximum_pax,
-      maximum_minutes: included.maximum_minutes,
     };
   });
 
@@ -398,51 +385,23 @@ export async function dailyBasis(
 
   const pricedServices = serviceVersions.map((service): PricedService => {
     const row = packageServiceById.get(service.id);
-    const terms = row
-      ? resolvePackageServiceTerms(
-          {
+    // An included service is priced by its package row, never by the live service.
+    const terms = row ? packageServiceTerms(row) : null;
+
+    return {
+      id: service.id,
+      name: service.name,
+      ...(terms
+        ? { ...terms, packageTerms: terms }
+        : {
             pricingMode: service.pricing_mode,
-            basePriceMinor: minor(service.base_price_minor) ?? 0,
+            basePriceMinor: minor(service.base_price_minor),
             rateUnit: service.rate_unit as ServiceRateUnit | null,
             includedPax: service.included_pax,
             includedMinutes: service.included_minutes,
             extraPaxRateMinor: minor(service.extra_pax_rate_minor),
             extraHourRateMinor: minor(service.extra_hour_rate_minor),
-            minimumPax: service.minimum_pax,
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
-          },
-          {
-            serviceId: row.service_id,
-            includedPax: row.included_pax,
-            includedMinutes: row.included_minutes,
-            allowExtraGuests: row.allow_extra_guests,
-            extraPaxRateMinor: minor(row.extra_pax_rate_minor),
-            allowExtraHours: row.allow_extra_hours,
-            extraHourRateMinor: minor(row.extra_hour_rate_minor),
-            sortOrder: row.sort_order,
-          },
-        )
-      : null;
-
-    return {
-      id: service.id,
-      name: service.name,
-      pricingMode: service.pricing_mode,
-      basePriceMinor: minor(service.base_price_minor),
-      rateUnit: service.rate_unit as ServiceRateUnit | null,
-      includedPax: terms ? terms.includedPax : service.included_pax,
-      includedMinutes: terms ? terms.includedMinutes : service.included_minutes,
-      extraPaxRateMinor: terms
-        ? terms.extraPaxRateMinor
-        : minor(service.extra_pax_rate_minor),
-      extraHourRateMinor: terms
-        ? terms.extraHourRateMinor
-        : minor(service.extra_hour_rate_minor),
-      minimumPax: service.minimum_pax,
-      maximumPax: service.maximum_pax,
-      maximumMinutes: service.maximum_minutes,
-      ...(terms ? { packageTerms: terms } : {}),
+          }),
       requestedPax: service.requested_pax,
       requestedHours:
         service.requested_hours === null
@@ -563,7 +522,7 @@ export async function dailyBasis(
           : item.part === "guests"
             ? service
               ? (service.requestedPax ??
-                defaultServicePax(day.guest_count, service.maximumPax))
+                defaultServicePax(day.guest_count))
               : day.guest_count
             : item.part === "hours" && service
               ? service.requestedHours
@@ -792,10 +751,7 @@ export async function dailyBasis(
         s.included_minutes,
         s.extra_pax_rate_minor,
         s.extra_hour_rate_minor,
-        s.maximum_pax,
-        s.maximum_minutes,
         s.rate_unit,
-        s.minimum_pax,
         s.archived_at,
       ]),
   });

@@ -194,11 +194,16 @@ export function insertVenueFixture(db: Kysely<DB>, input: VenueFixture) {
   });
 }
 
+/**
+ * Pins the current versions. A row without price terms follows the service;
+ * any other row holds its own settings, prefilled from the service the way the
+ * package editor prefills them.
+ */
 export async function insertPackageServiceFixture(
   db: Kysely<DB>,
   row: Omit<
     Insertable<DB["package_version_services"]>,
-    "package_version_id" | "service_version_id"
+    "package_version_id" | "service_version_id" | "use_standalone_config"
   >,
 ) {
   const pkg = await db
@@ -207,16 +212,54 @@ export async function insertPackageServiceFixture(
     .where("id", "=", row.package_id)
     .executeTakeFirstOrThrow();
   const service = await db
-    .selectFrom("services")
-    .select("current_version_id")
+    .selectFrom(currentCatalog("services", "s"))
+    .selectAll()
     .where("id", "=", row.service_id)
     .executeTakeFirstOrThrow();
+  const follows =
+    service.pricing_mode !== "rate" &&
+    row.included_pax == null &&
+    row.included_minutes == null &&
+    !row.allow_extra_guests &&
+    !row.allow_extra_hours;
+  const rate = service.pricing_mode === "rate";
+
+  const extra = (
+    allowed: boolean | undefined,
+    own: typeof row.extra_pax_rate_minor,
+    inherited: string | null,
+  ) => (allowed && !rate ? (own ?? inherited) : null);
+
   await db
     .insertInto("package_version_services")
     .values({
       ...row,
       package_version_id: pkg.current_version_id,
-      service_version_id: service.current_version_id,
+      service_version_id: service.version_id,
+      use_standalone_config: follows,
+      ...(follows
+        ? {}
+        : {
+            // A fixed service has no included amounts, so a row with them
+            // uses the package's own base plus excess settings.
+            pricing_mode:
+              service.pricing_mode === "fixed" &&
+              (row.included_pax != null || row.included_minutes != null)
+                ? ("base_excess" as const)
+                : service.pricing_mode,
+            rate_unit: service.rate_unit,
+            base_price_minor: service.base_price_minor,
+            extra_pax_rate_minor: extra(
+              row.allow_extra_guests,
+              row.extra_pax_rate_minor,
+              service.extra_pax_rate_minor,
+            ),
+            extra_hour_rate_minor: extra(
+              row.allow_extra_hours,
+              row.extra_hour_rate_minor,
+              service.extra_hour_rate_minor,
+            ),
+          }),
     })
     .execute();
 }

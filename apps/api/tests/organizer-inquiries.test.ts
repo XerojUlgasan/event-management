@@ -429,6 +429,10 @@ test("organizer catalog returns package service terms and standalone pricing", a
     assert.deepEqual(pkg.packageServices, [
       {
         serviceId: alphaServiceId,
+        useStandaloneConfig: false,
+        pricingMode: "base_excess",
+        rateUnit: null,
+        basePriceMinor: 100000,
         includedPax: 50,
         includedMinutes: 180,
         allowExtraGuests: true,
@@ -446,9 +450,6 @@ test("organizer catalog returns package service terms and standalone pricing", a
           includedMinutes: null,
           extraPaxRateMinor: null,
           extraHourRateMinor: null,
-          maximumPax: null,
-          maximumMinutes: null,
-          minimumPax: null,
           rateUnit: null,
         },
       },
@@ -2370,6 +2371,19 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   await currentQuoteInput(call, first.id, "Remove day venue and services");
   const reviews = await pendingReviews(firstSentDay.id);
   assert.ok(reviews.length > 0);
+  // The package row stores no price while it follows the service's own terms.
+  assert.deepEqual(
+    (
+      await pool.query(
+        `select previous_snapshot->>'pricingMode' as mode,
+                (previous_snapshot->>'basePriceMinor')::int as base
+         from event_days_quotation_reviews
+         where quotation_id = $1 and change_type = 'service'`,
+        [firstSentDay.id],
+      )
+    ).rows,
+    [{ mode: "fixed", base: 120000 }],
+  );
   const revised = await sendInquiryQuotation(call, inquiryId, {
     drafts: {
       [first.id]: { revisionReason: "Remove day venue and services" },

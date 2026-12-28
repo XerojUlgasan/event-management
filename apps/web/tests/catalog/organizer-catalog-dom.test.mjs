@@ -52,8 +52,6 @@ const serviceListing = {
     includedMinutes: 240,
     extraPaxRateMinor: null,
     extraHourRateMinor: 150000,
-    maximumPax: null,
-    maximumMinutes: null,
   },
   location: null,
   maxGuests: null,
@@ -590,7 +588,6 @@ test("edits package and service, recovers inline on failed save, retries without
     imageUrl: mediaUrl,
     ...serviceListing.pricing,
     rateUnit: null,
-    minimumPax: null,
     eventType: null,
     archivedAt: null,
     createdAt: publishedAt,
@@ -774,15 +771,24 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
     assert.equal(request.headers["X-Organizer-Slug"], organizerSlug);
 
     if (path === "/v1/admin/organizer-catalog" && request.method === "GET")
-      return Response.json({ organizer: { id: venue.id, slug: organizerSlug, name: "Catalog test" }, items });
+      return Response.json({
+        organizer: { id: venue.id, slug: organizerSlug, name: "Catalog test" },
+        items,
+      });
 
     writes.push([request.method, path]);
 
-    if (path === `/v1/admin/organizer-catalog/services/${serviceListing.id}` && request.method === "DELETE") {
+    if (
+      path === `/v1/admin/organizer-catalog/services/${serviceListing.id}` &&
+      request.method === "DELETE"
+    ) {
       if (serviceConflict) {
         serviceConflict = false;
 
-        return Response.json({ error: "Referenced services cannot be deleted" }, { status: 409 });
+        return Response.json(
+          { error: "Referenced services cannot be deleted" },
+          { status: 409 },
+        );
       }
 
       items = items.filter(({ id }) => id !== serviceListing.id);
@@ -790,8 +796,14 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
       return new Response(null, { status: 204 });
     }
 
-    for (const [item, prefix] of [[packageListing, "organizer-catalog/packages"], [venue, "venues"]]) {
-      if (path === `/v1/admin/${prefix}/${item.id}/archive` && request.method === "POST") {
+    for (const [item, prefix] of [
+      [packageListing, "organizer-catalog/packages"],
+      [venue, "venues"],
+    ]) {
+      if (
+        path === `/v1/admin/${prefix}/${item.id}/archive` &&
+        request.method === "POST"
+      ) {
         items = items.filter(({ id }) => id !== item.id);
 
         return Response.json({ ...item, archivedAt: publishedAt });
@@ -820,7 +832,12 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
   const venueActions = cardByTitle(venue.name).querySelector("details");
 
   assert.ok(venueActions);
-  assert.deepEqual([...venueActions.querySelectorAll("button")].map((button) => button.textContent.trim()), ["Archive"]);
+  assert.deepEqual(
+    [...venueActions.querySelectorAll("button")].map((button) =>
+      button.textContent.trim(),
+    ),
+    ["Archive"],
+  );
   await click("Cancel", await choose(packageListing, "Archive"));
   assert.equal(writes.length, 0);
   await click("Archive", await choose(packageListing, "Archive"));
@@ -830,8 +847,10 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
 
   await click("Delete", confirmService);
 
-  const conflictAlerts = [...document.querySelectorAll('[role="alert"]')].filter(
-    (alert) => alert.textContent.includes("Referenced services cannot be deleted"),
+  const conflictAlerts = [
+    ...document.querySelectorAll('[role="alert"]'),
+  ].filter((alert) =>
+    alert.textContent.includes("Referenced services cannot be deleted"),
   );
 
   assert.equal(conflictAlerts.length, 1);
@@ -843,7 +862,10 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
   await click("Archive", await choose(venue, "Archive"));
   assert.ok(!cardByTitle(venue.name));
   assert.deepEqual(writes, [
-    ["POST", `/v1/admin/organizer-catalog/packages/${packageListing.id}/archive`],
+    [
+      "POST",
+      `/v1/admin/organizer-catalog/packages/${packageListing.id}/archive`,
+    ],
     ["DELETE", `/v1/admin/organizer-catalog/services/${serviceListing.id}`],
     ["DELETE", `/v1/admin/organizer-catalog/services/${serviceListing.id}`],
     ["POST", `/v1/admin/venues/${venue.id}/archive`],
@@ -852,7 +874,11 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
 
 for (const [collection, component, listing] of [
   ["packages", "PackagesPage", packageWithServiceRecord],
-  ["services", "ServicesPage", { ...serviceListing, ...serviceListing.pricing }],
+  [
+    "services",
+    "ServicesPage",
+    { ...serviceListing, ...serviceListing.pricing },
+  ],
 ]) {
   test(`legacy ${collection} page archives and deletes through admin endpoints`, async (t) => {
     const { [component]: Page } = await server.ssrLoadModule(
@@ -903,7 +929,9 @@ for (const [collection, component, listing] of [
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
-    await act(async () => root.render(createElement(Provider, null, createElement(Page))));
+    await act(async () =>
+      root.render(createElement(Provider, null, createElement(Page))),
+    );
 
     async function remove(action) {
       const card = cardByTitle(listing.name);
@@ -922,7 +950,9 @@ for (const [collection, component, listing] of [
 
     await remove("Archive");
     assert.ok(!cardByTitle(listing.name));
-    const archives = container.querySelector('button[data-tab-value="Archives"]');
+    const archives = container.querySelector(
+      'button[data-tab-value="Archives"]',
+    );
 
     assert.ok(archives);
     await act(async () => archives.click());

@@ -84,6 +84,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       id: string;
       name: string;
       slug: string;
+      serviceVersionId?: string;
     };
   };
 
@@ -102,7 +103,6 @@ async function catalogFixture(browser: Browser, baseURL: string) {
     const addService = (
       name: string,
       includedPax: number,
-      maximumPax: number,
       hours?: { includedMinutes: number; extraHourRateMinor: number },
     ) =>
       create("admin/organizer-catalog/services", {
@@ -111,13 +111,13 @@ async function catalogFixture(browser: Browser, baseURL: string) {
         pricingMode: "base_excess",
         basePriceMinor: 100000,
         includedPax,
-        maximumPax,
         extraPaxRateMinor: 10000,
         ...hours,
       });
 
-    const booth = await addService("Photo booth", 50, 160);
-    const dessert = await addService("Dessert Bar", 100, 120, {
+    const booth = await addService("Photo booth", 50);
+    expect(booth.serviceVersionId).toBeTruthy();
+    const dessert = await addService("Dessert Bar", 100, {
       includedMinutes: 180,
       extraHourRateMinor: 100000,
     });
@@ -132,9 +132,14 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       services: [
         {
           serviceId: booth.id,
-          includedPax: 50,
+          serviceVersionId: booth.serviceVersionId!,
+          useStandaloneConfig: true,
+          pricingMode: null,
+          rateUnit: null,
+          basePriceMinor: null,
+          includedPax: null,
           includedMinutes: null,
-          allowExtraGuests: true,
+          allowExtraGuests: false,
           extraPaxRateMinor: null,
           allowExtraHours: false,
           extraHourRateMinor: null,
@@ -517,19 +522,8 @@ test("service-only submission after removing a package accepts capped default gu
       .getByRole("checkbox", { name: new RegExp(dessert.name) })
       .check();
     const guests = page.getByLabel(`Guests for ${dessert.name}`);
-    await expect(guests).toHaveValue("120");
-    await expect(
-      page.getByText(`${dessert.name} covers 120 of your 150 guests.`),
-    ).toBeVisible();
+    await expect(guests).toHaveValue("150");
     await guests.fill("130");
-    await page.getByRole("button", { name: "Review request" }).click();
-    await expect(
-      page.getByRole("dialog", {
-        name: "Choose your package, venue, or services",
-      }),
-    ).toBeVisible();
-    await expect(page.getByText(/maximum of 120/)).toBeVisible();
-    await guests.fill("120");
     await page.getByRole("button", { name: "Review request" }).click();
     const { booking } = await submitInquiry(page, api);
     expect(booking.eventDays[0]).toMatchObject({
@@ -539,7 +533,7 @@ test("service-only submission after removing a package accepts capped default gu
       guestCount: 150,
     });
     expect(booking.eventDays[0].services).toMatchObject([
-      { serviceId: dessert.id, requestedPax: 120 },
+      { serviceId: dessert.id, requestedPax: 130 },
     ]);
   } finally {
     await page.request.post(new URL("auth/logout", api).href);

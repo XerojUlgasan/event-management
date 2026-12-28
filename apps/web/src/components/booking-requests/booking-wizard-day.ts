@@ -1,4 +1,7 @@
-import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-service-terms";
+import {
+  packageServiceRequestProblems,
+  resolvePackageServiceTerms,
+} from "@event-management/contracts/catalog-service-terms";
 import {
   additionalGuests,
   chargesPerGuest,
@@ -80,9 +83,6 @@ export function serviceTerms(item: StorefrontListing): PricedService {
     includedMinutes: item.pricing?.includedMinutes ?? null,
     extraPaxRateMinor: item.pricing?.extraPaxRateMinor ?? null,
     extraHourRateMinor: item.pricing?.extraHourRateMinor ?? null,
-    minimumPax: item.pricing?.minimumPax ?? item.minimumPax,
-    maximumPax: item.pricing?.maximumPax ?? item.maximumPax ?? null,
-    maximumMinutes: item.pricing?.maximumMinutes ?? item.maximumMinutes ?? null,
   };
 }
 
@@ -169,7 +169,6 @@ export function bookingWizardDay(
           packageTerms: resolvePackageServiceTerms(row.standalone, row),
           id: row.serviceId,
           name: row.name,
-          minimumPax: null,
         }
       : serviceTerms(item);
 
@@ -197,16 +196,18 @@ export function bookingWizardDay(
       packageAddons: parsedAddons.data ?? [],
       venueId: selections.venue?.id ?? null,
       venueMinutes: venueMinutes || null,
-      services: services.map(({ entry, packageRow }) => ({
+      services: services.map(({ entry, terms, packageRow }) => ({
         serviceId: entry.id,
         requestedPax: /^\d+$/.test(entry.requestedPax ?? "")
           ? (positiveNumber(entry.requestedPax, maxInquiryGuests) ?? undefined)
-          : (packageRow?.includedPax ?? undefined),
+          : packageRow
+            ? (terms.includedPax ?? undefined)
+            : undefined,
         requestedHours:
           positiveNumber(entry.requestedHours, MAX_BOOKING_ADDON_HOURS) ??
-          (packageRow?.includedMinutes == null
+          (!packageRow || terms.includedMinutes == null
             ? null
-            : packageRow.includedMinutes / 60),
+            : terms.includedMinutes / 60),
       })),
     },
     { package: pkg, venue, services: services.map(({ terms }) => terms) },
@@ -245,7 +246,6 @@ export function bookingWizardDay(
           : null,
       services: services.map(({ terms }, index) => ({
         ...terms,
-        maximumPax: chargesPerGuest(terms) ? terms.maximumPax : null,
         requestedPax: normalized.services[index]?.requestedPax ?? null,
         requestedHours: normalized.services[index]?.requestedHours ?? null,
       })),
@@ -305,6 +305,29 @@ export function bookingWizardDay(
 
   if (!error && belowBase)
     error = `${belowBase.item.name}: use at least the included guests and hours.`;
+
+  if (!error) {
+    for (const service of services) {
+      if (!service.packageRow) continue;
+
+      const request = normalized.services.find(
+        ({ serviceId }) => serviceId === service.item.id,
+      );
+
+      const problem = packageServiceRequestProblems(
+        resolvePackageServiceTerms(
+          service.packageRow.standalone,
+          service.packageRow,
+        ),
+        request ?? {},
+      )[0];
+
+      if (problem) {
+        error = `${service.item.name}: ${problem}`;
+        break;
+      }
+    }
+  }
 
   if (!error && serviceProblem) {
     const service = services.find(

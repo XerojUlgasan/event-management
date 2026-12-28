@@ -42,40 +42,11 @@ import {
   serviceListingLabels,
 } from "../../../../lib/utils/catalog/organizer-catalog";
 import { CatalogCard, CatalogCardMenu } from "../../../catalog/CatalogCard";
+import { packageReferenceOptions } from "../../../../lib/utils/catalog/package-references";
 import { PackageEditor } from "../../../catalog/PackageEditor";
 import { ServiceEditor } from "../../../catalog/ServiceEditor";
 import { VenueEditor } from "./VenueEditor";
 import "../../../../styles/workspaces/organizer/catalog.css";
-
-const referenceOptions = (
-  items: OrganizerCatalogItem[],
-  collection: "services" | "venues",
-) =>
-  items
-    .filter((item) => item.collection === collection)
-    .map((item) => ({
-      id: item.id,
-      name: item.name,
-      imageUrl: item.imageUrl,
-      location: item.location,
-      maxGuests: item.maxGuests,
-      rateUnit: item.pricing?.rateUnit ?? item.rateUnit,
-      basePriceMinor: item.pricing?.basePriceMinor,
-      extraPaxRateMinor: item.pricing?.extraPaxRateMinor,
-      extraHourRateMinor: item.pricing?.extraHourRateMinor,
-      priceLabel: organizerListingPrice(item) ?? "Price on request",
-      pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
-      includedPax:
-        item.pricing?.pricingMode === "base_excess"
-          ? item.pricing.includedPax
-          : null,
-      includedMinutes:
-        item.collection === "venues"
-          ? item.includedMinutes
-          : item.pricing?.pricingMode === "base_excess"
-            ? item.pricing.includedMinutes
-            : null,
-    }));
 
 const categories = [
   { value: "all", label: "All" },
@@ -564,10 +535,10 @@ function OrganizerCatalogContent({
                 thumbnailMediaId,
               );
           }}
-          references={{
-            services: referenceOptions(items ?? [], "services"),
-            venues: referenceOptions(items ?? [], "venues"),
-          }}
+          references={packageReferenceOptions(
+            items ?? [],
+            (item) => organizerListingPrice(item) ?? "Price on request",
+          )}
         />
       )}
       {edit?.collection === "services" && (
@@ -577,7 +548,7 @@ function OrganizerCatalogContent({
           catalogScope="organizer"
           onClose={() => setEdit(null)}
           onSaved={() => handleSaved("services", !edit.record)}
-          onSave={async (content, thumbnailMediaId) => {
+          onSave={async (content, thumbnailMediaId, confirmedPackageIds) => {
             if (edit.record)
               await updateAdminOrganizerService(
                 organizerSlug,
@@ -585,6 +556,7 @@ function OrganizerCatalogContent({
                 content,
                 edit.record.updatedAt,
                 thumbnailMediaId,
+                confirmedPackageIds,
               );
             else
               await createAdminOrganizerService(

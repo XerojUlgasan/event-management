@@ -46,15 +46,13 @@ export const bookingDayServiceSchema = z.object({
   requestedPax: z.int().positive().nullish(),
   notes: z.string().nullable(),
   included: z.boolean(),
-  // The service's own base and limits, from its service page.
+  // The service's own base, from its service page.
   includedPax: count.nullable(),
   includedMinutes: count.nullable(),
   allowExtraGuests: z.boolean(),
   allowExtraHours: z.boolean(),
   extraPaxRateMinor: z.number().int().nonnegative().nullable(),
   extraHourRateMinor: z.number().int().nonnegative().nullable(),
-  maximumPax: count.nullable(),
-  maximumMinutes: count.nullable(),
 });
 
 /** One hour or item add-on chosen for a day's package. */

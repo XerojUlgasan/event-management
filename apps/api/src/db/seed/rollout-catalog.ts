@@ -102,6 +102,75 @@ const catalogSelections = [
   showcaseIndex: number;
 }[];
 
+const checkedSeedTerms = {
+  use_standalone_config: true,
+  pricing_mode: null,
+  rate_unit: null,
+  base_price_minor: null,
+  included_pax: null,
+  included_minutes: null,
+  allow_extra_guests: false,
+  extra_pax_rate_minor: null,
+  allow_extra_hours: false,
+  extra_hour_rate_minor: null,
+};
+
+/** Own settings that copy the service, with an optional larger included time. */
+function ownSeedTerms(
+  service: {
+    pricing_mode: "fixed" | "base_excess" | "rate";
+    rate_unit: string | null;
+    base_price_minor: string;
+    included_pax: number | null;
+    included_minutes: number | null;
+    extra_pax_rate_minor: string | null;
+    extra_hour_rate_minor: string | null;
+  },
+  featured: boolean,
+) {
+  const terms = {
+    ...checkedSeedTerms,
+    use_standalone_config: false,
+    pricing_mode: service.pricing_mode,
+    base_price_minor: service.base_price_minor,
+  };
+
+  if (service.pricing_mode === "rate") {
+    const guests = service.rate_unit === "pax";
+
+    return {
+      ...terms,
+      rate_unit: service.rate_unit,
+      included_pax: guests ? 50 : null,
+      included_minutes: guests ? null : 120,
+      allow_extra_guests: guests,
+      allow_extra_hours: !guests,
+    };
+  }
+
+  if (service.pricing_mode === "fixed") return terms;
+
+  const includedPax = featured ? 50 : service.included_pax;
+  const includedMinutes = featured ? 180 : service.included_minutes;
+  const pax = includedPax === null ? null : service.extra_pax_rate_minor;
+  const hour =
+    includedMinutes === null
+      ? null
+      : featured
+        ? 120000n
+        : service.extra_hour_rate_minor;
+
+  return {
+    ...terms,
+    included_pax: includedPax,
+    included_minutes: includedMinutes,
+    allow_extra_guests: pax !== null,
+    extra_pax_rate_minor: pax,
+    allow_extra_hours: hour !== null,
+    extra_hour_rate_minor: hour,
+  };
+}
+
 export async function seedRolloutCatalog(
   db: SeedDb,
   organizer: { id: string; slug: string; name: string },
@@ -117,11 +186,6 @@ export async function seedRolloutCatalog(
   };
 
   const services = [];
-
-  const largestParty = Math.max(
-    150,
-    ...selection.packages.map(({ guests }) => guests),
-  );
 
   for (const [position, copy] of selection.services.entries()) {
     const id = scenarioId(`rollout:service:${organizer.id}:${position}`);
@@ -157,9 +221,6 @@ export async function seedRolloutCatalog(
             copy.extraHourRateMinor === null
               ? null
               : BigInt(copy.extraHourRateMinor),
-          minimum_pax: copy.rateUnit ? null : 10,
-          // Above every seeded guest count, so sample quotations stay valid.
-          maximum_pax: largestParty,
         })
         .execute();
       await addPhotos(db, "service", id, organizer.id, adminId, copy);
@@ -221,52 +282,37 @@ export async function seedRolloutCatalog(
       })
       .execute();
     await addPhotos(db, "package", id, organizer.id, adminId, copy);
+    const inclusion = {
+      organizer_id: organizer.id,
+      package_id: id,
+      package_version_id: versionId,
+    };
+    // The first package keeps its own terms. The others follow the service.
+    const own = index === 0 && position === 0;
+
     await db
       .insertInto("package_version_services")
       .values({
-        organizer_id: organizer.id,
-        package_id: id,
+        ...inclusion,
         service_id: service.id,
         service_version_id: service.version_id,
-        package_version_id: versionId,
-        included_pax:
-          index === 0 && position === 0
-            ? 50
-            : service.pricing_mode === "rate" && service.rate_unit === "pax"
-              ? 50
-              : service.included_pax,
-        included_minutes:
-          index === 0 && position === 0
-            ? 180
-            : service.pricing_mode === "rate" && service.rate_unit === "hour"
-              ? 120
-              : service.included_minutes,
-        allow_extra_guests:
-          service.extra_pax_rate_minor !== null || service.rate_unit === "pax",
-        extra_pax_rate_minor: null,
-        allow_extra_hours:
-          service.extra_hour_rate_minor !== null ||
-          service.rate_unit === "hour",
-        extra_hour_rate_minor: index === 0 && position === 0 ? 120000n : null,
+        ...(own || service.pricing_mode === "rate"
+          ? ownSeedTerms(service, own)
+          : checkedSeedTerms),
         sort_order: 0,
       })
       .execute();
 
-    if (index === 0 && position === 0) {
+    if (own) {
       await db
         .insertInto("package_version_services")
         .values({
-          organizer_id: organizer.id,
-          package_id: id,
+          ...inclusion,
           service_id: services[1].id,
           service_version_id: services[1].version_id,
-          package_version_id: versionId,
-          included_pax: 50,
-          included_minutes: null,
-          allow_extra_guests: true,
-          extra_pax_rate_minor: null,
-          allow_extra_hours: false,
-          extra_hour_rate_minor: null,
+          ...(services[1].pricing_mode === "rate"
+            ? ownSeedTerms(services[1], false)
+            : checkedSeedTerms),
           sort_order: 1,
         })
         .execute();

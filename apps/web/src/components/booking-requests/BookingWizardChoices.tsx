@@ -17,7 +17,6 @@ import {
   packageEventMinutes,
   type PackageAddonChoice,
 } from "@event-management/contracts/booking-day-choices";
-import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
@@ -229,7 +228,7 @@ function ServicePanel({
   model: BookingWizardDay;
   onChange: (entry: InquirySelections["services"][number]) => void;
 }) {
-  const { item, entry, terms, packageRow } = service;
+  const { item, entry, terms } = service;
   const { pkg, estimate, normalized } = model;
   const included = includesService(pkg, item.id);
 
@@ -249,24 +248,25 @@ function ServicePanel({
   const dayGuests = normalized.guestCount;
   const moreGuests =
     effectiveGuests != null && dayGuests != null
-      ? Math.min(dayGuests, terms.maximumPax ?? dayGuests) - effectiveGuests
+      ? dayGuests - effectiveGuests
       : 0;
   const guestError =
     entry.requestedPax &&
     (!/^\d+$/.test(entry.requestedPax) ||
       Number(entry.requestedPax) < (extraGuests ? basePax : 1) ||
-      Number(entry.requestedPax) > (terms.maximumPax ?? maxInquiryGuests))
-      ? `Enter ${extraGuests ? "additional " : ""}guests within ${item.name}’s limit of ${terms.maximumPax ?? maxInquiryGuests} total guests.`
+      Number(entry.requestedPax) > maxInquiryGuests)
+      ? Number(entry.requestedPax) < (extraGuests ? basePax : 1)
+        ? extraGuests
+          ? `Enter 0 or more additional guests for ${item.name}.`
+          : `Enter at least 1 guest for ${item.name}.`
+        : `Enter a valid number of guests for ${item.name}.`
       : undefined;
-  const hourError = entry.requestedHours
-    ? (requestedServiceLimitError(terms, {
-        requestedHours: Number(entry.requestedHours),
-      }) ??
-      (Number(entry.requestedHours) < (extraHours ? baseHours : 0) ||
-      Number(entry.requestedHours) > MAX_BOOKING_ADDON_HOURS
-        ? "Enter valid hours for this service."
-        : undefined))
-    : undefined;
+  const hourError =
+    entry.requestedHours &&
+    (Number(entry.requestedHours) < (extraHours ? baseHours : 0) ||
+      Number(entry.requestedHours) > MAX_BOOKING_ADDON_HOURS)
+      ? "Enter valid hours for this service."
+      : undefined;
 
   const price = estimate?.lines.find(
     ({ source, sourceId, part }) =>
@@ -295,51 +295,48 @@ function ServicePanel({
     >
       {(guestField || hourField) && (
         <div className="choice-service-fields">
-          {guestField && (!included || packageRow?.allowExtraGuests) && (
-            <FormField
-              label={`${extraGuests ? "Additional guests" : "Guests"} for ${item.name}`}
-              description={
-                terms.extraPaxRateMinor != null
-                  ? `${moneyLabel(terms.extraPaxRateMinor)} per additional guest`
-                  : undefined
-              }
-              error={guestError || undefined}
-            >
-              {(field) => (
-                <Input
-                  {...field}
-                  type="number"
-                  step={1}
-                  min={extraGuests ? 0 : 1}
-                  max={
-                    terms.maximumPax == null
-                      ? maxInquiryGuests
-                      : terms.maximumPax - (extraGuests ? basePax : 0)
-                  }
-                  value={
-                    extraGuests
-                      ? entry.requestedPax
-                        ? String(Number(entry.requestedPax) - basePax)
-                        : "0"
-                      : (entry.requestedPax ?? pax ?? "")
-                  }
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    onChange({
-                      ...entry,
-                      requestedPax:
-                        extraGuests && value
-                          ? Number(value) === 0
-                            ? undefined
-                            : String(basePax + Number(value))
-                          : value || undefined,
-                    });
-                  }}
-                />
-              )}
-            </FormField>
-          )}
-          {hourField && (!included || packageRow?.allowExtraHours) && (
+          {guestField &&
+            (!included || terms.packageTerms?.allowExtraGuests) && (
+              <FormField
+                label={`${extraGuests ? "Additional guests" : "Guests"} for ${item.name}`}
+                description={
+                  terms.extraPaxRateMinor != null
+                    ? `${moneyLabel(terms.extraPaxRateMinor)} per additional guest`
+                    : undefined
+                }
+                error={guestError || undefined}
+              >
+                {(field) => (
+                  <Input
+                    {...field}
+                    type="number"
+                    step={1}
+                    min={extraGuests ? 0 : 1}
+                    max={maxInquiryGuests}
+                    value={
+                      extraGuests
+                        ? entry.requestedPax
+                          ? String(Number(entry.requestedPax) - basePax)
+                          : "0"
+                        : (entry.requestedPax ?? pax ?? "")
+                    }
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      onChange({
+                        ...entry,
+                        requestedPax:
+                          extraGuests && value
+                            ? Number(value) === 0
+                              ? undefined
+                              : String(basePax + Number(value))
+                            : value || undefined,
+                      });
+                    }}
+                  />
+                )}
+              </FormField>
+            )}
+          {hourField && (!included || terms.packageTerms?.allowExtraHours) && (
             <FormField
               label={`${extraHours ? "Additional hours" : "Hours"} for ${item.name}`}
               description={
@@ -355,11 +352,7 @@ function ServicePanel({
                   type="number"
                   step="any"
                   min={0}
-                  max={
-                    terms.maximumMinutes == null
-                      ? MAX_BOOKING_ADDON_HOURS
-                      : terms.maximumMinutes / 60 - (extraHours ? baseHours : 0)
-                  }
+                  max={MAX_BOOKING_ADDON_HOURS}
                   value={
                     extraHours
                       ? entry.requestedHours
@@ -400,19 +393,20 @@ function ServicePanel({
             <p>
               {item.name} covers {effectiveGuests} of your {dayGuests} guests.
             </p>
-            {moreGuests > 0 && (!included || packageRow?.allowExtraGuests) && (
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  onChange({
-                    ...entry,
-                    requestedPax: String(effectiveGuests + moreGuests),
-                  })
-                }
-              >
-                Add {moreGuests} more
-              </Button>
-            )}
+            {moreGuests > 0 &&
+              (!included || terms.packageTerms?.allowExtraGuests) && (
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    onChange({
+                      ...entry,
+                      requestedPax: String(effectiveGuests + moreGuests),
+                    })
+                  }
+                >
+                  Add {moreGuests} more
+                </Button>
+              )}
           </div>
         )}
       <BookingNoteField

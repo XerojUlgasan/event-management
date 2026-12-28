@@ -7,7 +7,6 @@ import { calendarDateInTimeZone } from "@event-management/contracts/calendar-dat
 import { sql, type Kysely } from "kysely";
 import {
   packageAddonsSchema,
-  resolvePackageServiceTerms,
   type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
@@ -17,6 +16,7 @@ import {
 } from "@event-management/contracts/booking-day-choices";
 import type { DB } from "../../db/types.js";
 import { loadPackageServices } from "../packages/load-package-services.js";
+import { packageServiceTerms } from "../../services/packages/package-service-card.js";
 
 export type PlanningDay = BookingEventDay;
 
@@ -111,11 +111,8 @@ export async function listBookingEventDaysData(
           "s.pricing_mode",
           "s.base_price_minor",
           "s.rate_unit",
-          "s.minimum_pax",
           "s.extra_pax_rate_minor",
           "s.extra_hour_rate_minor",
-          "s.maximum_pax",
-          "s.maximum_minutes",
         ])
         .where(
           "ds.event_day_id",
@@ -214,38 +211,9 @@ export async function listBookingEventDaysData(
             includedMinutes: service.included_minutes,
             extraPaxRateMinor: rate(service.extra_pax_rate_minor),
             extraHourRateMinor: rate(service.extra_hour_rate_minor),
-            minimumPax: service.minimum_pax,
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
           };
           const terms = packageRow
-            ? resolvePackageServiceTerms(
-                {
-                  pricingMode: packageRow.pricing_mode,
-                  rateUnit: packageRow.rate_unit as ServiceRateUnit | null,
-                  basePriceMinor: Number(packageRow.base_price_minor),
-                  includedPax: packageRow.service_included_pax,
-                  includedMinutes: packageRow.service_included_minutes,
-                  extraPaxRateMinor: rate(
-                    packageRow.service_extra_pax_rate_minor,
-                  ),
-                  extraHourRateMinor: rate(
-                    packageRow.service_extra_hour_rate_minor,
-                  ),
-                  maximumPax: packageRow.maximum_pax,
-                  maximumMinutes: packageRow.maximum_minutes,
-                },
-                {
-                  serviceId: packageRow.service_id,
-                  includedPax: packageRow.included_pax,
-                  includedMinutes: packageRow.included_minutes,
-                  allowExtraGuests: packageRow.allow_extra_guests,
-                  allowExtraHours: packageRow.allow_extra_hours,
-                  extraPaxRateMinor: rate(packageRow.extra_pax_rate_minor),
-                  extraHourRateMinor: rate(packageRow.extra_hour_rate_minor),
-                  sortOrder: packageRow.sort_order,
-                },
-              )
+            ? packageServiceTerms(packageRow)
             : {
                 includedPax: standalone.includedPax,
                 includedMinutes: standalone.includedMinutes,
@@ -282,12 +250,6 @@ export async function listBookingEventDaysData(
             notes: service.notes,
             included: Boolean(packageRow),
             ...terms,
-            maximumPax: packageRow
-              ? packageRow.maximum_pax
-              : service.maximum_pax,
-            maximumMinutes: packageRow
-              ? packageRow.maximum_minutes
-              : service.maximum_minutes,
           };
         }),
     });

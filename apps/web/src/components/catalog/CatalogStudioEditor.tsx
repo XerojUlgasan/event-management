@@ -22,6 +22,7 @@ export function CatalogStudioEditor<T extends { name: string }>({
   renderPreview,
   gallery,
   badge,
+  onDiscard,
 }: {
   initial: T;
   entity: string;
@@ -36,6 +37,8 @@ export function CatalogStudioEditor<T extends { name: string }>({
   renderPreview?: (content: T) => ReactNode;
   gallery?: CatalogGallery;
   badge?: ReactNode;
+  /** Clears state the caller keeps beside the content. */
+  onDiscard?: () => void;
 }) {
   const [content, setContent] = useState<T>(() => structuredClone(initial));
 
@@ -73,6 +76,7 @@ export function CatalogStudioEditor<T extends { name: string }>({
     gallery?.cancelAndCleanup();
     setContent(structuredClone(initialRef.current));
     setError("");
+    onDiscard?.();
   };
 
   const save = async () => {
