@@ -16,7 +16,10 @@ export type PublicService = ServiceContent & {
   publishedAt: string;
 };
 
-export type AdminService = PublicService;
+export type AdminService = PublicService & {
+  /** The version a new package inclusion pins. */
+  serviceVersionId?: string;
+};
 
 export const getAdminServices = (page?: CatalogPageQuery) =>
   request<{

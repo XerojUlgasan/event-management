@@ -9,18 +9,18 @@ import {
   serviceTerms,
   serviceTermsFieldErrors,
 } from "../../lib/utils/catalog/service-terms";
-
-export type PricingType = "fixed" | "pax" | "hour" | "both";
+import type {
+  PricingDraft,
+  PricingType,
+} from "../../lib/utils/catalog/package-service-settings";
 
 export type ServiceDraft = ServiceContent & { pricingChoice?: PricingType };
-
-type Change = (content: ServiceDraft) => void;
 
 const numberOrNull = (value: string) => (value === "" ? null : Number(value));
 
 /** The pricing unit a base-plus-excess service is described in. */
 export const baseExcessUnit = (
-  content: ServiceDraft,
+  content: PricingDraft,
 ): "pax" | "hour" | "both" =>
   content.pricingChoice === "both" ||
   (content.includedPax != null && content.includedMinutes != null)
@@ -99,7 +99,7 @@ export function NumberField({
   );
 }
 
-export function PricingFields({
+export function PricingFields<T extends PricingDraft>({
   content,
   onChange,
   errors: errorsOverride,
@@ -107,8 +107,8 @@ export function PricingFields({
   hideExtraHourRate = false,
   showRateIncluded = false,
 }: {
-  content: ServiceDraft;
-  onChange: Change;
+  content: T;
+  onChange: (content: T) => void;
   errors?: Record<string, string | undefined>;
   hideExtraPaxRate?: boolean;
   hideExtraHourRate?: boolean;
@@ -122,8 +122,7 @@ export function PricingFields({
       : (content.rateUnit ?? "pax");
   const type: PricingType = mode === "fixed" ? "fixed" : unit;
 
-  const set = (patch: Partial<ServiceDraft>) =>
-    onChange({ ...content, ...patch });
+  const set = (patch: PricingDraft) => onChange({ ...content, ...patch });
 
   const choose = (nextType: PricingType, charge: "rate" | "base_excess") => {
     if (nextType === "fixed") return set({ pricingMode: "fixed" });

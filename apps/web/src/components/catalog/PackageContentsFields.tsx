@@ -1,4 +1,5 @@
 import type {
+  CatalogPackage,
   PackageContent,
   PackageInclusion,
   PackageInclusionUnit,
@@ -8,6 +9,7 @@ import {
   PACKAGE_INCLUSION_UNITS,
   type PackageAddon,
   type PackageAddonUnit,
+  type ServicePricingTerms,
 } from "@event-management/contracts/catalog-service-terms";
 import { MAX_PACKAGE_ADDONS } from "@event-management/contracts/limits/catalog";
 import {
@@ -25,7 +27,12 @@ import {
   centavosToPesos,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
+import {
+  addedRow,
+  pinnedService,
+} from "../../lib/utils/catalog/package-service-settings";
 import { CatalogChoiceGrid } from "./CatalogChoiceGrid";
+import { PackageServiceSettings } from "./PackageServiceSettings";
 
 export type PackageReferenceOption = {
   id: string;
@@ -34,17 +41,17 @@ export type PackageReferenceOption = {
   location?: string | null;
   maxGuests?: number | null;
   priceLabel?: string;
-  pricingMode?: "fixed" | "base_excess" | "rate" | null;
-  includedPax?: number | null;
   includedMinutes?: number | null;
-  rateUnit?: "pax" | "hour" | null;
-  basePriceMinor?: number | null;
-  extraPaxRateMinor?: number | null;
-  extraHourRateMinor?: number | null;
+};
+
+export type PackageServiceReference = PackageReferenceOption & {
+  /** Latest version. A newly added service pins it. */
+  serviceVersionId: string;
+  standalone: ServicePricingTerms;
 };
 
 export type PackageReferences = {
-  services: PackageReferenceOption[];
+  services: PackageServiceReference[];
   venues: PackageReferenceOption[];
 };
 
@@ -274,11 +281,14 @@ export function PackageInclusionsFields({
   content,
   onChange,
   references,
+  savedServices = [],
   fieldErrors = {},
   onClearFieldErrors,
 }: FieldsProps & {
   /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
+  /** Included services as last saved, with their pinned and latest terms. */
+  savedServices?: CatalogPackage["services"];
   fieldErrors?: Record<string, string>;
   onClearFieldErrors?: (serviceId: string, fields: string[]) => void;
 }) {
@@ -371,25 +381,7 @@ export function PackageInclusionsFields({
 
               const next =
                 checked && service
-                  ? [
-                      ...rows,
-                      {
-                        serviceId,
-                        includedPax: service.includedPax ?? null,
-                        includedMinutes: service.includedMinutes ?? null,
-                        allowExtraGuests:
-                          service.extraPaxRateMinor != null ||
-                          (service.pricingMode === "rate" &&
-                            service.rateUnit === "pax"),
-                        extraPaxRateMinor: null,
-                        allowExtraHours:
-                          service.extraHourRateMinor != null ||
-                          (service.pricingMode === "rate" &&
-                            service.rateUnit === "hour"),
-                        extraHourRateMinor: null,
-                        sortOrder: rows.length,
-                      },
-                    ]
+                  ? [...rows, addedRow(service, rows.length)]
                   : rows.filter((row) => row.serviceId !== serviceId);
 
               onChange({
@@ -406,183 +398,46 @@ export function PackageInclusionsFields({
             (option) => option.id === row.serviceId,
           );
 
-          const update = (changes: Partial<typeof row>) => {
-            onClearFieldErrors?.(row.serviceId, Object.keys(changes));
-            onChange({
-              ...content,
-              services: (content.services ?? []).map((item, i) =>
-                i === index ? { ...item, ...changes } : item,
-              ),
-            });
-          };
+          const saved = savedServices.find(
+            (item) => item.serviceId === row.serviceId,
+          );
 
-          const error = (field: string) =>
-            fieldErrors[`services.${row.serviceId}.${field}`];
-
-          const guestRate =
-            service?.extraPaxRateMinor ??
-            (service?.pricingMode === "rate" && service.rateUnit === "pax"
-              ? service.basePriceMinor
-              : null);
-          const hourRate =
-            service?.extraHourRateMinor ??
-            (service?.pricingMode === "rate" && service.rateUnit === "hour"
-              ? service.basePriceMinor
-              : null);
-          const guests =
-            service?.pricingMode === "base_excess"
-              ? service.includedPax != null
-              : service?.pricingMode === "rate" && service.rateUnit === "pax";
-          const hours =
-            service?.pricingMode === "base_excess"
-              ? service.includedMinutes != null
-              : service?.pricingMode === "rate" && service.rateUnit === "hour";
+          const name = service?.name ?? saved?.name ?? "Included service";
+          const pinned = pinnedService(row, saved, service);
+          const prefix = `services.${row.serviceId}.`;
 
           return (
             <div className="pes-row pes-service-row" key={row.serviceId}>
-              <h4>{service?.name ?? "Included service"}</h4>
-              {!guests && !hours && <p>Included</p>}
-              {guests && (
-                <>
-                  <label>
-                    Included guests{" "}
-                    <input
-                      type="number"
-                      min="1"
-                      value={row.includedPax ?? ""}
-                      onChange={(e) =>
-                        update({
-                          includedPax: e.target.value
-                            ? Number(e.target.value)
-                            : null,
-                        })
-                      }
-                    />
-                    {error("includedPax") && (
-                      <span role="alert">{error("includedPax")}</span>
-                    )}
-                  </label>
-
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={row.allowExtraGuests}
-                      onChange={(e) =>
-                        update({
-                          allowExtraGuests: e.target.checked,
-                          ...(!e.target.checked
-                            ? { extraPaxRateMinor: null }
-                            : {}),
-                        })
-                      }
-                    />{" "}
-                    Let customers add guests
-                  </label>
-                  {row.allowExtraGuests && (
-                    <label>
-                      Extra guest rate{" "}
-                      <input
-                        type="number"
-                        min="0"
-                        value={
-                          row.extraPaxRateMinor == null
-                            ? ""
-                            : centavosToPesos(row.extraPaxRateMinor)
-                        }
-                        placeholder={
-                          guestRate != null
-                            ? String(centavosToPesos(guestRate))
-                            : "Price on request"
-                        }
-                        onChange={(e) =>
-                          update({
-                            extraPaxRateMinor: e.target.value
-                              ? pesosToCentavos(Number(e.target.value))
-                              : null,
-                          })
-                        }
-                      />
-                      {error("extraPaxRateMinor") && (
-                        <span role="alert">{error("extraPaxRateMinor")}</span>
-                      )}
-                    </label>
-                  )}
-                </>
-              )}
-              {hours && (
-                <>
-                  <label>
-                    Included hours{" "}
-                    <input
-                      type="number"
-                      min="0.5"
-                      step="0.5"
-                      value={
-                        row.includedMinutes == null
-                          ? ""
-                          : row.includedMinutes / 60
-                      }
-                      onChange={(e) =>
-                        update({
-                          includedMinutes: e.target.value
-                            ? Number(e.target.value) * 60
-                            : null,
-                        })
-                      }
-                    />
-                    {error("includedMinutes") && (
-                      <span role="alert">{error("includedMinutes")}</span>
-                    )}
-                  </label>
-
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={row.allowExtraHours}
-                      onChange={(e) =>
-                        update({
-                          allowExtraHours: e.target.checked,
-                          ...(!e.target.checked
-                            ? { extraHourRateMinor: null }
-                            : {}),
-                        })
-                      }
-                    />{" "}
-                    Let customers add hours
-                  </label>
-                  {row.allowExtraHours && (
-                    <label>
-                      Extra hour rate{" "}
-                      <input
-                        type="number"
-                        min="0"
-                        value={
-                          row.extraHourRateMinor == null
-                            ? ""
-                            : centavosToPesos(row.extraHourRateMinor)
-                        }
-                        placeholder={
-                          hourRate != null
-                            ? String(centavosToPesos(hourRate))
-                            : "Price on request"
-                        }
-                        onChange={(e) =>
-                          update({
-                            extraHourRateMinor: e.target.value
-                              ? pesosToCentavos(Number(e.target.value))
-                              : null,
-                          })
-                        }
-                      />
-                      {error("extraHourRateMinor") && (
-                        <span role="alert">{error("extraHourRateMinor")}</span>
-                      )}
-                    </label>
-                  )}
-                </>
-              )}
+              <h4>{name}</h4>
+              <PackageServiceSettings
+                row={row}
+                pinned={pinned.terms}
+                versionNumber={pinned.versionNumber}
+                latest={pinned.latest}
+                errors={Object.fromEntries(
+                  Object.entries(fieldErrors).flatMap(([key, message]) =>
+                    key.startsWith(prefix)
+                      ? [[key.slice(prefix.length), message]]
+                      : [],
+                  ),
+                )}
+                onChange={(next) => {
+                  onClearFieldErrors?.(
+                    row.serviceId,
+                    (Object.keys(next) as (keyof typeof next)[]).filter(
+                      (field) => next[field] !== row[field],
+                    ),
+                  );
+                  onChange({
+                    ...content,
+                    services: (content.services ?? []).map((item) =>
+                      item.serviceId === row.serviceId ? next : item,
+                    ),
+                  });
+                }}
+              />
               <RowTools
-                name={service?.name ?? "service"}
+                name={name}
                 index={index}
                 count={(content.services ?? []).length}
                 onMove={(to) =>

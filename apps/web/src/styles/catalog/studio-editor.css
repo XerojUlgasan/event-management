@@ -293,3 +293,13 @@ dialog.pe-overlay.pe-studio-editor {
 .pes-service-row .pes-row-tools {
   align-self: flex-end;
 }
+.pes-service-row p {
+  margin: 0;
+}
+.pes-service-update {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+}

@@ -1,4 +1,8 @@
 import { useEffect, useState } from "react";
+import {
+  validatePackageServiceTerms,
+  type PackageServiceInput,
+} from "@event-management/contracts/catalog-service-terms";
 import type { PackageContent } from "@event-management/contracts/catalog";
 import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
 import { Badge, Tabs } from "@event-management/ui";
@@ -22,6 +26,9 @@ import {
 } from "../../lib/data/catalog/packages";
 import { priceLabel } from "../../lib/utils/formatting/money";
 import { PackageDetail } from "./CatalogContent";
+import { packageReferenceOptions } from "../../lib/utils/catalog/package-references";
+import { pinnedService } from "../../lib/utils/catalog/package-service-settings";
+import { serviceTerms } from "../../lib/utils/catalog/service-terms";
 import { useGallery } from "../../lib/services/catalog/use-gallery";
 import { ApiError } from "../../lib/http/request";
 import { listAdminOrganizerCatalog } from "../../lib/data/catalog/organizer-catalog";
@@ -52,27 +59,22 @@ const toContent = (item: AdminPackage): PackageContent => ({
   addons: item.addons ?? [],
   services: [...(item.services ?? [])]
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map(
-      ({
-        serviceId,
-        includedPax,
-        includedMinutes,
-        allowExtraGuests,
-        extraPaxRateMinor,
-        allowExtraHours,
-        extraHourRateMinor,
-        sortOrder,
-      }) => ({
-        serviceId,
-        includedPax,
-        includedMinutes,
-        allowExtraGuests,
-        extraPaxRateMinor,
-        allowExtraHours,
-        extraHourRateMinor,
-        sortOrder,
-      }),
-    ),
+    .map((service): PackageServiceInput => ({
+      serviceId: service.serviceId,
+      // Organizer and admin responses always name the pinned version.
+      serviceVersionId: service.serviceVersionId!,
+      useStandaloneConfig: service.useStandaloneConfig,
+      pricingMode: service.pricingMode,
+      rateUnit: service.rateUnit,
+      basePriceMinor: service.basePriceMinor,
+      includedPax: service.includedPax,
+      includedMinutes: service.includedMinutes,
+      allowExtraGuests: service.allowExtraGuests,
+      extraPaxRateMinor: service.extraPaxRateMinor,
+      allowExtraHours: service.allowExtraHours,
+      extraHourRateMinor: service.extraHourRateMinor,
+      sortOrder: service.sortOrder,
+    })),
 });
 
 /** Resolves picker names so the preview reads like the published package. */
@@ -101,7 +103,10 @@ export function PackageCard({
   item,
   action,
 }: {
-  item: PackageContent & { imageUrl?: string | null };
+  item: Pick<
+    PackageContent,
+    "name" | "description" | "price" | "maxGuests" | "eventType"
+  > & { imageUrl?: string | null };
   action?: React.ReactNode;
 }) {
   return (
@@ -167,34 +172,7 @@ export function PackageEditor({
       if (organizerSlug) {
         const catalog = await listAdminOrganizerCatalog(organizerSlug);
 
-        const options = catalog.items.map((item) => ({
-          id: item.id,
-          name: item.name,
-          imageUrl: item.imageUrl,
-          location: item.location,
-          maxGuests: item.maxGuests,
-          pricingMode: item.pricing?.pricingMode ?? item.pricingMode,
-          includedPax:
-            item.pricing?.pricingMode === "base_excess"
-              ? item.pricing.includedPax
-              : null,
-          includedMinutes:
-            item.collection === "venues"
-              ? item.includedMinutes
-              : item.pricing?.pricingMode === "base_excess"
-                ? item.pricing.includedMinutes
-                : null,
-          rateUnit: item.pricing?.rateUnit ?? item.rateUnit,
-          basePriceMinor: item.pricing?.basePriceMinor,
-          extraPaxRateMinor: item.pricing?.extraPaxRateMinor,
-          extraHourRateMinor: item.pricing?.extraHourRateMinor,
-          collection: item.collection,
-        }));
-
-        return {
-          services: options.filter((item) => item.collection === "services"),
-          venues: options.filter((item) => item.collection === "venues"),
-        };
+        return packageReferenceOptions(catalog.items);
       }
 
       const services: PackageReferences["services"] = [];
@@ -203,24 +181,22 @@ export function PackageEditor({
       do {
         const page = await getAdminServices({ archived: "active", cursor });
         services.push(
-          ...page.services.map((service) => ({
-            id: service.id,
-            name: service.name,
-            imageUrl: service.imageUrl,
-            pricingMode: service.pricingMode,
-            rateUnit: service.rateUnit,
-            basePriceMinor: service.basePriceMinor,
-            extraPaxRateMinor: service.extraPaxRateMinor,
-            extraHourRateMinor: service.extraHourRateMinor,
-            includedPax:
-              service.pricingMode === "base_excess"
-                ? service.includedPax
-                : null,
-            includedMinutes:
-              service.pricingMode === "base_excess"
-                ? service.includedMinutes
-                : null,
-          })),
+          ...page.services.flatMap((service) =>
+            service.serviceVersionId
+              ? [
+                  {
+                    id: service.id,
+                    name: service.name,
+                    imageUrl: service.imageUrl,
+                    serviceVersionId: service.serviceVersionId,
+                    standalone: {
+                      ...serviceTerms(service),
+                      basePriceMinor: service.basePriceMinor ?? 0,
+                    },
+                  },
+                ]
+              : [],
+          ),
         );
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
@@ -244,6 +220,33 @@ export function PackageEditor({
   const packageReferences = references ?? loadedReferences;
 
   const gallery = useGallery(initial, organizerSlug);
+
+  /** Shows each service problem beside its field and stops the save. */
+  const checkServices = (content: PackageContent) => {
+    const problems = (content.services ?? []).flatMap((row) => {
+      const { terms } = pinnedService(
+        row,
+        initial?.services?.find((item) => item.serviceId === row.serviceId),
+        packageReferences?.services.find((item) => item.id === row.serviceId),
+      );
+
+      return validatePackageServiceTerms(
+        { pricingMode: terms?.pricingMode ?? "fixed" },
+        row,
+      ).map(({ field, message }) => [
+        `services.${row.serviceId}.${field}`,
+        message,
+      ]);
+    });
+
+    setFieldErrors(Object.fromEntries(problems));
+
+    if (!problems.length) return undefined;
+
+    setTab("inclusions");
+
+    return "Check the highlighted service settings.";
+  };
 
   const cancel = () => {
     gallery.cancelAndCleanup();
@@ -290,6 +293,7 @@ export function PackageEditor({
       gallery={gallery}
       validate={(content) =>
         validatePackageDetails(content) ??
+        checkServices(content) ??
         (!initial && !saveCustom && !gallery.coverId
           ? "Add at least one photo."
           : undefined)
@@ -390,6 +394,7 @@ export function PackageEditor({
                 <PackageInclusionsFields
                   {...props}
                   references={packageReferences}
+                  savedServices={initial?.services}
                   fieldErrors={fieldErrors}
                   onClearFieldErrors={(serviceId, fields) =>
                     setFieldErrors((current) => {

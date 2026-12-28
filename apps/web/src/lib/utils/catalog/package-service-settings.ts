@@ -1,7 +1,15 @@
 import type {
+  PackageServiceCard,
   PackageServiceInput,
+  PackageServiceVersion,
   ServicePricingTerms,
 } from "@event-management/contracts/catalog-service-terms";
+import type { ServiceTermsDraft } from "./service-terms";
+
+/** The values the shared pricing form edits. */
+export type PricingDraft = Partial<ServiceTermsDraft> & {
+  pricingChoice?: PricingType;
+};
 
 export function standaloneRow(
   serviceId: string,
@@ -35,7 +43,7 @@ export function ownRow(
     ...row,
     useStandaloneConfig: false,
     pricingMode: terms.pricingMode,
-    rateUnit: rate ? terms.rateUnit ?? null : null,
+    rateUnit: rate ? (terms.rateUnit ?? null) : null,
     basePriceMinor: terms.basePriceMinor,
     includedPax: base ? terms.includedPax : null,
     includedMinutes: base ? terms.includedMinutes : null,
@@ -78,48 +86,114 @@ export function updateToLatest(
     : moved;
 }
 
+/** What an included service charges for. */
+export type PricingType = "fixed" | "pax" | "hour" | "both";
+
+export const chargesUnit = (type: PricingType, unit: "pax" | "hour") =>
+  type === unit || type === "both";
+
+/**
+ * The pricing type a row stands for. `picked` settles a base-plus-excess row
+ * whose amounts are still empty, unless the row already charges another unit.
+ */
+export function pricingTypeOf(
+  row: PackageServiceInput,
+  picked?: PricingType,
+): PricingType {
+  if (row.pricingMode === "fixed") return "fixed";
+
+  if (row.pricingMode === "rate") return row.rateUnit ?? "pax";
+
+  const guests = row.includedPax !== null || row.allowExtraGuests;
+  const hours = row.includedMinutes !== null || row.allowExtraHours;
+
+  if (
+    picked &&
+    picked !== "fixed" &&
+    (!guests || chargesUnit(picked, "pax")) &&
+    (!hours || chargesUnit(picked, "hour"))
+  )
+    return picked;
+
+  return guests && hours ? "both" : hours ? "hour" : "pax";
+}
+
+/** Writes the pricing form back to the row, clearing what the type does not use. */
 export function applyPricing(
   row: PackageServiceInput,
-  chosenUnit: "pax" | "hour" | "both",
-  draft: Pick<
-    ServicePricingTerms,
-    | "pricingMode"
-    | "rateUnit"
-    | "basePriceMinor"
-    | "includedPax"
-    | "includedMinutes"
-    | "extraPaxRateMinor"
-    | "extraHourRateMinor"
-  >,
-): PackageServiceInput {
-  const rate = draft.pricingMode === "rate";
-  const base = draft.pricingMode === "base_excess";
-  const changed = row.pricingMode !== draft.pricingMode || row.rateUnit !== draft.rateUnit || row.includedPax !== draft.includedPax || row.includedMinutes !== draft.includedMinutes;
-  const guests = base
-    ? chosenUnit === "pax" || chosenUnit === "both"
-      ? changed ? true : row.allowExtraGuests
-      : false
-    : rate && draft.rateUnit === "pax" && row.allowExtraGuests;
-  const hours = base
-    ? chosenUnit === "hour" || chosenUnit === "both"
-      ? changed ? true : row.allowExtraHours
-      : false
-    : rate && draft.rateUnit === "hour" && row.allowExtraHours;
+  previous: PricingType,
+  draft: PricingDraft,
+): { row: PackageServiceInput; type: PricingType } {
+  const mode = draft.pricingMode ?? "base_excess";
+
+  const type =
+    mode === "fixed"
+      ? "fixed"
+      : mode === "rate"
+        ? (draft.rateUnit ?? "pax")
+        : draft.pricingChoice && draft.pricingChoice !== "fixed"
+          ? draft.pricingChoice
+          : previous === "fixed"
+            ? "pax"
+            : previous;
+
+  const guests = chargesUnit(type, "pax");
+  const hours = chargesUnit(type, "hour");
+  // A unit that was not charged before starts with its extras allowed.
+  const allowExtraGuests =
+    guests && (row.allowExtraGuests || !chargesUnit(previous, "pax"));
+  const allowExtraHours =
+    hours && (row.allowExtraHours || !chargesUnit(previous, "hour"));
+
   return {
-    ...row,
-    useStandaloneConfig: false,
-    pricingMode: draft.pricingMode,
-    rateUnit: rate ? draft.rateUnit ?? null : null,
-    basePriceMinor: draft.basePriceMinor,
-    includedPax:
-      base || (rate && draft.rateUnit === "pax") ? draft.includedPax : null,
-    includedMinutes:
-      base || (rate && draft.rateUnit === "hour")
-        ? draft.includedMinutes
-        : null,
-    allowExtraGuests: guests,
-    allowExtraHours: hours,
-    extraPaxRateMinor: base && guests ? draft.extraPaxRateMinor : null,
-    extraHourRateMinor: base && hours ? draft.extraHourRateMinor : null,
+    type,
+    row: {
+      ...row,
+      useStandaloneConfig: false,
+      pricingMode: mode,
+      rateUnit:
+        mode === "rate" && type !== "both" && type !== "fixed" ? type : null,
+      basePriceMinor: draft.basePriceMinor ?? null,
+      includedPax: guests ? (draft.includedPax ?? null) : null,
+      includedMinutes: hours ? (draft.includedMinutes ?? null) : null,
+      allowExtraGuests,
+      extraPaxRateMinor:
+        mode === "base_excess" && allowExtraGuests
+          ? (draft.extraPaxRateMinor ?? null)
+          : null,
+      allowExtraHours,
+      extraHourRateMinor:
+        mode === "base_excess" && allowExtraHours
+          ? (draft.extraHourRateMinor ?? null)
+          : null,
+    },
   };
+}
+
+type SavedService = PackageServiceCard & Partial<PackageServiceVersion>;
+
+/** Terms of the version a row pins, plus the newer one when it is behind. */
+export function pinnedService(
+  row: PackageServiceInput,
+  saved?: SavedService,
+  reference?: { serviceVersionId: string; standalone: ServicePricingTerms },
+): {
+  terms?: ServicePricingTerms;
+  versionNumber?: number;
+  latest?: PackageServiceVersion["latest"];
+} {
+  if (saved?.serviceVersionId === row.serviceVersionId)
+    return {
+      terms: saved.standalone,
+      versionNumber: saved.versionNumber,
+      latest: saved.latest,
+    };
+
+  if (saved?.latest?.serviceVersionId === row.serviceVersionId)
+    return {
+      terms: saved.latest.standalone,
+      versionNumber: saved.latest.versionNumber,
+    };
+
+  return { terms: reference?.standalone };
 }
