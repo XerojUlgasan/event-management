@@ -6,7 +6,7 @@
 
 Catalog saves create a complete package, service, or venue version and update the listing’s current version in the same transaction. The listing keeps its identity, slug, media, and lifecycle timestamps. Catalog pages read the current version.
 
-A package version pins its venue version and the service versions used by `package_version_services`. Each included service either follows its pinned service version’s standalone configuration or uses its own complete pricing settings, without falling back to the service. Saving a package preserves its service pins until the organizer explicitly updates them. New inclusions use the latest service version. A rate-only service requires its own settings. Saving a service prompts confirmation listing current non-archived packages that follow it; a changed list requires confirmation again.
+A package version pins its venue version and the service versions used by `package_version_services`. Each included service either follows its pinned service version’s standalone configuration or uses its own complete pricing settings, without falling back to the service. Saving a package preserves its service pins until the organizer explicitly updates them. New inclusions use the latest service version. A rate-only service requires its own settings. Saving a service prompts confirmation listing current non-archived packages that follow it; a changed list requires confirmation again, unless no package follows the service anymore.
 
 Packages and services can be soft-deleted when no booking, quotation, or other catalog item’s version references them. Venues use archive as their removal action. Archived items and old versions continue to resolve for existing selections.
 

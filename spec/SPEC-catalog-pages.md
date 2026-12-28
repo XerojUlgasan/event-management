@@ -50,6 +50,7 @@ Success means:
 ### Required Updates Over Mockups
 
 - **Package Studio:** Add optional dual `pax` and `minutes` inputs on linked service inclusions (`{ type: "service", service_id, pax?, minutes? }`), keep `quantity` + `unit` (`pax | hour | item | team | event`) on plain item inclusions, keep plain-text notes and exclusions, add `duration_minutes`, `default_down_payment_minor`, linked `venue_id` (same-organizer dropdown) + `venue_is_optional` checkbox. Reconcile `Salikha-Package-Studio.html` and `classic-debut-package.html` into one editor layout.
+- **Package service settings:** Each included service follows its pinned standalone configuration or uses the package’s own settings. Updating a service pin moves it to the latest version. Show the resolved base price crossed out and never add it to the package total.
 - **Package Public (`Classic-Debut-Public-Preview.html`):** Render hero/description, "What's included" (resolving linked `service_id` names and `pax`/`minutes` quantities from `services`), "What's excluded", optional add-ons, linked venue details (`venue_id`, optional flag), pricing (`price` in whole pesos + `default_down_payment_minor`), and the inquiry CTA. Keep `custom` packages hidden.
 - **Service Organizer & Public:** Show `category`, `provider_type` (`in_house | supplier`), `available_quantity` + `available_unit`, `minimum_lead_days`, `pricing_mode` (`fixed`, `base_excess`, or `rate`), `base_price_minor`, `included_pax`, `included_minutes`, `extra_pax_rate_minor`, `extra_hour_rate_minor`. Services have no minimum or maximum guests or hours; included values only mark where excess charges start.
 - **Venue Organizer & Public:** Show `location`, `max_guests`, `fixed_price_pesos`, `included_minutes`, `overtime_rate_minor`, `setup_minutes`, `cleanup_minutes`, and ordered `house_rules` (`title` + `rule` add/edit/reorder/remove list).
@@ -90,7 +91,6 @@ Follow `/home/zxero/.codex/testing.md`.
 
 ## Out of Scope (Deferred)
 
-- **Package service settings** — Follow the pinned standalone configuration or use own settings. Explicitly update a service pin to move it to the latest version; show the resolved base price crossed out and never add it to the package total.
 - **Gallery/media redesign beyond preserving existing thumbnails & uploads** — Keep existing upload/thumbnail flows working; full DAM redesign is out of scope.
 - **Drag-and-drop file deletion & legacy package removal** — Owned by [SPEC-canvas-cleanup.md](SPEC-canvas-cleanup.md) after all readers migrate.
 

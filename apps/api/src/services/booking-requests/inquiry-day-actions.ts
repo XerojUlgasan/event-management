@@ -631,9 +631,11 @@ async function savePlan(
         ? {
             id: item.serviceId,
             name: s.name,
-            pricingMode: s.pricing_mode,
-            basePriceMinor: Number(s.base_price_minor),
-            rateUnit: s.rate_unit,
+            pricingMode: terms ? terms.pricingMode : s.pricing_mode,
+            basePriceMinor: terms
+              ? terms.basePriceMinor
+              : Number(s.base_price_minor),
+            rateUnit: terms ? terms.rateUnit : s.rate_unit,
             includedPax: terms ? terms.includedPax : s.included_pax,
             includedMinutes: terms ? terms.includedMinutes : s.included_minutes,
             allowExtraGuests: terms?.allowExtraGuests ?? null,
