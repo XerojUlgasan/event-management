@@ -1,4 +1,5 @@
-import { organizerAllows } from "../../middleware/subscription.js";
+import { organizerAllows } from "../../data/subscriptions/access.js";
+import { subscriptionInactiveError } from "@event-management/contracts/subscription-status";
 import { randomBytes } from "node:crypto";
 import {
   staffTimelineActivitySchema,
@@ -139,9 +140,9 @@ export async function saveStaffTimelineCompletion(
       .executeTakeFirstOrThrow();
     if (!(await organizerAllows(trx, booking.organizer_id, "manage")))
       return {
-        message: "Your organizer subscription does not allow this action.",
+        message: "This checklist is view-only right now.",
         status: 403 as const,
-        code: "subscription_inactive" as const,
+        code: subscriptionInactiveError,
       };
 
     // Lock in booking-then-day order and recheck the token after any rotation.

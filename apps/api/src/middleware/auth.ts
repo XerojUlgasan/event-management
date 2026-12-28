@@ -1,8 +1,8 @@
+import { requiredSubscriptionAction } from "./subscription.js";
 import {
   inactiveSubscription,
   organizerAllows,
-  requiredSubscriptionAction,
-} from "./subscription.js";
+} from "../data/subscriptions/access.js";
 import { z } from "zod";
 import { listOrganizerInquiryMembershipsData } from "../data/auth/list-organizer-inquiry-memberships.js";
 import { sql } from "kysely";

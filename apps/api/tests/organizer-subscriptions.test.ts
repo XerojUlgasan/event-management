@@ -1088,3 +1088,69 @@ test("Billing returns only the most recent 20 saved Starter attempts for its org
     })),
   });
 });
+
+test("organizer writes enforce subscription status after membership authorization", async () => {
+  const id = "00000000-0000-4000-8000-000000000123";
+  const cases = [
+    {
+      path: `/organizer-operations/conversations/${id}/messages`,
+      action: "message",
+    },
+    {
+      path: `/organizers/beta/change-requests/${id}/decision`,
+      action: "manage",
+    },
+    { path: "/organizer-operations/subscription/checkout", action: "renew" },
+  ] as const;
+  for (const [status, expiry] of [
+    ["none", null],
+    ["active", "1 day"],
+    ["grace", "-1 day"],
+    ["expired", "-8 days"],
+  ] as const) {
+    await pool.query(
+      `insert into organizer_subscriptions (organizer_id, expires_at) values ($1, case when $2::text is null then null else now() + $2::interval end)
+       on conflict (organizer_id) do update set expires_at = excluded.expires_at`,
+      [betaId, expiry],
+    );
+    for (const { path, action } of cases) {
+      const response = await request(path, {
+        method: "POST",
+        cookie: betaAdmin,
+        slug: "beta",
+        body: {},
+      });
+      const body = (await response.json()) as { code?: string };
+      const allowed =
+        action === "renew" ||
+        status === "active" ||
+        (action === "message" && status === "grace");
+      assert.equal(
+        body.code === "subscription_inactive",
+        !allowed,
+        `${status}: ${path}`,
+      );
+      if (!allowed) assert.equal(response.status, 403);
+      const denied = await request(path, {
+        method: "POST",
+        cookie: alphaAdmin,
+        slug: "beta",
+        body: {},
+      });
+      assert.equal(denied.status, 403);
+      assert.notEqual(
+        ((await denied.json()) as { code?: string }).code,
+        "subscription_inactive",
+      );
+    }
+    assert.equal(
+      (
+        await request("/organizer-operations/subscription", {
+          cookie: betaAdmin,
+          slug: "beta",
+        })
+      ).status,
+      200,
+    );
+  }
+});
