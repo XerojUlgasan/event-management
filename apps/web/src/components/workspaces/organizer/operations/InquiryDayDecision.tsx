@@ -2,6 +2,7 @@ import type { BookingEventDay } from "@event-management/contracts/booking-reques
 import type { EventDayDecision } from "@event-management/contracts/inquiry-workflow";
 import { Button } from "@event-management/ui";
 import type { ReactNode } from "react";
+import { useWriteAccess } from "../write-access";
 
 export function InquiryDayDecision({
   day,
@@ -26,6 +27,8 @@ export function InquiryDayDecision({
   onConfirm: () => void;
   onDecline: (trigger: HTMLButtonElement) => void;
 }) {
+  const { manageBlocked } = useWriteAccess();
+
   if (day.status === "declined")
     return (
       <section className="planning-decision planning-decision-danger">
@@ -81,9 +84,12 @@ export function InquiryDayDecision({
             </Button>
             {!confirmed && (
               <Button
+                aria-describedby={
+                  manageBlocked ? "workflow-blocked" : undefined
+                }
                 icon="check"
                 variant={blocked ? "secondary" : "primary"}
-                disabled={pending || !decision || !!blocked}
+                disabled={!!manageBlocked || pending || !decision || !!blocked}
                 pending={confirming}
                 onClick={onConfirm}
               >

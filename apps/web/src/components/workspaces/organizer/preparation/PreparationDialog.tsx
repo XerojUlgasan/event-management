@@ -172,6 +172,7 @@ function submission(
 }
 
 export function PreparationDialog({
+  blockedReason,
   editor,
   timeZone,
   saving,
@@ -182,6 +183,7 @@ export function PreparationDialog({
   editor: PreparationEditor;
   timeZone: string;
   saving: boolean;
+  blockedReason?: string;
   onSave: (action: PreparationAction) => Promise<void>;
   onClose: () => void;
   onReload: () => void;
@@ -398,7 +400,17 @@ export function PreparationDialog({
           <Button variant="secondary" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" pending={saving}>
+          {blockedReason && (
+            <p id="preparation-dialog-blocked">{blockedReason}</p>
+          )}
+          <Button
+            type="submit"
+            pending={saving}
+            disabled={!!blockedReason}
+            aria-describedby={
+              blockedReason ? "preparation-dialog-blocked" : undefined
+            }
+          >
             {saving ? "Saving…" : labels.save}
           </Button>
         </div>

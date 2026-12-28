@@ -199,6 +199,24 @@ before(async () => {
   globalThis.fetch = async (input, options) => {
     const url = new URL(input);
 
+    if (url.pathname.endsWith("/me")) {
+      const profile = {
+        organizerMemberships: [
+          {
+            id: organizerId,
+            name: "Synthetic Organizer",
+            role: "owner",
+            status: "active",
+            expiresAt: "2099-01-01T00:00:00Z",
+            graceEndsAt: "2099-01-08T00:00:00Z",
+          },
+        ],
+        organizerInquiryMemberships: [],
+      };
+
+      return Response.json({ ...profile, profile });
+    }
+
     if (url.pathname.startsWith("/v1/organizer-operations/"))
       assert.equal(options.headers["X-Organizer-Id"], organizerId);
 

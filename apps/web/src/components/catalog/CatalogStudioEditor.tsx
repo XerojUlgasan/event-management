@@ -21,6 +21,7 @@ export function CatalogStudioEditor<T extends { name: string }>({
   renderFields,
   renderPreview,
   gallery,
+  blockedReason,
   badge,
   onDiscard,
 }: {
@@ -36,6 +37,8 @@ export function CatalogStudioEditor<T extends { name: string }>({
   renderFields: (content: T, setContent: (next: T) => void) => ReactNode;
   renderPreview?: (content: T) => ReactNode;
   gallery?: CatalogGallery;
+  /** Why saving is off. Fields keep their values but cannot change. */
+  blockedReason?: string;
   badge?: ReactNode;
   /** Clears state the caller keeps beside the content. */
   onDiscard?: () => void;
@@ -80,6 +83,8 @@ export function CatalogStudioEditor<T extends { name: string }>({
   };
 
   const save = async () => {
+    if (blockedReason) return;
+
     const problem = validate?.(content);
 
     if (problem) {
@@ -106,11 +111,7 @@ export function CatalogStudioEditor<T extends { name: string }>({
     }
   };
 
-  const status = dirty
-    ? "Unsaved changes"
-    : isNew
-      ? "Not saved yet"
-      : "Saved";
+  const status = dirty ? "Unsaved changes" : isNew ? "Not saved yet" : "Saved";
 
   return (
     <NativeDialog
@@ -158,12 +159,14 @@ export function CatalogStudioEditor<T extends { name: string }>({
               <Button
                 icon="check"
                 pending={busy}
-                disabled={gallery?.uploading}
+                disabled={gallery?.uploading || !!blockedReason}
+                aria-describedby={blockedReason ? "editor-blocked" : undefined}
                 onClick={() => void save()}
               >
                 {busy ? "Saving…" : saveLabel}
               </Button>
             </div>
+            {blockedReason && <p id="editor-blocked">{blockedReason}</p>}
             {error && (
               <p className="pe-error" role="alert">
                 {error}
@@ -173,7 +176,14 @@ export function CatalogStudioEditor<T extends { name: string }>({
           <div
             className={`pes-layout${renderPreview ? "" : " pes-layout-single"}`}
           >
-            <div className="pes-form">{renderFields(content, setContent)}</div>
+            <div className="pes-form">
+              <fieldset
+                disabled={!!blockedReason}
+                style={{ display: "contents" }}
+              >
+                {renderFields(content, setContent)}
+              </fieldset>
+            </div>
             {renderPreview && (
               <aside className="pes-preview" aria-label="Live preview">
                 <h2>

@@ -79,6 +79,7 @@ type Props = {
   dayDecisions?: EventDayDecision[];
   referenceOffer: BookingQuotation | null;
   onSent: (quotation: BookingQuotation) => void;
+  blockedReason?: string;
 };
 
 type DayIssue = {
@@ -151,6 +152,7 @@ export function QuotationComposer({
   dayDecisions,
   referenceOffer,
   onSent,
+  blockedReason,
 }: Props) {
   const [loadedDecisions, setLoadedDecisions] = useState<{
     decisions?: EventDayDecision[];
@@ -497,7 +499,9 @@ export function QuotationComposer({
   }
 
   async function persist(reviewed: boolean) {
-    if (flight.current || !prepared || (reviewed && !canSend)) return;
+    if (blockedReason || flight.current || !prepared) return;
+
+    if (reviewed && !canSend) return;
 
     const draftTerms = terms.trim() || null;
 
@@ -1139,19 +1143,22 @@ export function QuotationComposer({
             }}
           />
           <div className="quotation-composer-actions">
+            {blockedReason && <p id="composer-blocked">{blockedReason}</p>}
             <strong className="quotation-composer-mobile-total">
               {formatQuotationMoney(grandTotal)}
             </strong>
             <Button
               variant="secondary"
-              disabled={busy || !prepared}
+              disabled={busy || !prepared || !!blockedReason}
+              aria-describedby={blockedReason ? "composer-blocked" : undefined}
               onClick={() => void persist(false)}
             >
               Save draft
             </Button>
             <Button
               pending={busy}
-              disabled={!canSend}
+              disabled={!canSend || !!blockedReason}
+              aria-describedby={blockedReason ? "composer-blocked" : undefined}
               onClick={() => void persist(true)}
             >
               Send quotation

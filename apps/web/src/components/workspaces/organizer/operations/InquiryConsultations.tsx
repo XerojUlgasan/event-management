@@ -23,6 +23,7 @@ import {
   formatEnPhDate,
 } from "../../../../lib/utils/formatting/dates";
 import "../../../../styles/workspaces/organizer/inquiry-consultations.css";
+import { useWriteAccess } from "../write-access";
 
 type Save = (action: InquiryWorkflowAction) => Promise<boolean | undefined>;
 
@@ -73,6 +74,8 @@ function AppointmentForm({
   onClose: () => void;
   onViewChange: (view: AppointmentView) => void;
 }) {
+  const { manageBlocked } = useWriteAccess();
+
   const [today] = useState(() => calendarDateInTimeZone(new Date(), timeZone));
 
   const [date, setDate] = useState(
@@ -166,6 +169,10 @@ function AppointmentForm({
               <div className="inquiry-consultation-options inquiry-consultation-slots">
                 {timeSlots.map((slot) => (
                   <Button
+                    aria-describedby={
+                      manageBlocked ? "workflow-blocked" : undefined
+                    }
+                    disabled={!!manageBlocked}
                     key={slot}
                     size="small"
                     variant="secondary"
@@ -220,7 +227,12 @@ function AppointmentForm({
         <Button variant="secondary" disabled={pending} onClick={onClose}>
           Close
         </Button>
-        <Button type="submit" pending={pending}>
+        <Button
+          aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+          disabled={!!manageBlocked}
+          type="submit"
+          pending={pending}
+        >
           {pending ? "Saving…" : "Save consultation"}
         </Button>
       </div>
@@ -243,6 +255,7 @@ function AppointmentDialog({
   feedback: ReactNode;
   onClose: (openerRemoved?: boolean) => void;
 }) {
+  const { manageBlocked } = useWriteAccess();
   const [view, setView] = useState<AppointmentView>("schedule");
   const back = useRef<HTMLButtonElement>(null);
   const viewOpener = useRef<HTMLElement | null>(null);
@@ -353,7 +366,12 @@ function AppointmentDialog({
             >
               Back
             </Button>
-            <Button type="submit" pending={pending}>
+            <Button
+              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+              disabled={!!manageBlocked}
+              type="submit"
+              pending={pending}
+            >
               {pending ? "Saving…" : "Save outcome"}
             </Button>
           </div>
@@ -380,6 +398,8 @@ function AppointmentDialog({
               Keep consultation
             </Button>
             <Button
+              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+              disabled={!!manageBlocked}
               variant="danger"
               pending={pending}
               onClick={() =>
@@ -409,6 +429,7 @@ export function InquiryConsultations({
   save: Save;
   feedback: (id?: string) => ReactNode;
 }) {
+  const { manageBlocked } = useWriteAccess();
   const titleId = useId();
   const add = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -471,10 +492,13 @@ export function InquiryConsultations({
                 </div>
                 {editable && item.status === "scheduled" && (
                   <Button
+                    aria-describedby={
+                      manageBlocked ? "workflow-blocked" : undefined
+                    }
                     variant="plain"
                     size="icon"
                     icon="edit"
-                    disabled={pending}
+                    disabled={!!manageBlocked || pending}
                     aria-haspopup="dialog"
                     aria-label={`Edit ${label} on ${dateLabel(item.date)} at ${formatClockTime(item.time)}`}
                     onClick={() => setEditor({ kind: "edit", id: item.id })}
@@ -489,11 +513,12 @@ export function InquiryConsultations({
       )}
       {editable && (
         <Button
+          aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
           ref={add}
           className="event-overview-action"
           variant="secondary"
           icon="plus"
-          disabled={pending}
+          disabled={!!manageBlocked || pending}
           aria-haspopup="dialog"
           onClick={() => setEditor({ kind: "add" })}
         >

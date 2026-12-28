@@ -57,6 +57,7 @@ import {
 } from "../../../../lib/utils/event-days/event-day-time";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { focusPlanningControl } from "./planning-focus";
+import { useWriteAccess } from "../write-access";
 
 const durations = [2, 3, 4, 6];
 
@@ -124,6 +125,7 @@ export function InquiryDayEditor({
   onCancel: () => void;
   navigationRef?: Ref<DayEditorNavigation>;
 }) {
+  const { manageBlocked } = useWriteAccess();
   const zone = state.bookingTimeZone;
   const timeErrorId = useId();
   const [venue, setVenue] = useState({
@@ -1118,7 +1120,12 @@ export function InquiryDayEditor({
           >
             Cancel
           </Button>
-          <Button type="submit" pending={pending} disabled={loadingSelection}>
+          <Button
+            aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+            type="submit"
+            pending={pending}
+            disabled={!!manageBlocked || loadingSelection}
+          >
             {move ? "Move day" : day ? "Save changes" : "Add day"}
           </Button>
         </div>

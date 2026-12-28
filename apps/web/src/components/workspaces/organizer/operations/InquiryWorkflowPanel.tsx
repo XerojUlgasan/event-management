@@ -18,6 +18,7 @@ import {
 } from "../../../../lib/data/booking-requests/inquiry-workflow";
 import { ApiError } from "../../../../lib/http/request";
 import "../../../../styles/workspaces/organizer/inquiry-workflow.css";
+import { useWriteAccess } from "../write-access";
 
 export type WorkflowSection =
   | "decision"
@@ -110,6 +111,7 @@ function WorkflowContent({
   children,
 }: WorkflowProps) {
   const [dayCommand, setDayCommand] = useState<DayCommand>();
+  const { manageBlocked } = useWriteAccess();
   const planningRef = useRef<HTMLElement>(null);
   const dayOpener = useRef<{
     trigger: HTMLElement;
@@ -274,6 +276,8 @@ function WorkflowContent({
   async function save(section: WorkflowSection, action: InquiryWorkflowAction) {
     if (!state || locked.current || historyBusy || refreshing) return;
 
+    if (manageBlocked) return;
+
     const dayWrite = section === "days";
     const planningAction = dayWrite || section === "decision";
 
@@ -345,7 +349,14 @@ function WorkflowContent({
     }
   }
   async function useLatestVersion(input: UseLatestDaySelectionVersionInput) {
-    if (!state || locked.current || historyBusy || refreshing || !canPlanDays(state)) return;
+    if (
+      !state ||
+      locked.current ||
+      historyBusy ||
+      refreshing ||
+      !canPlanDays(state)
+    )
+      return;
 
     setErrorSection("days");
     setError("");
@@ -354,7 +365,11 @@ function WorkflowContent({
     const ticket = generation.current;
 
     try {
-      const next = await useLatestInquiryDayVersion(organizerId, inquiryId, input);
+      const next = await useLatestInquiryDayVersion(
+        organizerId,
+        inquiryId,
+        input,
+      );
 
       if (ticket !== generation.current) return;
 
@@ -431,6 +446,7 @@ function WorkflowContent({
   const overview = (notice: ReactNode) => (
     <>
       {notice}
+      {manageBlocked && <p id="workflow-blocked">{manageBlocked}</p>}
       <InquiryOverviewWorkflow
         state={state}
         eventType={eventType}
@@ -468,6 +484,7 @@ function WorkflowContent({
       className="inquiry-workflow"
       aria-label="Event planning"
     >
+      {manageBlocked && <p id="workflow-blocked">{manageBlocked}</p>}
       {feedback()}
       {state.terminalState && state.terminalState !== "confirmed" && (
         <p className="planning-muted">

@@ -26,7 +26,12 @@ import {
   mergeThread,
   prependOlder,
 } from "../../../../lib/services/messages/merge-thread";
+import {
+  SubscriptionProvider,
+  SubscriptionNotice,
+} from "../SubscriptionContext";
 import { MessagesWorkspace } from "../../../messages/MessagesWorkspace";
+import { useWriteAccess } from "../write-access";
 
 function OrganizerThreads({
   organizer,
@@ -35,6 +40,7 @@ function OrganizerThreads({
   organizer: OrganizerInboxMembership;
   conversationId: string | null;
 }) {
+  const { messageBlocked } = useWriteAccess();
   const [activeId, setActiveId] = useState(conversationId);
   const [thread, setThread] = useState<ChatThread | null>(null);
   const [error, setError] = useState("");
@@ -154,7 +160,8 @@ function OrganizerThreads({
       conversationOpen={!!activeId}
       loading={!!activeId && !current && !error}
       error={error || inbox.error || null}
-      sendDisabled={!current || !!error}
+      sendDisabled={!current || !!error || !!messageBlocked}
+      sendBlockedReason={messageBlocked}
       onSelect={select}
       onBack={() => select(null)}
       onRetry={() => {
@@ -167,6 +174,8 @@ function OrganizerThreads({
       onLoadOlder={() => void loadOlder()}
       onSend={async (body, _files, requestId, answeredCustomerMessageId) => {
         if (!current || !activeId) return;
+
+        if (messageBlocked) throw new Error(messageBlocked);
 
         const { message } = await sendOrganizerReply(
           organizer.id,
@@ -258,10 +267,13 @@ export function OrganizerInbox({
           {signOutError && <p role="alert">{signOutError}</p>}
         </header>
         {organizer ? (
-          <OrganizerThreads
-            organizer={organizer}
-            conversationId={conversationId}
-          />
+          <SubscriptionProvider organizerId={organizer.id}>
+            <SubscriptionNotice organizerId={organizer.id} />
+            <OrganizerThreads
+              organizer={organizer}
+              conversationId={conversationId}
+            />
+          </SubscriptionProvider>
         ) : (
           <p className="organizer-inbox-empty">
             You don’t have an assigned organizer workspace.

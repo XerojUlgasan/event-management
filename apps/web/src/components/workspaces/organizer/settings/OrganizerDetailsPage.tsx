@@ -23,6 +23,7 @@ import {
 } from "../../../../lib/data/organizers/organizer-details";
 import { ApiError } from "../../../../lib/http/request";
 import "../../../../styles/workspaces/organizer/details.css";
+import { useWriteAccess } from "../write-access";
 
 const contactLabels = {
   email: "Email",
@@ -189,8 +190,12 @@ export function OrganizerDetailsPage({
     );
   }
 
+  const { manageBlocked } = useWriteAccess();
+
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (manageBlocked) return;
 
     if (saving || !draft || !saved) return;
 
@@ -628,7 +633,13 @@ export function OrganizerDetailsPage({
             </Toast>
           )}
         </div>
-        <Button type="submit" pending={saving}>
+        {manageBlocked && <p id="details-blocked">{manageBlocked}</p>}
+        <Button
+          type="submit"
+          pending={saving}
+          disabled={!!manageBlocked}
+          aria-describedby={manageBlocked ? "details-blocked" : undefined}
+        >
           {saving ? "Saving…" : "Save changes"}
         </Button>
       </div>
