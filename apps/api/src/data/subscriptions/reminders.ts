@@ -1,4 +1,4 @@
-import { sql, type Kysely } from "kysely";
+import { sql, type Expression, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 
 type DueReminder = {
@@ -8,14 +8,22 @@ type DueReminder = {
   id: string;
 };
 
-// The one reminder each subscription is due now. Each lasts until the next one,
-// and the id changes with the expiry date, so a renewal drops the old ones.
+// The id changes with the expiry date, so a renewal stops matching old reminders.
+export function subscriptionReminderId(
+  organizerId: Expression<unknown>,
+  kind: Expression<unknown>,
+  expiresAt: Expression<unknown>,
+) {
+  return sql<string>`md5(concat_ws(':', ${organizerId}, ${kind}, extract(epoch from ${expiresAt})))::uuid`;
+}
+
+// The one reminder each subscription is due now. Each lasts until the next one.
 function dueReminders(now?: Date) {
   const at = now ? sql`${now}::timestamptz` : sql`now()`;
 
   return sql<DueReminder>`
     select organizer_id, expires_at, kind,
-      md5(concat_ws(':', organizer_id, kind, extract(epoch from expires_at)))::uuid as id
+      ${subscriptionReminderId(sql.ref("organizer_id"), sql.ref("kind"), sql.ref("expires_at"))} as id
     from (
       select organizer_id, expires_at, case
         when ${at} >= expires_at + interval '168 hours' then null

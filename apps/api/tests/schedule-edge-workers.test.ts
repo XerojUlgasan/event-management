@@ -43,3 +43,53 @@ test("retired AI schedules are removed in the scheduler transaction", async () =
   assert.equal(calls[0]?.sql, "begin");
   assert.equal(calls.at(-1)?.sql, "commit");
 });
+
+test("only the email schedule waits for a queued job", async () => {
+  const schedules: unknown[][] = [];
+
+  const client = {
+    async query(sql: string, params?: unknown[]) {
+      if (sql.includes("cron.schedule")) schedules.push(params!);
+    },
+  } as unknown as Client;
+
+  await scheduleEdgeWorkers(
+    client,
+    new URL("https://example.test/functions/v1/api"),
+  );
+
+  const [emails, reminders] = schedules.map(
+    ([name, interval, command, url]) => ({
+      name,
+      interval,
+      command: String(command),
+      url,
+    }),
+  );
+
+  assert.equal(schedules.length, 2);
+  assert.equal(emails!.name, "clemora-notification-emails");
+  assert.equal(emails!.interval, "10 seconds");
+  assert.match(
+    emails!.command,
+    /and exists \(\s+select 1 from public.background_jobs/,
+  );
+  assert.match(
+    emails!.command,
+    /status = 'pending' and available_at <= now\(\)/,
+  );
+  assert.match(emails!.command, /lease_expires_at <= now\(\)/);
+  assert.match(emails!.command, /\) as active_jobs\s+\) < 3/);
+  assert.equal(reminders!.name, "clemora-subscription-reminders");
+  assert.equal(reminders!.interval, "*/15 * * * *");
+  assert.equal(
+    reminders!.url,
+    "https://example.test/functions/v1/api/_internal/subscription-reminders",
+  );
+  assert.match(
+    reminders!.command,
+    /clemora_subscription_reminder_worker_signing/,
+  );
+  assert.match(reminders!.command, /net.http_request_queue/);
+  assert.doesNotMatch(reminders!.command, /background_jobs/);
+});

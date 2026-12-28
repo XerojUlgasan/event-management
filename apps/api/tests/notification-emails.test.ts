@@ -12,10 +12,10 @@ import {
   type NotificationContent,
 } from "@event-management/contracts/notifications";
 import assert from "node:assert/strict";
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, afterEach, before, beforeEach, test } from "node:test";
-import { Pool } from "pg";
+import { Pool, type Client } from "pg";
 import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
@@ -837,29 +837,135 @@ test("reminder emails are dropped after renewal or once their moment passed", as
   );
 });
 
-test("the signed email worker sends due reminders on its own", async () => {
-  await pool.query(`create schema if not exists vault;
-    create table if not exists vault.decrypted_secrets (name text, decrypted_secret text)`);
-  await pool.query(
-    "insert into vault.decrypted_secrets values ($1, 'worker-secret')",
-    [edgeJobWorkers.emails.secret],
-  );
+test("an idle queue still triggers the signed reminder schedule", async () => {
+  await pool.query(`
+    create schema net;
+    create table net.http_request_queue (method text, url text);
+    create table net.calls (url text, headers jsonb);
+    create function net.http_post(url text, headers jsonb, timeout_milliseconds integer)
+      returns void language sql as 'insert into net.calls values ($1, $2)';
+    create schema vault;
+    create table vault.decrypted_secrets (name text, decrypted_secret text);
+    create schema if not exists extensions;
+    create extension if not exists pgcrypto with schema extensions`);
+  const { emails, reminders } = edgeJobWorkers;
+
+  for (const { secret } of [emails, reminders])
+    await pool.query("insert into vault.decrypted_secrets values ($1, $2)", [
+      secret,
+      randomUUID(),
+    ]);
+
+  const { scheduleEdgeWorkers } =
+    await import("../scripts/schedule-edge-workers.js");
   const { runEdgeJobRequest } = await import("../src/edge/run-edge-job.js");
-  const { id, managers } = await subscribed(fromNow(dayMs / 2));
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const signature = createHmac("sha256", "worker-secret")
-    .update(timestamp)
-    .digest("hex");
-
-  const response = await runEdgeJobRequest(
-    new Request("https://api.example.test", {
-      method: "POST",
-      headers: { "x-clemora-worker-token": `${timestamp}.${signature}` },
-    }),
-    edgeJobWorkers.emails,
+  const { app } = await import("../src/edge/server.js");
+  const schedules = new Map<unknown, unknown[]>();
+  await scheduleEdgeWorkers(
+    {
+      async query(text: string, params?: unknown[]) {
+        if (text.includes("cron.schedule")) schedules.set(params![0], params!);
+      },
+    } as unknown as Client,
+    new URL("https://api.example.test/functions/v1/api"),
   );
 
-  assert.deepEqual(await response.json(), { claimed: true });
+  // Run the stored cron command the way pg_cron would.
+  const tick = async (scheduleName: string) => {
+    const [, , command, url] = schedules.get(scheduleName)!;
+    const { rows } = await pool.query(
+      "select format($1::text, $2::text) as command",
+      [command, url],
+    );
+    await pool.query("delete from net.calls");
+    await pool.query(rows[0].command);
+
+    return (await pool.query("select url, headers from net.calls")).rows;
+  };
+
+  const send = async (
+    call: { url: string; headers: Record<string, string> },
+    worker: typeof emails | typeof reminders,
+  ) => {
+    const response = await runEdgeJobRequest(
+      new Request(call.url, { method: "POST", headers: call.headers }),
+      worker,
+    );
+
+    return { status: response.status, body: await response.json() };
+  };
+
+  const { id, managers } = await subscribed(fromNow(dayMs / 2));
+  assert.deepEqual(await tick(emails.scheduleName), []);
+  const [sweep] = await tick(reminders.scheduleName);
+  assert.ok(sweep.url.endsWith(reminders.path));
+
+  const unsigned = await app.request(reminders.path, { method: "POST" });
+  assert.equal(unsigned.status, 401);
+  assert.deepEqual(await unsigned.json(), { error: "Invalid worker token" });
+  assert.equal((await reminded(id)).length, 0);
+
+  assert.deepEqual((await send(sweep, reminders)).body, { swept: true });
   assert.equal((await reminded(id)).length, managers.length);
+  assert.equal(sent.length, 0);
+
+  const [email] = await tick(emails.scheduleName);
+  assert.equal((await send(email, reminders)).status, 401);
+  assert.deepEqual((await send(email, emails)).body, { claimed: true });
   assert.equal(sent.length, 1);
+});
+
+async function withNotificationTrigger(body: string, run: () => Promise<void>) {
+  await pool.query(`
+    create function reminder_test() returns trigger language plpgsql
+      as $$ begin ${body}; return new; end $$;
+    create trigger reminder_test after insert on notifications
+      for each row execute function reminder_test()`);
+
+  try {
+    await run();
+  } finally {
+    await pool.query("drop function reminder_test cascade");
+  }
+}
+
+test("one failing organizer does not stop the others", async (t) => {
+  const failing = await subscribed(fromNow(dayMs / 2));
+  const healthy = await subscribed(fromNow(dayMs / 2));
+
+  const errors = t.mock.method(console, "error", () => {});
+
+  await withNotificationTrigger(
+    `if new.organizer_id = '${failing.id}' then raise 'private detail'; end if`,
+    () => sendSubscriptionRemindersService(db),
+  );
+
+  assert.equal((await reminded(healthy.id)).length, 2);
+  assert.equal((await reminded(failing.id)).length, 0);
+  assert.deepEqual(
+    errors.mock.calls.map((call) => call.arguments),
+    [["subscription-reminder", { organizerId: failing.id }]],
+  );
+
+  await sendSubscriptionRemindersService(db);
+  assert.equal((await reminded(failing.id)).length, 2);
+});
+
+test("two concurrent sweeps create one notification per manager", async () => {
+  const { id, managers } = await subscribed(fromNow(dayMs / 2));
+
+  // The open first insert keeps the reminder looking unsent to the second sweep.
+  await withNotificationTrigger("perform pg_sleep(0.3)", async () => {
+    await Promise.all([
+      sendSubscriptionRemindersService(db),
+      sendSubscriptionRemindersService(db),
+    ]);
+  });
+
+  assert.equal((await reminded(id)).length, managers.length);
+  const { rows } = await pool.query(
+    "select 1 from background_jobs where organizer_id = $1",
+    [id],
+  );
+  assert.equal(rows.length, managers.length);
 });

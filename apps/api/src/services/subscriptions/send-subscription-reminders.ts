@@ -13,21 +13,28 @@ export async function sendSubscriptionRemindersService(
   const due = await listUnsentSubscriptionRemindersData(db, now);
 
   for (const { organizer_id, expires_at, kind, id } of due) {
-    await db.transaction().execute((trx) =>
-      createNotificationData(
-        trx,
-        { role: "admin", organizerId: organizer_id },
-        id,
-        {
-          type: "subscription_reminder",
-          payload: {
-            organizerId: organizer_id,
-            kind,
-            expiresAt: expires_at.toISOString(),
-            graceEndsAt: new Date(expires_at.getTime() + graceMs).toISOString(),
+    try {
+      await db.transaction().execute((trx) =>
+        createNotificationData(
+          trx,
+          { role: "admin", organizerId: organizer_id },
+          id,
+          {
+            type: "subscription_reminder",
+            payload: {
+              organizerId: organizer_id,
+              kind,
+              expiresAt: expires_at.toISOString(),
+              graceEndsAt: new Date(
+                expires_at.getTime() + graceMs,
+              ).toISOString(),
+            },
           },
-        },
-      ),
-    );
+        ),
+      );
+    } catch {
+      // The next sweep retries. Database errors may contain private values.
+      console.error("subscription-reminder", { organizerId: organizer_id });
+    }
   }
 }

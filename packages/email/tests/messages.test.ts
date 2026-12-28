@@ -396,5 +396,8 @@ test("subscription reminders say what changes, when and where to renew", () => {
     ])
       for (const output of [result.html, result.text])
         assert.ok(output.includes(value), `${kind}: ${value}`);
+
+    assert.ok(result.text.includes("Manage your plan in Billing."));
+    assert.ok(!result.text.includes("customer chat"));
   }
 });

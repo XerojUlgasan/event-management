@@ -101,6 +101,7 @@ function presentation(content: Notification): NotificationPresentation {
           month: "short",
           day: "numeric",
           year: "numeric",
+          timeZone: "Asia/Manila",
         });
 
       const ending = kind === "week" || kind === "day";

@@ -208,14 +208,16 @@ export function subscriptionReminder(
     },
   }[i.kind];
 
-  return organizer(i, {
+  const body = {
     ...copy,
     previewText: "Renew from Billing.",
-    status: { label: "Subscription", tone: "warning" },
+    status: { label: "Subscription", tone: "warning" as const },
     details: [
       row("Subscription end date", i.expiresOn),
       row("Read only from", i.graceEndsOn),
     ],
     button: "Open Billing",
-  });
+  };
+
+  return organizer(i, body, "Manage your plan in Billing.");
 }

@@ -807,4 +807,31 @@ test("managers see subscription reminders in the app", async () => {
       (item) => item.type === "subscription_reminder",
     ),
   );
+
+  const { unreadCount } = await notifications(admin);
+
+  const expire = (expires_at: Date) =>
+    db
+      .updateTable("organizer_subscriptions")
+      .set({ expires_at })
+      .where("organizer_id", "=", testOrganizerId)
+      .execute();
+
+  const reminders = async () =>
+    (await notifications(admin)).notifications.filter(
+      (item) => item.type === "subscription_reminder",
+    );
+
+  // Renewal hides the old date from both the list and the unread count.
+  await expire(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
+  assert.deepEqual(await reminders(), []);
+  assert.equal((await notifications(admin)).unreadCount, unreadCount - 1);
+
+  const current = new Date(Date.now() + 6 * 60 * 60 * 1000);
+  await expire(current);
+  await sendSubscriptionRemindersService(db);
+  const [latest, ...older] = await reminders();
+  assert.equal(older.length, 0);
+  assert.equal(latest?.payload.expiresAt, current.toISOString());
+  assert.equal((await notifications(admin)).unreadCount, unreadCount);
 });

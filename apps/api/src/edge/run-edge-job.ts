@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "kysely";
 import {
+  edgeJobWorkers,
   workerTokenHeader,
   type EdgeJobWorker,
 } from "../constants/edge-job-workers.js";
@@ -47,10 +48,14 @@ export async function runEdgeJobRequest(
       return unauthorized();
 
     request.signal.throwIfAborted();
-    // Reminders share this schedule. A failed sweep must not stop emails.
-    await sendSubscriptionRemindersService(db).catch(() => {
-      console.error("Subscription reminder sweep failed.");
-    });
+
+    // The sweep only queues emails. The email schedule sends them.
+    if (worker.path === edgeJobWorkers.reminders.path) {
+      await sendSubscriptionRemindersService(db);
+
+      return Response.json({ swept: true });
+    }
+
     const background =
       typeof EdgeRuntime !== "undefined" &&
       typeof EdgeRuntime.waitUntil === "function";
