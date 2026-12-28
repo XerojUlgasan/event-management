@@ -12,7 +12,7 @@ import { formatQuotationMoney } from "../../../../lib/utils/formatting/money";
 import type { useBookingConfirmation } from "./use-booking-confirmation";
 import "../../../../styles/workspaces/organizer/inquiry-confirmation.css";
 import "../../../../styles/quotations/booking-summary.css";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 export default function InquiryConfirmationPanel({
   confirmation,

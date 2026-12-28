@@ -23,7 +23,7 @@ import {
 } from "../../../../lib/data/organizers/organizer-details";
 import { ApiError } from "../../../../lib/http/request";
 import "../../../../styles/workspaces/organizer/details.css";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 const contactLabels = {
   email: "Email",

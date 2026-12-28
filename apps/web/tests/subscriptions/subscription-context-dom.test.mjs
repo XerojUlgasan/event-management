@@ -75,7 +75,7 @@ test("subscription notices and refresh preserve the mounted form", async () => {
     const { createRoot } = await import("react-dom/client");
     const { SubscriptionProvider, SubscriptionNotice, useSubscription } =
       await server.ssrLoadModule(
-        "/src/components/workspaces/organizer/SubscriptionContext.tsx",
+        "/src/components/workspaces/organizer/subscription/SubscriptionContext.tsx",
       );
     function Child() {
       const value = useSubscription();

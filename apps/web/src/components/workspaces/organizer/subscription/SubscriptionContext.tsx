@@ -16,8 +16,8 @@ import { ActionLink, Button, Panel } from "@event-management/ui";
 import {
   getMe,
   type OrganizerMembership,
-} from "../../../lib/data/auth/session";
-import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
+} from "../../../../lib/data/auth/session";
+import { organizerWorkspaceHref } from "../../../../lib/navigation/salikha-routes";
 
 type SubscriptionContextValue = {
   status: SubscriptionStatus | null;

@@ -47,7 +47,7 @@ import { PackageEditor } from "../../../catalog/PackageEditor";
 import { ServiceEditor } from "../../../catalog/ServiceEditor";
 import { VenueEditor } from "./VenueEditor";
 import "../../../../styles/workspaces/organizer/catalog.css";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 const categories = [
   { value: "all", label: "All" },

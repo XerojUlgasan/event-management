@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { subscriptionHarness } from "../support/subscription-access.mjs";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";

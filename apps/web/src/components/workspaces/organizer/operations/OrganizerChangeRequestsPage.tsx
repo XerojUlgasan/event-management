@@ -28,7 +28,7 @@ import {
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
 
 import { bookingEventDayTime } from "../../../booking-requests/BookingRequestDisplay";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 function dateLabel(date: string) {
   return new Intl.DateTimeFormat("en", {

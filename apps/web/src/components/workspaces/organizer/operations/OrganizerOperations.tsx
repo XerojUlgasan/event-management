@@ -91,7 +91,7 @@ import { InquiryDetails, type InquiryDetailsTab } from "./InquiryDetails";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { ScheduleAgenda } from "./ScheduleAgenda";
 import "../../../../styles/workspaces/organizer/event-details.css";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
 

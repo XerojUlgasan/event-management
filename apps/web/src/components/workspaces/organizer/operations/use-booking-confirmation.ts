@@ -4,7 +4,7 @@ import {
   confirmInquiry,
   getInquiryConfirmation,
 } from "../../../../lib/data/booking-requests/inquiry-confirmation";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 export function useBookingConfirmation({
   organizerId,
