@@ -32,6 +32,11 @@ const membership = {
   id,
   slug: "test-organizer",
   name: "Test Organizer",
+  isPublic: true,
+  setupRequired: false,
+  status: "active",
+  expiresAt: null,
+  graceEndsAt: null,
   role: "admin",
 } as const;
 
@@ -156,6 +161,7 @@ test("stored Organizer mode opens the picker while explicit workspace links keep
     organizerMemberships: [membership],
   };
   const ownerMembership = {
+    ...membership,
     id: "another-id",
     slug: "another-organizer",
     name: "Another Organizer",
