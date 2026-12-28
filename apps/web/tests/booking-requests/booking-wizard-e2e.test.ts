@@ -84,6 +84,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       id: string;
       name: string;
       slug: string;
+      serviceVersionId?: string;
     };
   };
 
@@ -115,6 +116,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       });
 
     const booth = await addService("Photo booth", 50);
+    expect(booth.serviceVersionId).toBeTruthy();
     const dessert = await addService("Dessert Bar", 100, {
       includedMinutes: 180,
       extraHourRateMinor: 100000,
@@ -130,9 +132,14 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       services: [
         {
           serviceId: booth.id,
-          includedPax: 50,
+          serviceVersionId: booth.serviceVersionId!,
+          useStandaloneConfig: true,
+          pricingMode: null,
+          rateUnit: null,
+          basePriceMinor: null,
+          includedPax: null,
           includedMinutes: null,
-          allowExtraGuests: true,
+          allowExtraGuests: false,
           extraPaxRateMinor: null,
           allowExtraHours: false,
           extraHourRateMinor: null,
