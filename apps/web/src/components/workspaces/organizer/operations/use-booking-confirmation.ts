@@ -4,6 +4,7 @@ import {
   confirmInquiry,
   getInquiryConfirmation,
 } from "../../../../lib/data/booking-requests/inquiry-confirmation";
+import { useWriteAccess } from "../write-access";
 
 export function useBookingConfirmation({
   organizerId,
@@ -67,8 +68,11 @@ export function useBookingConfirmation({
     setAttempt((value) => value + 1);
   }
 
+  const { manageBlocked } = useWriteAccess();
+
   async function confirm() {
     if (
+      manageBlocked ||
       !data?.currentQuotation ||
       !data.canConfirm ||
       loading ||

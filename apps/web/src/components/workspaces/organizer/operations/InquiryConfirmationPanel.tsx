@@ -11,6 +11,7 @@ import { formatQuotationMoney } from "../../../../lib/utils/formatting/money";
 import type { useBookingConfirmation } from "./use-booking-confirmation";
 import "../../../../styles/workspaces/organizer/inquiry-confirmation.css";
 import "../../../../styles/quotations/booking-summary.css";
+import { useWriteAccess } from "../write-access";
 
 export default function InquiryConfirmationPanel({
   confirmation,
@@ -27,6 +28,7 @@ export default function InquiryConfirmationPanel({
   onOpenPlanning: (dayId?: string) => void;
   onOpenQuotes: () => void;
 }) {
+  const { manageBlocked } = useWriteAccess();
   const { data, loading, error, pending, retry, confirm } = confirmation;
   const booked = data?.confirmed && data.readOnly ? data.confirmed : null;
   const closed =
@@ -162,12 +164,18 @@ export default function InquiryConfirmationPanel({
                 !closed && (
                   <>
                     <Button
-                      disabled={!data.canConfirm}
+                      disabled={!data.canConfirm || !!manageBlocked}
+                      aria-describedby={
+                        manageBlocked ? "confirm-blocked" : undefined
+                      }
                       pending={pending}
                       onClick={() => void confirm()}
                     >
                       Confirm booking
                     </Button>
+                    {manageBlocked && (
+                      <p id="confirm-blocked">{manageBlocked}</p>
+                    )}
                     <p className="planning-muted">
                       {quotation.downPaymentMinor
                         ? "Check that you received the down payment first. "

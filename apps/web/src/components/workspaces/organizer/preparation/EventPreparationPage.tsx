@@ -26,6 +26,7 @@ import {
 import { PreparationDialog, type PreparationEditor } from "./PreparationDialog";
 import { Checklist, Requirements, Timeline } from "./PreparationLists";
 import "../../../../styles/workspaces/organizer/preparation.css";
+import { useWriteAccess } from "../write-access";
 
 const tabs = [
   { value: "checklist", label: "Checklist" },
@@ -204,8 +205,12 @@ function PreparationWorkspace({
     setRefresh((value) => value + 1);
   }
 
+  const { manageBlocked } = useWriteAccess();
+
   async function save(action: PreparationAction) {
     if (savingRef.current) return;
+
+    if (manageBlocked) throw new Error(manageBlocked);
 
     savingRef.current = true;
     setSaving(true);
@@ -246,7 +251,7 @@ function PreparationWorkspace({
   }
 
   function openEditor(next: PreparationEditor) {
-    if (savingRef.current) return;
+    if (savingRef.current || manageBlocked) return;
 
     setActionError(undefined);
     setEditor(next);
@@ -255,6 +260,8 @@ function PreparationWorkspace({
   async function share(dayId: string, action: StaffLinkAction) {
     if (savingRef.current)
       throw new Error("Wait for the current change to save.");
+
+    if (manageBlocked) throw new Error(manageBlocked);
 
     savingRef.current = true;
     setSaving(true);
@@ -375,6 +382,9 @@ function PreparationWorkspace({
               id={item.panelId}
               aria-labelledby={item.id}
               role="tabpanel"
+              aria-describedby={
+                manageBlocked ? "preparation-blocked" : undefined
+              }
               tabIndex={0}
               hidden={selection.tab !== item.value}
             >
@@ -383,7 +393,7 @@ function PreparationWorkspace({
                   <Checklist
                     data={data}
                     clock={clock}
-                    busy={saving}
+                    busy={saving || !!manageBlocked}
                     onEdit={openEditor}
                     onSave={quickSave}
                   />
@@ -391,7 +401,7 @@ function PreparationWorkspace({
                   <Requirements
                     data={data}
                     clock={clock}
-                    busy={saving}
+                    busy={saving || !!manageBlocked}
                     onEdit={openEditor}
                     onSave={quickSave}
                   />
@@ -400,7 +410,7 @@ function PreparationWorkspace({
                     data={data}
                     days={days}
                     day={selectedDay}
-                    busy={saving}
+                    busy={saving || !!manageBlocked}
                     onDayChange={(dayId) =>
                       changeSelection({ tab: "timeline", dayId })
                     }
@@ -411,11 +421,13 @@ function PreparationWorkspace({
                 ))}
             </div>
           ))}
+          {manageBlocked && <p id="preparation-blocked">{manageBlocked}</p>}
           {editor && (
             <PreparationDialog
               editor={editor}
               timeZone={data.timeZone}
               saving={saving}
+              blockedReason={manageBlocked}
               onSave={save}
               onClose={() => {
                 if (!savingRef.current) setEditor(null);

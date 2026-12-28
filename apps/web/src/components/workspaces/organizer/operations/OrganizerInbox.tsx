@@ -31,6 +31,7 @@ import {
   SubscriptionNotice,
 } from "../SubscriptionContext";
 import { MessagesWorkspace } from "../../../messages/MessagesWorkspace";
+import { useWriteAccess } from "../write-access";
 
 function OrganizerThreads({
   organizer,
@@ -39,6 +40,7 @@ function OrganizerThreads({
   organizer: OrganizerInboxMembership;
   conversationId: string | null;
 }) {
+  const { messageBlocked } = useWriteAccess();
   const [activeId, setActiveId] = useState(conversationId);
   const [thread, setThread] = useState<ChatThread | null>(null);
   const [error, setError] = useState("");
@@ -158,7 +160,8 @@ function OrganizerThreads({
       conversationOpen={!!activeId}
       loading={!!activeId && !current && !error}
       error={error || inbox.error || null}
-      sendDisabled={!current || !!error}
+      sendDisabled={!current || !!error || !!messageBlocked}
+      sendBlockedReason={messageBlocked}
       onSelect={select}
       onBack={() => select(null)}
       onRetry={() => {
@@ -171,6 +174,8 @@ function OrganizerThreads({
       onLoadOlder={() => void loadOlder()}
       onSend={async (body, _files, requestId, answeredCustomerMessageId) => {
         if (!current || !activeId) return;
+
+        if (messageBlocked) throw new Error(messageBlocked);
 
         const { message } = await sendOrganizerReply(
           organizer.id,

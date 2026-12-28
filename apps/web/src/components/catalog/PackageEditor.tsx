@@ -137,6 +137,7 @@ export function PackageCard({
 }
 
 export function PackageEditor({
+  blockedReason,
   initial,
   onClose,
   onSaved,
@@ -145,6 +146,7 @@ export function PackageEditor({
   organizerSlug,
   references,
 }: {
+  blockedReason?: string;
   initial: AdminPackage | null;
   organizerSlug?: string;
   catalogScope?: "organizer";
@@ -292,6 +294,7 @@ export function PackageEditor({
 
   return (
     <CatalogStudioEditor<PackageContent>
+      blockedReason={blockedReason}
       badge={saveCustom && <Badge tone="warning">Private</Badge>}
       initial={initial ? toContent(initial) : draft}
       entity="package"

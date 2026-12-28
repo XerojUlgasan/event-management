@@ -27,6 +27,7 @@ import {
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
 
 import { bookingEventDayTime } from "../../../booking-requests/BookingRequestDisplay";
+import { useWriteAccess } from "../write-access";
 
 function dateLabel(date: string) {
   return new Intl.DateTimeFormat("en", {
@@ -85,8 +86,11 @@ export function OrganizerChangeRequestsPage({
       setActionError("");
     }
   }
+  const { manageBlocked } = useWriteAccess();
+
   async function submit() {
     if (
+      manageBlocked ||
       !selected ||
       !decision ||
       busy ||
@@ -211,6 +215,10 @@ export function OrganizerChangeRequestsPage({
                       variant="plain"
                       size="icon"
                       className="change-approve"
+                      disabled={!!manageBlocked}
+                      aria-describedby={
+                        manageBlocked ? "change-blocked" : undefined
+                      }
                       aria-label={`Approve request from ${request.customerName}`}
                       onClick={() => {
                         setSelected(request);
@@ -223,6 +231,10 @@ export function OrganizerChangeRequestsPage({
                       variant="plain"
                       size="icon"
                       className="change-decline"
+                      disabled={!!manageBlocked}
+                      aria-describedby={
+                        manageBlocked ? "change-blocked" : undefined
+                      }
                       aria-label={`Decline request from ${request.customerName}`}
                       onClick={() => {
                         setSelected(request);
@@ -277,6 +289,7 @@ export function OrganizerChangeRequestsPage({
           ))}
         </div>
       )}
+      {manageBlocked && <p id="change-blocked">{manageBlocked}</p>}
       {selected && (
         <Dialog
           className="change-request-dialog"
@@ -286,6 +299,11 @@ export function OrganizerChangeRequestsPage({
               : "Request details"
           }
           onClose={close}
+          intro={
+            manageBlocked && decision ? (
+              <span id="change-dialog-blocked">{manageBlocked}</span>
+            ) : undefined
+          }
           actions={
             decision ? (
               <>
@@ -298,7 +316,11 @@ export function OrganizerChangeRequestsPage({
                       ? "danger"
                       : "primary"
                   }
+                  aria-describedby={
+                    manageBlocked ? "change-dialog-blocked" : undefined
+                  }
                   disabled={
+                    !!manageBlocked ||
                     busy ||
                     (decision === "decline" &&
                       !dayChangeDeclineReasonSchema.safeParse(reason)

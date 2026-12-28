@@ -12,6 +12,7 @@ import {
 import { Button, Dialog, FormField, Textarea } from "@event-management/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
+import { useWriteAccess } from "../write-access";
 
 export function InquiryDayActionDialog({
   kind,
@@ -32,6 +33,7 @@ export function InquiryDayActionDialog({
   onClose: () => void;
   onSave: (action: InquiryWorkflowAction) => void;
 }) {
+  const { manageBlocked } = useWriteAccess();
   const id = useId();
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState("");
@@ -147,6 +149,8 @@ export function InquiryDayActionDialog({
             {cancelBooking ? "Keep booking" : "Keep day"}
           </Button>
           <Button
+            aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+            disabled={!!manageBlocked}
             type="submit"
             form={id}
             variant={kind === "postpone" ? "primary" : "danger"}

@@ -42,6 +42,8 @@ type Props = {
   dayDecisions?: EventDayDecision[];
   timeZone?: string;
   readOnly?: boolean;
+  /** Organizer only: why quotation writes are off. Keeps the composer open. */
+  blockedReason?: string;
   showHeading?: boolean;
   planningRevision?: number;
   onQuotationSent?: () => void;
@@ -73,6 +75,7 @@ function History({
   dayDecisions,
   timeZone = "Asia/Manila",
   readOnly,
+  blockedReason,
   showHeading = true,
   planningRevision,
   onQuotationSent,
@@ -185,6 +188,7 @@ function History({
     return (
       <QuotationComposer
         key={planningRevision}
+        blockedReason={blockedReason}
         bookingId={bookingId}
         organizerId={organizerId}
         days={active}
@@ -212,7 +216,16 @@ function History({
             : "No quotation has been sent for this booking."}
         </p>
         {editable && (
-          <Button onClick={() => edit(true)}>Prepare quotation</Button>
+          <Button
+            disabled={!!blockedReason}
+            aria-describedby={blockedReason ? "quotation-blocked" : undefined}
+            onClick={() => edit(true)}
+          >
+            Prepare quotation
+          </Button>
+        )}
+        {editable && blockedReason && (
+          <p id="quotation-blocked">{blockedReason}</p>
         )}
       </section>
     );
@@ -220,6 +233,9 @@ function History({
 
   return (
     <section className="bq" aria-label="Booking quotation">
+      {editable && blockedReason && (
+        <p id="quotation-blocked">{blockedReason}</p>
+      )}
       <Offer
         key={quote.id}
         quote={quote}
@@ -253,7 +269,12 @@ function History({
               View latest version
             </Button>
           ) : editable ? (
-            <Button icon="edit" onClick={() => edit(true)}>
+            <Button
+              icon="edit"
+              disabled={!!blockedReason}
+              aria-describedby={blockedReason ? "quotation-blocked" : undefined}
+              onClick={() => edit(true)}
+            >
               {latest?.status === "outdated"
                 ? "Prepare new version"
                 : "Revise quotation"}
