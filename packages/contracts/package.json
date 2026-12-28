@@ -38,7 +38,8 @@
     "./limits/auth": "./src/limits/auth.ts",
     "./limits/booking-requests": "./src/limits/booking-requests.ts",
     "./limits/catalog": "./src/limits/catalog.ts",
-    "./limits/showcase": "./src/limits/showcase.ts"
+    "./limits/showcase": "./src/limits/showcase.ts",
+    "./subscription-status": "./src/subscription-status.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"
