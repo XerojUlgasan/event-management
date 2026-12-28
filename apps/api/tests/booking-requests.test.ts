@@ -1530,6 +1530,88 @@ test("general conversation submits once and failed linking rolls back all intake
   }
 });
 
+test("AC-06: direct booking refuses disabled package service extras and maximum overruns", async () => {
+  const service = await db
+    .insertInto("services")
+    .values({
+      name: "AC06 catering",
+      slug: `ac06-${randomUUID()}`,
+      description: "Coverage",
+      pricing_mode: "base_excess",
+      base_price_minor: "10000",
+      included_pax: 20,
+      included_minutes: 120,
+      extra_hour_rate_minor: "1000",
+      maximum_minutes: 240,
+      extra_pax_rate_minor: "100",
+      maximum_pax: 80,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const pkg = await db
+    .insertInto("packages")
+    .values({
+      name: "AC06 package",
+      slug: `ac06-${randomUUID()}`,
+      max_guests: 30,
+      price: 1000,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("package_services")
+    .values({
+      organizer_id: testOrganizerId,
+      package_id: pkg.id,
+      service_id: service.id,
+      included_pax: 30,
+      included_minutes: 120,
+      allow_extra_guests: false,
+      extra_pax_rate_minor: null,
+      allow_extra_hours: false,
+      extra_hour_rate_minor: null,
+      sort_order: 0,
+    })
+    .execute();
+  for (const choice of [
+    { requestedPax: 31 },
+    { requestedPax: 81 },
+    { requestedHours: 3 },
+    { requestedHours: 5 },
+  ]) {
+    const submissionKey = randomUUID();
+    const response = await call(
+      "/booking-requests",
+      "POST",
+      {
+        submissionKey,
+        eventType: "Wedding",
+        timeZone: "Asia/Manila",
+        contactName: "Customer",
+        phoneNumber: "09123456789",
+        requestedDays: [
+          {
+            date: "2099-04-01",
+            packageId: pkg.id,
+            services: [{ serviceId: service.id, ...choice }],
+          },
+        ],
+      },
+      customerCookie,
+    );
+    await read(response, 400);
+    assert.equal(
+      (
+        await pool.query(
+          "select id from booking_requests where submission_key=$1",
+          [submissionKey],
+        )
+      ).rowCount,
+      0,
+    );
+  }
+});
+
 test("manual daily service selections validate and persist atomically", async () => {
   const services = await db
     .insertInto("services")
@@ -1559,12 +1641,27 @@ test("manual daily service selections validate and persist atomically", async ()
       max_guests: 50,
       price: 1000,
       contents: JSON.stringify({
-        inclusions: [{ type: "service", service_id: fixed.id }],
+        inclusions: [],
         exclusions: [],
       }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await db
+    .insertInto("package_services")
+    .values({
+      organizer_id: testOrganizerId,
+      package_id: pkg.id,
+      service_id: fixed.id,
+      included_pax: null,
+      included_minutes: null,
+      allow_extra_guests: false,
+      extra_pax_rate_minor: null,
+      allow_extra_hours: false,
+      extra_hour_rate_minor: null,
+      sort_order: 0,
+    })
+    .execute();
   const base = {
     eventType: "Wedding",
     timeZone: "Asia/Manila",
@@ -2349,13 +2446,24 @@ test("customer day choices derive Manila end times and survive API and database 
         hour,
         { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 10000 },
       ]),
-      contents: JSON.stringify({
-        inclusions: [{ type: "service", service_id: service.id }],
-        exclusions: [],
-      }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await db
+    .insertInto("package_services")
+    .values({
+      organizer_id: testOrganizerId,
+      package_id: pkg.id,
+      service_id: service.id,
+      included_pax: 50,
+      included_minutes: null,
+      allow_extra_guests: true,
+      extra_pax_rate_minor: null,
+      allow_extra_hours: false,
+      extra_hour_rate_minor: null,
+      sort_order: 0,
+    })
+    .execute();
   const day = {
     date: "2099-07-18",
     startsAt: "2099-07-18T14:00:00+08:00",

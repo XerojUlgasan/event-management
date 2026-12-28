@@ -296,6 +296,7 @@ model NotificationEmail {
 }
 
 model Package {
+  packageServices PackageService[]
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid
   organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -335,7 +336,27 @@ model Package {
 }
 
 
+model PackageService {
+  organizerId String @map("organizer_id") @db.Uuid
+  packageId String @map("package_id") @db.Uuid
+  serviceId String @map("service_id") @db.Uuid
+  includedPax Int? @map("included_pax")
+  includedMinutes Int? @map("included_minutes")
+  allowExtraGuests Boolean @default(false) @map("allow_extra_guests")
+  extraPaxRateMinor BigInt? @map("extra_pax_rate_minor")
+  allowExtraHours Boolean @default(false) @map("allow_extra_hours")
+  extraHourRateMinor BigInt? @map("extra_hour_rate_minor")
+  sortOrder Int @default(0) @map("sort_order")
+  package Package @relation(fields: [organizerId, packageId], references: [organizerId, id], onDelete: Cascade, onUpdate: NoAction, map: "package_services_package_fkey")
+  service Service @relation(fields: [organizerId, serviceId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_services_service_fkey")
+
+  @@id([packageId, serviceId])
+  @@index([organizerId, serviceId], map: "package_services_service_idx")
+  @@map("package_services")
+}
+
 model Service {
+  packageServices PackageService[]
   eventDaySelections EventDayService[]
   quotationItems EventDayQuotationItem[]
   organizerId String @default(dbgenerated("(NULLIF(current_setting('clemora.organizer_id'::text, true), ''::text))::uuid")) @map("organizer_id") @db.Uuid

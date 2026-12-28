@@ -509,6 +509,39 @@ test("each notification rebuilds its approved email with the right sender and li
       added_by: "customer",
     })
     .execute();
+  const service = await db
+    .insertInto("services")
+    .values({
+      organizer_id: f.organizerId,
+      name: "Email package booth",
+      slug: randomUUID(),
+      description: "Photo booth",
+      pricing_mode: "base_excess",
+      base_price_minor: 400000n,
+      included_pax: 30,
+      extra_pax_rate_minor: 5000n,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("package_services")
+    .values({
+      organizer_id: f.organizerId,
+      package_id: pkg.id,
+      service_id: service.id,
+      included_pax: 50,
+      allow_extra_guests: true,
+    })
+    .execute();
+  await db
+    .insertInto("event_days_services")
+    .values({
+      event_day_id: f.day,
+      service_id: service.id,
+      requested_pax: 55,
+      added_by: "customer",
+    })
+    .execute();
   const history = await db
     .insertInto("booking_request_status_history")
     .values({

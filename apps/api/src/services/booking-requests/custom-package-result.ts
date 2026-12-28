@@ -1,4 +1,3 @@
-import type { CatalogPackage } from "@event-management/contracts/catalog";
 import type { Selectable, Transaction } from "kysely";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
@@ -7,6 +6,15 @@ import type { DB, Packages } from "../../db/types.js";
 import { packageDto } from "../packages/package-response.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 
+type PackageResponse = Awaited<ReturnType<typeof packageDto>>;
+
+const packageSnapshot = (pkg: PackageResponse) => ({
+  ...pkg,
+  services: pkg.services.map(
+    ({ standalone: _standalone, ...service }) => service,
+  ),
+});
+
 export async function customPackageResult(
   trx: Transaction<DB>,
   input: {
@@ -14,7 +22,7 @@ export async function customPackageResult(
     eventDayId: string;
     actorId: string;
     create: boolean;
-    before: CatalogPackage | null;
+    before: PackageResponse | null;
     saved: Selectable<Packages>;
   },
 ) {
@@ -40,8 +48,8 @@ export async function customPackageResult(
       eventDayId,
       previousPackageId: before?.id ?? null,
       packageId: saved.id,
-      before,
-      after: pkg,
+      before: before ? packageSnapshot(before) : null,
+      after: packageSnapshot(pkg),
     }),
   });
   const [bookingRequest] = await bookingRequestDtos(

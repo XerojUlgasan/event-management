@@ -233,7 +233,8 @@ function input(label) {
   );
 
   const control = labelNode
-    ? document.getElementById(labelNode.htmlFor)
+    ? (document.getElementById(labelNode.htmlFor) ??
+      labelNode.querySelector("input, textarea, select"))
     : [...document.querySelectorAll("input")].find(
         (node) => node.getAttribute("aria-label") === label,
       );
@@ -495,6 +496,10 @@ test("package saves contents, add-ons and the chosen cover, sending only structu
   await change("Item", "Banquet chairs");
   await click("Add note");
   await change("Note", "Includes a toast.");
+  assert.match(
+    document.querySelector('[role="tab"][aria-selected="true"]').textContent,
+    /3/,
+  );
   await tab("Exclusions");
   await click("Add exclusion");
   await change("Exclusion 1", "Corkage");
@@ -515,9 +520,9 @@ test("package saves contents, add-ons and the chosen cover, sending only structu
   assert.equal(content.defaultDownPaymentMinor, 200000);
   assert.deepEqual(
     content.contents.inclusions.map(({ type }) => type),
-    ["service", "item", "note"],
+    ["item", "note"],
   );
-  assert.equal(content.contents.inclusions[0].service_id, service.id);
+  assert.equal(content.services[0].serviceId, service.id);
   assert.deepEqual(content.contents.exclusions, ["Corkage"]);
   assert.equal(content.addons[0].priceMinor, 85000);
   assert.equal(content.addons[0].unit, "guest");
@@ -598,14 +603,20 @@ test("service estimate adds guest and hour charges", async () => {
   assert.match(document.body.textContent, /2 extra hours/);
 });
 
-test("package editor disables rate-only services and duplicate add-ons", async () => {
+test("package editor permits rate-only services and rejects duplicate add-ons", async () => {
   let saved = false;
   await render(PackageEditor, {
     initial: { ...packageItem, gallery: [] },
     references: {
       services: [
         { id: service.id, name: service.name, pricingMode: "base_excess" },
-        { id: second.id, name: second.name, pricingMode: "rate" },
+        {
+          id: second.id,
+          name: second.name,
+          pricingMode: "rate",
+          rateUnit: "pax",
+          basePriceMinor: 30000,
+        },
       ],
       venues: [],
     },
@@ -620,17 +631,13 @@ test("package editor disables rate-only services and duplicate add-ons", async (
   const choices = document.querySelectorAll(
     '[aria-label="Services"] input[type="checkbox"]',
   );
-  assert.equal(choices[1].disabled, true);
-  assert.match(
-    document.body.textContent,
-    /Needs a base price to be included in a package/,
-  );
-  await act(async () => choices[0].click());
-  assert.ok(
-    ![...document.querySelectorAll("label")].some((node) =>
-      ["Guests", "Time"].includes(node.textContent.trim()),
-    ),
-  );
+  assert.equal(choices[1].disabled, false);
+  assert.doesNotMatch(document.body.textContent, /Needs a base price/);
+  await act(async () => choices[1].click());
+  assert.ok(input("Included guests"));
+  assert.ok(input("Let customers add guests").checked);
+  assert.equal(input("Extra guest rate").placeholder, "300");
+  await change("Included guests", "50");
   await tab("Add-ons");
   await click("Add add-on");
   await click("Add add-on");
@@ -640,6 +647,112 @@ test("package editor disables rate-only services and duplicate add-ons", async (
   );
   await click("Save changes");
   assert.equal(saved, false);
+});
+
+test("package editor reorders services and saves their sort order", async () => {
+  let saved;
+  await render(PackageEditor, {
+    initial: { ...packageItem, gallery: [] },
+    references: { services: [service, second], venues: [] },
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async (value) => {
+      saved = value;
+    },
+  });
+  await tab("Inclusions");
+  const choices = document.querySelectorAll('[aria-label="Services"] input');
+  await act(async () => choices[0].click());
+  await act(async () => choices[1].click());
+  await click("Move Music up");
+  await click("Save changes");
+  assert.deepEqual(
+    saved.services.map(({ serviceId, sortOrder }) => [serviceId, sortOrder]),
+    [
+      [second.id, 0],
+      [service.id, 1],
+    ],
+  );
+});
+
+test("venue limits warn without preventing a package save", async () => {
+  let saved = false;
+  await render(PackageEditor, {
+    initial: {
+      ...packageItem,
+      durationMinutes: 240,
+      venueId: "venue-1",
+      gallery: [],
+    },
+    references: {
+      services: [],
+      venues: [
+        { id: "venue-1", name: "Hall", maxGuests: 80, includedMinutes: 120 },
+      ],
+    },
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async () => {
+      saved = true;
+    },
+  });
+  await tab("Inclusions");
+  assert.match(document.body.textContent, /guests exceed the venue maximum/);
+  assert.match(document.body.textContent, /hours exceed the venue/);
+  await click("Save changes");
+  assert.equal(saved, true);
+});
+
+test("package server errors appear beside the included guest field", async () => {
+  const { request } = await server.ssrLoadModule("/src/lib/http/request.ts");
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () =>
+    json(
+      {
+        error: "Invalid service",
+        fieldErrors: {
+          [`services.${service.id}.includedPax`]: "Above the service maximum",
+        },
+      },
+      400,
+    );
+  try {
+    await render(PackageEditor, {
+      initial: { ...packageItem, gallery: [] },
+      references: {
+        services: [
+          {
+            id: service.id,
+            name: service.name,
+            pricingMode: "base_excess",
+            includedPax: 30,
+            extraPaxRateMinor: 5000,
+          },
+        ],
+        venues: [],
+      },
+      onClose: () => {},
+      onSaved: () => {},
+      onSave: () => request("/test", {}),
+    });
+    await tab("Inclusions");
+    await act(async () =>
+      document.querySelector('[aria-label="Services"] input').click(),
+    );
+    assert.equal(input("Let customers add guests").checked, true);
+    await click("Save changes");
+    assert.match(
+      input("Included guests").closest("label").textContent,
+      /Above the service maximum/,
+    );
+    await change("Included guests", "50");
+    assert.doesNotMatch(
+      input("Included guests").closest("label").textContent,
+      /Above the service maximum/,
+    );
+  } finally {
+    globalThis.fetch = previous;
+  }
 });
 
 test("fixed service saves a maximum below hidden included values", async () => {
@@ -706,7 +819,7 @@ test("per-pax rate service saves its rate unit, minimum pax and availability", a
 });
 
 test("included values only constrain maximums for base-plus-excess pricing", async () => {
-  const { serviceTerms, validateServiceTerms } = await server.ssrLoadModule(
+  const { validateServiceTerms } = await server.ssrLoadModule(
     "/src/lib/utils/catalog/service-terms.ts",
   );
   const hidden = {

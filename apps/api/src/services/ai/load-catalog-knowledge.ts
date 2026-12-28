@@ -20,8 +20,7 @@ export async function loadCatalogKnowledge(
     services,
     assetMap,
     rowsByOwner,
-    serviceNames,
-    serviceBases,
+    packageServices,
     venueNames,
   } = await loadKnowledgeSourcesData(db, owner, candidates);
 
@@ -38,8 +37,9 @@ export async function loadCatalogKnowledge(
         prepareCatalogKnowledge({
           kind: "package",
           record,
-          serviceNames,
-          serviceBases,
+          packageServices: packageServices.filter(
+            (service) => service.package_id === record.id,
+          ),
           venueNames,
         }),
         rowsByOwner.get(`package:${record.id}`) ?? [],

@@ -20,6 +20,7 @@ export type StorefrontListing = Pick<
       | "maxGuests"
       | "pricePesos"
       | "includedServiceIds"
+      | "packageServices"
       | "durationMinutes"
       | "packageAddons"
       | "packageVenueId"

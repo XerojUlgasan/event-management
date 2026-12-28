@@ -195,7 +195,7 @@ function seedQuoteCatalog(
   const unpriced = { id: randomUUID(), name: `Unpriced ${suffix}` };
   const pkg = { id: randomUUID(), name: `Reception ${suffix}` };
   const contents = {
-    inclusions: [{ type: "service", service_id: host.id, minutes: 120 }],
+    inclusions: [],
     exclusions: [],
   };
 
@@ -237,6 +237,8 @@ VALUES
   (:'unpriced_id', :'organizer', :'unpriced_name', 'quote-unpriced-' || :'suffix', 'Missing price', 'base_excess', 500000, 60, NULL);
 INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, duration_minutes, contents)
 VALUES (:'package_id', :'organizer', :'package_name', 'quote-reception-' || :'suffix', 55, 15000, 240, :'contents'::jsonb);
+INSERT INTO package_services (organizer_id, package_id, service_id, included_minutes, allow_extra_hours, sort_order)
+VALUES (:'organizer', :'package_id', :'host_id', 120, true, 0);
 COMMIT;
 `,
     },
@@ -1723,7 +1725,7 @@ for (const storefront of [false, true]) {
     await page.setViewportSize(
       storefront ? { width: 390, height: 844 } : { width: 1366, height: 900 },
     );
-    const { api, profile } = await login(page, fixtures.customerEmails[0]!);
+    const { api, profile } = await login(page, fixtures.customerEmails[6]!);
     expect(profile.role).toBe("customer");
     const contact = "Daily " + randomUUID().slice(0, 8);
     const wizard = page.locator("dialog.booking-wizard");
@@ -1752,11 +1754,11 @@ for (const storefront of [false, true]) {
       await button("Done").click();
     };
 
-    // The dashboard preselects a package with 100 included guests.
-    const includedGuests = storefront ? 0 : 100;
+    // The seeded package includes 50 guests.
+    const includedGuests = storefront ? 0 : 50;
     const includedServices = storefront
       ? []
-      : ["Hiraya Reception Table Florals"];
+      : ["Hiraya Photo Booth", "Hiraya Catering"];
 
     const setGuests = async (guests: number) => {
       const input = wizard.getByRole("spinbutton", {
@@ -1950,7 +1952,7 @@ function seedItemizedQuoteCatalog(baseURL: string, organizerId: string) {
     serviceId,
     addons: JSON.stringify(addons),
     contents: JSON.stringify({
-      inclusions: [{ type: "service", service_id: serviceId }],
+      inclusions: [],
       exclusions: [],
     }),
   };
@@ -1979,6 +1981,8 @@ INSERT INTO services (id, organizer_id, name, slug, description, pricing_mode, b
 VALUES (:'serviceId', :'organizer', 'Photo booth ' || :'suffix', 'photo-booth-' || :'suffix', 'Photo booth', 'base_excess', 1500000, 50, 10000, now());
 INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, duration_minutes, venue_id, contents, addons, published_at)
 VALUES (:'packageId', :'organizer', 'Garden wedding ' || :'suffix', 'garden-wedding-' || :'suffix', 50, 148000, 300, :'ownVenueId', :'contents'::jsonb, :'addons'::jsonb, now());
+INSERT INTO package_services (organizer_id, package_id, service_id, included_pax, allow_extra_guests, sort_order)
+VALUES (:'organizer', :'packageId', :'serviceId', 50, true, 0);
 COMMIT;
 `,
     },

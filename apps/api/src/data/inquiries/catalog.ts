@@ -1,4 +1,3 @@
-import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import type {
   InquiryCatalogItem,
   InquiryCatalogPreview,
@@ -96,16 +95,21 @@ export async function getInquiryCatalogPreview(
 ): Promise<InquiryCatalogPreview> {
   const pkg = packageId
     ? await selectCatalog(db, organizerId, "package")
-        .select(sql<unknown>`listing.contents`.as("contents"))
         .where("listing.id", "=", packageId)
         .executeTakeFirst()
     : null;
-  const contents = packageContentsSchema.safeParse(pkg?.contents);
-
+  const packageServices = pkg
+    ? await db
+        .selectFrom("package_services")
+        .select("service_id")
+        .where("package_id", "=", pkg.id)
+        .where("organizer_id", "=", organizerId)
+        .orderBy("sort_order")
+        .orderBy("service_id")
+        .execute()
+    : [];
   const included = new Set(
-    (contents.success ? contents.data.inclusions : []).flatMap((item) =>
-      item.type === "service" ? [item.service_id.toLowerCase()] : [],
-    ),
+    packageServices.map(({ service_id }) => service_id.toLowerCase()),
   );
 
   const ids = [...new Set([...included, ...serviceIds])];

@@ -1,6 +1,7 @@
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
+import { replacePackageServices } from "../../data/packages/replace-package-services.js";
 import { lockPackageData } from "../../data/packages/lock-package.js";
 import { updatePackageData } from "../../data/packages/update-package.js";
 import {
@@ -8,7 +9,7 @@ import {
   validateCatalogImages,
 } from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
-import { packageDto, parseContents } from "./package-response.js";
+import { packageDto } from "./package-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import {
@@ -50,13 +51,14 @@ export async function updatePackageService(
         return error("A package with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
+      const existing = await packageDto(trx, current);
       const referenceError = await validatePackageStructuredData(
         trx,
         content,
         organizerId ?? current.organizer_id ?? initialOrganizerId,
         {
           venueId: current.venue_id,
-          contents: parseContents(current.contents),
+          services: existing.services,
         },
       );
 
@@ -71,6 +73,14 @@ export async function updatePackageService(
         now,
         organizerId,
       );
+
+      if (content.services)
+        await replacePackageServices(
+          trx,
+          current.organizer_id,
+          id,
+          content.services,
+        );
 
       if (current.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);

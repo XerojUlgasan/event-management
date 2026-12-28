@@ -29,7 +29,14 @@ export const updateOrganizerPackageRouteHandler: AppRouteHandler<
     c.get("organizer").id,
   );
 
-  if ("status" in value) return jsonError(c, value.message, value.status);
+  if ("status" in value) {
+    if ("fieldErrors" in value && value.status === 400)
+      return c.json(
+        { error: value.message, fieldErrors: value.fieldErrors },
+        400,
+      );
+    return jsonError(c, value.message, value.status);
+  }
 
   return c.json(value, 200);
 };

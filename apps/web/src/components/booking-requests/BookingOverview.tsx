@@ -9,7 +9,10 @@ import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import { getPackage } from "../../lib/data/catalog/packages";
 import { getService } from "../../lib/data/catalog/services";
 import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
-import { formatBudget } from "../../lib/utils/formatting/money";
+import {
+  formatBudget,
+  formatQuotationMoney,
+} from "../../lib/utils/formatting/money";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 
 function CatalogPhoto({
@@ -60,6 +63,12 @@ function ServiceGroup({
     requestedHours: number | null;
     requestedPax?: number | null;
     notes: string | null;
+    includedPax?: number | null;
+    includedMinutes?: number | null;
+    allowExtraGuests?: boolean;
+    allowExtraHours?: boolean;
+    extraPaxRateMinor?: number | null;
+    extraHourRateMinor?: number | null;
   }[];
 }) {
   if (!items.length) return null;
@@ -69,7 +78,22 @@ function ServiceGroup({
   const remaining = items.length - previewCount;
 
   const rows = items.map(
-    ({ serviceId, name, requestedHours, requestedPax, notes }, index) => (
+    (
+      {
+        serviceId,
+        name,
+        requestedHours,
+        requestedPax,
+        notes,
+        includedPax,
+        includedMinutes,
+        allowExtraGuests,
+        allowExtraHours,
+        extraPaxRateMinor,
+        extraHourRateMinor,
+      },
+      index,
+    ) => (
       <li key={`${serviceId ?? name}-${index}`}>
         {serviceId && index < previewCount && (
           <CatalogPhoto kind="service" id={serviceId} />
@@ -78,6 +102,12 @@ function ServiceGroup({
           {name}
           {requestedHours != null && ` · ${requestedHours} h`}
           {requestedPax != null && ` · ${requestedPax} pax`}
+          {includedPax != null && ` · ${includedPax} guests included`}
+          {includedMinutes != null && ` · ${includedMinutes / 60} h included`}
+          {allowExtraGuests !== undefined &&
+            ` · Extra guests: ${allowExtraGuests ? (extraPaxRateMinor == null ? "Price on request" : `${formatQuotationMoney(extraPaxRateMinor)} per guest`) : "Not available"}`}
+          {allowExtraHours !== undefined &&
+            ` · Extra hours: ${allowExtraHours ? (extraHourRateMinor == null ? "Price on request" : `${formatQuotationMoney(extraHourRateMinor)} per hour`) : "Not available"}`}
           {showPlanningNotes && notes && ` · ${notes}`}
         </span>
       </li>

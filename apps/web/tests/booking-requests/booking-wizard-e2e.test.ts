@@ -128,10 +128,19 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       durationMinutes: 300,
       venueId: packageVenue.id,
       price: { kind: "fixed", currency: "PHP", amountMinor: 14800000 },
-      contents: {
-        inclusions: [{ type: "service", service_id: booth.id }],
-        exclusions: [],
-      },
+      contents: { inclusions: [], exclusions: [] },
+      services: [
+        {
+          serviceId: booth.id,
+          includedPax: 50,
+          includedMinutes: null,
+          allowExtraGuests: true,
+          extraPaxRateMinor: null,
+          allowExtraHours: false,
+          extraHourRateMinor: null,
+          sortOrder: 0,
+        },
+      ],
       addons: [
         { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65000 },
         { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 300000 },

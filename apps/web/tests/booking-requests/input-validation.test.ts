@@ -104,3 +104,55 @@ test("unpriced package guests stay in the request and out of the estimate", () =
     null,
   );
 });
+
+test("package service extras use the package amounts and rates", () => {
+  const packageItem: StorefrontListing = {
+    id: "package",
+    slug: "package",
+    name: "Package",
+    collection: "packages",
+    maxGuests: 50,
+    pricePesos: 148000,
+    packageAddons: [
+      { id: "guest", label: "Guest", unit: "guest", priceMinor: 65000 },
+    ],
+    packageServices: [
+      {
+        serviceId: "booth",
+        name: "Booth",
+        slug: "booth",
+        imageUrl: null,
+        includedPax: 50,
+        includedMinutes: 180,
+        allowExtraGuests: true,
+        extraPaxRateMinor: null,
+        allowExtraHours: true,
+        extraHourRateMinor: 120000,
+        sortOrder: 0,
+        standalone: {
+          pricingMode: "base_excess",
+          basePriceMinor: 400000,
+          includedPax: 30,
+          includedMinutes: 120,
+          extraPaxRateMinor: 5000,
+          extraHourRateMinor: 150000,
+          maximumPax: null,
+          maximumMinutes: null,
+        },
+      },
+    ],
+  };
+  const day: InquiryDay = {
+    ...newInquiryDay(),
+    guestCount: "65",
+    selections: {
+      package: { id: "package", name: "Package" },
+      services: [
+        { id: "booth", name: "Booth", requestedPax: "60", requestedHours: "4" },
+      ],
+    },
+  };
+  const result = bookingWizardDay(day, [packageItem]);
+  assert.equal(result.estimate?.totalMinor, 15945000);
+  assert.equal(result.services[0].terms.includedPax, 50);
+});

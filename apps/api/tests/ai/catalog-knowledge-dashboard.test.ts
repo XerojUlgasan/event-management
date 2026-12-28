@@ -390,15 +390,21 @@ test("package detail labels included services in prepared and saved chunks", asy
       price: 100,
       max_guests: 20,
       contents: JSON.stringify({
-        inclusions: [serviceId, unavailableId].map((linkedId) => ({
-          type: "service",
-          service_id: linkedId,
-        })),
+        inclusions: [],
         exclusions: [],
       }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+
+  await db!
+    .insertInto("package_services")
+    .values({
+      package_id: id,
+      service_id: serviceId,
+      organizer_id: "00000000-0000-4000-8000-000000000001",
+    })
+    .execute();
 
   const load = async () => {
     const response = await app.request(`/v1/admin/ai/knowledge/package/${id}`, {
@@ -414,11 +420,6 @@ test("package detail labels included services in prepared and saved chunks", asy
   assert.ok(
     prepared.chunks[0].contentMarkdown.includes(
       "Included service: Music \\*Live\\*",
-    ),
-  );
-  assert.ok(
-    prepared.chunks[0].contentMarkdown.includes(
-      "Included service: Service details unavailable",
     ),
   );
   assert.ok(!prepared.chunks[0].contentMarkdown.includes(serviceId));

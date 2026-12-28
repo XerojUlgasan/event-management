@@ -1,3 +1,4 @@
+import { loadPackageServices } from "../packages/load-package-services.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
@@ -82,7 +83,13 @@ export async function readBookingDayCatalog(
     lock,
   );
 
+  const packageServices = await loadPackageServices(
+    trx,
+    packages.map((pkg) => pkg.id),
+  );
+
   return {
+    packageServices,
     packages: new Map(packages.map((row) => [row.id, row])),
     venues: new Map(venues.map((row) => [row.id, row])),
     services,

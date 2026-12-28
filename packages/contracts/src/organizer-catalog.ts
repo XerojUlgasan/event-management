@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   houseRulesSchema,
   packageAddonsSchema,
+  packageServiceCardSchema,
   serviceCategorySchema,
   servicePricingTermsSchema,
   serviceRateUnitSchema,
@@ -48,6 +49,7 @@ export const organizerCatalogItemSchema = z.object({
   /** Package and venue price. Services use `pricing`. */
   pricePesos: z.number().int().nullable(),
   includedServiceIds: z.array(z.guid()).optional(),
+  packageServices: z.array(packageServiceCardSchema).optional(),
   durationMinutes: z.number().int().positive().nullable().optional(),
   packageAddons: packageAddonsSchema.optional(),
   packageVenueId: z.guid().nullable().optional(),

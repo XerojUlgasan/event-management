@@ -1088,6 +1088,17 @@ export function InquiryDayEditor({
                         ),
                         ...added.map(({ id, name }, index): Service => {
                           const record = details[index];
+                          const pricing = record?.pricing;
+                          const paxRate =
+                            pricing?.pricingMode === "rate" &&
+                            pricing.rateUnit === "pax"
+                              ? pricing.basePriceMinor
+                              : (pricing?.extraPaxRateMinor ?? null);
+                          const hourRate =
+                            pricing?.pricingMode === "rate" &&
+                            pricing.rateUnit === "hour"
+                              ? pricing.basePriceMinor
+                              : (pricing?.extraHourRateMinor ?? null);
 
                           return {
                             serviceId: id,
@@ -1096,6 +1107,10 @@ export function InquiryDayEditor({
                             requestedPax: null,
                             notes: null,
                             included: false,
+                            allowExtraGuests: paxRate !== null,
+                            allowExtraHours: hourRate !== null,
+                            extraPaxRateMinor: paxRate,
+                            extraHourRateMinor: hourRate,
                             includedPax:
                               record?.pricing?.includedPax ??
                               record?.includedPax ??

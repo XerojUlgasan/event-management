@@ -1,9 +1,9 @@
 import {
-  Button,
   CatalogHeadline,
   ChecklistRows,
   DetailRows,
   Icon,
+  ListingCard,
   Markdown,
   MetaInline,
   PhotoGallery,
@@ -16,9 +16,11 @@ import {
 } from "@event-management/ui";
 import type {
   PackageContent,
+  CatalogPackage,
   ServiceContent,
 } from "@event-management/contracts/catalog";
 import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
+import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-service-terms";
 import type { HouseRule } from "@event-management/contracts/catalog-service-terms";
 import {
   priceBookingDay,
@@ -28,13 +30,7 @@ import {
   chargesPerGuest,
   venueExcessMinutes,
 } from "@event-management/contracts/booking-day-choices";
-import {
-  createContext,
-  useContext,
-  useId,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useId, useState, type ReactNode } from "react";
 import {
   maxInquiryGuests,
   type StorefrontEstimateChoices,
@@ -50,7 +46,6 @@ import {
   serviceTermsPriceLabel,
 } from "../../lib/utils/catalog/service-terms";
 import "../../styles/catalog/catalog-detail.css";
-import { useCatalogNavigation } from "./catalog-navigation-context";
 
 /** Organizer storefront path that linked listings open under, e.g. `/o/slug`. */
 export const CatalogReferenceBase = createContext("");
@@ -142,40 +137,6 @@ const photosFor = (
       url: catalogMediaSrc(url),
       alt: index ? `${name} photo ${index + 1}` : name,
     }));
-
-function useReference(preview: boolean) {
-  const openCatalog = useCatalogNavigation();
-  const base = useContext(CatalogReferenceBase);
-
-  return (
-    collection: "services" | "venues",
-    name: string,
-    listing?: { id: string; slug: string | null },
-  ): Pick<ChecklistItem, "title" | "href"> => {
-    if (openCatalog && listing && collection === "services")
-      return {
-        title: (
-          <Button
-            variant="link"
-            onClick={() => openCatalog({ entity: "service", id: listing.id })}
-          >
-            {name}
-          </Button>
-        ),
-      };
-
-    // Previews sit beside unsaved forms, and venues only exist on storefronts.
-    if (preview || !listing?.slug || (collection === "venues" && !base))
-      return { title: name };
-
-    const query = base ? "" : `?catalogId=${encodeURIComponent(listing.id)}`;
-
-    return {
-      title: name,
-      href: `${base}/${collection}/${encodeURIComponent(listing.slug)}${query}`,
-    };
-  };
-}
 
 function CatalogDetail({
   id,
@@ -308,65 +269,27 @@ export function PackageDetail({
   item: PackageContent & { id?: string; imageUrl?: string | null };
 }) {
   const id = useId();
-  const reference = useReference(preview);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const name = item.name || "Untitled package";
-  const resolved = item.details?.inclusions ?? [];
-
-  const inclusions =
-    item.contents?.inclusions ??
-    resolved.map((entry) =>
-      entry.type === "service"
-        ? { ...entry, service_id: entry.serviceId }
-        : entry,
-    );
-
+  const inclusions = item.contents?.inclusions ?? [];
   const rows: ChecklistItem[] = [];
   const notes: string[] = [];
   const venue = item.details?.venue;
-
-  if (venue && (item.venueId === undefined || item.venueId === venue.id))
-    rows.push({
-      id: venue.id,
-      ...reference("venues", venue.name, venue),
-      detail: item.venueIsOptional ? "Optional venue" : "Venue",
-    });
-
+  const services = [...(item.services ?? [])].sort(
+    (a, b) => a.sortOrder - b.sortOrder,
+  ) as (
+    | CatalogPackage["services"][number]
+    | NonNullable<PackageContent["services"]>[number]
+  )[];
   inclusions.forEach((inclusion, index) => {
-    if (inclusion.type === "note") {
-      notes.push(inclusion.text);
-    } else if (inclusion.type === "item") {
+    if (inclusion.type === "note") notes.push(inclusion.text);
+    else
       rows.push({
         id: `item-${index}`,
         title: inclusion.name,
         detail: count(inclusion.quantity, INCLUSION_UNITS[inclusion.unit]),
       });
-    } else {
-      const match = resolved.find(
-        (entry) =>
-          entry.type === "service" && entry.serviceId === inclusion.service_id,
-      );
-
-      const service = match?.type === "service" ? match : undefined;
-      const detail = [
-        service?.pax != null && count(service.pax, "guest"),
-        service?.minutes != null && duration(service.minutes),
-      ]
-        .filter(Boolean)
-        .join(" · ");
-
-      rows.push({
-        id: `service-${index}`,
-        ...reference(
-          "services",
-          service?.name ?? "Included service",
-          service && { id: service.serviceId, slug: service.slug },
-        ),
-        detail: detail || undefined,
-      });
-    }
   });
-
   const exclusions = item.contents?.exclusions ?? [];
   const addons = item.addons ?? [];
   const base = item.price?.amountMinor;
@@ -398,11 +321,21 @@ export function PackageDetail({
       includedGuests,
       addons,
       venueId: item.venueId ?? venue?.id ?? null,
-      includedServiceIds: inclusions.flatMap((entry) =>
-        entry.type === "service" ? [entry.service_id] : [],
-      ),
+      includedServiceIds: services.map((entry) => entry.serviceId),
     },
     packageAddons,
+    services: services.flatMap((row) =>
+      "standalone" in row
+        ? [
+            {
+              ...row.standalone,
+              id: row.serviceId,
+              name: row.name,
+              packageTerms: resolvePackageServiceTerms(row.standalone, row),
+            },
+          ]
+        : [],
+    ),
   });
 
   const baseLine = estimate?.lines.find(({ part }) => part === "base");
@@ -421,7 +354,8 @@ export function PackageDetail({
     packageAddons,
   };
 
-  const hasInclusions = rows.length > 0 || notes.length > 0;
+  const hasInclusions =
+    rows.length > 0 || notes.length > 0 || services.length > 0 || !!venue;
 
   const meta: MetaInlineItem[] = [];
 
@@ -475,6 +409,131 @@ export function PackageDetail({
                 title="What’s included"
                 preview={preview}
               >
+                <div className="catalog-package-cards">
+                  {venue && (
+                    <ListingCard
+                      title={venue.name}
+                      eyebrow="Venue"
+                      image={
+                        venue.imageUrl ? catalogMediaSrc(venue.imageUrl) : null
+                      }
+                      metadata={venue.location}
+                    />
+                  )}
+                  {services.map((row) => {
+                    if (!("standalone" in row))
+                      return (
+                        <ListingCard
+                          key={row.serviceId}
+                          title="Included service"
+                          eyebrow="Included"
+                        />
+                      );
+                    const standalone = row.standalone;
+                    const terms = resolvePackageServiceTerms(standalone, row);
+                    const coversBase =
+                      (standalone.includedPax == null ||
+                        (terms.includedPax != null &&
+                          terms.includedPax >= standalone.includedPax)) &&
+                      (standalone.includedMinutes == null ||
+                        (terms.includedMinutes != null &&
+                          terms.includedMinutes >= standalone.includedMinutes));
+                    const oldPrice =
+                      standalone.basePriceMinor > 0 &&
+                      (standalone.pricingMode === "rate" || coversBase)
+                        ? `${peso(standalone.basePriceMinor)}${standalone.pricingMode === "rate" ? ` per ${standalone.rateUnit === "hour" ? "hour" : "guest"}` : ""}`
+                        : null;
+                    return (
+                      <ListingCard
+                        key={row.serviceId}
+                        title={row.name}
+                        image={
+                          row.imageUrl ? catalogMediaSrc(row.imageUrl) : null
+                        }
+                        metadata={
+                          <>
+                            <p>{oldPrice && <del>{oldPrice}</del>} Included</p>
+                            {terms.includedPax != null && (
+                              <p>
+                                {standalone.includedPax != null &&
+                                  terms.includedPax >
+                                    standalone.includedPax && (
+                                    <del>
+                                      {count(
+                                        standalone.includedPax,
+                                        "guest",
+                                      )}{" "}
+                                    </del>
+                                  )}
+                                {count(terms.includedPax, "guest")} included
+                              </p>
+                            )}
+                            {terms.includedMinutes != null && (
+                              <p>
+                                {standalone.includedMinutes != null &&
+                                  terms.includedMinutes >
+                                    standalone.includedMinutes && (
+                                    <del>
+                                      {duration(
+                                        standalone.includedMinutes,
+                                      )}{" "}
+                                    </del>
+                                  )}
+                                {duration(terms.includedMinutes)} included
+                              </p>
+                            )}
+                            {(terms.includedPax != null ||
+                              standalone.rateUnit === "pax") && (
+                              <p>
+                                Extra guest:{" "}
+                                {terms.allowExtraGuests ? (
+                                  <>
+                                    {standalone.extraPaxRateMinor != null &&
+                                      terms.extraPaxRateMinor != null &&
+                                      terms.extraPaxRateMinor <
+                                        standalone.extraPaxRateMinor && (
+                                        <del>
+                                          {peso(
+                                            standalone.extraPaxRateMinor,
+                                          )}{" "}
+                                        </del>
+                                      )}
+                                    {amountLabel(terms.extraPaxRateMinor)}
+                                  </>
+                                ) : (
+                                  "Not available"
+                                )}
+                              </p>
+                            )}
+                            {(terms.includedMinutes != null ||
+                              standalone.rateUnit === "hour") && (
+                              <p>
+                                Extra hour:{" "}
+                                {terms.allowExtraHours ? (
+                                  <>
+                                    {standalone.extraHourRateMinor != null &&
+                                      terms.extraHourRateMinor != null &&
+                                      terms.extraHourRateMinor <
+                                        standalone.extraHourRateMinor && (
+                                        <del>
+                                          {peso(
+                                            standalone.extraHourRateMinor,
+                                          )}{" "}
+                                        </del>
+                                      )}
+                                    {amountLabel(terms.extraHourRateMinor)}
+                                  </>
+                                ) : (
+                                  "Not available"
+                                )}
+                              </p>
+                            )}
+                          </>
+                        }
+                      />
+                    );
+                  })}
+                </div>
                 <ChecklistRows items={rows} />
                 {notes.map((note, index) => (
                   <p className="catalog-detail-note" key={index}>

@@ -30,7 +30,13 @@ export const createBookingCustomPackageRouteHandler: AppRouteHandler<
     true,
   );
 
-  return "status" in result
-    ? jsonError(c, result.message, result.status)
-    : c.json(result, 200);
+  if ("status" in result) {
+    if ("fieldErrors" in result && result.status === 400)
+      return c.json(
+        { error: result.message, fieldErrors: result.fieldErrors },
+        400,
+      );
+    return jsonError(c, result.message, result.status);
+  }
+  return c.json(result, 200);
 };

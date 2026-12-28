@@ -466,6 +466,17 @@ async function read(response: Response, status: number): Promise<any> {
 
 const servicePricing = { pricingMode: "base_excess", basePriceMinor: 50000 };
 
+const packageService = (serviceId: string) => ({
+  serviceId,
+  includedPax: null,
+  includedMinutes: null,
+  allowExtraGuests: false,
+  extraPaxRateMinor: null,
+  allowExtraHours: false,
+  extraHourRateMinor: null,
+  sortOrder: 0,
+});
+
 async function createService(content: object) {
   return read(
     await call(
@@ -477,6 +488,382 @@ async function createService(content: object) {
     201,
   );
 }
+
+test("package and service saves can run concurrently without deadlocking", async () => {
+  const input = {
+    name: `Concurrent service ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "base_excess",
+    basePriceMinor: 50000,
+    includedPax: 30,
+    extraPaxRateMinor: 5000,
+    maximumPax: 100,
+  };
+  const service = await createService(input);
+  const terms = {
+    ...packageService(service.id),
+    includedPax: 50,
+    allowExtraGuests: true,
+  };
+  const pkg = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      {
+        ...data,
+        name: `Concurrent package ${randomUUID()}`,
+        services: [terms],
+      },
+      adminCookie,
+    ),
+    201,
+  );
+  const [packageSave, serviceSave] = await Promise.all([
+    call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      {
+        ...data,
+        name: pkg.name,
+        expectedUpdatedAt: pkg.updatedAt,
+        services: [terms],
+      },
+      adminCookie,
+    ),
+    call(
+      `/admin/services/${service.id}`,
+      "PATCH",
+      {
+        ...input,
+        extraPaxRateMinor: 6000,
+        expectedUpdatedAt: service.updatedAt,
+      },
+      adminCookie,
+    ),
+  ]);
+  await read(packageSave, 200);
+  await read(serviceSave, 200);
+});
+
+test("service pricing mode changes protect existing package terms", async () => {
+  const input = {
+    name: `Mode service ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "base_excess",
+    basePriceMinor: 50000,
+    includedPax: 30,
+    extraPaxRateMinor: 5000,
+    maximumPax: 100,
+  };
+  const service = await createService(input);
+  const terms = {
+    ...packageService(service.id),
+    includedPax: 50,
+    allowExtraGuests: true,
+  };
+  const pkg = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      { ...data, name: `Mode package ${randomUUID()}`, services: [terms] },
+      adminCookie,
+    ),
+    201,
+  );
+  const rejected = await read(
+    await call(
+      `/admin/services/${service.id}`,
+      "PATCH",
+      { ...input, pricingMode: "fixed", expectedUpdatedAt: service.updatedAt },
+      adminCookie,
+    ),
+    400,
+  );
+  assert.match(rejected.error, new RegExp(pkg.name));
+  const persisted = await read(
+    await call(`/admin/services/${service.id}`, "GET", undefined, adminCookie),
+    200,
+  );
+  assert.equal(persisted.pricingMode, "base_excess");
+  const standalone = await createService({
+    ...input,
+    name: `No package ${randomUUID()}`,
+  });
+  const changed = await read(
+    await call(
+      `/admin/services/${standalone.id}`,
+      "PATCH",
+      {
+        ...input,
+        name: standalone.name,
+        pricingMode: "fixed",
+        expectedUpdatedAt: standalone.updatedAt,
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  assert.equal(changed.pricingMode, "fixed");
+});
+
+test("AC-04: changing a service rate refreshes every including package", async () => {
+  const serviceInput = {
+    name: `Rate refresh ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "base_excess",
+    basePriceMinor: 50000,
+    includedPax: 30,
+    extraPaxRateMinor: 5000,
+    maximumPax: 100,
+  };
+  const service = await createService(serviceInput);
+  const row = {
+    ...packageService(service.id),
+    includedPax: 50,
+    allowExtraGuests: true,
+  };
+  const create = async (name: string, services: object[]) =>
+    read(
+      await call(
+        "/admin/packages",
+        "POST",
+        { ...data, name, services },
+        adminCookie,
+      ),
+      201,
+    );
+  const first = await create(`Refresh one ${randomUUID()}`, [row]);
+  const second = await create(`Refresh two ${randomUUID()}`, [
+    { ...row, extraPaxRateMinor: 6000 },
+  ]);
+  const unrelated = await create(`Refresh unrelated ${randomUUID()}`, []);
+  const ids = [first.id, second.id, unrelated.id];
+  await pool.query(
+    "delete from background_jobs where type = 'embed_package' and payload->>'packageId' = any($1::text[])",
+    [ids],
+  );
+  await read(
+    await call(
+      `/admin/services/${service.id}`,
+      "PATCH",
+      {
+        ...serviceInput,
+        extraPaxRateMinor: 7000,
+        expectedUpdatedAt: service.updatedAt,
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  const jobs = await pool.query(
+    "select payload->>'packageId' as id from background_jobs where type = 'embed_package' and status = 'pending' and payload->>'packageId' = any($1::text[]) order by 1",
+    [ids],
+  );
+  assert.deepEqual(
+    jobs.rows.map((job) => job.id).sort(),
+    [first.id, second.id].sort(),
+  );
+  const rows = await pool.query(
+    "select package_id, extra_pax_rate_minor from package_services where package_id = any($1::uuid[]) order by package_id",
+    [ids],
+  );
+  assert.deepEqual(
+    rows.rows
+      .map((row) =>
+        row.extra_pax_rate_minor === null
+          ? null
+          : Number(row.extra_pax_rate_minor),
+      )
+      .sort((a, b) => (a ?? -1) - (b ?? -1)),
+    [null, 6000],
+  );
+});
+
+test("AC-02 AC-08 AC-15: package service terms persist separately and validate included guests", async () => {
+  const service = await createService({
+    name: `Rate terms ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "rate",
+    rateUnit: "pax",
+    basePriceMinor: 30000,
+    maximumPax: 100,
+  });
+  const terms = {
+    serviceId: service.id,
+    includedPax: 50,
+    includedMinutes: null,
+    allowExtraGuests: true,
+    extraPaxRateMinor: null as number | null,
+    allowExtraHours: false,
+    extraHourRateMinor: null,
+    sortOrder: 0,
+  };
+  const create = async (row: typeof terms) =>
+    read(
+      await call(
+        "/admin/packages",
+        "POST",
+        { ...data, name: `Terms ${randomUUID()}`, services: [row] },
+        adminCookie,
+      ),
+      201,
+    );
+  const first = await create(terms);
+  const second = await create({
+    ...terms,
+    includedPax: 70,
+    extraPaxRateMinor: 6000,
+  });
+  for (const [pkg, included, rate] of [
+    [first, 50, null],
+    [second, 70, 6000],
+  ] as const) {
+    const reopened = await read(await call(`/packages/${pkg.id}`), 200);
+    assert.equal(reopened.services[0].includedPax, included);
+    assert.equal(reopened.services[0].extraPaxRateMinor, rate);
+  }
+  for (const includedPax of [null, 101]) {
+    const rejected = await read(
+      await call(
+        "/admin/packages",
+        "POST",
+        {
+          ...data,
+          name: `Invalid terms ${randomUUID()}`,
+          services: [{ ...terms, includedPax }],
+        },
+        adminCookie,
+      ),
+      400,
+    );
+    assert.ok(rejected.fieldErrors[`services.${service.id}.includedPax`]);
+  }
+});
+
+test("AC-03 AC-09: service edits preserve package terms and cannot lower a maximum below them", async () => {
+  const input = {
+    name: `Limit ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "base_excess",
+    basePriceMinor: 50000,
+    includedPax: 30,
+    includedMinutes: null,
+    extraPaxRateMinor: 1000,
+    extraHourRateMinor: null,
+    maximumPax: 100,
+    maximumMinutes: null,
+  };
+  const service = await createService(input);
+  const terms = {
+    serviceId: service.id,
+    includedPax: 50,
+    includedMinutes: null,
+    allowExtraGuests: true,
+    extraPaxRateMinor: null,
+    allowExtraHours: false,
+    extraHourRateMinor: null,
+    sortOrder: 0,
+  };
+  const pkg = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      { ...data, name: `Limit package ${randomUUID()}`, services: [terms] },
+      adminCookie,
+    ),
+    201,
+  );
+  const edited = await read(
+    await call(
+      `/admin/services/${service.id}`,
+      "PATCH",
+      { ...input, includedPax: 20, expectedUpdatedAt: service.updatedAt },
+      adminCookie,
+    ),
+    200,
+  );
+  const reopened = await read(await call(`/packages/${pkg.id}`), 200);
+  assert.equal(reopened.services[0].includedPax, 50);
+  const rejected = await read(
+    await call(
+      `/admin/services/${service.id}`,
+      "PATCH",
+      {
+        ...input,
+        includedPax: 20,
+        maximumPax: 40,
+        expectedUpdatedAt: edited.updatedAt,
+      },
+      adminCookie,
+    ),
+    400,
+  );
+  assert.match(rejected.error, new RegExp(pkg.name));
+});
+
+test("package terms-only update refreshes catalog knowledge and queues embeddings", async () => {
+  const service = await createService({
+    name: `Knowledge ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "rate",
+    rateUnit: "pax",
+    basePriceMinor: 30000,
+  });
+  const row = {
+    serviceId: service.id,
+    includedPax: 50,
+    includedMinutes: null,
+    allowExtraGuests: true,
+    extraPaxRateMinor: null,
+    allowExtraHours: false,
+    extraHourRateMinor: null,
+    sortOrder: 0,
+  };
+  const pkg = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      { ...data, name: `Knowledge package ${randomUUID()}`, services: [row] },
+      adminCookie,
+    ),
+    201,
+  );
+  const beforeKnowledge = await pool.query(
+    "select content_markdown from catalog_knowledge where package_id = $1 and chunk_key = 'text'",
+    [pkg.id],
+  );
+  await pool.query(
+    "delete from background_jobs where type = 'embed_package' and payload->>'packageId' = $1",
+    [pkg.id],
+  );
+  await read(
+    await call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      {
+        ...data,
+        name: pkg.name,
+        expectedUpdatedAt: pkg.updatedAt,
+        services: [{ ...row, includedPax: 60 }],
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  const jobs = await pool.query(
+    "select id from background_jobs where type = 'embed_package' and payload->>'packageId' = $1 and status = 'pending'",
+    [pkg.id],
+  );
+  assert.equal(jobs.rowCount, 1);
+  const knowledge = await pool.query(
+    "select content_markdown from catalog_knowledge where package_id = $1 and chunk_key = 'text'",
+    [pkg.id],
+  );
+  assert.notEqual(
+    knowledge.rows[0].content_markdown,
+    beforeKnowledge.rows[0].content_markdown,
+  );
+});
 
 test("services save directly, validate complete content, and enforce permissions", async () => {
   const content = {
@@ -820,7 +1207,6 @@ test("package saves publish atomically and protect concurrent edits", async () =
     { maxGuests: 0 },
     { eventTypes: ["Birthday"] },
     { guestMax: 100 },
-    { services: [] },
   ])
     await read(
       await call("/admin/packages", "POST", { ...data, ...patch }, adminCookie),
@@ -842,21 +1228,11 @@ test("package saves publish atomically and protect concurrent edits", async () =
     "versionId",
     "eventTypes",
     "guestMax",
-    "services",
   ])
     assert.equal(key in created, false);
 
   const detail = await read(await call(`/packages/${created.id}`), 200);
-  assert.equal("services" in detail, false);
-  await read(
-    await call(
-      `/admin/packages/${created.id}`,
-      "PATCH",
-      { ...data, services: [], expectedUpdatedAt: created.updatedAt },
-      adminCookie,
-    ),
-    400,
-  );
+  assert.deepEqual(detail.services, []);
 
   const edits = await Promise.all(
     ["First edit", "Second edit"].map((name) =>
@@ -1634,12 +2010,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
 
   const contents = {
     inclusions: [
-      {
-        type: "service",
-        service_id: service.id,
-        pax: 100,
-        minutes: 240,
-      },
       { type: "item", name: "Banquet chairs", quantity: 100, unit: "item" },
       { type: "note", text: "Welcome drinks on arrival" },
     ],
@@ -1690,6 +2060,15 @@ test("catalog structured fields persist, validate, and price with dual limits", 
         venueId: venue.id,
         venueIsOptional: true,
         contents,
+        services: [
+          {
+            ...packageService(service.id),
+            includedPax: 100,
+            includedMinutes: 240,
+            allowExtraGuests: true,
+            allowExtraHours: true,
+          },
+        ],
       },
       adminCookie,
     ),
@@ -1700,17 +2079,10 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   assert.equal(pkg.defaultDownPaymentMinor, 50000);
   assert.equal(pkg.venueId, venue.id);
   assert.equal(pkg.venueIsOptional, true);
-  assert.deepEqual(pkg.contents, {
-    ...contents,
-    inclusions: contents.inclusions.map(({ type, ...item }) =>
-      type === "service"
-        ? { type, service_id: item.service_id }
-        : { type, ...item },
-    ),
-  });
+  assert.deepEqual(pkg.contents, contents);
   const detail = await read(await call(`/packages/${pkg.id}`), 200);
-  assert.equal(detail.details.inclusions[0].pax, 100);
-  assert.equal(detail.details.inclusions[0].minutes, 240);
+  assert.equal(detail.services[0].includedPax, 100);
+  assert.equal(detail.services[0].includedMinutes, 240);
 
   await pool.query(
     "delete from background_jobs where type = 'embed_package' and payload->>'packageId' = $1",
@@ -1737,8 +2109,8 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     200,
   );
   const refreshedDetail = await read(await call(`/packages/${pkg.id}`), 200);
-  assert.equal(refreshedDetail.details.inclusions[0].pax, 110);
-  assert.equal(refreshedDetail.details.inclusions[0].minutes, 300);
+  assert.equal(refreshedDetail.services[0].includedPax, 100);
+  assert.equal(refreshedDetail.services[0].includedMinutes, 240);
   const queued = await pool.query(
     "select id from background_jobs where type = 'embed_package' and payload->>'packageId' = $1 and status = 'pending'",
     [pkg.id],
@@ -1755,7 +2127,10 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     "select content_markdown from catalog_knowledge where package_id = $1 and chunk_key = 'text'",
     [pkg.id],
   );
-  assert.match(knowledge.rows[0].content_markdown, /pax: 110 — minutes: 300/);
+  assert.match(
+    knowledge.rows[0].content_markdown,
+    /Included service: .* — guests: 100 — minutes: 240 — extra guest: PHP 150 — extra hour: PHP 200/,
+  );
 
   const packageRow = (
     await pool.query(
@@ -1769,8 +2144,7 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   assert.equal(Number(packageRow.default_down_payment_minor), 50000);
   assert.equal(packageRow.venue_id, venue.id);
   assert.equal(packageRow.venue_is_optional, true);
-  assert.equal(packageRow.contents.inclusions[0].service_id, service.id);
-  assert.equal(packageRow.contents.inclusions[1].unit, "item");
+  assert.equal(packageRow.contents.inclusions[0].unit, "item");
 
   await read(
     await call(
@@ -1803,6 +2177,7 @@ test("catalog structured fields persist, validate, and price with dual limits", 
         venueId: venue.id,
         venueIsOptional: true,
         contents: { inclusions: [], exclusions: ["Fireworks"] },
+        services: [],
         expectedUpdatedAt: pkg.updatedAt,
       },
       adminCookie,
@@ -2985,20 +3360,17 @@ test("new package inclusions need an active service while saved ones stay", asyn
     name: `Archived ${randomUUID()}`,
     description: "Coverage",
   });
-  const contents = {
-    inclusions: [{ type: "service", service_id: service.id }],
-    exclusions: [],
-  };
+  const services = [packageService(service.id)];
 
   const create = (name: string) =>
-    call("/admin/packages", "POST", { ...data, name, contents }, adminCookie);
+    call("/admin/packages", "POST", { ...data, name, services }, adminCookie);
 
   const saved = await read(await create(`Kept ${randomUUID()}`), 201);
   await pool.query("UPDATE services SET archived_at=now() WHERE id=$1", [
     service.id,
   ]);
   const rejected = await read(await create(`New ${randomUUID()}`), 400);
-  assert.equal(rejected.error, "An included service is unavailable");
+  assert.match(rejected.error, /An included service is unavailable/);
   const kept = await read(
     await call(
       `/admin/packages/${saved.id}`,
@@ -3006,14 +3378,14 @@ test("new package inclusions need an active service while saved ones stay", asyn
       {
         ...data,
         name: saved.name,
-        contents,
+        services,
         expectedUpdatedAt: saved.updatedAt,
       },
       adminCookie,
     ),
     200,
   );
-  assert.equal(kept.contents.inclusions[0].service_id, service.id);
+  assert.equal(kept.services[0].serviceId, service.id);
 });
 
 test("rate conversion and concurrent package inclusion cannot both succeed", async () => {
@@ -3042,10 +3414,7 @@ test("rate conversion and concurrent package inclusion cannot both succeed", asy
       {
         ...data,
         name: packageName,
-        contents: {
-          inclusions: [{ type: "service", service_id: service.id }],
-          exclusions: [],
-        },
+        services: [packageService(service.id)],
       },
       adminCookie,
     ),
@@ -3070,10 +3439,7 @@ test("rate conversion and concurrent package inclusion cannot both succeed", asy
       {
         ...data,
         name: `Named ${randomUUID()}`,
-        contents: {
-          inclusions: [{ type: "service", service_id: included.id }],
-          exclusions: [],
-        },
+        services: [packageService(included.id)],
       },
       adminCookie,
     ),
@@ -3168,7 +3534,7 @@ test("service media is promoted, hidden on archive, and removed on delete", asyn
   );
 });
 
-test("booking-owned packages retain the inquiry and isolate copied media", async () => {
+test("AC-12: booking-owned packages copy service terms and isolate media", async () => {
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
   const media = await read(await uploadCatalogMedia(png, "image/png"), 201);
   const thumbnail = await read(await uploadCatalogMedia(png, "image/png"), 201);
@@ -3186,6 +3552,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     durationMinutes: 120,
     thumbnailMediaId: thumbnail.id,
     galleryMediaIds: [media.id],
+    services: [packageService(privateIncludedService.id)],
   };
   const original = await read(
     await call("/admin/packages", "POST", content, adminCookie),
@@ -3262,19 +3629,8 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     thumbnailMediaId: undefined,
     expectedUpdatedAt: before.package.updatedAt,
     expectedBookingUpdatedAt: before.bookingUpdatedAt,
-    contents: {
-      inclusions: [{ type: "service", service_id: privateIncludedService.id }],
-      exclusions: [],
-    },
+    services: undefined,
   };
-  const rate = await createService({
-    name: `Rate ${randomUUID()}`,
-    description: "Rate",
-    pricingMode: "rate",
-    rateUnit: "hour",
-    basePriceMinor: 10000,
-  });
-
   const duplicate = (unit: "guest" | "hour") => [
     { id: "one", label: "One", unit, priceMinor: 100 },
     { id: "two", label: "Two", unit, priceMinor: 100 },
@@ -3334,33 +3690,11 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     JSON.stringify(before.package.addons),
   ]);
 
-  const rateContents = {
-    inclusions: [{ type: "service", service_id: rate.id }],
-    exclusions: [],
-  };
-
-  for (const [path, body] of [
-    [
-      "/admin/packages",
-      { ...data, name: `Invalid ${randomUUID()}`, contents: rateContents },
-    ],
-    [
-      `/admin/booking-requests/${booking.id}/custom-package`,
-      { ...save, contents: rateContents },
-    ],
-  ] as const) {
-    const rejected = await read(
-      await call(path, "POST", body, adminCookie),
-      400,
-    );
-    assert.match(rejected.error, /Needs a base price/);
-  }
-
   await read(
     await call(
       `/admin/booking-requests/${booking.id}/custom-package`,
       "POST",
-      { ...save, services: [] },
+      { ...save, services: [{}] },
       adminCookie,
     ),
     400,
@@ -3393,16 +3727,13 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
         "POST",
         {
           ...save,
-          contents: {
-            inclusions: [{ type: "service", service_id: serviceId }],
-            exclusions: [],
-          },
+          services: [packageService(serviceId)],
         },
         adminCookie,
       ),
       400,
     );
-    assert.equal(rejected.error, "An included service is unavailable");
+    assert.match(rejected.error, /An included service is unavailable/);
   }
 
   await pool.query("DELETE FROM services WHERE id=$1", [foreign.service]);
@@ -3421,6 +3752,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
     200,
   );
   const custom = saved.package;
+  assert.equal(custom.services[0].serviceId, privateIncludedService.id);
   const rejectedSwitch = await read(
     await call(
       `/admin/services/${privateIncludedService.id}`,
@@ -3464,8 +3796,7 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   assertStoredMedia(sourceThumbnailKey, png, "image/png");
   assert.equal(custom.name, original.name);
   assert.equal(custom.packageType, "custom");
-  assert.equal("services" in custom, false);
-  assert.equal("services" in original, false);
+  assert.deepEqual(custom.services, original.services);
   assert.equal(custom.customForBookingRequestId, booking.id);
   assert.equal(saved.bookingRequest.eventDays[0].packageId, original.id);
   const managed = await read(
@@ -3664,6 +3995,18 @@ test("booking-owned packages retain the inquiry and isolate copied media", async
   assert.equal(history.length, 2);
   assert.equal(history[0].before.name, original.name);
   assert.equal(history[0].after.name, "Changed");
+  for (const snapshot of [history[0].before, history[0].after]) {
+    assert.equal(snapshot.services[0].serviceId, privateIncludedService.id);
+    assert.equal(
+      snapshot.services[0].includedPax,
+      content.services[0].includedPax,
+    );
+    assert.equal(
+      snapshot.services[0].allowExtraGuests,
+      content.services[0].allowExtraGuests,
+    );
+    assert.equal("standalone" in snapshot.services[0], false);
+  }
   assert.equal(
     (await read(await call(`/packages/${original.id}`), 200)).name,
     original.name,
@@ -3829,10 +4172,7 @@ test("package inclusions hydrate services and protect them from removal", async 
   const content = {
     ...data,
     name: `Including package ${randomUUID()}`,
-    contents: {
-      inclusions: [{ type: "service", service_id: service.id }],
-      exclusions: [],
-    },
+    services: [packageService(service.id)],
   };
   await read(
     await call("/admin/packages", "POST", content, customerCookie),
@@ -3844,7 +4184,7 @@ test("package inclusions hydrate services and protect them from removal", async 
   );
 
   const inclusion = async () =>
-    (await read(await call(`/packages/${pkg.id}`), 200)).details.inclusions[0];
+    (await read(await call(`/packages/${pkg.id}`), 200)).services[0];
 
   assert.equal((await inclusion()).name, serviceInput.name);
   assert.equal((await inclusion()).imageUrl, null);
@@ -3879,13 +4219,6 @@ test("package inclusions hydrate services and protect them from removal", async 
       adminCookie,
     );
 
-  await pool.query("update packages set contents=$2 where id=$1", [
-    pkg.id,
-    JSON.stringify({
-      ...content.contents,
-      inclusions: [{ type: "service", service_id: service.id.toUpperCase() }],
-    }),
-  ]);
   await read(await archive(), 409);
   assert.match((await read(await remove(), 409)).error, /active packages/);
 
@@ -3932,10 +4265,7 @@ test("only dedicated thumbnails override defaults across catalog reads and inclu
               {
                 ...data,
                 name: `Thumbnail reference ${randomUUID()}`,
-                contents: {
-                  inclusions: [{ type: "service", service_id: saved.id }],
-                  exclusions: [],
-                },
+                services: [packageService(saved.id)],
               },
               adminCookie,
             ),
@@ -3967,7 +4297,7 @@ test("only dedicated thumbnails override defaults across catalog reads and inclu
             await call(`/packages/${owner.id}`, "GET", undefined, cookie),
             200,
           );
-          assert.equal(linked.details.inclusions[0].imageUrl, expected);
+          assert.equal(linked.services[0].imageUrl, expected);
         }
       }
 
@@ -4645,23 +4975,20 @@ test("organizer catalog packages and services are organizer-membership scoped", 
   const secondPhoto = await upload(otherAdmin, second.slug);
   const secondServicePhoto = await upload(otherAdmin, second.slug);
 
-  const inclusions = (serviceId: string) => ({
-    inclusions: [{ type: "service", service_id: serviceId }],
-    exclusions: [],
-  });
+  const inclusions = (serviceId: string) => [packageService(serviceId)];
 
   const packageBody = (
     name: string,
     thumbnailMediaId: string | null | undefined,
     galleryMediaIds: string[],
-    contents?: ReturnType<typeof inclusions>,
+    services?: ReturnType<typeof inclusions>,
   ) => ({
     name,
     description: "Organizer catalog package",
     maxGuests: 60,
     price: { kind: "fixed", currency: "PHP", amountMinor: 250000 },
     galleryMediaIds,
-    contents,
+    services,
     thumbnailMediaId,
   });
 
@@ -5099,10 +5426,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     ),
     201,
   );
-  assert.equal(
-    linkedPackage.contents.inclusions[0].service_id,
-    createdService.id,
-  );
+  assert.equal(linkedPackage.services[0].serviceId, createdService.id);
 
   const staleServiceEdit = {
     ...serviceBody(sharedServiceName, firstServicePhoto),

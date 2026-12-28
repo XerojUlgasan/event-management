@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   packageAddonsSchema,
+  packageServiceRequestProblems,
+  resolvePackageServiceTerms,
   requestedServiceLimitError,
+  type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
 import {
@@ -20,6 +23,7 @@ import {
 import { sql, type Selectable, type Transaction } from "kysely";
 import type { BookingRequests, DB, JsonObject } from "../../db/types.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import {
   outdateBookingQuotationData,
@@ -226,6 +230,40 @@ async function savePlan(
   ]);
 
   const pkg = packages.find(({ id }) => id === day.packageId);
+  const packageServices = await loadPackageServices(trx, pkg ? [pkg.id] : []);
+  const packageServiceById = new Map(
+    packageServices.map((item) => [item.service_id, item]),
+  );
+  const packageTerms = (service: (typeof services)[number]) => {
+    const item = packageServiceById.get(service.id);
+    if (!item) return null;
+    const amount = (value: string | null) =>
+      value === null ? null : Number(value);
+    return resolvePackageServiceTerms(
+      {
+        pricingMode: service.pricing_mode,
+        basePriceMinor: amount(service.base_price_minor) ?? 0,
+        rateUnit: service.rate_unit as ServiceRateUnit | null,
+        minimumPax: service.minimum_pax,
+        includedPax: service.included_pax,
+        includedMinutes: service.included_minutes,
+        extraPaxRateMinor: amount(service.extra_pax_rate_minor),
+        extraHourRateMinor: amount(service.extra_hour_rate_minor),
+        maximumPax: service.maximum_pax,
+        maximumMinutes: service.maximum_minutes,
+      },
+      {
+        serviceId: item.service_id,
+        includedPax: item.included_pax,
+        includedMinutes: item.included_minutes,
+        allowExtraGuests: item.allow_extra_guests,
+        allowExtraHours: item.allow_extra_hours,
+        extraPaxRateMinor: amount(item.extra_pax_rate_minor),
+        extraHourRateMinor: amount(item.extra_hour_rate_minor),
+        sortOrder: item.sort_order,
+      },
+    );
+  };
 
   if (
     day.packageId &&
@@ -370,6 +408,19 @@ async function savePlan(
     );
 
     if (limit) return dayError(`${service?.name ?? "Service"}: ${limit}`, 400);
+    const terms = service && packageTerms(service);
+    if (service && terms) {
+      const problems = packageServiceRequestProblems(
+        terms,
+        {
+          maximumPax: service.maximum_pax,
+          maximumMinutes: service.maximum_minutes,
+        },
+        selected,
+      );
+      if (problems.length)
+        return dayError(`${service.name}: ${problems[0]}`, 400);
+    }
   }
 
   if (moving) {
@@ -554,6 +605,7 @@ async function savePlan(
       item: (typeof selectedServices)[number] | undefined,
     ): JsonObject => {
       const s = services.find((entry) => entry.id === item?.serviceId);
+      const terms = s && packageTerms(s);
 
       return item && s
         ? {
@@ -563,14 +615,18 @@ async function savePlan(
             basePriceMinor: Number(s.base_price_minor),
             rateUnit: s.rate_unit,
             minimumPax: s.minimum_pax,
-            includedPax: s.included_pax,
-            includedMinutes: s.included_minutes,
-            extraPaxRateMinor:
-              s.extra_pax_rate_minor === null
+            includedPax: terms ? terms.includedPax : s.included_pax,
+            includedMinutes: terms ? terms.includedMinutes : s.included_minutes,
+            allowExtraGuests: terms?.allowExtraGuests ?? null,
+            allowExtraHours: terms?.allowExtraHours ?? null,
+            extraPaxRateMinor: terms
+              ? terms.extraPaxRateMinor
+              : s.extra_pax_rate_minor === null
                 ? null
                 : Number(s.extra_pax_rate_minor),
-            extraHourRateMinor:
-              s.extra_hour_rate_minor === null
+            extraHourRateMinor: terms
+              ? terms.extraHourRateMinor
+              : s.extra_hour_rate_minor === null
                 ? null
                 : Number(s.extra_hour_rate_minor),
             requestedHours: item.requestedHours,

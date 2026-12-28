@@ -174,15 +174,7 @@ test("proposal is scoped to the authenticated conversation and reads current pri
     .executeTakeFirstOrThrow();
   const note = "😀".repeat(500) + "é".repeat(1000);
   const contents = {
-    inclusions: [
-      {
-        type: "service" as const,
-        service_id: service.id,
-        pax: 40,
-        minutes: 240,
-      },
-      { type: "note" as const, text: note },
-    ],
+    inclusions: [{ type: "note" as const, text: note }],
     exclusions: ["Transport"],
   };
   const updatedAt = new Date("2098-01-01T00:00:00.000Z");
@@ -202,6 +194,20 @@ test("proposal is scoped to the authenticated conversation and reads current pri
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await db
+    .insertInto("package_services")
+    .values({
+      organizer_id: testOrganizerId,
+      package_id: custom.id,
+      service_id: service.id,
+      included_pax: 40,
+      included_minutes: 240,
+      allow_extra_guests: true,
+      extra_pax_rate_minor: "170",
+      allow_extra_hours: true,
+      extra_hour_rate_minor: "180",
+    })
+    .execute();
   const unselected = await getMyPackageService({
     db,
     customerId,
@@ -255,13 +261,13 @@ test("proposal is scoped to the authenticated conversation and reads current pri
     updatedAt.toISOString(),
   );
   assert.equal("addonServices" in result.proposals[0]!.proposal, false);
-  assert.deepEqual(result.proposals[0]!.proposal.contents, {
-    ...contents,
-    inclusions: [
-      { type: "service", service_id: service.id, pax: 30, minutes: 180 },
-      { type: "note", text: note },
-    ],
-  });
+  assert.deepEqual(result.proposals[0]!.proposal.contents, contents);
+  const includedService = result.proposals[0]!.proposal.services[0];
+  assert.equal(includedService?.serviceId, service.id);
+  assert.equal(includedService?.includedPax, 40);
+  assert.equal(includedService?.includedMinutes, 240);
+  assert.equal(includedService?.extraPaxRateMinor, 170);
+  assert.equal(includedService?.extraHourRateMinor, 180);
   assert.equal("sections" in result.proposals[0]!.proposal, false);
   assert.deepEqual(
     await getMyPackageService({

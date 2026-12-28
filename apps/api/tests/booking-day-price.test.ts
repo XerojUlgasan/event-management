@@ -8,6 +8,10 @@ import {
 } from "@event-management/contracts/booking-day-price";
 import { applyBookingDraftPatch } from "@event-management/contracts/booking-draft";
 import {
+  resolvePackageServiceTerms,
+  validatePackageServiceTerms,
+  packageServiceRequestProblems,
+  packageContentsSchema,
   packageAddonsInputSchema,
   packageAddonsSchema,
   servicePricingTermsInputSchema,
@@ -351,5 +355,240 @@ test("saving a service requires the included amount beside a configured extra ra
   assert.deepEqual(
     saved.error?.issues.map(({ path }) => path),
     [["includedPax"], ["includedMinutes"]],
+  );
+});
+
+test("package service terms price the issue 213 example and honor disabled extras", () => {
+  const terms = {
+    includedPax: 50,
+    includedMinutes: 180,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+    extraPaxRateMinor: 5_000,
+    extraHourRateMinor: 120_000,
+  };
+  const input = {
+    ...ana,
+    packageAddons: [],
+    services: [
+      { ...booth, requestedPax: 60, requestedHours: 4, packageTerms: terms },
+    ],
+  };
+  assert.equal(priceBookingDay(input).totalMinor, 15_945_000);
+  assert.equal(
+    priceBookingDay({
+      ...input,
+      services: [
+        {
+          ...input.services[0],
+          packageTerms: {
+            ...terms,
+            allowExtraGuests: false,
+            allowExtraHours: false,
+          },
+        },
+      ],
+    }).totalMinor,
+    15_775_000,
+  );
+  assert.equal(
+    priceBookingDay({
+      ...input,
+      services: [{ ...input.services[0], requestedHours: 3.1 }],
+    }).totalMinor,
+    15_945_000,
+  );
+});
+
+test("included rate services charge only for guests beyond the package allowance", () => {
+  const price = priceBookingDay({
+    ...ana,
+    packageAddons: [],
+    services: [
+      {
+        ...booth,
+        pricingMode: "rate",
+        rateUnit: "pax",
+        basePriceMinor: 30_000,
+        requestedPax: 60,
+        packageTerms: {
+          includedPax: 50,
+          includedMinutes: null,
+          allowExtraGuests: true,
+          allowExtraHours: false,
+          extraPaxRateMinor: 30_000,
+          extraHourRateMinor: null,
+        },
+      },
+    ],
+  });
+  assert.equal(price.totalMinor, 16_075_000);
+});
+
+test("package service fallback rates, validation and request restrictions", () => {
+  const service = {
+    pricingMode: "base_excess" as const,
+    basePriceMinor: 400_000,
+    includedPax: 30,
+    includedMinutes: 120,
+    extraPaxRateMinor: 5_000,
+    extraHourRateMinor: 150_000,
+    maximumPax: 100,
+    maximumMinutes: 480,
+  };
+  const row = {
+    serviceId: "00000000-0000-4000-8000-000000000001",
+    includedPax: 50,
+    includedMinutes: 180,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+    extraPaxRateMinor: null,
+    extraHourRateMinor: 120_000,
+    sortOrder: 0,
+  };
+  assert.deepEqual(validatePackageServiceTerms(service, row), []);
+  assert.equal(
+    resolvePackageServiceTerms(service, row).extraPaxRateMinor,
+    5_000,
+  );
+  assert.equal(
+    resolvePackageServiceTerms({ ...service, extraPaxRateMinor: 6_000 }, row)
+      .extraPaxRateMinor,
+    6_000,
+  );
+  assert.equal(
+    resolvePackageServiceTerms(
+      { ...service, extraPaxRateMinor: 6_000 },
+      { ...row, extraPaxRateMinor: 5_000 },
+    ).extraPaxRateMinor,
+    5_000,
+  );
+  const disabled = resolvePackageServiceTerms(service, {
+    ...row,
+    allowExtraGuests: false,
+    allowExtraHours: false,
+    extraHourRateMinor: null,
+  });
+  assert.equal(
+    packageServiceRequestProblems(disabled, service, {
+      requestedPax: 60,
+      requestedHours: 4,
+    }).length,
+    2,
+  );
+  assert.equal(
+    packageServiceRequestProblems(disabled, service, { requestedPax: 101 })
+      .length,
+    2,
+  );
+  const rate = {
+    ...service,
+    pricingMode: "rate" as const,
+    rateUnit: "pax" as const,
+    basePriceMinor: 30_000,
+    includedPax: null,
+    includedMinutes: null,
+    extraPaxRateMinor: null,
+  };
+  const rateRow = {
+    ...row,
+    includedMinutes: null,
+    allowExtraHours: false,
+    extraHourRateMinor: null,
+  };
+  assert.equal(
+    resolvePackageServiceTerms(rate, rateRow).extraPaxRateMinor,
+    30_000,
+  );
+  assert.ok(
+    validatePackageServiceTerms(rate, { ...rateRow, includedPax: null }).length,
+  );
+});
+
+test("extra catering guests add to the package and photo booth charges", () => {
+  const input = {
+    ...ana,
+    packageAddons: [],
+    package: { ...garden, includedServiceIds: ["booth", "catering"] },
+    services: [
+      {
+        ...booth,
+        requestedPax: 60,
+        requestedHours: 4,
+        packageTerms: {
+          includedPax: 50,
+          includedMinutes: 180,
+          allowExtraGuests: true,
+          allowExtraHours: true,
+          extraPaxRateMinor: 5_000,
+          extraHourRateMinor: 120_000,
+        },
+      },
+      {
+        ...booth,
+        id: "catering",
+        name: "Catering",
+        requestedPax: 65,
+        packageTerms: {
+          includedPax: 50,
+          includedMinutes: null,
+          allowExtraGuests: true,
+          allowExtraHours: false,
+          extraPaxRateMinor: 50_000,
+          extraHourRateMinor: null,
+        },
+      },
+    ],
+  };
+  assert.equal(priceBookingDay(input).totalMinor, 16_695_000);
+});
+
+test("unpriced enabled extras are marked price on request", () => {
+  const result = priceBookingDay({
+    ...ana,
+    packageAddons: [],
+    services: [
+      {
+        ...booth,
+        requestedPax: 60,
+        packageTerms: {
+          includedPax: 50,
+          includedMinutes: null,
+          allowExtraGuests: true,
+          allowExtraHours: false,
+          extraPaxRateMinor: null,
+          extraHourRateMinor: null,
+        },
+      },
+    ],
+  });
+  assert.equal(result.complete, false);
+  assert.equal(
+    result.lines.find(
+      (line) => line.part === "guests" && line.source === "service",
+    )?.amountMinor,
+    null,
+  );
+});
+
+test("package contents reject service entries but retain items, notes and exclusions", () => {
+  assert.equal(
+    packageContentsSchema.safeParse({
+      inclusions: [
+        { type: "service", service_id: "00000000-0000-4000-8000-000000000001" },
+      ],
+      exclusions: [],
+    }).success,
+    false,
+  );
+  assert.equal(
+    packageContentsSchema.safeParse({
+      inclusions: [
+        { type: "item", name: "Chairs", quantity: 1, unit: "event" },
+        { type: "note", text: "Setup included" },
+      ],
+      exclusions: ["Transport"],
+    }).success,
+    true,
   );
 });

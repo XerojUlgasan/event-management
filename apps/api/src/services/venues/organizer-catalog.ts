@@ -1,3 +1,5 @@
+import { packageServiceCard } from "../packages/package-service-card.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import {
   businessInformationSchema,
@@ -90,9 +92,9 @@ const packageCard = (
       Selectable<DB["packages"]>,
       "price" | "contents" | "duration_minutes" | "addons" | "venue_id"
     >,
+  includedServiceIds: string[],
+  packageServices?: OrganizerCatalogItem["packageServices"],
 ): OrganizerCatalogItem => {
-  const contents = packageContentsSchema.safeParse(row.contents);
-
   return {
     ...catalogCard(row),
     collection: "packages",
@@ -100,12 +102,8 @@ const packageCard = (
     durationMinutes: row.duration_minutes,
     packageAddons: parseAddons(row.addons),
     packageVenueId: row.venue_id,
-    includedServiceIds: (contents.success
-      ? contents.data.inclusions
-      : []
-    ).flatMap((item) =>
-      item.type === "service" ? [item.service_id.toLowerCase()] : [],
-    ),
+    includedServiceIds,
+    packageServices,
   };
 };
 
@@ -239,6 +237,16 @@ export async function findStorefrontOrganizer(db: Database, slug: string) {
   };
 }
 
+function packageServiceCards(
+  rows: Awaited<ReturnType<typeof loadPackageServices>>,
+): NonNullable<OrganizerCatalogItem["packageServices"]> {
+  return rows.flatMap((row) => {
+    const card = packageServiceCard(row);
+    const parsed = servicePricingTermsSchema.safeParse(card.standalone);
+    return parsed.success ? [{ ...card, standalone: parsed.data }] : [];
+  });
+}
+
 export async function listOrganizerCatalog(
   db: Database,
   organizerId: string,
@@ -306,10 +314,24 @@ export async function listOrganizerCatalog(
       .execute(),
   ]);
 
+  const packageServices = await loadPackageServices(
+    db,
+    packages.map(({ id }) => id),
+  );
   const covers = await findAssetsForRecordsData(db, showcases);
 
   return [
-    ...packages.map(packageCard),
+    ...packages.map((row) =>
+      packageCard(
+        row,
+        packageServices
+          .filter((service) => service.package_id === row.id)
+          .map((service) => service.service_id),
+        packageServiceCards(
+          packageServices.filter((service) => service.package_id === row.id),
+        ),
+      ),
+    ),
     ...services.map(serviceCard),
     ...venues.map(venueCard),
     ...showcases.map((row) =>
@@ -376,18 +398,27 @@ export async function getPublicCatalogListing(
         contents.success ? contents.data : undefined,
       );
 
-      return detail(row, packageCard(row), {
-        packageDetails: {
-          durationMinutes: row.duration_minutes,
-          defaultDownPaymentMinor:
-            row.default_down_payment_minor === null
-              ? null
-              : Number(row.default_down_payment_minor),
-          venueIsOptional: row.venue_is_optional,
-          addons: parseAddons(row.addons),
-          ...resolved,
+      const serviceRows = await loadPackageServices(db, [row.id]);
+      return detail(
+        row,
+        packageCard(
+          row,
+          serviceRows.map((service) => service.service_id),
+          packageServiceCards(serviceRows),
+        ),
+        {
+          packageDetails: {
+            durationMinutes: row.duration_minutes,
+            defaultDownPaymentMinor:
+              row.default_down_payment_minor === null
+                ? null
+                : Number(row.default_down_payment_minor),
+            venueIsOptional: row.venue_is_optional,
+            addons: parseAddons(row.addons),
+            ...resolved,
+          },
         },
-      });
+      );
     }
     case "services": {
       const row = await servicesQuery(db, organizerId)

@@ -8,7 +8,8 @@ import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
 import {
   packageAddonsSchema,
-  packageContentsSchema,
+  resolvePackageServiceTerms,
+  type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
 import {
@@ -16,6 +17,7 @@ import {
   isSeparateVenue,
 } from "@event-management/contracts/booking-day-choices";
 import type { DB } from "../../db/types.js";
+import { loadPackageServices } from "../packages/load-package-services.js";
 
 export type PlanningDay = BookingEventDay;
 
@@ -123,7 +125,6 @@ export async function listBookingEventDaysData(
       "dp.package_id",
       "p.name as package_name",
       "p.max_guests as package_max_guests",
-      "p.contents",
       "p.duration_minutes as package_included_minutes",
       "p.addons",
       "dp.addon_quantities",
@@ -151,6 +152,12 @@ export async function listBookingEventDaysData(
           "s.name",
           "s.included_pax",
           "s.included_minutes",
+          "s.pricing_mode",
+          "s.base_price_minor",
+          "s.rate_unit",
+          "s.minimum_pax",
+          "s.extra_pax_rate_minor",
+          "s.extra_hour_rate_minor",
           "s.maximum_pax",
           "s.maximum_minutes",
         ])
@@ -164,6 +171,9 @@ export async function listBookingEventDaysData(
         .execute()
     : [];
 
+  const packageServices = await loadPackageServices(db, [
+    ...new Set(days.flatMap((day) => (day.package_id ? [day.package_id] : []))),
+  ]);
   for (const row of days) {
     const snapshot = confirmedSelectionsSchema.safeParse(row.rule_snapshot);
     const { services: frozenServices = [], ...frozenCatalog } = snapshot.data
@@ -192,12 +202,10 @@ export async function listBookingEventDaysData(
       return addon ? [{ ...addon, quantity }] : [];
     });
 
-    const contents = packageContentsSchema.safeParse(row.contents);
-
-    const included = new Set(
-      (contents.success ? contents.data.inclusions : []).flatMap((item) =>
-        item.type === "service" ? [item.service_id.toLowerCase()] : [],
-      ),
+    const included = new Map(
+      packageServices
+        .filter((service) => service.package_id === row.package_id)
+        .map((service) => [service.service_id, service]),
     );
 
     const day = bookingEventDaySchema.parse({
@@ -242,22 +250,71 @@ export async function listBookingEventDaysData(
       updatedAt: row.updated_at.toISOString(),
       services: assignments
         .filter((service) => service.event_day_id === row.id)
-        .map((service) => ({
-          serviceId: service.service_id,
-          name: service.name,
-          requestedHours:
-            service.requested_hours == null
-              ? null
-              : Number(service.requested_hours),
-          requestedPax: service.requested_pax,
-          notes: service.notes,
-          included: included.has(service.service_id),
-          includedPax: service.included_pax,
-          includedMinutes: service.included_minutes,
-          maximumPax: service.maximum_pax,
-          maximumMinutes: service.maximum_minutes,
-          ...confirmedServices.get(service.service_id),
-        })),
+        .map((service) => {
+          const packageRow = included.get(service.service_id);
+          const rate = (value: string | null) =>
+            value === null ? null : Number(value);
+          const standalone = {
+            pricingMode: service.pricing_mode,
+            basePriceMinor: rate(service.base_price_minor) ?? 0,
+            rateUnit: service.rate_unit as ServiceRateUnit | null,
+            includedPax: service.included_pax,
+            includedMinutes: service.included_minutes,
+            extraPaxRateMinor: rate(service.extra_pax_rate_minor),
+            extraHourRateMinor: rate(service.extra_hour_rate_minor),
+            minimumPax: service.minimum_pax,
+            maximumPax: service.maximum_pax,
+            maximumMinutes: service.maximum_minutes,
+          };
+          const terms = packageRow
+            ? resolvePackageServiceTerms(standalone, {
+                serviceId: packageRow.service_id,
+                includedPax: packageRow.included_pax,
+                includedMinutes: packageRow.included_minutes,
+                allowExtraGuests: packageRow.allow_extra_guests,
+                allowExtraHours: packageRow.allow_extra_hours,
+                extraPaxRateMinor: rate(packageRow.extra_pax_rate_minor),
+                extraHourRateMinor: rate(packageRow.extra_hour_rate_minor),
+                sortOrder: packageRow.sort_order,
+              })
+            : {
+                includedPax: standalone.includedPax,
+                includedMinutes: standalone.includedMinutes,
+                allowExtraGuests:
+                  standalone.extraPaxRateMinor !== null ||
+                  (standalone.pricingMode === "rate" &&
+                    standalone.rateUnit === "pax"),
+                allowExtraHours:
+                  standalone.extraHourRateMinor !== null ||
+                  (standalone.pricingMode === "rate" &&
+                    standalone.rateUnit === "hour"),
+                extraPaxRateMinor:
+                  standalone.pricingMode === "rate" &&
+                  standalone.rateUnit === "pax"
+                    ? standalone.basePriceMinor
+                    : standalone.extraPaxRateMinor,
+                extraHourRateMinor:
+                  standalone.pricingMode === "rate" &&
+                  standalone.rateUnit === "hour"
+                    ? standalone.basePriceMinor
+                    : standalone.extraHourRateMinor,
+              };
+          return {
+            serviceId: service.service_id,
+            name: service.name,
+            requestedHours:
+              service.requested_hours == null
+                ? null
+                : Number(service.requested_hours),
+            requestedPax: service.requested_pax,
+            notes: service.notes,
+            included: Boolean(packageRow),
+            ...terms,
+            maximumPax: service.maximum_pax,
+            maximumMinutes: service.maximum_minutes,
+            ...confirmedServices.get(service.service_id),
+          };
+        }),
     });
 
     const group = result.get(row.booking_request_id) ?? [];
