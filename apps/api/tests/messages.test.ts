@@ -130,10 +130,6 @@ before(async () => {
 
   // This human-messaging suite must never make live provider requests.
   await prepareLegacyOrganizer(pool);
-  await pool.query(
-    "insert into organizer_subscriptions (organizer_id, expires_at) values ($1, now() + interval '30 days')",
-    [testOrganizerId],
-  );
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ db } = await import("../src/db/client.js"));

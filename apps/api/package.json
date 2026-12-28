@@ -33,7 +33,7 @@
     "test:booking-quotations": "tsx --test tests/booking-quotations.test.ts",
     "test:quotations": "tsx --test tests/quotations.test.ts tests/quotation-schedule.test.ts tests/quotation-acceptance-removal-migration.test.ts",
     "test:proposal-migration": "tsx --test tests/proposal-migration.test.ts",
-    "test:organizer-subscriptions": "tsx --test tests/organizer-subscriptions.test.ts",
+    "test:organizer-subscriptions": "tsx --test tests/organizer-subscriptions.test.ts tests/subscription-public-access.test.ts",
     "test:organizer-operations": "tsx --test tests/organizer-operations.test.ts",
     "test:organizer-inquiries": "tsx --test tests/organizer-inquiries.test.ts",
     "test:platform": "tsx --test tests/platform.test.ts",
