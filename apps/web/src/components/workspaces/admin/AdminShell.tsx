@@ -10,12 +10,10 @@ import {
 } from "@event-management/ui";
 
 import type { NavKey } from "../../app/navigation-types";
-import type { AdminAiSection } from "../../app/routes";
 import {
   firstName,
   initialsFromName,
 } from "../../../lib/utils/formatting/name";
-import { AiPage } from "./ai/AiPage";
 import { BookingsPage } from "./booking-requests/BookingsPage";
 import { CalendarPage } from "./calendar/CalendarPage";
 import { GenericPage } from "./navigation/GenericPage";
@@ -122,14 +120,12 @@ export function AdminShell({
   profile,
   onSignOut,
   active,
-  aiSection = "knowledge",
   bookingRequestId,
   search,
 }: {
   profile: { id: string; displayName: string | null; email: string };
   onSignOut: () => void;
   active: NavKey;
-  aiSection?: AdminAiSection;
   bookingRequestId?: string;
   search: string;
 }) {
@@ -170,8 +166,6 @@ export function AdminShell({
   };
 
   const body = useMemo(() => {
-    if (active === "AI") return <AiPage section={aiSection} />;
-
     if (active === "Overview")
       return <OverviewPage firstName={firstName(name)} onNavigate={go} />;
 
@@ -209,7 +203,7 @@ export function AdminShell({
       return <AccountSettings name={name} email={profile.email} />;
 
     return <GenericPage page={active} />;
-  }, [active, aiSection, name, profile.email, bookingRequestId, search]);
+  }, [active, name, profile.email, bookingRequestId, search]);
 
   return (
     <WorkspaceLayout

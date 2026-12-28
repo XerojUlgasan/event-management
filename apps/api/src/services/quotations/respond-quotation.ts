@@ -4,7 +4,10 @@ import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { serviceError } from "../../utils/service-result.js";
-import { bookingQuotationDto } from "./booking-quotation.js";
+import {
+  bookingQuotationDto,
+  quotationWasConfirmed,
+} from "./booking-quotation.js";
 
 export async function respondQuotationService(
   db: Kysely<DB>,
@@ -34,6 +37,12 @@ export async function respondQuotationService(
       .executeTakeFirstOrThrow();
     const quotation = await bookingQuotationDto(trx, id);
 
+    if (input.action === "withdraw" && (await quotationWasConfirmed(trx, id)))
+      return serviceError(
+        "Acceptance cannot be withdrawn after confirmation",
+        409,
+      );
+
     if (
       !quotation ||
       (input.action === "withdraw"
@@ -43,19 +52,6 @@ export async function respondQuotationService(
       return serviceError("This quotation can no longer be answered", 409);
 
     if (input.action === "withdraw") {
-      const confirmed = await trx
-        .selectFrom("event_days")
-        .select("id")
-        .where("booking_request_id", "=", existing.booking_request_id)
-        .where("status", "=", "scheduled")
-        .executeTakeFirst();
-
-      if (confirmed)
-        return serviceError(
-          "Acceptance cannot be withdrawn after confirmation",
-          409,
-        );
-
       await trx
         .updateTable("booking_quotations")
         .set({ withdrawn_at: new Date(), updated_at: new Date() })

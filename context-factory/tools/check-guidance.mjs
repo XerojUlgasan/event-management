@@ -307,7 +307,6 @@ export async function checkGuidance(root = defaultRoot) {
     "areas/contracts/references/api-type-sync.md",
     "areas/contracts/references/shared-limits.md",
     ...[
-      "ai",
       "api",
       "background-jobs",
       "frontend",

@@ -33,31 +33,33 @@ import { manualDayPayload, newManualDay } from "./manual-booking-days";
 function initialDraft(
   item: PublicPackage | null,
   resume: boolean,
+  conversationId?: string,
 ): BookingDraft {
-  const saved = resume ? readBookingDraft() : null;
+  const saved = readBookingDraft(conversationId);
 
-  return (
-    saved ?? {
-      item,
-      fields: {
-        eventType: "",
-        customEventType: "",
-        contactName: "",
-        phoneNumber: "",
-        budget: "",
-        specialRequests: "",
-        timeZone: "Asia/Manila",
-        submissionKey: crypto.randomUUID(),
-        days: [newManualDay(item)],
-      },
-    }
-  );
+  if (saved && (resume || saved.item?.id === item?.id)) return saved;
+
+  return {
+    item,
+    fields: {
+      eventType: "",
+      customEventType: "",
+      contactName: "",
+      phoneNumber: "",
+      budget: "",
+      specialRequests: "",
+      timeZone: "Asia/Manila",
+      submissionKey: crypto.randomUUID(),
+      days: [newManualDay(item)],
+    },
+  };
 }
 
 function toWizard({ fields, wizard }: BookingDraft): InquiryDraft {
   if (wizard) return wizard;
 
   return {
+    dayChoiceVersion: 2,
     fields: {
       eventType:
         fields.eventType === "__other__"
@@ -150,7 +152,9 @@ export function BookingRequestDialog({
 }) {
   const { notify, notifyError } = useNotifications();
 
-  const [draft, setDraft] = useState(() => initialDraft(item, resume));
+  const [draft, setDraft] = useState(() =>
+    initialDraft(item, resume, conversationId),
+  );
 
   const [profile, setProfile] = useState<Profile>();
   const [auth, setAuth] = useState<
@@ -228,18 +232,16 @@ export function BookingRequestDialog({
     if (submitted) return;
 
     try {
-      saveBookingDraft(draft);
+      saveBookingDraft(draft, conversationId);
     } catch {
       setError(
         "This tab couldn’t save your request. Check that browser storage is available.",
       );
     }
-  }, [draft, submitted]);
+  }, [draft, submitted, conversationId]);
 
   function close() {
     if (lock.current) return;
-
-    if (!frozen) clearBookingDraft();
 
     onClose();
   }
@@ -277,11 +279,11 @@ export function BookingRequestDialog({
         ...draft,
         fields: { ...draft.fields, attemptCustomerId: current.id },
       };
-      saveBookingDraft(next);
+      saveBookingDraft(next, conversationId);
       setDraft(next);
       sent = true;
       await createBookingRequest(input);
-      clearBookingDraft();
+      clearBookingDraft(conversationId);
       setSubmitted(true);
       onSubmitted?.();
       notify("Booking request submitted. Your dates are not reserved.");
@@ -303,7 +305,7 @@ export function BookingRequestDialog({
             attemptCustomerId: undefined,
           },
         };
-        saveBookingDraft(next);
+        saveBookingDraft(next, conversationId);
         setDraft(next);
 
         if (cause.code === "listing_unavailable") {

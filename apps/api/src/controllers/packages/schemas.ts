@@ -6,8 +6,12 @@ import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
 const eventTypeSchema = z.enum(EVENT_TYPES).nullable().optional();
 
 import {
+  packageAddonsInputSchema,
   packageAddonsSchema,
   packageContentsSchema,
+  packageServiceInputSchema,
+  packageServiceCardSchema,
+  packageServiceVersionSchema,
 } from "@event-management/contracts/catalog-service-terms";
 
 import {
@@ -53,8 +57,18 @@ export const contentSchema = z
     venueId: z.string().uuid().nullable().optional(),
     venueIsOptional: z.boolean().optional(),
     contents: packageContentsSchema.optional(),
+    services: z
+      .array(packageServiceInputSchema)
+      .max(100)
+      .refine(
+        (rows) =>
+          new Set(rows.map((row) => row.serviceId.toLowerCase())).size ===
+          rows.length,
+        "Services must be unique",
+      )
+      .optional(),
     galleryMediaIds: galleryMediaIdsSchema.optional(),
-    addons: packageAddonsSchema.optional(),
+    addons: packageAddonsInputSchema.optional(),
   })
   .strict();
 
@@ -81,6 +95,14 @@ export const publicSchema = z.object({
   venueId: z.string().uuid().nullable(),
   venueIsOptional: z.boolean(),
   contents: packageContentsSchema,
+  // Version fields are sent to organizers and admins only.
+  services: z.array(
+    packageServiceCardSchema.extend({
+      ...packageServiceVersionSchema.partial().shape,
+      // Private package history snapshots are read with this schema and omit it.
+      standalone: packageServiceCardSchema.shape.standalone.optional(),
+    }),
+  ),
   gallery: z.array(catalogGalleryImageSchema),
   addons: packageAddonsSchema,
   details: z
@@ -121,4 +143,7 @@ export const publicSchema = z.object({
 
 export const adminSchema = publicSchema;
 
-export const errorSchema = z.object({ error: z.string() });
+export const errorSchema = z.object({
+  error: z.string(),
+  fieldErrors: z.record(z.string(), z.string()).optional(),
+});

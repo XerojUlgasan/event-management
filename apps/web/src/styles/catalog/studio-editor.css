@@ -225,12 +225,6 @@ dialog.pe-overlay.pe-studio-editor {
   margin-bottom: 0.75rem;
 }
 
-.pe-field-note {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
 @media (max-width: 900px) {
   .pes-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -268,4 +262,34 @@ dialog.pe-overlay.pe-studio-editor {
   .pes-row-tools {
     justify-content: flex-end;
   }
+}
+
+/* Service terms contain multiple fields rather than the two cells of a row. */
+.pes-service-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: 0.75rem;
+}
+.pes-service-row > label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.pes-service-row > label input {
+  flex: none;
+}
+.pes-service-row .pes-row-tools {
+  align-self: flex-end;
+}
+.pes-service-row p {
+  margin: 0;
+}
+.pes-service-update {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
 }

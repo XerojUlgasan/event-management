@@ -2,7 +2,11 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { json, errors, body, idParams } from "../packages/http.js";
-import { serviceEditSchema, adminSchema } from "./schemas.js";
+import {
+  serviceEditSchema,
+  adminSchema,
+  updateConflictSchema,
+} from "./schemas.js";
 import { updateServiceService } from "../../services/services/update-service.js";
 
 export const updateOrganizerServiceRoute = createRoute({
@@ -16,6 +20,10 @@ export const updateOrganizerServiceRoute = createRoute({
   responses: {
     200: { content: json(adminSchema), description: "Saved service" },
     ...errors,
+    409: {
+      content: json(updateConflictSchema),
+      description: "Stale service, or packages to confirm",
+    },
   },
 });
 
@@ -30,7 +38,15 @@ export const updateOrganizerServiceRouteHandler: AppRouteHandler<
     c.get("organizer").id,
   );
 
-  if ("status" in value) return jsonError(c, value.message, value.status);
+  if ("status" in value) {
+    if ("packages" in value)
+      return c.json(
+        { error: value.message, code: value.code, packages: value.packages },
+        409,
+      );
+
+    return jsonError(c, value.message, value.status);
+  }
 
   return c.json(value, 200);
 };

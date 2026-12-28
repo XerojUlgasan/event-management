@@ -8,6 +8,9 @@ import {
 } from "../../src/components/booking-requests/manual-booking-days";
 import type { PublicService } from "../../src/lib/data/catalog/services";
 import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
+import { copyInquiryDay } from "../../src/components/booking-requests/booking-wizard-day";
+import { newInquiryDay } from "../../src/lib/services/salikha/storefront-intent";
+import type { StorefrontListing } from "../../src/lib/data/salikha/storefront";
 import { requestedDaySchema } from "@event-management/contracts/booking-draft";
 
 const service = {
@@ -103,4 +106,56 @@ test("keeps each day's and service's notes with its selected day in the request"
     ]),
     /service notes/,
   );
+});
+
+test("a copied inquiry day preserves choices and clears schedule, notes and items", () => {
+  const listing: StorefrontListing = {
+    id: "pack",
+    name: "Reception",
+    collection: "packages",
+    slug: "reception",
+    packageAddons: [
+      { id: "hour", label: "Hour", unit: "hour", priceMinor: 120_000 },
+      { id: "album", label: "Album", unit: "item", priceMinor: 300_000 },
+    ],
+  };
+  const previous = {
+    ...newInquiryDay(),
+    date: "2099-06-12",
+    startsAt: "2099-06-12T22:00:00+08:00",
+    endsAt: "2099-06-13T05:00:00+08:00",
+    guestCount: "65",
+    notes: "Early setup",
+    selections: {
+      package: { id: listing.id, name: listing.name },
+      packageAddons: [
+        { addonId: "hour", quantity: 2 },
+        { addonId: "album", quantity: 1 },
+      ],
+      venueHours: "7",
+      services: [
+        {
+          id: "booth",
+          name: "Photo booth",
+          requestedPax: "60",
+          notes: "Near door",
+        },
+      ],
+    },
+  };
+
+  const next = copyInquiryDay(previous, [listing]);
+  assert.notEqual(next.id, previous.id);
+  assert.equal(next.date, "");
+  assert.equal(next.startsAt, undefined);
+  assert.equal(next.endsAt, undefined);
+  assert.equal(next.notes, "");
+  assert.equal(next.guestCount, "65");
+  assert.equal(next.selections.venueHours, "7");
+  assert.deepEqual(next.selections.services, [
+    { id: "booth", name: "Photo booth", requestedPax: "60", notes: undefined },
+  ]);
+  assert.deepEqual(next.selections.packageAddons, [
+    { addonId: "hour", quantity: 2 },
+  ]);
 });

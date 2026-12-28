@@ -732,3 +732,7 @@
 .quote-day-details .quotation-event-day + .quotation-lede {
   margin-block-start: 0.625rem;
 }
+
+.quotation-summary-extra {
+  padding-inline-start: 1rem;
+}

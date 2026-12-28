@@ -21,7 +21,15 @@ export const saveResponses = {
     ),
     description: "Saved private package",
   },
-  400: errors[400],
+  400: {
+    content: json(
+      z.object({
+        error: z.string(),
+        fieldErrors: z.record(z.string(), z.string()).optional(),
+      }),
+    ),
+    description: "Invalid package data",
+  },
   401: errors[401],
   403: errors[403],
   404: errors[404],

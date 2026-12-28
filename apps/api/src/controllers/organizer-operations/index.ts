@@ -176,8 +176,7 @@ routes.openapi(
       c.get("organizer").inquiryOnly,
     );
 
-    if (!conversation || conversation.is_organizer_assistant)
-      return jsonError(c, "Conversation not found", 404);
+    if (!conversation) return jsonError(c, "Conversation not found", 404);
 
     const { limit, cursor } = c.req.valid("query");
 
@@ -237,12 +236,7 @@ routes.openapi(
     if (result.kind === "not-found")
       return jsonError(c, "Conversation not found", 404);
 
-    if (result.kind === "expired")
-      return jsonError(c, "Conversation is unavailable", 409);
-
-    const { message, aiEnabled, aiVersion, aiHandoff } = result;
-
-    return c.json({ message, aiEnabled, aiVersion, aiHandoff }, 201);
+    return c.json({ message: result.message }, 201);
   },
 );
 
@@ -254,10 +248,11 @@ const quotationSummarySchema = z.object({
   eventType: z.string().nullable(),
   contactName: z.string().nullable(),
   version: z.number(),
-  status: z.string(),
+  status: bookingQuotationSchema.shape.status,
   amountMinor: z.number(),
   currency: z.string(),
   sentAt: z.iso.datetime().nullable(),
+  expiredAt: bookingQuotationSchema.shape.expiredAt,
 });
 
 routes.openapi(
@@ -303,6 +298,7 @@ routes.openapi(
           conversationId: z.uuid().nullable(),
           previousVersion: bookingQuotationSchema.shape.version.nullable(),
           supersededAt: z.iso.datetime().nullable(),
+          expiredAt: bookingQuotationSchema.shape.expiredAt,
           days: bookingQuotationSchema.shape.days,
         }),
         "Saved organizer quotation version",

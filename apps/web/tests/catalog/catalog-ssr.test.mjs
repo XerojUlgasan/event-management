@@ -193,7 +193,7 @@ test("public package renders the structured detail with the booking action", () 
   for (const value of [
     "Celebration",
     "Package summary",
-    "Up to 120 guests",
+    "120 guests included",
     "Book now",
   ])
     assert.ok(actual.includes(value), value);
@@ -238,7 +238,7 @@ test("private package detail retains description without a booking action", () =
     html,
     /Package services|Catering · Included|Music · Optional|Book now/,
   );
-  assert.match(html, /Up to 120 guests/);
+  assert.match(html, /120 guests included/);
 });
 
 test("fixed service renders its price, included hours and excess billing terms", () => {
@@ -353,7 +353,10 @@ test("published storefront cards open their listing under the selected organizer
       if (collection === "packages" || collection === "services")
         assert.match(html, /₱1,500/);
 
-      if (collection !== "showcases") assert.match(html, /Up to 45 guests/);
+      if (collection === "packages") assert.match(html, /45 guests included/);
+
+      if (collection === "venues" || collection === "services")
+        assert.match(html, /Up to 45 guests/);
 
       if (collection === "venues") assert.match(html, /Davao City/);
     }
@@ -472,7 +475,7 @@ test("service listing prices read structured terms", async () => {
   );
   assert.equal(
     price({ ...base, includedPax: 50, includedMinutes: 240 }),
-    "₱6,000 for 50 guests or 4 hours",
+    "₱6,000 for 50 guests and 4 hours",
   );
   assert.equal(
     price({ pricingMode: "rate", rateUnit: "hour", basePriceMinor: 600000 }),
@@ -643,17 +646,41 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     ],
     contents: {
       inclusions: [
-        { type: "service", service_id: "s", pax: 100 },
         { type: "item", name: "Banquet chairs", quantity: 100, unit: "item" },
         { type: "note", text: "Includes a birthday toast." },
       ],
       exclusions: ["Fireworks"],
     },
+    services: [
+      {
+        serviceId: "s",
+        name: "Dinner catering",
+        slug: "dinner",
+        imageUrl: null,
+        includedPax: 100,
+        includedMinutes: null,
+        allowExtraGuests: true,
+        allowExtraHours: false,
+        extraPaxRateMinor: null,
+        extraHourRateMinor: null,
+        sortOrder: 0,
+        standalone: {
+          pricingMode: "base_excess",
+          basePriceMinor: 400000,
+          rateUnit: null,
+          includedPax: 30,
+          includedMinutes: null,
+          extraPaxRateMinor: 5000,
+          extraHourRateMinor: null,
+        },
+      },
+    ],
     details: {
       inclusions: [
         {
           type: "service",
           serviceId: "s",
+          pax: 100,
           name: "Dinner catering",
           slug: "dinner",
         },
@@ -665,6 +692,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     ],
   };
   const html = render(content.PackageDetail, { item });
+  assert.match(html, /class="catalog-package-cards"/);
 
   for (const pattern of [
     /18th birthday package/,
@@ -672,8 +700,6 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     /4 hours/,
     /₱20,000 down payment/,
     /Grand Ballroom/,
-    /Optional venue/,
-    /href="\/services\/dinner\?catalogId=s"/,
     /100 guests/,
     /Banquet chairs/,
     /100 items/,
@@ -696,7 +722,14 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
   assert.match(
     render(content.PackageDetail, {
       item,
-      bookingAction: createElement("a", { href: "/book" }, "Book now"),
+      bookingAction: (choices, renderActions) => {
+        assert.equal(choices.collection, "packages");
+
+        return renderActions(
+          createElement("a", { href: "/book" }, "Book now"),
+          createElement("button", null, "Inquire with this estimate"),
+        );
+      },
     }),
     /Inquire with this estimate/,
   );
@@ -709,7 +742,117 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
   );
 });
 
-test("service detail estimates a per-guest rate from the minimum", () => {
+test("package service cards show resolved terms and rate-only prices", () => {
+  const standalone = {
+    pricingMode: "base_excess",
+    rateUnit: null,
+    basePriceMinor: 400000,
+    includedPax: 30,
+    includedMinutes: 120,
+    extraPaxRateMinor: 5000,
+    extraHourRateMinor: 150000,
+  };
+  const row = {
+    serviceId: "s",
+    name: "Photo booth",
+    slug: "photo",
+    imageUrl: null,
+    useStandaloneConfig: false,
+    pricingMode: "base_excess",
+    rateUnit: null,
+    basePriceMinor: 400000,
+    includedPax: 50,
+    includedMinutes: 180,
+    allowExtraGuests: true,
+    extraPaxRateMinor: 5000,
+    allowExtraHours: true,
+    extraHourRateMinor: 120000,
+    sortOrder: 0,
+    standalone,
+  };
+  const html = render(content.PackageDetail, {
+    item: { ...packageItem, services: [row] },
+  });
+
+  for (const pattern of [/<del>₱4,000<\/del>/, /₱1,200/])
+    assert.match(html, pattern);
+
+  const checked = render(content.PackageDetail, {
+    item: { ...packageItem, services: [{ ...row, useStandaloneConfig: true }] },
+  });
+  assert.match(checked, /30 guests included/);
+  assert.match(checked, /₱50/);
+  assert.doesNotMatch(checked, /<del>30 guests|<del>2 hours|<del>₱1,500/);
+  const own = render(content.PackageDetail, {
+    item: {
+      ...packageItem,
+      services: [
+        {
+          ...row,
+          basePriceMinor: 2500000,
+          includedPax: 50,
+          includedMinutes: 300,
+          extraPaxRateMinor: 50000,
+          extraHourRateMinor: 1000000,
+        },
+      ],
+    },
+  });
+  assert.match(own, /<del>₱25,000<\/del>/);
+  assert.match(own, /50 guests included/);
+  assert.match(own, /₱500/);
+  assert.match(own, /₱10,000/);
+  const disabled = render(content.PackageDetail, {
+    item: {
+      ...packageItem,
+      services: [{ ...row, allowExtraGuests: false, extraPaxRateMinor: null }],
+    },
+  });
+  assert.match(disabled, /Extra guest:.*Not available/);
+
+  const ordered = render(content.PackageDetail, {
+    item: {
+      ...packageItem,
+      services: [
+        { ...row, name: "Second", sortOrder: 2 },
+        { ...row, serviceId: "first", name: "First", sortOrder: 1 },
+      ],
+    },
+  });
+  assert.ok(ordered.indexOf("First") < ordered.indexOf("Second"));
+  const fewer = render(content.PackageDetail, {
+    item: { ...packageItem, services: [{ ...row, includedPax: 20 }] },
+  });
+  assert.match(fewer, /<del>₱4,000<\/del>/);
+  const rate = render(content.PackageDetail, {
+    item: {
+      ...packageItem,
+      services: [
+        {
+          ...row,
+          standalone: {
+            ...standalone,
+            pricingMode: "rate",
+            rateUnit: "pax",
+            basePriceMinor: 30000,
+            includedPax: null,
+            includedMinutes: null,
+          },
+          pricingMode: "rate",
+          rateUnit: "pax",
+          basePriceMinor: 30000,
+          extraPaxRateMinor: null,
+          allowExtraHours: false,
+          extraHourRateMinor: null,
+          includedMinutes: null,
+        },
+      ],
+    },
+  });
+  assert.match(rate, /<del>₱300 per guest<\/del>/);
+});
+
+test("service detail estimates a per-guest rate without a minimum", () => {
   const html = render(content.ServiceDetail, {
     item: {
       ...service,
@@ -718,7 +861,6 @@ test("service detail estimates a per-guest rate from the minimum", () => {
       pricingMode: "rate",
       rateUnit: "pax",
       basePriceMinor: 65000,
-      minimumPax: 50,
       minimumLeadDays: 7,
     },
   });
@@ -729,10 +871,11 @@ test("service detail estimates a per-guest rate from the minimum", () => {
     /7 days’ notice/,
     /In-house/,
     /Book at least 7 days ahead/,
-    /50 guests × ₱650/,
-    /₱32,500/,
+    /1 guest × ₱650/,
   ])
     assert.match(html, pattern);
+
+  assert.doesNotMatch(html, /Minimum|Up to \d/);
 });
 
 test("venue detail shows access, house rules and an overtime estimate", () => {

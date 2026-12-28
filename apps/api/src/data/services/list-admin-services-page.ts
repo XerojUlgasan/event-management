@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import {
@@ -18,7 +19,7 @@ export function listAdminServicesPageData(
   position?: CatalogPosition,
 ) {
   let query = db
-    .selectFrom("services")
+    .selectFrom(currentCatalog("services", "services"))
     .selectAll()
     .select(
       utcTimestampSql("created_at").as("page_sort"),
@@ -56,7 +57,7 @@ export async function countAdminServicesData(
   options: CatalogListOptions,
 ) {
   const result = await db
-    .selectFrom("services")
+    .selectFrom(currentCatalog("services", "services"))
     .select(
       sql<string>`count(*) filter (where archived_at is null)`.as("active"),
     )
@@ -66,7 +67,7 @@ export async function countAdminServicesData(
       ),
     )
     .executeTakeFirstOrThrow();
-  let matching = db.selectFrom("services");
+  let matching = db.selectFrom(currentCatalog("services", "services"));
 
   if (options.archived === "active")
     matching = matching.where("archived_at", "is", null);

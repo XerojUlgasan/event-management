@@ -1,9 +1,10 @@
+import { currentCatalog } from "../../data/catalog/catalog-version.js";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { sql } from "kysely";
 import {
-  packageAddonsSchema,
+  packageAddonsInputSchema,
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
 import type { JsonValue } from "../types.js";
@@ -24,12 +25,29 @@ const catalogSelections = [
     province: "Metro Manila",
     eventType: "Wedding",
     packages: [
-      { ...curatedPackages[1], name: "Hiraya Garden Wedding Reception" },
+      {
+        ...curatedPackages[1],
+        name: "Hiraya Garden Wedding Reception",
+        price: 148000,
+        guests: 50,
+      },
       { ...curatedPackages[0], name: "Hiraya Family Merienda Reception" },
     ],
     services: [
-      { ...curatedServices[7], name: "Hiraya Reception Table Florals" },
-      { ...curatedServices[8], name: "Hiraya Floral Portrait Backdrop" },
+      {
+        ...curatedServices[7],
+        name: "Hiraya Photo Booth",
+        basePriceMinor: 400000,
+        includedMinutes: 120,
+        extraHourRateMinor: 150000,
+      },
+      {
+        ...curatedServices[8],
+        name: "Hiraya Catering",
+        basePriceMinor: 2500000,
+        includedMinutes: null,
+        extraHourRateMinor: null,
+      },
     ],
     showcaseIndex: 0,
   },
@@ -84,6 +102,75 @@ const catalogSelections = [
   showcaseIndex: number;
 }[];
 
+const checkedSeedTerms = {
+  use_standalone_config: true,
+  pricing_mode: null,
+  rate_unit: null,
+  base_price_minor: null,
+  included_pax: null,
+  included_minutes: null,
+  allow_extra_guests: false,
+  extra_pax_rate_minor: null,
+  allow_extra_hours: false,
+  extra_hour_rate_minor: null,
+};
+
+/** Own settings that copy the service, with an optional larger included time. */
+function ownSeedTerms(
+  service: {
+    pricing_mode: "fixed" | "base_excess" | "rate";
+    rate_unit: string | null;
+    base_price_minor: string;
+    included_pax: number | null;
+    included_minutes: number | null;
+    extra_pax_rate_minor: string | null;
+    extra_hour_rate_minor: string | null;
+  },
+  featured: boolean,
+) {
+  const terms = {
+    ...checkedSeedTerms,
+    use_standalone_config: false,
+    pricing_mode: service.pricing_mode,
+    base_price_minor: service.base_price_minor,
+  };
+
+  if (service.pricing_mode === "rate") {
+    const guests = service.rate_unit === "pax";
+
+    return {
+      ...terms,
+      rate_unit: service.rate_unit,
+      included_pax: guests ? 50 : null,
+      included_minutes: guests ? null : 120,
+      allow_extra_guests: guests,
+      allow_extra_hours: !guests,
+    };
+  }
+
+  if (service.pricing_mode === "fixed") return terms;
+
+  const includedPax = featured ? 50 : service.included_pax;
+  const includedMinutes = featured ? 180 : service.included_minutes;
+  const pax = includedPax === null ? null : service.extra_pax_rate_minor;
+  const hour =
+    includedMinutes === null
+      ? null
+      : featured
+        ? 120000n
+        : service.extra_hour_rate_minor;
+
+  return {
+    ...terms,
+    included_pax: includedPax,
+    included_minutes: includedMinutes,
+    allow_extra_guests: pax !== null,
+    extra_pax_rate_minor: pax,
+    allow_extra_hours: hour !== null,
+    extra_hour_rate_minor: hour,
+  };
+}
+
 export async function seedRolloutCatalog(
   db: SeedDb,
   organizer: { id: string; slug: string; name: string },
@@ -94,85 +181,60 @@ export async function seedRolloutCatalog(
   const selection = catalogSelections[index];
   const owner = {
     organizer_id: organizer.id,
-    event_type: selection.eventType,
-    published_at: now,
     created_at: now,
     updated_at: now,
   };
 
-  const packages = [];
-  const newPackages: {
-    id: string;
-    copy: (typeof selection.packages)[number];
-    position: number;
-  }[] = [];
   const services = [];
-
-  const largestParty = Math.max(
-    150,
-    ...selection.packages.map(({ guests }) => guests),
-  );
-
-  for (const [position, copy] of selection.packages.entries()) {
-    const id = scenarioId(`rollout:package:${organizer.id}:${position}`);
-    const inserted = await insertIfNew(db, "packages", {
-      ...owner,
-      id,
-      slug: catalogSlug(copy.name),
-      name: copy.name,
-      description: copy.description,
-      price: copy.price,
-      max_guests: copy.guests,
-    });
-
-    if (inserted) newPackages.push({ id, copy, position });
-
-    const stored = await db
-      .selectFrom("packages")
-      .select(["id", "price", "max_guests", "name"])
-      .where("id", "=", id)
-      .where("organizer_id", "=", organizer.id)
-      .where("package_type", "=", "catalog")
-      .executeTakeFirstOrThrow();
-    packages.push(stored);
-  }
 
   for (const [position, copy] of selection.services.entries()) {
     const id = scenarioId(`rollout:service:${organizer.id}:${position}`);
+    const versionId = scenarioId(`catalog:v1:${id}`);
     const inserted = await insertIfNew(db, "services", {
       ...owner,
       id,
       slug: catalogSlug(copy.name),
-      name: copy.name,
-      description: copy.description,
-      pricing_mode: copy.rateUnit ? "rate" : "base_excess",
-      rate_unit: copy.rateUnit ?? null,
-      base_price_minor: BigInt(copy.basePriceMinor),
-      included_minutes: copy.includedMinutes,
-      extra_hour_rate_minor:
-        copy.extraHourRateMinor === null
-          ? null
-          : BigInt(copy.extraHourRateMinor),
-      minimum_pax: copy.rateUnit ? null : 10,
-      // Above every seeded guest count, so sample quotations stay valid.
-      maximum_pax: largestParty,
+      current_version_id: versionId,
     });
 
-    if (inserted)
+    if (inserted) {
+      await db
+        .insertInto("service_versions")
+        .values({
+          id: versionId,
+          service_id: id,
+          organizer_id: organizer.id,
+          version_no: 1,
+          published_at: now,
+          created_at: now,
+          event_type: selection.eventType,
+          name: copy.name,
+          description: copy.description,
+          pricing_mode: copy.rateUnit ? "rate" : "base_excess",
+          rate_unit: copy.rateUnit ?? null,
+          base_price_minor: BigInt(copy.basePriceMinor),
+          included_pax: index === 0 ? (position === 0 ? 30 : 50) : null,
+          extra_pax_rate_minor:
+            index === 0 ? BigInt(position === 0 ? 5000 : 50000) : null,
+          included_minutes: copy.includedMinutes,
+          extra_hour_rate_minor:
+            copy.extraHourRateMinor === null
+              ? null
+              : BigInt(copy.extraHourRateMinor),
+        })
+        .execute();
       await addPhotos(db, "service", id, organizer.id, adminId, copy);
+    }
 
     services.push(
       await db
-        .selectFrom("services")
+        .selectFrom(currentCatalog("services", "services"))
         .selectAll()
         .where("id", "=", id)
         .where("organizer_id", "=", organizer.id)
         .executeTakeFirstOrThrow(),
     );
   }
-
-  for (const { id, copy } of newPackages)
-    await addPhotos(db, "package", id, organizer.id, adminId, copy);
 
   const venue = await seedVenue(db, {
     organizerId: organizer.id,
@@ -185,48 +247,97 @@ export async function seedRolloutCatalog(
     adminId,
   });
 
-  for (const { id, position } of newPackages)
+  for (const [position, copy] of selection.packages.entries()) {
+    const id = scenarioId(`rollout:package:${organizer.id}:${position}`);
+    const versionId = scenarioId(`catalog:v1:${id}`);
+    const inserted = await insertIfNew(db, "packages", {
+      ...owner,
+      id,
+      slug: catalogSlug(copy.name),
+      current_version_id: versionId,
+    });
+
+    if (!inserted) continue;
+
+    const service = services[position];
     await db
-      .updateTable("packages")
-      .set({
+      .insertInto("package_versions")
+      .values({
+        id: versionId,
+        package_id: id,
+        organizer_id: organizer.id,
+        version_no: 1,
+        published_at: now,
+        created_at: now,
+        event_type: selection.eventType,
+        name: copy.name,
+        description: copy.description,
+        price: copy.price,
+        max_guests: copy.guests,
         venue_id: venue.id,
-        // Sample quotations price the venue as its own line.
+        venue_version_id: venue.version_id,
         venue_is_optional: true,
-        contents: sql<JsonValue>`${JSON.stringify(
-          packageContentsSchema.parse(
-            seedPackageContents(services[position].id),
-          ),
-        )}::jsonb`,
-        addons: sql<JsonValue>`${JSON.stringify(
-          packageAddonsSchema.parse(
-            seedPackageAddons(
-              (part) => scenarioId(`rollout:addon:${id}:${part}`),
-              position,
-            ),
-          ),
-        )}::jsonb`,
+        contents: sql<JsonValue>`${JSON.stringify(packageContentsSchema.parse(seedPackageContents()))}::jsonb`,
+        addons: sql<JsonValue>`${JSON.stringify(packageAddonsInputSchema.parse(seedPackageAddons((part) => scenarioId(`rollout:addon:${id}:${part}`), position)))}::jsonb`,
       })
-      .where("id", "=", id)
-      .where("organizer_id", "=", organizer.id)
       .execute();
+    await addPhotos(db, "package", id, organizer.id, adminId, copy);
+    const inclusion = {
+      organizer_id: organizer.id,
+      package_id: id,
+      package_version_id: versionId,
+    };
+    // The first package keeps its own terms. The others follow the service.
+    const own = index === 0 && position === 0;
+
+    await db
+      .insertInto("package_version_services")
+      .values({
+        ...inclusion,
+        service_id: service.id,
+        service_version_id: service.version_id,
+        ...(own || service.pricing_mode === "rate"
+          ? ownSeedTerms(service, own)
+          : checkedSeedTerms),
+        sort_order: 0,
+      })
+      .execute();
+
+    if (own) {
+      await db
+        .insertInto("package_version_services")
+        .values({
+          ...inclusion,
+          service_id: services[1].id,
+          service_version_id: services[1].version_id,
+          ...(services[1].pricing_mode === "rate"
+            ? ownSeedTerms(services[1], false)
+            : checkedSeedTerms),
+          sort_order: 1,
+        })
+        .execute();
+    }
+  }
 
   const location = `${selection.city}, ${selection.province}`;
 
-  // Re-read so callers see the venue, contents and add-ons written above.
   const seededPackage = await db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .selectAll()
-    .where("id", "=", packages[0].id)
+    .where("id", "=", scenarioId(`rollout:package:${organizer.id}:0`))
     .where("organizer_id", "=", organizer.id)
     .where("package_type", "=", "catalog")
     .executeTakeFirstOrThrow();
 
   const includedServiceIds = new Set(
-    packageContentsSchema
-      .parse(seededPackage.contents)
-      .inclusions.flatMap((inclusion) =>
-        inclusion.type === "service" ? [inclusion.service_id] : [],
-      ),
+    (
+      await db
+        .selectFrom("package_version_services")
+        .select("service_id")
+        .where("package_version_id", "=", seededPackage.version_id)
+        .where("organizer_id", "=", organizer.id)
+        .execute()
+    ).map(({ service_id }) => service_id),
   );
 
   return {
@@ -275,9 +386,8 @@ export async function seedRolloutCatalog(
   };
 }
 
-const seedPackageContents = (serviceId: string) => ({
+const seedPackageContents = () => ({
   inclusions: [
-    { type: "service", service_id: serviceId },
     {
       type: "item",
       name: "Guest tables and chairs",

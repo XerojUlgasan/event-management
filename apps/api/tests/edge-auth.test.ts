@@ -6,16 +6,20 @@ import test from "node:test";
 const api =
   process.env.EDGE_API_URL ?? "http://127.0.0.1:54321/functions/v1/api";
 
-test("hosted worker routes require a signed request", async () => {
+test("only the email worker remains and requires a signed request", async () => {
   for (const path of [
     "/_internal/image-messages",
     "/_internal/catalog-index",
-    "/_internal/notification-emails",
   ]) {
     const response = await fetch(api + path, { method: "POST" });
-    assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { error: "Invalid worker token" });
+    assert.equal(response.status, 404);
   }
+
+  const response = await fetch(api + "/_internal/notification-emails", {
+    method: "POST",
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "Invalid worker token" });
 });
 
 test("the Edge auth router loads and rejects a missing session", async () => {
@@ -54,9 +58,9 @@ test("Edge OpenAPI loads every router including auth", async () => {
     document.components.securitySchemes.XenditCallbackToken.name,
     "x-callback-token",
   );
-  assert.ok(document.paths["/v1/admin/ai/documents"].get);
-  assert.ok(document.paths["/v1/admin/ai/documents"].post);
-  assert.ok(document.paths["/v1/admin/ai/documents/{id}/retry"].post);
+  assert.equal(document.paths["/v1/admin/ai/documents"], undefined);
+  assert.equal(document.paths["/v1/admin/ai/knowledge"], undefined);
+  assert.equal(document.paths["/v1/guest/conversation"], undefined);
   const adminBooking = "/v1/admin/booking-requests/{id}";
   assert.ok(document.paths[`${adminBooking}/quotations`].get);
   assert.equal(document.paths[`${adminBooking}/quotations`].post, undefined);

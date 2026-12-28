@@ -1,6 +1,5 @@
 import { MAX_MESSAGE_IMAGES } from "@event-management/contracts/limits/messages";
 import { MAX_IMAGE_SIZE_BYTES } from "@event-management/contracts/limits/images";
-import { SUPPORTING_DOCUMENT_MAX_BYTES } from "@event-management/contracts/supporting-documents";
 
 import { config } from "../env.js";
 
@@ -12,7 +11,6 @@ export function getAllowedWebOrigins() {
     .filter(Boolean);
 }
 
-export const AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES = 80 * 1024;
 export const SMALL_JSON_BODY_LIMIT_BYTES = 16 * 1024;
 // A day can carry 100 service notes of up to 4,000 characters each.
 // JSON may use six bytes for each escaped UTF-16 code unit.
@@ -59,9 +57,6 @@ export function bookingBodyLimit(path: string) {
 }
 
 export const MEDIA_UPLOAD_BODY_OVERHEAD_BYTES = 64 * 1024;
-
-export const SUPPORTING_DOCUMENT_UPLOAD_BODY_LIMIT_BYTES =
-  SUPPORTING_DOCUMENT_MAX_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES;
 
 export const MESSAGE_UPLOAD_BODY_LIMIT_BYTES =
   MAX_MESSAGE_IMAGES * MAX_IMAGE_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES;

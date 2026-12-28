@@ -21,7 +21,6 @@ import {
   getInquiryCatalogPreview,
   listInquiryCatalogData,
 } from "../../data/inquiries/catalog.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import {
   encodePageCursor,
   parsePageCursor,
@@ -153,7 +152,7 @@ export async function getInquiryDeskDetail(
           "service.event_day_id",
           "day.id",
         )
-        .select(["package.package_id", "service.service_id"])
+        .select(["package.package_version_id", "service.service_version_id"])
         .where("day.booking_request_id", "=", id)
         .orderBy("day.event_date")
         .orderBy("day.created_at")
@@ -163,10 +162,10 @@ export async function getInquiryDeskDetail(
       const catalogPreview = await getInquiryCatalogPreview(
         trx,
         scope.organizerId,
-        selections.find((selection) => selection.package_id)?.package_id ??
-          null,
-        selections.flatMap(({ service_id }) =>
-          service_id ? [service_id] : [],
+        selections.find((selection) => selection.package_version_id)
+          ?.package_version_id ?? null,
+        selections.flatMap(({ service_version_id }) =>
+          service_version_id ? [service_version_id] : [],
         ),
       );
 
@@ -207,7 +206,7 @@ export function clearInquiryWait(
       .where("organizer_id", "=", scope.organizerId)
       .where("booking_request_id", "=", id)
       .where("customer_id", "=", inquiry.customer_id)
-      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+
       .forUpdate()
       .executeTakeFirst();
 

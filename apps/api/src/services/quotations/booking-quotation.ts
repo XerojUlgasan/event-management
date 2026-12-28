@@ -1,10 +1,15 @@
+import { sql } from "kysely";
 import { bookingQuotationSchema } from "@event-management/contracts/quotations";
 import type { Database } from "../../data/quotations/quotation-revision.js";
 import {
+  findAgreedQuotation,
   findQuoteData,
   hasPendingQuotationReviews,
 } from "../../data/quotations/find-quotation.js";
-import { dailyBasis } from "./daily-quotation.js";
+import {
+  dailyBasis,
+  matchesLegacyQuotationRevisions,
+} from "./daily-quotation.js";
 import { quotationDto } from "./review-quotation.js";
 
 export async function bookingQuotationDto(db: Database, id: string) {
@@ -12,17 +17,20 @@ export async function bookingQuotationDto(db: Database, id: string) {
     .selectFrom("booking_quotations")
     .selectAll()
     .where("id", "=", id)
-    .where("status", "in", ["sent", "superseded"])
+    .where("status", "in", ["sent", "superseded", "outdated"])
     .executeTakeFirst();
 
   if (!header || !header.sent_at) return undefined;
 
+  const confirmed = await quotationWasConfirmed(db, id);
   const rows = await db
-    .selectFrom("event_days_quotations")
-    .selectAll()
-    .where("booking_quotation_id", "=", id)
-    .orderBy("created_at")
-    .orderBy("id")
+    .selectFrom("event_days_quotations as section")
+    .innerJoin("event_days as day", "day.id", "section.event_day_id")
+    .selectAll("section")
+    .select("day.status as day_status")
+    .where("section.booking_quotation_id", "=", id)
+    .orderBy("section.created_at")
+    .orderBy("section.id")
     .execute();
 
   const days = await Promise.all(
@@ -36,8 +44,18 @@ export async function bookingQuotationDto(db: Database, id: string) {
           ? JSON.parse(row.day_snapshot)
           : row.day_snapshot;
 
+      const agreed =
+        header.status === "sent" && !confirmed && row.day_status === "scheduled"
+          ? await findAgreedQuotation(db, row.event_day_id)
+          : undefined;
+      const agreedAmountMinor = agreed?.total_amount_minor;
+
       return {
         ...quotationDto(quote),
+        ...(agreedAmountMinor != null &&
+          agreedAmountMinor !== quote.total_amount_minor && {
+            agreedAmountMinor,
+          }),
         eventDate: snapshot.eventDate,
         guestCount: snapshot.guestCount,
         startsAt: snapshot.startsAt,
@@ -58,18 +76,13 @@ export async function bookingQuotationDto(db: Database, id: string) {
     .select("closed_at")
     .where("booking_request_id", "=", header.booking_request_id)
     .executeTakeFirst();
-  const confirmed = await db
-    .selectFrom("inquiry_event_briefs")
-    .select("event_day_id")
-    .where("booking_request_id", "=", header.booking_request_id)
-    .executeTakeFirst();
   const open =
     header.status === "sent" &&
     !["cancelled", "declined"].includes(booking.status) &&
-    !confirmed &&
     !closed?.closed_at;
   let current =
     open &&
+    !confirmed &&
     header.customer_response === null &&
     (await matchesBookingPlan(db, header.booking_request_id, id, false));
   const expiresAt =
@@ -99,6 +112,7 @@ export async function bookingQuotationDto(db: Database, id: string) {
     updatedAt: header.updated_at.toISOString(),
     sentAt: header.sent_at.toISOString(),
     supersededAt: header.superseded_at?.toISOString() ?? null,
+    expiredAt: header.expired_at?.toISOString() ?? null,
     days,
     totalAmountMinor: Number(total),
     downPaymentMinor:
@@ -117,13 +131,27 @@ export async function bookingQuotationDto(db: Database, id: string) {
       header.withdrawn_at === null,
     canWithdraw:
       open &&
+      !confirmed &&
       header.customer_response === "accepted" &&
       header.withdrawn_at === null,
   });
 }
 
-// Confirmation changes a day to scheduled. Its pinned brief remains valid
-// while the remaining days are checked against the same accepted version.
+export async function quotationWasConfirmed(db: Database, id: string) {
+  return Boolean(
+    await db
+      .selectFrom("inquiry_event_briefs as brief")
+      .innerJoin(
+        "event_days_quotations as section",
+        "section.id",
+        "brief.quotation_id",
+      )
+      .select("brief.id")
+      .where("section.booking_quotation_id", "=", id)
+      .executeTakeFirst(),
+  );
+}
+
 export async function matchesBookingPlan(
   db: Database,
   bookingId: string,
@@ -137,10 +165,15 @@ export async function matchesBookingPlan(
     .execute();
   const days = await db
     .selectFrom("event_days as d")
-    .leftJoin("inquiry_event_briefs as brief", "brief.event_day_id", "d.id")
-    .select(["d.id", "d.status", "brief.quotation_id"])
+    .select([
+      "d.id",
+      "d.status",
+      sql<boolean>`d.decision_snapshot = public.event_day_decision_scope(d.id)`.as(
+        "confirmed",
+      ),
+    ])
     .where("d.booking_request_id", "=", bookingId)
-    .where("d.status", "not in", ["cancelled", "moved"])
+    .where("d.status", "in", ["requested", "scheduled"])
     .execute();
 
   if (days.length !== sections.length) return false;
@@ -148,13 +181,8 @@ export async function matchesBookingPlan(
   for (const day of days) {
     const section = sections.find((row) => row.event_day_id === day.id);
 
-    if (!section) return false;
-
-    if (day.status === "scheduled") {
-      if (!confirming || day.quotation_id !== section.id) return false;
-
-      continue;
-    }
+    if (!section || (day.status === "requested" && !day.confirmed))
+      return false;
 
     const basis = await dailyBasis(db, bookingId, day.id);
     const snapshot =
@@ -162,13 +190,15 @@ export async function matchesBookingPlan(
         ? JSON.parse(section.day_snapshot)
         : section.day_snapshot;
 
-    if (
-      !basis ||
-      basis.scopeRevision !== snapshot.scopeRevision ||
-      (!confirming && basis.pricingRevision !== snapshot.pricingRevision) ||
-      (await hasPendingQuotationReviews(db, section.id))
-    )
+    if (!basis || (await hasPendingQuotationReviews(db, section.id)))
       return false;
+
+    const current =
+      basis.scopeRevision === snapshot.scopeRevision &&
+      (confirming || basis.pricingRevision === snapshot.pricingRevision);
+    const legacy = matchesLegacyQuotationRevisions(basis, snapshot, confirming);
+
+    if (!current && !legacy) return false;
   }
 
   return true;

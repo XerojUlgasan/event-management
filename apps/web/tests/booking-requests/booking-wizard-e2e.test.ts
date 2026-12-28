@@ -1,26 +1,167 @@
-import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import type { OrganizerCatalogItem } from "@event-management/contracts/organizer-catalog";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
 const slug = "dapithapon-coastal-events";
-const packageName = "Dapithapon Sunset Dinner Reception";
 
-async function signIn(page: Page, customerIndex: number) {
-  await page.goto("/login");
-  await page
-    .getByLabel("Email address")
-    .fill(fixtures.customerEmails[customerIndex]!);
+const starterPackage = `/o/${slug}/packages/dapithapon-sunset-dinner-reception`;
+
+async function login(page: Page, email: string) {
+  await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
 
-  const response = page.waitForResponse(
-    (r) =>
-      r.request().method() === "POST" &&
-      new URL(r.url()).pathname === "/v1/auth/login",
+  const posted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/v1/auth/login",
   );
 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const login = await response;
-  expect(login.ok()).toBe(true);
-  const api = new URL("/v1/", login.url());
+  const response = await posted;
+  expect(response.ok()).toBe(true);
+
+  return new URL("/v1/", response.url());
+}
+
+async function catalogFixture(browser: Browser, baseURL: string) {
+  const target = new URL(baseURL);
+  expect(target.hostname).toMatch(/^127\./);
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  await page.goto("/login");
+  const api = await login(page, fixtures.organizerAdminEmails.dapithapon);
+  await page.waitForURL((url) => url.pathname.startsWith("/app/"));
+  const me = await page.request.get(new URL("me", api).href);
+  expect(me.ok()).toBe(true);
+  expect((await me.json()).organizerMemberships).toEqual(
+    expect.arrayContaining([expect.objectContaining({ slug, role: "admin" })]),
+  );
+  const headers = { "X-Organizer-Slug": slug };
+  const list = await page.request.get(
+    new URL(`organizers/${slug}/catalog`, api).href,
+  );
+  expect(list.ok()).toBe(true);
+  const existing = (await list.json()).items as OrganizerCatalogItem[];
+
+  const packageVenue = existing.find(
+    ({ slug }) => slug === "dapithapon-beach-house",
+  )!;
+
+  const suffix = crypto.randomUUID().slice(0, 6);
+  const photo = await readFile(
+    fileURLToPath(new URL("../../public/images/wedding.jpg", import.meta.url)),
+  );
+
+  const create = async (path: string, fields: Record<string, unknown>) => {
+    const uploaded = await page.request.post(
+      new URL("admin/catalog-media", api).href,
+      {
+        headers,
+        multipart: {
+          file: {
+            name: "wedding.jpg",
+            mimeType: "image/jpeg",
+            buffer: photo,
+          },
+        },
+      },
+    );
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+    const media = await uploaded.json();
+    const response = await page.request.post(new URL(path, api).href, {
+      headers,
+      data: {
+        ...fields,
+        thumbnailMediaId: media.id,
+        galleryMediaIds: [media.id],
+      },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+
+    return (await response.json()) as {
+      id: string;
+      name: string;
+      slug: string;
+      serviceVersionId?: string;
+    };
+  };
+
+  try {
+    const alternate = await create("admin/venues", {
+      name: `Terrace ${suffix}`,
+      description: "Booking wizard test venue.",
+      location: "San Juan",
+      maxGuests: 60,
+      fixedPricePesos: 10000,
+      includedMinutes: 300,
+      overtimeRateMinor: 100000,
+      published: true,
+    });
+
+    const addService = (
+      name: string,
+      includedPax: number,
+      hours?: { includedMinutes: number; extraHourRateMinor: number },
+    ) =>
+      create("admin/organizer-catalog/services", {
+        name: `${name} ${suffix}`,
+        description: "Booking wizard test service.",
+        pricingMode: "base_excess",
+        basePriceMinor: 100000,
+        includedPax,
+        extraPaxRateMinor: 10000,
+        ...hours,
+      });
+
+    const booth = await addService("Photo booth", 50);
+    expect(booth.serviceVersionId).toBeTruthy();
+    const dessert = await addService("Dessert Bar", 100, {
+      includedMinutes: 180,
+      extraHourRateMinor: 100000,
+    });
+    const reception = await create("admin/organizer-catalog/packages", {
+      name: `Reception ${suffix}`,
+      description: "Booking wizard test package.",
+      maxGuests: 50,
+      durationMinutes: 300,
+      venueId: packageVenue.id,
+      price: { kind: "fixed", currency: "PHP", amountMinor: 14800000 },
+      contents: { inclusions: [], exclusions: [] },
+      services: [
+        {
+          serviceId: booth.id,
+          serviceVersionId: booth.serviceVersionId!,
+          useStandaloneConfig: true,
+          pricingMode: null,
+          rateUnit: null,
+          basePriceMinor: null,
+          includedPax: null,
+          includedMinutes: null,
+          allowExtraGuests: false,
+          extraPaxRateMinor: null,
+          allowExtraHours: false,
+          extraHourRateMinor: null,
+          sortOrder: 0,
+        },
+      ],
+      addons: [
+        { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65000 },
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 300000 },
+        { id: "album", label: "Photo album", unit: "item", priceMinor: 150000 },
+      ],
+    });
+
+    return { reception, alternate, packageVenue, booth, dessert };
+  } finally {
+    await context.close();
+  }
+}
+
+async function signIn(page: Page, customerIndex: number) {
+  await page.goto("/login");
+  const api = await login(page, fixtures.customerEmails[customerIndex]!);
   await page.waitForURL((url) => url.pathname.startsWith("/app/"));
   const me = await page.request.get(new URL("me", api).href);
   expect(me.ok()).toBe(true);
@@ -32,44 +173,20 @@ async function signIn(page: Page, customerIndex: number) {
 async function scheduleDay(
   page: Page,
   start: "Tomorrow" | "In a week",
-  overnight: boolean,
+  time = "14:00",
 ) {
   await page.getByRole("button", { name: /^Start date:/ }).click();
   await page
     .getByRole("dialog", { name: "Choose start date" })
     .getByRole("button", { name: start, exact: true })
     .click();
-  await page.getByLabel("Start time", { exact: true }).fill("18:00");
-
-  if (overnight) {
-    await page.getByRole("button", { name: /^End date:/ }).click();
-    const endCalendar = page.getByRole("dialog", { name: "Choose end date" });
-    const focusedDate = endCalendar.locator(
-      '[role="grid"] button[tabindex="0"]',
-    );
-    await focusedDate.press("ArrowRight");
-    await focusedDate.press("ArrowRight");
-    await focusedDate.press("Enter");
-  }
-
-  await page
-    .getByLabel("End time", { exact: true })
-    .fill(overnight ? "01:00" : "23:00");
+  await page.getByLabel("Start time", { exact: true }).fill(time);
+  await expect(page.getByLabel("End time", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Done", exact: true }).click();
 }
 
-async function openTwoDaySchedule(page: Page, specialRequests?: string) {
-  await page.goto(`/o/${slug}/packages/dapithapon-sunset-dinner-reception`);
-  const bookButton = page.getByRole("button", {
-    name: "Inquire about this package",
-  });
-  await expect(
-    bookButton.locator("xpath=ancestor::astro-island"),
-  ).not.toHaveAttribute("ssr", "");
-  await bookButton.click();
-  const wizard = page.getByRole("dialog", {
-    name: "Tell us about your event",
-  });
+async function enterDetails(page: Page, specialRequests?: string) {
+  const wizard = page.getByRole("dialog", { name: "Tell us about your event" });
   await wizard.getByRole("radio", { name: "Wedding" }).check();
   await wizard
     .getByLabel("Contact name")
@@ -92,6 +209,55 @@ async function openTwoDaySchedule(page: Page, specialRequests?: string) {
   }
 
   await wizard.getByRole("button", { name: "Continue" }).click();
+}
+
+async function quantity(page: Page, name: string, value: string) {
+  const input = page
+    .locator(".booking-wizard")
+    .getByRole("spinbutton", { name, exact: true });
+  await input.fill(value);
+  await input.press("Tab");
+}
+
+async function submitInquiry(page: Page, api: URL) {
+  const posted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/v1\/organizers\/[^/]+\/inquiries$/.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+
+  await page.getByRole("button", { name: "Submit Booking Request" }).click();
+  const response = await posted;
+  expect(response.ok(), await response.text()).toBe(true);
+  const receipt = await response.json();
+  await expect(
+    page.getByRole("dialog", { name: "Inquiry sent" }),
+  ).toBeVisible();
+  const result = await page.request.get(
+    new URL(`booking-requests/${receipt.inquiryId}`, api).href,
+  );
+  expect(result.ok()).toBe(true);
+
+  return {
+    booking: (await result.json()).bookingRequest,
+    payload: response.request().postDataJSON(),
+  };
+}
+
+async function openPackageWizard(page: Page, path: string, action: string) {
+  await page.goto(path);
+  const trigger = page.getByRole("button", { name: action, exact: true });
+  await expect(
+    trigger.locator("xpath=ancestor::astro-island"),
+  ).not.toHaveAttribute("ssr", "");
+  await trigger.click();
+}
+
+async function openTwoDaySchedule(page: Page, specialRequests?: string) {
+  await openPackageWizard(page, starterPackage, "Inquire about this package");
+  await enterDetails(page, specialRequests);
   await page.getByLabel("Number of event days").fill("2");
   await page.getByRole("button", { name: "Continue" }).click();
 }
@@ -132,122 +298,243 @@ test("Schedule keeps optional notes separate for each day", async ({
   }
 });
 
-test("storefront package preselection survives two-day review and submission", async ({
+test("package page through sign-in, two-day estimate and sent inquiry", async ({
   page,
+  browser,
+  baseURL,
 }) => {
   test.setTimeout(90_000);
-  page.setDefaultTimeout(10_000);
-  const api = await signIn(page, 0);
+  page.setDefaultTimeout(12_000);
+  const { reception, alternate, packageVenue, booth } = await catalogFixture(
+    browser,
+    baseURL!,
+  );
+  await openPackageWizard(
+    page,
+    `/o/${slug}/packages/${reception.slug}`,
+    "Inquire about this package",
+  );
+  await expect(page.locator(".wizard-kept-estimate")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close booking request" }).click();
+
+  const estimateCard = page.locator(".catalog-detail-aside");
+
+  for (const [label, count] of [
+    ["Extra guest", "15"],
+    ["Extra hour", "2"],
+  ]) {
+    const input = estimateCard.getByRole("spinbutton", {
+      name: label,
+      exact: true,
+    });
+    await input.fill(count);
+    await input.press("Tab");
+  }
+
+  await expect(
+    estimateCard.getByText("₱163,750", { exact: true }),
+  ).toBeVisible();
+  await estimateCard
+    .getByRole("button", { name: "Inquire with this estimate" })
+    .click();
+  await expect(page.locator(".wizard-kept-estimate")).toContainText(
+    "65 guests",
+  );
+  await expect(page).toHaveURL(/inquiry=resume/);
+  await page.reload();
+  await expect(page.locator(".wizard-kept-estimate")).toContainText(
+    "65 guests",
+  );
+  await enterDetails(page, "Use the garden entrance");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Add note" }).click();
+  await page
+    .getByLabel("Note (optional)", { exact: true })
+    .fill("Bring flowers");
+  await page.getByRole("button", { name: "Edit note" }).click();
+  await scheduleDay(page, "Tomorrow");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(
+    page
+      .locator(".booking-wizard")
+      .getByRole("heading", { name: reception.name }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("spinbutton", { name: "Additional guests", exact: true }),
+  ).toHaveValue("15");
+  await expect(
+    page.getByRole("spinbutton", { name: "Additional hours", exact: true }),
+  ).toHaveValue("2");
+  await expect(page.getByText(/7 hours total/)).toBeVisible();
+  await expect(page.locator(".wizard-estimate")).toContainText("₱163,750");
+  await quantity(page, "Photo album", "1");
+  await expect(page.getByText("65 guests total")).toBeVisible();
+  await expect(page.getByText(/holds up to 50|package capacity/i)).toHaveCount(
+    0,
+  );
+  await page
+    .getByRole("navigation", { name: "Booking progress" })
+    .getByRole("button", { name: /Event days/ })
+    .click();
+  await page.getByRole("button", { name: "Add one event day" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await scheduleDay(page, "In a week", "22:00");
+  await page.getByRole("button", { name: "Continue" }).click();
+  const shared = page.getByLabel("Apply to all event days");
+  await expect(shared).toBeChecked();
+  await shared.uncheck();
+  await page.getByRole("button", { name: /^Day 2/ }).click();
+  await expect(
+    page
+      .locator(".booking-wizard")
+      .getByRole("spinbutton", { name: "Photo album", exact: true }),
+  ).toHaveValue("0");
+  await expect(
+    page.getByRole("spinbutton", { name: "Additional guests", exact: true }),
+  ).toHaveValue("15");
+  await expect(
+    page.getByRole("spinbutton", { name: "Additional hours", exact: true }),
+  ).toHaveValue("2");
+
+  const own = page.getByRole("radio", { name: /^Choose my own venue/ });
+  await own.check();
+  await page.getByRole("radio", { name: new RegExp(alternate.name) }).check();
+  const venueHours = page.getByLabel("Hours at this venue");
+  await expect(venueHours).toHaveValue("7");
+  await expect(
+    page.getByText(/holds up to 60 guests and you have 65/),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "The organizer will review the price for your venue change.",
+    ),
+  ).toBeVisible();
+  await page.getByRole("radio", { name: /^Use the package/ }).check();
+  await expect(venueHours).toHaveCount(0);
+  await own.check();
+  await page
+    .getByRole("group", { name: /^Venue/ })
+    .locator(".choice-grid")
+    .getByRole("radio", { name: new RegExp(packageVenue.name) })
+    .click();
+  await expect(venueHours).toHaveCount(0);
+  await own.check();
+  await page.getByRole("radio", { name: new RegExp(alternate.name) }).check();
+  await page.getByLabel(`Additional guests for ${booth.name}`).fill("10");
+
+  await shared.click();
+  const warning = page.getByRole("dialog", { name: /Apply Day 1 choices/ });
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(shared).not.toBeChecked();
+  await expect(venueHours).toHaveValue("7");
+  await expect(
+    page.getByLabel(`Additional guests for ${booth.name}`),
+  ).toHaveValue("10");
+
+  await page.getByRole("button", { name: "Review request" }).click();
+  const review = page.getByRole("dialog", {
+    name: "Review your booking request",
+  });
+  await expect(review.getByText(/2:00 PM.*9:00 PM/)).toBeVisible();
+  await expect(review.getByText(/10:00 PM.*5:00 AM/)).toBeVisible();
+  await expect(review.getByText(/Photo album/)).toHaveCount(1);
+  await expect(review.getByText("Estimated total")).toBeVisible();
+  await expect(review.getByText("₱342,000")).toBeVisible();
+
+  await review.getByRole("button", { name: "Sign in to continue" }).click();
+  const api = await login(page, fixtures.customerEmails[0]!);
+  const me = await page.request.get(new URL("me", api).href);
+  expect(me.ok()).toBe(true);
+  expect((await me.json()).role).toBe("customer");
+  await expect(review.getByText("₱342,000")).toBeVisible();
+
+  const { booking, payload } = await submitInquiry(page, api);
+  expect(booking.eventDays).toHaveLength(2);
+  expect(booking.inquiryDetails.notes).toBe("Use the garden entrance");
+  expect(payload.requestedDays[0].notes).toBe("Bring flowers");
+  expect(payload.requestedDays[1].notes).toBeUndefined();
+  expect(booking.eventDays[0]).toMatchObject({
+    guestCount: 65,
+    packageId: reception.id,
+    venueIsSeparate: false,
+    venueExcessMinutes: 0,
+  });
+  expect(booking.eventDays[1]).toMatchObject({
+    guestCount: 65,
+    packageId: reception.id,
+    venueId: alternate.id,
+    venueExcessMinutes: 120,
+  });
+  expect(
+    booking.eventDays[0].packageAddons.map(
+      ({ addonId, id }: { addonId?: string; id: string }) => addonId ?? id,
+    ),
+  ).toEqual(expect.arrayContaining(["hour", "album"]));
+  expect(booking.eventDays[1].packageAddons).toMatchObject([
+    { id: "hour", quantity: 2 },
+  ]);
+  expect(
+    payload.requestedDays[0].services.find(
+      ({ serviceId }: { serviceId: string }) => serviceId === booth.id,
+    ).requestedPax,
+  ).toBeUndefined();
+  expect(booking.eventDays[1].services).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ serviceId: booth.id, requestedPax: 60 }),
+    ]),
+  );
+  expect(
+    Date.parse(booking.eventDays[1].endDate) -
+      Date.parse(booking.eventDays[1].date),
+  ).toBe(86_400_000);
+  await page.request.post(new URL("auth/logout", api).href);
+});
+
+test("service-only submission after removing a package accepts capped default guests", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90_000);
+  page.setDefaultTimeout(12_000);
+  const { reception, dessert } = await catalogFixture(browser, baseURL!);
+  const api = await signIn(page, 1);
 
   try {
-    await openTwoDaySchedule(page, "Use the garden entrance");
-    await page.getByRole("button", { name: "Add note" }).click();
-    await page
-      .getByLabel("Note (optional)", { exact: true })
-      .fill("Bring flowers");
-    await page.getByRole("button", { name: "Edit note" }).click();
-    await scheduleDay(page, "Tomorrow", true);
-    await scheduleDay(page, "In a week", false);
+    await openPackageWizard(
+      page,
+      `/o/${slug}/packages/${reception.slug}`,
+      "Inquire about this package",
+    );
+    await enterDetails(page);
     await page.getByRole("button", { name: "Continue" }).click();
-    const packages = page.getByRole("group", { name: /^Package/ });
-    await expect(
-      packages.getByRole("radio", { name: new RegExp(packageName) }),
-    ).toBeChecked();
-    const venues = page.getByRole("group", { name: /^Venue/ });
-    const services = page.getByRole("group", {
-      name: /^Services/,
-    });
-    const venue = venues.getByRole("radio").first();
-    const service = services.getByRole("checkbox").first();
-    const venueName = "Dapithapon Beach House";
-    const serviceName = "Dapithapon Acoustic Duo";
-    await venues.getByText(venueName, { exact: true }).click();
-    await expect(venue).toBeChecked();
-    await services
-      .locator("strong")
-      .getByText(serviceName, { exact: true })
-      .click();
-    await expect(service).toBeChecked();
-    const shared = page.getByLabel("Apply to all event days");
-    await expect(shared).toBeChecked();
-    await shared.uncheck();
-    await shared.check();
-    const serviceNote = services.getByLabel(
-      `Notes for ${serviceName} (optional)`,
-    );
-    await expect(serviceNote).toBeHidden();
-    await services
-      .getByRole("button", { name: `Add note for ${serviceName}` })
-      .click();
-    await expect(serviceNote).toBeFocused();
-    await serviceNote.fill("Play during dinner");
-    await serviceNote.press("Escape");
-    await expect(serviceNote).toBeHidden();
-    await page.getByRole("button", { name: "Review request" }).click();
-    const review = page.getByRole("dialog", {
-      name: "Review your booking request",
-    });
-    await expect(
-      review.getByText("Use the garden entrance", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      review.getByText("Bring flowers", { exact: true }),
-    ).toHaveCount(1);
-    await expect(review.getByText(packageName, { exact: true })).toHaveCount(2);
-    await expect(review.getByText(venueName, { exact: true })).toHaveCount(2);
-    await expect(review.getByText(serviceName, { exact: true })).toHaveCount(2);
-    await review
-      .getByRole("button", { name: "Edit selections for day 1" })
+    await scheduleDay(page, "Tomorrow");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page
+      .getByRole("button", { name: "Remove package", exact: true })
       .click();
     await page
-      .getByRole("group", { name: /^Services/ })
-      .locator("strong")
-      .getByText(serviceName, { exact: true })
-      .click();
-    await page.getByRole("button", { name: "Cancel edit" }).click();
-    await expect(review.getByText(serviceName, { exact: true })).toHaveCount(2);
-    await expect(review.locator(".wizard-review")).not.toContainText(
-      /₱|Price on request|total hours/i,
-    );
-
-    const posted = page.waitForResponse(
-      (r) =>
-        r.request().method() === "POST" &&
-        /\/v1\/organizers\/[^/]+\/inquiries$/.test(new URL(r.url()).pathname),
-    );
-
-    await review
-      .getByRole("button", { name: "Submit Booking Request" })
-      .click();
-    const response = await posted;
-    expect(response.ok()).toBe(true);
-    const receipt = await response.json();
-    expect(receipt.inquiryId).toBeTruthy();
-    const readback = await page.request.get(
-      new URL(`booking-requests/${encodeURIComponent(receipt.inquiryId)}`, api)
-        .href,
-    );
-    expect(readback.ok()).toBe(true);
-    const { bookingRequest } = await readback.json();
-    expect(bookingRequest.id).toBe(receipt.inquiryId);
-    expect(bookingRequest.eventType).toBe("Wedding");
-    expect(bookingRequest.eventDays).toHaveLength(2);
-    const longDay = bookingRequest.eventDays[0];
-    const { requestedDays, notes } = response.request().postDataJSON();
-    expect(notes).toBe("Use the garden entrance");
-    expect(bookingRequest.inquiryDetails.notes).toBe(notes);
-    expect(requestedDays[0].notes).toBe("Bring flowers");
-    expect(requestedDays[1].notes).toBeUndefined();
-    expect(requestedDays[0].services[0].notes).toBe("Play during dinner");
-    expect(longDay.services[0].notes).toBeNull();
-    expect(longDay.notes).toBeNull();
-    expect(bookingRequest.eventDays[1].notes).toBeNull();
-    expect(Date.parse(longDay.endDate) - Date.parse(longDay.date)).toBe(
-      2 * 86_400_000,
-    );
-    await expect(
-      page.getByRole("dialog", { name: "Inquiry sent" }),
-    ).toBeVisible();
+      .getByRole("spinbutton", { name: "Guests", exact: true })
+      .fill("150");
+    await page
+      .getByRole("checkbox", { name: new RegExp(dessert.name) })
+      .check();
+    const guests = page.getByLabel(`Guests for ${dessert.name}`);
+    await expect(guests).toHaveValue("150");
+    await guests.fill("130");
+    await page.getByRole("button", { name: "Review request" }).click();
+    const { booking } = await submitInquiry(page, api);
+    expect(booking.eventDays[0]).toMatchObject({
+      startsAt: expect.any(String),
+      endsAt: null,
+      packageId: null,
+      guestCount: 150,
+    });
+    expect(booking.eventDays[0].services).toMatchObject([
+      { serviceId: dessert.id, requestedPax: 130 },
+    ]);
   } finally {
     await page.request.post(new URL("auth/logout", api).href);
   }
@@ -306,5 +593,73 @@ test("dashboard package link opens the shared booking wizard", async ({
     ).toBeVisible();
   } finally {
     await page.request.post(new URL("auth/logout", api).href);
+  }
+});
+
+test("marketplace service and storefront venue estimates carry their own quantities", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(60_000);
+  const { dessert, alternate } = await catalogFixture(browser, baseURL!);
+
+  for (const { path, field, value, wizardField, wizardValue, total } of [
+    {
+      path: `/services/${dessert.slug}?catalogId=${dessert.id}`,
+      field: "Guests",
+      value: "110",
+      wizardField: `Guests for ${dessert.name}`,
+      wizardValue: "110",
+      total: "₱2,000",
+    },
+    {
+      path: `/services/${dessert.slug}?catalogId=${dessert.id}`,
+      field: "Hours",
+      value: "3.5",
+      wizardField: `Additional hours for ${dessert.name}`,
+      wizardValue: "0.5",
+      total: "₱2,000",
+    },
+    {
+      path: `/o/${slug}/venues/${alternate.slug}`,
+      field: "Extra hours",
+      value: "2",
+      wizardField: "Hours at this venue",
+      wizardValue: "7",
+      total: "₱12,000",
+    },
+  ]) {
+    const context = await browser.newContext({ baseURL });
+
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.goto(path);
+      const trigger = page.getByRole("button", {
+        name: "Inquire with this estimate",
+      });
+      await expect(
+        trigger.locator("xpath=ancestor::astro-island"),
+      ).not.toHaveAttribute("ssr", "");
+      const card = page.locator(".catalog-detail-aside");
+      const fieldInput = card.getByRole("spinbutton", {
+        name: field,
+        exact: true,
+      });
+      await fieldInput.fill(value);
+      await fieldInput.press("Tab");
+      await expect(card.getByText(total, { exact: true })).toBeVisible();
+      await trigger.click();
+      await enterDetails(page);
+      await page.getByRole("button", { name: "Continue" }).click();
+      await scheduleDay(page, "Tomorrow");
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(page.getByLabel(wizardField, { exact: true })).toHaveValue(
+        wizardValue,
+      );
+      await expect(page.locator(".wizard-estimate")).toContainText(total);
+    } finally {
+      await context.close();
+    }
   }
 });

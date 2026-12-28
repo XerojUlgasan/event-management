@@ -1,3 +1,4 @@
+import { insertPackageFixture } from "./helpers/catalog-versions.js";
 import {
   prepareLegacyOrganizer,
   grantLegacyAdmin,
@@ -128,7 +129,6 @@ before(async () => {
   }
 
   // This human-messaging suite must never make live provider requests.
-  setTestConfig({ AI_GATEWAY_API_KEY: undefined });
   await prepareLegacyOrganizer(pool);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
@@ -178,16 +178,12 @@ before(async () => {
   chatCustomerCookie = chatCustomer.cookie;
   chatCustomerId = chatCustomer.id;
 
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Garden Wedding",
-      slug: "garden-wedding",
-      max_guests: 100,
-      price: 150_000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    name: "Garden Wedding",
+    slug: "garden-wedding",
+    max_guests: 100,
+    price: 150_000,
+  });
   packageId = pkg.id;
 });
 
@@ -234,32 +230,12 @@ test("Realtime tokens are limited to the live session and requested receive scop
   setTestConfig({ SUP_JWT_KEY: undefined });
 
   const id = randomUUID();
-  const guestConversationId = randomUUID();
-  const guestIdentity = await db
-    .insertInto("guest_chat_identities")
-    .values({ token_hash: randomUUID() })
-    .returning("id")
-    .executeTakeFirstOrThrow();
   await db
     .insertInto("conversations")
-    .values([
-      { id, customer_id: customerId, organizer_id: testOrganizerId },
-      {
-        id: guestConversationId,
-        guest_identity_id: guestIdentity.id,
-        organizer_id: testOrganizerId,
-      },
-    ])
+    .values({ id, customer_id: customerId, organizer_id: testOrganizerId })
     .execute();
   t.after(async () => {
-    await db
-      .deleteFrom("conversations")
-      .where("id", "in", [id, guestConversationId])
-      .execute();
-    await db
-      .deleteFrom("guest_chat_identities")
-      .where("id", "=", guestIdentity.id)
-      .execute();
+    await db.deleteFrom("conversations").where("id", "=", id).execute();
   });
 
   const issue = (conversationId: string, cookie?: string) =>
@@ -284,7 +260,6 @@ test("Realtime tokens are limited to the live session and requested receive scop
   }
 
   await read(await issue(id, otherCustomerCookie), 404);
-  await read(await issue(guestConversationId, adminCookie), 404);
   await read(await issue(id, adminCookie), 404);
   await db
     .insertInto("messages")
@@ -400,13 +375,21 @@ test("read receipts mark only incoming messages through a saved keyset boundary"
       .execute();
   });
 
+  const senderId = (
+    await db
+      .selectFrom("users")
+      .select("id")
+      .where("role", "=", "admin")
+      .executeTakeFirstOrThrow()
+  ).id;
   await db
     .insertInto("messages")
     .values([
       {
         id: beforeId,
         conversation_id: conversationId,
-        sender_role: "assistant",
+        sender_role: "admin",
+        sender_id: senderId,
         body: "Previous",
         created_at: "2026-11-21T00:00:00.000001Z",
       },
@@ -421,21 +404,24 @@ test("read receipts mark only incoming messages through a saved keyset boundary"
       {
         id: boundaryId,
         conversation_id: conversationId,
-        sender_role: "assistant",
+        sender_role: "admin",
+        sender_id: senderId,
         body: "Boundary",
         created_at: "2026-11-21T00:00:00.000002Z",
       },
       {
         id: afterBoundaryId,
         conversation_id: conversationId,
-        sender_role: "assistant",
+        sender_role: "admin",
+        sender_id: senderId,
         body: "Later by UUID",
         created_at: "2026-11-21T00:00:00.000002Z",
       },
       {
         id: foreignId,
         conversation_id: otherId,
-        sender_role: "assistant",
+        sender_role: "admin",
+        sender_id: senderId,
         body: "Different conversation",
       },
     ])
@@ -487,16 +473,14 @@ test("customer request IDs replay safely and reject collisions", async () => {
       {
         id: ids[0],
         customer_id: customerId,
-        ai_enabled: false,
         organizer_id: testOrganizerId,
       },
       {
         id: ids[1],
         customer_id: customerId,
-        ai_enabled: false,
         organizer_id: testOrganizerId,
       },
-      { id: ids[2], customer_id: otherCustomerId, ai_enabled: false },
+      { id: ids[2], customer_id: otherCustomerId },
     ])
     .execute();
   const requestId = randomUUID();
@@ -624,8 +608,6 @@ test("customer request IDs replay safely and reject collisions", async () => {
   );
   assert.deepEqual(replay, {
     message: results[0].message,
-    assistantMessage: null,
-    assistantError: null,
   });
   const closed = await db
     .selectFrom("conversations")

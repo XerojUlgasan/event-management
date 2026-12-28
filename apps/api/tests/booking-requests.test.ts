@@ -1,3 +1,11 @@
+import {
+  revisePackageFixture,
+  reviseServiceFixture,
+  insertPackageFixture,
+  insertServiceFixture,
+  insertPackageServiceFixture,
+  insertVenueFixture,
+} from "./helpers/catalog-versions.js";
 import type { BookingDraftPatch } from "@event-management/contracts/booking-draft";
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import { grantLegacyAdmin } from "./helpers/legacy-admin-fixture.js";
@@ -129,16 +137,13 @@ async function read(response: Response, status: number): Promise<any> {
 }
 
 test("manual requests enforce roles, daily package availability, ownership and status history", async () => {
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Garden",
-      slug: "garden",
-      max_guests: 100,
-      price: 150_000,
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    name: "Garden",
+    slug: "garden",
+    duration_minutes: 37 * 60,
+    max_guests: 100,
+    price: 150_000,
+  });
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -197,9 +202,7 @@ test("manual requests enforce roles, daily package availability, ownership and s
       ],
     },
     {
-      requestedDays: [
-        { ...input.requestedDays[0], endsAt: "2099-01-02T19:00:00+08:00" },
-      ],
+      requestedDays: [{ ...input.requestedDays[0], startsAt: null }],
     },
     { packageId: pkg.id },
   ])
@@ -322,11 +325,10 @@ test("manual requests enforce roles, daily package availability, ownership and s
     history.history.map((item: { status: string }) => item.status),
     ["under_review", "needs_details"],
   );
-  await db
-    .updateTable("packages")
-    .set({ name: "Updated Garden", max_guests: 200 })
-    .where("id", "=", pkg.id)
-    .execute();
+  const latestVersion = await revisePackageFixture(db, pkg.id, {
+    name: "Updated Garden",
+    max_guests: 200,
+  });
   const current = (
     await read(
       await call(
@@ -338,9 +340,16 @@ test("manual requests enforce roles, daily package availability, ownership and s
       200,
     )
   ).bookingRequest;
-  assert.equal(current.eventDays[0].packageName, "Updated Garden");
-  assert.equal(current.eventDays[0].packageMaxGuests, 200);
+  assert.equal(current.eventDays[0].packageName, "Garden");
+  assert.equal(current.eventDays[0].packageMaxGuests, 100);
   assert.equal(current.eventDays[0].id, created.eventDays[0].id);
+  assert.equal(current.eventDays[0].packageVersionId, pkg.version_id);
+  const newBooking = await read(
+    await call("/booking-requests", "POST", { ...input, submissionKey: randomUUID() }, customerCookie),
+    201,
+  );
+  assert.equal(newBooking.bookingRequest.eventDays[0].packageVersionId, latestVersion);
+  assert.equal(newBooking.bookingRequest.eventDays[0].packageName, "Updated Garden");
   const spec: any = await (await app.request("/openapi.json")).json();
   assert.ok(spec.paths["/v1/booking-requests"].post);
   assert.ok(spec.paths["/v1/admin/booking-requests/{id}/status"].patch);
@@ -599,16 +608,12 @@ async function createDatesBooking(
   dates = ["2099-12-05", "2099-12-07", "2099-12-08"],
   timeZone = "Asia/Manila",
 ) {
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      slug: `dates-${randomUUID()}`,
-      name: `Dates fixture ${randomUUID()}`,
-      max_guests: 100,
-      price: 1000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    slug: `dates-${randomUUID()}`,
+    name: `Dates fixture ${randomUUID()}`,
+    max_guests: 100,
+    price: 1000,
+  });
 
   return (
     await read(
@@ -1353,16 +1358,12 @@ test("customer directory searches and pages customers while keeping population s
 });
 
 test("general conversation submits once and failed linking rolls back all intake writes", async () => {
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Conversation package",
-      slug: "conversation-package",
-      max_guests: 100,
-      price: 150_000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    name: "Conversation package",
+    slug: "conversation-package",
+    max_guests: 100,
+    price: 150_000,
+  });
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -1376,7 +1377,6 @@ test("general conversation submits once and failed linking rolls back all intake
     .values({
       organizer_id: testOrganizerId,
       customer_id: customerId,
-      ai_enabled: false,
     })
     .returningAll()
     .executeTakeFirstOrThrow();
@@ -1426,7 +1426,6 @@ test("general conversation submits once and failed linking rolls back all intake
     .where("id", "=", thread.id)
     .executeTakeFirstOrThrow();
   assert.equal(linked.booking_request_id, created.id);
-  assert.equal(linked.ai_enabled, false);
   assert.equal(
     (
       await pool.query("select id from messages where conversation_id=$1", [
@@ -1449,35 +1448,12 @@ test("general conversation submits once and failed linking rolls back all intake
     .values({ organizer_id: testOrganizerId, customer_id: customerId })
     .returning("id")
     .executeTakeFirstOrThrow();
-  const guest = await db
-    .insertInto("guest_chat_identities")
-    .values({ token_hash: randomUUID() })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const guestThread = await db
-    .insertInto("conversations")
-    .values({ organizer_id: testOrganizerId, guest_identity_id: guest.id })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await read(
-    await call(
-      "/booking-requests",
-      "POST",
-      { ...input, submissionKey: randomUUID(), conversationId: guestThread.id },
-      customerCookie,
-    ),
-    409,
-  );
-  const rollbackService = await db
-    .insertInto("services")
-    .values({
-      name: "Rehearsal host",
-      slug: "rollback-rehearsal-host",
-      description: "Fixture",
-      base_price_minor: "40000",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const rollbackService = await insertServiceFixture(db, {
+    name: "Rehearsal host",
+    slug: "rollback-rehearsal-host",
+    description: "Fixture",
+    base_price_minor: "40000",
+  });
 
   const counts = async () =>
     (
@@ -1531,10 +1507,79 @@ test("general conversation submits once and failed linking rolls back all intake
   }
 });
 
+test("AC-06: direct booking refuses disabled package service extras and maximum overruns", async () => {
+  const service = await insertServiceFixture(db, {
+    name: "AC06 catering",
+    slug: `ac06-${randomUUID()}`,
+    description: "Coverage",
+    pricing_mode: "base_excess",
+    base_price_minor: "10000",
+    included_pax: 20,
+    included_minutes: 120,
+    extra_hour_rate_minor: "1000",
+    extra_pax_rate_minor: "100",
+  });
+  const pkg = await insertPackageFixture(db, {
+    name: "AC06 package",
+    slug: `ac06-${randomUUID()}`,
+    max_guests: 30,
+    price: 1000,
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_pax: 30,
+    included_minutes: 120,
+    allow_extra_guests: false,
+    extra_pax_rate_minor: null,
+    allow_extra_hours: false,
+    extra_hour_rate_minor: null,
+    sort_order: 0,
+  });
+
+  for (const choice of [
+    { requestedPax: 31 },
+    { requestedPax: 81 },
+    { requestedHours: 3 },
+    { requestedHours: 5 },
+  ]) {
+    const submissionKey = randomUUID();
+    const response = await call(
+      "/booking-requests",
+      "POST",
+      {
+        submissionKey,
+        eventType: "Wedding",
+        timeZone: "Asia/Manila",
+        contactName: "Customer",
+        phoneNumber: "09123456789",
+        requestedDays: [
+          {
+            date: "2099-04-01",
+            packageId: pkg.id,
+            services: [{ serviceId: service.id, ...choice }],
+          },
+        ],
+      },
+      customerCookie,
+    );
+    await read(response, 400);
+    assert.equal(
+      (
+        await pool.query(
+          "select id from booking_requests where submission_key=$1",
+          [submissionKey],
+        )
+      ).rowCount,
+      0,
+    );
+  }
+});
+
 test("manual daily service selections validate and persist atomically", async () => {
-  const services = await db
-    .insertInto("services")
-    .values([
+  const services = await Promise.all(
+    [
       {
         slug: "manual-daily-fixed",
         name: "Fixed",
@@ -1547,25 +1592,33 @@ test("manual daily service selections validate and persist atomically", async ()
         description: "Fixture",
         base_price_minor: "30000",
       },
-    ])
-    .returningAll()
-    .execute();
+    ].map((row) => insertServiceFixture(db, row)),
+  );
+
   const [fixed, hourly] = services;
   assert.ok(fixed && hourly);
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      slug: "manual-daily-package",
-      name: "Daily package",
-      max_guests: 50,
-      price: 1000,
-      contents: JSON.stringify({
-        inclusions: [{ type: "service", service_id: fixed.id }],
-        exclusions: [],
-      }),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    slug: "manual-daily-package",
+    name: "Daily package",
+    max_guests: 50,
+    price: 1000,
+    contents: JSON.stringify({
+      inclusions: [],
+      exclusions: [],
+    }),
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: fixed.id,
+    included_pax: null,
+    included_minutes: null,
+    allow_extra_guests: false,
+    extra_pax_rate_minor: null,
+    allow_extra_hours: false,
+    extra_hour_rate_minor: null,
+    sort_order: 0,
+  });
   const base = {
     eventType: "Wedding",
     timeZone: "Asia/Manila",
@@ -1694,11 +1747,10 @@ test("manual daily service selections validate and persist atomically", async ()
     ],
   );
   assert.ok(rows.rows.every(({ added_by }) => added_by === "customer"));
-  await db
-    .updateTable("services")
-    .set({ name: "Repriced service", base_price_minor: "99900" })
-    .where("id", "=", hourly.id)
-    .execute();
+  await reviseServiceFixture(db, hourly.id, {
+    name: "Repriced service",
+    base_price_minor: "99900",
+  });
   const current = (
     await read(
       await call(
@@ -1714,351 +1766,8 @@ test("manual daily service selections validate and persist atomically", async ()
     current.eventDays[0].services.find(
       (item: { serviceId: string }) => item.serviceId === hourly.id,
     ).name,
-    "Repriced service",
+    hourly.name,
   );
-});
-
-test("conversational intake preserves partial corrections and rechecks public catalog rows", async () => {
-  const { applyBookingDraftPatch, bookingDraftPatchSchema } =
-    await import("@event-management/contracts/booking-draft");
-  const { resolveBookingDraft } =
-    await import("../src/services/booking-requests/resolve-booking-draft.js");
-  const service = await db
-    .insertInto("services")
-    .values({
-      slug: "draft-included",
-      name: "Draft fixture service",
-      description: "Fixture",
-      base_price_minor: "10000",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const service2 = await db
-    .insertInto("services")
-    .values({
-      slug: "draft-included-second",
-      name: "Draft fixture service two",
-      description: "Fixture",
-      base_price_minor: "10000",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      slug: "draft-selection",
-      name: "Draft fixture package",
-      max_guests: 10,
-      price: 2345,
-      contents: JSON.stringify({
-        inclusions: [{ type: "service", service_id: service.id }],
-        exclusions: [],
-      }),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const firstDayId = randomUUID();
-  const secondDayId = randomUUID();
-  const submissionKey = randomUUID();
-
-  const initial = applyBookingDraftPatch(
-    {},
-    {
-      eventType: "Birthday",
-      upsertDays: [
-        {
-          eventDayId: firstDayId,
-          date: "2099-09-06",
-          packageId: pkg.id,
-          guestCount: 20,
-          services: [
-            { serviceId: service.id, requestedHours: 3, notes: "Set up early" },
-          ],
-        },
-        {
-          eventDayId: secondDayId,
-          date: "2099-09-04",
-          guestCount: 8,
-          services: [{ serviceId: service2.id }],
-        },
-      ].map(({ eventDayId: _id, ...day }) => day),
-      budget: "PHP 5000 including extras",
-      specialRequests: "Evening, accessible entrance",
-    },
-  );
-
-  const incomplete = await db
-    .transaction()
-    .execute((trx) =>
-      resolveBookingDraft(trx, initial, false, undefined, submissionKey),
-    );
-
-  assert.deepEqual(incomplete.missingFields.sort(), [
-    "contactName",
-    "phoneNumber",
-    "timeZone",
-  ]);
-  assert.equal(incomplete.createInput, null);
-  const selectedId = initial.requestedDays![0]!.eventDayId;
-  const fields = applyBookingDraftPatch(initial, {
-    timeZone: "Asia/Manila",
-    contactName: "Fixture Contact",
-    phoneNumber: "00000000000",
-    upsertDays: [
-      {
-        eventDayId: selectedId,
-        services: [{ serviceId: service.id, requestedHours: 4 }],
-      },
-    ],
-  });
-
-  const result = await db
-    .transaction()
-    .execute((trx) =>
-      resolveBookingDraft(trx, fields, true, undefined, submissionKey),
-    );
-
-  assert.deepEqual(result.missingFields, []);
-  assert.equal(result.days[0]!.selectedPackage?.price, 2345);
-  assert.equal(
-    result.days[0]!.selectedServices[0]!.name,
-    "Draft fixture service",
-  );
-  assert.equal(result.days[0]!.selectedServices[0]!.requestedHours, 4);
-  assert.equal(result.createInput?.requestedDays.length, 2);
-  // A price change makes the reviewed catalog fingerprint stale.
-  await db
-    .updateTable("services")
-    .set({ base_price_minor: "20000" })
-    .where("id", "=", service.id)
-    .execute();
-
-  const repriced = await db
-    .transaction()
-    .execute((trx) =>
-      resolveBookingDraft(trx, fields, true, undefined, submissionKey),
-    );
-
-  assert.notEqual(repriced.catalogFingerprint, result.catalogFingerprint);
-  await db
-    .updateTable("packages")
-    .set({ archived_at: new Date() })
-    .where("id", "=", pkg.id)
-    .execute();
-  await db
-    .updateTable("services")
-    .set({ archived_at: new Date() })
-    .where("id", "=", service.id)
-    .execute();
-
-  const stale = await db
-    .transaction()
-    .execute((trx) =>
-      resolveBookingDraft(trx, fields, true, undefined, submissionKey),
-    );
-
-  assert.equal(stale.createInput, null);
-  assert.deepEqual(stale.missingFields, ["selections"]);
-  const optional = applyBookingDraftPatch(fields, {
-    upsertDays: [{ eventDayId: selectedId, packageId: null, services: [] }],
-    budget: null,
-  });
-
-  const noPackage = await db
-    .transaction()
-    .execute((trx) =>
-      resolveBookingDraft(trx, optional, false, undefined, submissionKey),
-    );
-
-  assert.deepEqual(noPackage.missingFields, ["selections"]);
-  assert.equal(noPackage.days[0]!.selectedPackage, null);
-  assert.deepEqual(noPackage.days[0]!.selectedServices, []);
-  assert.equal(optional.budget, undefined);
-
-  const noDates = applyBookingDraftPatch(optional, {
-    removeDayIds: optional.requestedDays!.map(({ eventDayId }) => eventDayId),
-  });
-
-  const undecided = await db
-    .transaction()
-    .execute((trx) =>
-      resolveBookingDraft(trx, noDates, false, undefined, submissionKey),
-    );
-
-  assert.equal(undecided.createInput, null);
-  assert.ok(undecided.missingFields.includes("requestedDays"));
-
-  for (const patch of [
-    { dateIntent: "multi_day" },
-    { upsertDays: [{ date: "2099-02-31" }] },
-    { upsertDays: [{ services: [] }] },
-    { timeZone: "invalid/zone" },
-  ])
-    assert.equal(bookingDraftPatchSchema.safeParse(patch).success, false);
-
-  const past = applyBookingDraftPatch(noDates, {
-    upsertDays: [{ date: "2000-01-01" }],
-  });
-
-  const invalid = await db
-    .transaction()
-    .execute((trx) =>
-      resolveBookingDraft(trx, past, false, undefined, submissionKey),
-    );
-
-  assert.equal(invalid.createInput, null);
-  assert.ok(invalid.missingFields.includes("requestedDays"));
-
-  const {
-    rows: [schema],
-  } = await pool.query(
-    "select to_regclass('public.conversation_booking_drafts') is null as single_table, relrowsecurity from pg_class where oid = 'public.booking_requests'::regclass",
-  );
-  assert.deepEqual(schema, { single_table: true, relrowsecurity: true });
-});
-
-test("a guest can resume a partial multi-day draft and correct dates without losing service notes", async () => {
-  const { readBookingDraftData } =
-    await import("../src/data/messages/booking-draft-guard.js");
-  const { updateBookingDraftData } =
-    await import("../src/data/messages/booking-draft-update.js");
-  const { startToolCallData } =
-    await import("../src/data/ai/start-tool-call.js");
-  const guest = await db
-    .insertInto("guest_chat_identities")
-    .values({ token_hash: randomUUID() })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const thread = await db
-    .insertInto("conversations")
-    .values({ organizer_id: testOrganizerId, guest_identity_id: guest.id })
-    .returning(["id", "ai_version"])
-    .executeTakeFirstOrThrow();
-
-  async function edit(
-    body: string,
-    patch: BookingDraftPatch,
-    expectedRevision: string | null,
-  ) {
-    const message = await db
-      .insertInto("messages")
-      .values({
-        conversation_id: thread.id,
-        sender_role: "customer",
-        guest_origin: true,
-        body,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    const tool = await startToolCallData(db, {
-      turnId: randomUUID(),
-      toolCallId: randomUUID(),
-      toolName: "updateBookingDraft",
-      customerMessageId: message.id,
-      input: patch,
-    });
-    const result = await updateBookingDraftData({
-      db,
-      callId: tool.id,
-      patch,
-      scope: {
-        conversationId: thread.id,
-        customerId: null,
-        guestIdentityId: guest.id,
-        customerMessageId: message.id,
-        aiVersion: thread.ai_version,
-        expectedRevision,
-      },
-    });
-    assert.equal(result.status, "updated");
-    const saved = await readBookingDraftData(db, thread.id);
-    assert.ok(saved);
-
-    return saved;
-  }
-
-  const service = await db
-    .insertInto("services")
-    .values({
-      slug: `guest-music-${randomUUID()}`,
-      name: "Acoustic duo",
-      description: "Music",
-      base_price_minor: "10000",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const first = await edit(
-    "Two days, with music after dinner",
-    {
-      eventType: "Anniversary",
-      specialRequests: "Step-free access",
-    },
-    null,
-  );
-  assert.equal(
-    (
-      await pool.query(
-        "SELECT id FROM event_days WHERE booking_request_id=$1",
-        [first.id],
-      )
-    ).rowCount,
-    0,
-  );
-  const dates = await edit(
-    "July 11 and 13",
-    {
-      upsertDays: [
-        {
-          date: "2099-07-13",
-          services: [
-            { serviceId: service.id, requestedHours: 2, notes: "After dinner" },
-          ],
-        },
-        { date: "2099-07-11" },
-      ],
-      timeZone: "Asia/Manila",
-    },
-    first.revision,
-  );
-
-  const changedDay = dates.fields.requestedDays!.find(
-    ({ date }) => date === "2099-07-13",
-  )!;
-
-  const corrected = await edit(
-    "Change July 13 to July 14",
-    {
-      upsertDays: [{ eventDayId: changedDay.eventDayId, date: "2099-07-14" }],
-    },
-    dates.revision,
-  );
-  assert.equal(corrected.id, first.id);
-
-  const savedDay = corrected.fields.requestedDays!.find(
-    ({ date }) => date === "2099-07-14",
-  )!;
-
-  assert.equal(savedDay.eventDayId, changedDay.eventDayId);
-  assert.deepEqual(savedDay.services, [
-    { serviceId: service.id, requestedHours: 2, notes: "After dinner" },
-  ]);
-  assert.equal(corrected.fields.specialRequests, "Step-free access");
-  const rows = await pool.query(
-    `SELECT d.id, d.event_date::text AS date, d.status, s.service_id, s.notes, b.submitted_at, b.customer_id
-     FROM event_days d JOIN booking_requests b ON b.id=d.booking_request_id
-     LEFT JOIN event_days_services s ON s.event_day_id=d.id WHERE b.id=$1 ORDER BY d.event_date`,
-    [first.id],
-  );
-  assert.equal(rows.rowCount, 2);
-  assert.deepEqual(
-    rows.rows.map(({ date }) => date),
-    ["2099-07-11", "2099-07-14"],
-  );
-  assert.equal(rows.rows[1].id, changedDay.eventDayId);
-  assert.equal(rows.rows[1].service_id, service.id);
-  assert.equal(rows.rows[1].notes, "After dinner");
-  assert.equal(rows.rows[1].submitted_at, null);
-  assert.equal(rows.rows[1].customer_id, null);
 });
 
 test("an unsubmitted request stays out of booking detail, management and calendar views", async () => {
@@ -2147,16 +1856,12 @@ test("an unsubmitted request stays out of booking detail, management and calenda
 });
 
 test("manual submission retains separate daily attendance and retries once", async () => {
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      name: "Daily attendance package",
-      slug: "daily-attendance-package",
-      max_guests: 100,
-      price: 150_000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    name: "Daily attendance package",
+    slug: "daily-attendance-package",
+    max_guests: 25,
+    price: 150_000,
+  });
   const input = {
     submissionKey: randomUUID(),
     eventType: "Wedding",
@@ -2244,5 +1949,299 @@ test("manual submission retains separate daily attendance and retries once", asy
       )
     ).status,
     404,
+  );
+});
+
+for (const status of ["cancelled", "declined"] as const) {
+  test(`admin marking a booking ${status} ends all requested days`, async () => {
+    const pkg = await insertPackageFixture(db, {
+      name: `Reception for ${status} request`,
+      slug: `reception-${status}`,
+      max_guests: 100,
+      price: 1000,
+    });
+    const { bookingRequest } = await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          submissionKey: randomUUID(),
+          eventType: "Wedding",
+          timeZone: "Asia/Manila",
+          contactName: "Customer",
+          phoneNumber: "09123456789",
+          requestedDays: [
+            { date: "2099-10-10", packageId: pkg.id },
+            { date: "2099-10-11", packageId: pkg.id },
+          ],
+        },
+        customerCookie,
+      ),
+      201,
+    );
+    const { bookingRequest: updated } = await read(
+      await call(
+        `/admin/booking-requests/${bookingRequest.id}/status`,
+        "PATCH",
+        { status, reason: "Plans changed" },
+        adminCookie,
+      ),
+      200,
+    );
+    assert.equal(updated.status, status);
+    assert.deepEqual(
+      updated.eventDays.map(({ status }: { status: string }) => status),
+      ["cancelled", "cancelled"],
+    );
+  });
+}
+
+test("customer day choices derive Manila end times and survive API and database read-back", async () => {
+  const [includedVenue, separateVenue] = await Promise.all(
+    [
+      {
+        name: "Package Hall",
+        slug: "choices-package-hall",
+        published_at: new Date(),
+        max_guests: 90,
+      },
+      {
+        name: "Separate Hall",
+        slug: "choices-separate-hall",
+        published_at: new Date(),
+        included_minutes: 300,
+        max_guests: 100,
+        overtime_rate_minor: "125000",
+      },
+    ].map((row) => insertVenueFixture(db, row)),
+  );
+
+  assert.ok(includedVenue && separateVenue);
+  const service = await insertServiceFixture(db, {
+    name: "Dessert Bar",
+    slug: "choices-dessert-bar",
+    description: "Dessert service",
+    pricing_mode: "base_excess",
+    base_price_minor: "100000",
+    included_pax: 50,
+    extra_pax_rate_minor: "1000",
+  });
+  const hour = {
+    id: "hour",
+    label: "Additional hour",
+    unit: "hour",
+    priceMinor: 200000,
+  };
+  const pkg = await insertPackageFixture(db, {
+    name: "Five-hour package",
+    slug: "choices-five-hours",
+    max_guests: 50,
+    duration_minutes: 300,
+    price: 10000,
+    venue_id: includedVenue.id,
+    addons: JSON.stringify([
+      hour,
+      { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 10000 },
+    ]),
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_pax: 50,
+    included_minutes: null,
+    allow_extra_guests: true,
+    extra_pax_rate_minor: null,
+    allow_extra_hours: false,
+    extra_hour_rate_minor: null,
+    sort_order: 0,
+  });
+  const day = {
+    date: "2099-07-18",
+    startsAt: "2099-07-18T14:00:00+08:00",
+    endsAt: "2099-07-18T13:00:00+08:00",
+    guestCount: 65,
+    packageId: pkg.id,
+    packageAddons: [{ addonId: hour.id, quantity: 2 }],
+    venueId: separateVenue.id,
+    venueMinutes: 420,
+    services: [{ serviceId: service.id, requestedPax: 60 }],
+  };
+  const input = {
+    submissionKey: randomUUID(),
+    eventType: "Wedding",
+    timeZone: "Asia/Manila",
+    contactName: "Customer",
+    phoneNumber: "09123456789",
+    requestedDays: [
+      day,
+      {
+        ...day,
+        date: "2099-07-19",
+        startsAt: "2099-07-19T22:00:00+08:00",
+        venueId: includedVenue.id,
+        services: [{ serviceId: service.id }],
+      },
+      {
+        date: "2099-07-21",
+        startsAt: "2099-07-21T14:00:00+08:00",
+        services: [{ serviceId: service.id }],
+      },
+    ],
+  };
+
+  for (const packageAddons of [
+    [{ addonId: "unknown", quantity: 2 }],
+    [{ addonId: "guest", quantity: 15 }],
+    [{ addonId: hour.id, quantity: 1.5 }],
+  ]) {
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          ...input,
+          requestedDays: [{ ...day, packageAddons }],
+        },
+        customerCookie,
+      ),
+      400,
+    );
+  }
+
+  assert.equal(
+    (
+      await pool.query(
+        "select id from booking_requests where submission_key = $1",
+        [input.submissionKey],
+      )
+    ).rowCount,
+    0,
+  );
+
+  const { bookingRequest } = await read(
+    await call("/booking-requests", "POST", input, customerCookie),
+    201,
+  );
+  const { bookingRequest: reopened } = await read(
+    await call(
+      `/booking-requests/${bookingRequest.id}`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+  const [first, overnight, servicesOnly] = reopened.eventDays;
+  assert.equal(first.guestCount, 65);
+  assert.equal(first.endsAt, "2099-07-18T13:00:00.000Z");
+  assert.deepEqual(first.packageAddons, [{ ...hour, quantity: 2 }]);
+  assert.equal(first.packageVenueId, includedVenue.id);
+  assert.equal(first.packageVenueMaxGuests, 90);
+  assert.equal(first.venueId, separateVenue.id);
+  assert.equal(first.venueIsSeparate, true);
+  assert.equal(first.venueExcessMinutes, 120);
+  assert.equal(first.services[0].requestedPax, 60);
+  assert.equal(first.services[0].includedPax, 50);
+  assert.equal(overnight.endsAt, "2099-07-19T21:00:00.000Z");
+  assert.equal(overnight.endDate, "2099-07-20");
+  assert.equal(overnight.venueId, null);
+  assert.equal(overnight.venueExcessMinutes, 0);
+  assert.equal(overnight.services[0].requestedPax, null);
+  assert.equal(servicesOnly.endsAt, null);
+  const ownBooking = (
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          ...input,
+          submissionKey: randomUUID(),
+          requestedDays: [{ ...day, venueId: includedVenue.id }],
+        },
+        customerCookie,
+      ),
+      201,
+    )
+  ).bookingRequest;
+  const separateBooking = (
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          ...input,
+          submissionKey: randomUUID(),
+          requestedDays: [day],
+        },
+        customerCookie,
+      ),
+      201,
+    )
+  ).bookingRequest;
+
+  for (const [venueId, expectedIds] of [
+    [includedVenue.id, [reopened.id, ownBooking.id]],
+    [separateVenue.id, [reopened.id, separateBooking.id]],
+  ] as const) {
+    const page = await read(
+      await call(
+        `/booking-requests/mine?venueId=${venueId}&includeFilterOptions=true`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    );
+
+    const ids = page.bookingRequests.map(({ id }: { id: string }) => id);
+
+    assert.equal(ids.length, 2);
+    assert.deepEqual(new Set(ids), new Set(expectedIds));
+    assert.equal(
+      page.filterOptions.venues.filter(
+        ({ id }: { id: string }) => id === venueId,
+      ).length,
+      1,
+    );
+  }
+
+  const saved = await pool.query(
+    `select d.guest_count, d.ends_at, dp.addon_quantities, dv.excess_minutes, ds.requested_pax
+     from event_days d
+     left join event_days_package dp on dp.event_day_id=d.id
+     left join event_days_venue dv on dv.event_day_id=d.id
+     join event_days_services ds on ds.event_day_id=d.id
+     where d.booking_request_id=$1 order by d.event_date`,
+    [reopened.id],
+  );
+  assert.deepEqual(
+    saved.rows.map((row) => ({
+      ...row,
+      ends_at: row.ends_at?.toISOString() ?? null,
+    })),
+    [
+      {
+        guest_count: 65,
+        ends_at: first.endsAt,
+        addon_quantities: day.packageAddons,
+        excess_minutes: 120,
+        requested_pax: 60,
+      },
+      {
+        guest_count: 65,
+        ends_at: overnight.endsAt,
+        addon_quantities: day.packageAddons,
+        excess_minutes: null,
+        requested_pax: null,
+      },
+      {
+        guest_count: null,
+        ends_at: null,
+        addon_quantities: null,
+        excess_minutes: null,
+        requested_pax: null,
+      },
+    ],
   );
 });

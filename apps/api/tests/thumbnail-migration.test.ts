@@ -1,4 +1,7 @@
 import "dotenv/config";
+import { insertPackageFixture, insertServiceFixture, insertVenueFixture } from "./helpers/catalog-versions.js";
+import { Kysely, PostgresDialect } from "kysely";
+import type { DB } from "../src/db/types.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -61,32 +64,18 @@ test("thumbnail migrations replay in order and retain media foreign keys", async
       );
     }
 
-    await pool.query(
-      "INSERT INTO packages(name,slug,max_guests,price) VALUES ('Package','package',100,1000)",
-    );
-    await pool.query(
-      "INSERT INTO services(name,slug,description) VALUES ('Service','service','Description')",
-    );
-    await pool.query("INSERT INTO venues(name,slug) VALUES ('Venue','venue')");
+    const db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+    await insertPackageFixture(db, { name: "Package", slug: "package", max_guests: 100, price: 1000 });
+    await insertServiceFixture(db, { name: "Service", slug: "service", description: "Description" });
+    await insertVenueFixture(db, { name: "Venue", slug: "venue" });
     const otherOrganizer = randomUUID();
     await pool.query(
       "INSERT INTO organizers(id,slug,name) VALUES ($1,'other-organizer','Other Organizer')",
       [otherOrganizer],
     );
-    await pool.query(
-      "INSERT INTO venues(organizer_id,name,slug) VALUES ($1,'Other venue','venue')",
-      [otherOrganizer],
-    );
-    await assert.rejects(
-      pool.query("INSERT INTO venues(name,slug) VALUES ('Duplicate','venue')"),
-      { code: "23505" },
-    );
-    await assert.rejects(
-      pool.query(
-        "INSERT INTO venues(name,slug,max_guests) VALUES ('Invalid','invalid',0)",
-      ),
-      { code: "23514" },
-    );
+    await insertVenueFixture(db, { organizer_id: otherOrganizer, name: "Other venue", slug: "venue" });
+    await assert.rejects(insertVenueFixture(db, { name: "Duplicate", slug: "venue" }), { code: "23505" });
+    await assert.rejects(insertVenueFixture(db, { name: "Invalid", slug: "invalid", max_guests: 0 }), { code: "23514" });
     const mediaId = (
       await pool.query<{ id: string }>(
         "INSERT INTO media_assets(kind,source,url) VALUES('image','sample','/images/wedding.jpg') RETURNING id",
@@ -140,6 +129,23 @@ test("thumbnail migrations replay in order and retain media foreign keys", async
       ).rows[0].relrowsecurity,
       true,
     );
+    const versionTables = ["package_versions", "service_versions", "venue_versions", "package_version_services"];
+    const protections = await pool.query<{ relname: string; relrowsecurity: boolean }>(
+      "SELECT relname, relrowsecurity FROM pg_class WHERE relnamespace='public'::regnamespace AND relname=any($1::text[])",
+      [versionTables],
+    );
+    assert.equal(protections.rowCount, versionTables.length);
+
+    for (const row of protections.rows) assert.equal(row.relrowsecurity, true, row.relname);
+
+    const versionGrants = await pool.query(
+      `SELECT rolname FROM pg_roles CROSS JOIN unnest($1::text[]) AS catalog(table_name)
+       WHERE rolname IN ('anon', 'authenticated')
+       AND has_table_privilege(oid, 'public.' || catalog.table_name, 'SELECT,INSERT,UPDATE,DELETE')`,
+      [versionTables],
+    );
+    assert.equal(versionGrants.rowCount, 0);
+
     const clientPrivileges = await pool.query(
       `SELECT rolname, has_table_privilege(oid, 'public.venues', 'SELECT,INSERT,UPDATE,DELETE') AS can_access
        FROM pg_roles WHERE rolname IN ('anon', 'authenticated')`,

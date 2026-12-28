@@ -4,7 +4,6 @@ import {
   person,
   row,
   version,
-  strong,
   type OrganizerFields,
 } from "./shared.js";
 
@@ -42,15 +41,12 @@ export function quotationAccepted(
 ) {
   return organizer(i, {
     subject: `${person(i.customerName)} accepted your quotation`,
-    previewText: "Next step: confirm the event day.",
+    previewText: "The booking is ready for your confirmation.",
     status: { label: "Quotation accepted", tone: "success" },
     heading: "Your quotation was accepted",
     paragraphs: [
       `${person(i.customerName)} accepted your quotation.`,
-      strong(
-        "The date is not booked yet.",
-        " Review the booking and confirm each event day.",
-      ),
+      "Review the accepted quotation and select Confirm booking to schedule its requested days and apply the agreed prices.",
     ],
     details: [
       row("Event", i.eventType),
@@ -112,7 +108,8 @@ export function quotationAcceptanceWithdrawn(
 ) {
   return organizer(i, {
     subject: `${person(i.customerName)} withdrew their quotation acceptance`,
-    previewText: "Do not confirm the event day yet.",
+    previewText:
+      "The current quotation needs a new agreement before confirmation.",
     status: { label: "Acceptance withdrawn", tone: "warning" },
     heading: "A customer withdrew their acceptance",
     paragraphs: [
@@ -168,19 +165,5 @@ export function bookingCancelledByCustomer(
     details: [row("Event", i.eventType), row("Event date", i.date)],
     quote: { label: "Reason", text: i.reason },
     button: booking,
-  });
-}
-
-export function chatNeedsPerson(i: OrganizerFields) {
-  return organizer(i, {
-    subject: "A customer chat needs your reply",
-    previewText: "The assistant handed this conversation to your team.",
-    status: { label: "Reply needed", tone: "warning" },
-    heading: "A customer is waiting for your team",
-    paragraphs: [
-      `The assistant for ${i.organizerName} handed a conversation to your team. Open it to read the messages and reply.`,
-    ],
-    details: [],
-    button: "Open conversation",
   });
 }

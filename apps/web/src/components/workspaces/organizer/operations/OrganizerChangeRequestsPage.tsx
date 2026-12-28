@@ -1,12 +1,24 @@
 import "../../../../styles/workspaces/organizer/change-requests.css";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import {
+  dayChangeDeclineReasonMaxLength,
+  dayChangeDeclineReasonSchema,
+} from "@event-management/contracts/booking-requests";
 import {
   Avatar,
   Button,
   Dialog,
+  FormField,
   Icon,
   Input,
   Tabs,
+  Textarea,
 } from "@event-management/ui";
 import {
   decideDayChange,
@@ -15,9 +27,6 @@ import {
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
 
 import { bookingEventDayTime } from "../../../booking-requests/BookingRequestDisplay";
-
-import { ReplacementSelections } from "./ReplacementSelections";
-import type { ReplacementSelections as Selections } from "@event-management/contracts/inquiry-workflow";
 
 function dateLabel(date: string) {
   return new Intl.DateTimeFormat("en", {
@@ -28,7 +37,6 @@ function dateLabel(date: string) {
 
 export function OrganizerChangeRequestsPage({
   slug,
-  organizerId,
   workspaceHref,
   requests,
   setRequests,
@@ -36,7 +44,6 @@ export function OrganizerChangeRequestsPage({
   loading,
 }: {
   slug: string;
-  organizerId: string;
   workspaceHref: string;
   requests: DayChangeRequest[];
   setRequests: Dispatch<SetStateAction<DayChangeRequest[]>>;
@@ -46,10 +53,20 @@ export function OrganizerChangeRequestsPage({
   const [tab, setTab] = useState("pending");
   const [selected, setSelected] = useState<DayChangeRequest | null>(null);
   const [decision, setDecision] = useState<"approve" | "decline" | null>(null);
-  const [selections, setSelections] = useState<Selections>();
   const [confirmed, setConfirmed] = useState(false);
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const decided = useRef(false);
+
+  // The decided row leaves the list, so its button cannot take focus back.
+  useEffect(() => {
+    if (selected || !decided.current) return;
+
+    decided.current = false;
+    heading.current?.focus();
+  }, [selected]);
 
   const pending = requests.filter((request) => request.status === "pending");
 
@@ -61,10 +78,10 @@ export function OrganizerChangeRequestsPage({
 
   function close() {
     if (!busy) {
-      setSelections(undefined);
       setSelected(null);
       setDecision(null);
       setConfirmed(false);
+      setReason("");
       setActionError("");
     }
   }
@@ -73,6 +90,8 @@ export function OrganizerChangeRequestsPage({
       !selected ||
       !decision ||
       busy ||
+      (decision === "decline" &&
+        !dayChangeDeclineReasonSchema.safeParse(reason).success) ||
       (decision === "approve" && selected.kind === "reschedule" && !confirmed)
     )
       return;
@@ -84,21 +103,24 @@ export function OrganizerChangeRequestsPage({
       const updated = await decideDayChange(
         slug,
         selected.id,
-        decision,
-        decision === "approve" && selected.kind === "reschedule"
-          ? confirmed
-          : undefined,
-        selections,
+        decision === "decline"
+          ? { decision, declineReason: reason.trim() }
+          : {
+              decision,
+              availabilityConfirmed:
+                selected.kind === "reschedule" ? confirmed : undefined,
+            },
       );
       setRequests((current) =>
         current.map((request) =>
           request.id === updated.id ? updated : request,
         ),
       );
-      setSelections(undefined);
+      decided.current = true;
       setSelected(null);
       setDecision(null);
       setConfirmed(false);
+      setReason("");
     } catch {
       setActionError("Could not update this request. Please try again.");
     } finally {
@@ -109,7 +131,9 @@ export function OrganizerChangeRequestsPage({
   return (
     <section className="change-requests">
       <header>
-        <h1>Change requests</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Change requests
+        </h1>
         <p>Review requests to cancel or reschedule an event day.</p>
       </header>
       <Tabs
@@ -255,6 +279,7 @@ export function OrganizerChangeRequestsPage({
       )}
       {selected && (
         <Dialog
+          className="change-request-dialog"
           title={
             decision
               ? `${decision === "approve" ? "Approve" : "Decline"} request?`
@@ -268,9 +293,16 @@ export function OrganizerChangeRequestsPage({
                   Cancel
                 </Button>
                 <Button
-                  variant={decision === "decline" ? "danger" : "primary"}
+                  variant={
+                    decision === "decline" || selected.kind === "cancel"
+                      ? "danger"
+                      : "primary"
+                  }
                   disabled={
                     busy ||
+                    (decision === "decline" &&
+                      !dayChangeDeclineReasonSchema.safeParse(reason)
+                        .success) ||
                     (decision === "approve" &&
                       selected.kind === "reschedule" &&
                       !confirmed)
@@ -294,32 +326,47 @@ export function OrganizerChangeRequestsPage({
             .
           </p>
           {decision === "approve" && selected.kind === "reschedule" && (
-            <>
-              <ReplacementSelections
-                organizerId={organizerId}
-                inquiryId={selected.bookingId}
-                dayId={selected.eventDayId}
-                disabled={busy}
-                onChange={(value) => {
-                  setSelections(value);
-                  setConfirmed(false);
-                }}
+            <label className="change-request-check">
+              <Input
+                variant="plain"
+                type="checkbox"
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
               />
-              <label>
-                <Input
-                  variant="plain"
-                  type="checkbox"
-                  checked={confirmed}
-                  onChange={(event) => setConfirmed(event.target.checked)}
-                />{" "}
+              <span>
                 I have verified the proposed date, crew, venue and services are
                 available.
-              </label>
+              </span>
+            </label>
+          )}
+          {decision === "decline" && (
+            <>
+              <p>The original day will stay booked.</p>
+              <FormField
+                label="Reason for declining"
+                description={`The customer will see this. ${reason.length}/${dayChangeDeclineReasonMaxLength} characters`}
+              >
+                {(field) => (
+                  <Textarea
+                    {...field}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    maxLength={dayChangeDeclineReasonMaxLength}
+                    required
+                    disabled={busy}
+                  />
+                )}
+              </FormField>
             </>
           )}
-          {decision === "decline" && <p>The original day will stay booked.</p>}
           {decision === "approve" && selected.kind === "cancel" && (
-            <p>This will release the booked slot for this day only.</p>
+            <>
+              <p>This will release the booked slot for this day.</p>
+              <p className="change-request-warning">
+                If this is the last active day, the whole booking will be
+                cancelled.
+              </p>
+            </>
           )}
           {actionError && <p role="alert">{actionError}</p>}
         </Dialog>

@@ -91,16 +91,6 @@
     height: 58px;
   }
 }
-.messages-workspace .message-processing {
-  color: var(--text-secondary);
-}
-.message-processing {
-  margin-top: 4px;
-  font-size: 12px;
-}
-.message-processing .button-link {
-  margin-left: 4px;
-}
 .public-chat-panel .chat-input {
   flex-wrap: wrap;
 }
@@ -110,11 +100,4 @@
 .public-chat-panel .message-image-button {
   width: 100px;
   height: 84px;
-}
-
-.messages-workspace .message-thread .message.message-typing,
-.chat-messages .message.message-typing {
-  padding: 0;
-  border: 0;
-  background: var(--transparent);
 }

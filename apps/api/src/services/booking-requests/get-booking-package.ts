@@ -39,6 +39,7 @@ export async function getBookingPackageService(
         package: pkg
           ? await packageDto(trx, pkg, {
               resolveReferences: true,
+              serviceVersions: customerId === undefined,
             })
           : null,
         bookingUpdatedAt: booking.revision,
@@ -53,6 +54,7 @@ export async function getBookingPackageService(
         customPackage: custom
           ? await packageDto(trx, custom, {
               resolveReferences: true,
+              serviceVersions: true,
             })
           : null,
       };

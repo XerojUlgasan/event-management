@@ -1,0 +1,18 @@
+@media (max-width: 570px) {
+  .booking-flow-dialog > .form-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .booking-flow-dialog > .form-actions .button {
+    width: 100%;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  .booking-flow-dialog > .modal-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

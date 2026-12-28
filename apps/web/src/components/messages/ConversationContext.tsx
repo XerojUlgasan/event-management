@@ -2,10 +2,9 @@ import { useEffect, useState, useRef } from "react";
 import {
   Button,
   Badge,
+  Icon,
   ActionLink,
   Dialog,
-  Icon,
-  Markdown,
   Select,
   useNotifications,
 } from "@event-management/ui";
@@ -17,10 +16,11 @@ import {
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import type { BookingQuotation } from "@event-management/contracts/quotations";
 import { getQuotations } from "../../lib/data/quotations/quotations";
-import { formatBudget } from "../../lib/utils/formatting/money";
-import { quoteMoney } from "../quotations/QuoteLine";
+import {
+  formatBudget,
+  formatQuotationMoney,
+} from "../../lib/utils/formatting/money";
 import type { ConversationPreparationState } from "./use-conversation-preparation";
-import { getAdminConversationMemory } from "../../lib/data/messages/conversations";
 import { getOrganizerInquiry } from "../../lib/data/messages/organizer-inbox";
 import {
   bookingDate,
@@ -30,7 +30,12 @@ import {
   bookingEventDayStatusLabels,
   eventDayTones,
 } from "../booking-requests/BookingRequestDisplay";
-import { BookingOverview } from "../booking-requests/BookingOverview";
+import {
+  BookingDayServices,
+  BookingOverview,
+  bookingDayGuestSummary,
+  bookingDayVenueSummary,
+} from "../booking-requests/BookingOverview";
 import { BookingPackage } from "../booking-requests/BookingPackage";
 import { Quotations } from "../quotations/Quotations";
 import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
@@ -41,58 +46,13 @@ import { useConversationPreparation } from "./use-conversation-preparation";
 
 export type ConversationContextView = "details" | "package" | "quotation";
 
-function ConversationAiNotes({ conversationId }: { conversationId: string }) {
-  const [notes, setNotes] = useState<
-    | { status: "loading" | "failed" }
-    | { status: "loaded"; markdown: string | null }
-  >({ status: "loading" });
-
-  useEffect(() => {
-    let active = true;
-    void getAdminConversationMemory(conversationId).then(
-      ({ markdown }) => {
-        if (active) setNotes({ status: "loaded", markdown });
-      },
-      () => {
-        if (active) setNotes({ status: "failed" });
-      },
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [conversationId]);
-
-  return (
-    <section className="conversation-ai-notes">
-      <h4>
-        <Icon name="spark" size={15} />
-        AI notes
-      </h4>
-      {notes.status === "loaded" && notes.markdown?.trim() ? (
-        <Markdown source={notes.markdown} variant="message" />
-      ) : (
-        <p className="conversation-details-note" role="status">
-          {notes.status === "loading"
-            ? "Loading AI notes…"
-            : notes.status === "failed"
-              ? "AI notes are unavailable."
-              : "No AI notes yet."}
-        </p>
-      )}
-    </section>
-  );
-}
-
 function EventDetails({
   booking,
   admin,
-  conversationId,
   scopedOrganizer,
 }: {
   booking: BookingRequest;
   admin: boolean;
-  conversationId: string;
   scopedOrganizer: boolean;
 }) {
   return (
@@ -107,12 +67,15 @@ function EventDetails({
       </div>
       <h3>{booking.eventType}</h3>
       <BookingOverview item={booking} showPlanningNotes={admin} />
-      {admin && !scopedOrganizer && (
-        <ConversationAiNotes conversationId={conversationId} />
-      )}
-      {admin && !scopedOrganizer && (
-        <ActionLink href={adminBookingRequestPath(booking.id)}>
-          View inquiry
+      {!scopedOrganizer && (
+        <ActionLink
+          href={
+            admin
+              ? adminBookingRequestPath(booking.id)
+              : customerBookingRequestPath(booking.id)
+          }
+        >
+          {admin ? "View inquiry" : "View in My Events"}
         </ActionLink>
       )}
     </div>
@@ -123,17 +86,17 @@ type NextStep = { title: string; text: string; quote?: boolean };
 
 function nextStep(
   booking: BookingRequest,
-  offer: BookingQuotation | null,
+  reviewableOffer: BookingQuotation | null,
   prep: ConversationPreparationState,
 ): NextStep | null {
   const terminal = inquiryTerminalState(booking);
 
   if (terminal && terminal !== "confirmed") return null;
 
-  if (offer?.canRespond)
+  if (reviewableOffer)
     return {
       title: "Review your quotation",
-      text: `${quoteMoney(offer.totalAmountMinor)}${offer.days.length > 1 ? " for all event days" : ""}`,
+      text: `${formatQuotationMoney(reviewableOffer.totalAmountMinor)}${reviewableOffer.days.length > 1 ? " for all event days" : ""}`,
       quote: true,
     };
 
@@ -176,6 +139,7 @@ function CustomerEventDetails({
     | { status: "loaded"; offer: BookingQuotation | null }
   >({ status: "loading", offer: null });
   const [attempt, setAttempt] = useState(0);
+  const [now, setNow] = useState(Date.now);
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
@@ -201,25 +165,33 @@ function CustomerEventDetails({
     };
   }, [booking.id, attempt]);
   const offer = quote.offer;
+  const expiry =
+    offer?.canRespond && offer.expiresAt ? Date.parse(offer.expiresAt) : null;
+
+  useEffect(() => {
+    if (expiry === null || expiry <= now) return;
+
+    const delay = Math.min(Math.max(expiry - Date.now() + 1, 1), 2_147_483_647);
+
+    const timer = setTimeout(() => setNow(Date.now()), delay);
+
+    return () => clearTimeout(timer);
+  }, [expiry, now]);
+
+  const reviewableOffer =
+    offer?.canRespond && (expiry === null || expiry > now) ? offer : null;
   const accepted =
     !!offer && offer.customerResponse === "accepted" && !offer.withdrawnAt;
   const step =
     quote.status === "loading"
       ? null
-      : nextStep(booking, offer, preparation.state);
-  const terminal = inquiryTerminalState(booking);
-
-  const waiting = booking.eventDays.filter(
-    (day) => day.status === "requested" || day.status === "postponed",
-  );
-
+      : nextStep(booking, reviewableOffer, preparation.state);
   const showWaiting =
     !step &&
-    quote.status === "loaded" &&
     preparation.state.status !== "loading" &&
     accepted &&
-    (!terminal || terminal === "confirmed") &&
-    waiting.length > 0;
+    offer.canWithdraw &&
+    !inquiryTerminalState(booking);
   const budget = booking.inquiryDetails.budget?.trim();
   const note = booking.inquiryDetails.notes?.trim();
 
@@ -263,15 +235,7 @@ function CustomerEventDetails({
       )}
       {showWaiting && (
         <p className="customer-event-wait">
-          Waiting for the organizer to confirm{" "}
-          {waiting.length === 1
-            ? new Intl.DateTimeFormat("en-US", {
-                month: "short",
-                day: "numeric",
-                timeZone: "UTC",
-              }).format(new Date(`${waiting[0].date}T00:00:00Z`))
-            : `${waiting.length} event days`}
-          .
+          Waiting for the organizer to confirm your booking.
         </p>
       )}
       {days.map((day) => {
@@ -290,15 +254,19 @@ function CustomerEventDetails({
                       <br />
                     </>
                   )}
-                  {day.venueName || "Venue to be arranged"}
+                  {bookingDayVenueSummary(day, "Venue to be arranged")}
                   {day.guestCount != null &&
-                    ` · ${day.guestCount.toLocaleString("en-PH")} guests`}
+                    ` · Guests: ${bookingDayGuestSummary(day)}`}
                 </p>
               </BookingEventDate>
               <Badge tone={eventDayTones[day.status]}>
                 {bookingEventDayStatusLabels[day.status]}
               </Badge>
             </div>
+            {day.status === "declined" && day.declineReason && (
+              <p>{day.declineReason}</p>
+            )}
+            {day.setup && <p>Setup: {day.setup}</p>}
             {replacement && (
               <p>Replacement date · {bookingDate(replacement.date)}</p>
             )}
@@ -307,28 +275,19 @@ function CustomerEventDetails({
                 <summary>
                   Package and services <Icon name="chevron" size={16} />
                 </summary>
-                {day.packageName && <p>{day.packageName}</p>}
-                {day.services.map((service, i) => (
-                  <p key={i}>
-                    {service.name}
-                    {service.requestedHours != null &&
-                      ` · ${service.requestedHours} h`}
-                    {service.requestedPax != null &&
-                      ` · ${service.requestedPax} pax`}
-                  </p>
-                ))}
+                <BookingDayServices day={day} />
               </details>
             )}
           </section>
         );
       })}
-      {offer && !offer.canRespond && (
+      {offer && !reviewableOffer && (
         <div className="customer-event-quote">
           <span>
             {accepted ? (
               <>
                 Agreed total{" "}
-                <strong>{quoteMoney(offer.totalAmountMinor)}</strong>
+                <strong>{formatQuotationMoney(offer.totalAmountMinor)}</strong>
               </>
             ) : (
               `Quotation version ${offer.version}`
@@ -451,7 +410,6 @@ export function ConversationContext({
             <EventDetails
               booking={booking}
               admin={admin}
-              conversationId={conversationId}
               scopedOrganizer={!!organizerId}
             />
           )}
@@ -484,9 +442,9 @@ export function ConversationContext({
               />
             ) : (
               <Quotations
-                key={day.id}
                 bookingId={bookingId}
-
+                days={booking.eventDays}
+                timeZone={booking.timeZone}
                 admin={admin}
                 readOnly
                 organizerId={organizerId}

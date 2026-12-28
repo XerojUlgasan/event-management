@@ -1,4 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  validatePackageServiceTerms,
+  type PackageServiceInput,
+} from "@event-management/contracts/catalog-service-terms";
 import type { PackageContent } from "@event-management/contracts/catalog";
 import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
 import { Badge, Tabs } from "@event-management/ui";
@@ -7,7 +11,6 @@ import {
   PackageAddonsFields,
   PackageExclusionsFields,
   PackageInclusionsFields,
-  type PackageReferences,
 } from "./PackageContentsFields";
 import { PackageDetailsFields } from "./PackageDetailsFields";
 import { CatalogPhotosField } from "./CatalogPhotosField";
@@ -22,8 +25,19 @@ import {
 } from "../../lib/data/catalog/packages";
 import { priceLabel } from "../../lib/utils/formatting/money";
 import { PackageDetail } from "./CatalogContent";
+import {
+  packageReferenceOptions,
+  type PackageReferences,
+} from "../../lib/utils/catalog/package-references";
+import {
+  pinnedService,
+  type PricingType,
+} from "../../lib/utils/catalog/package-service-settings";
+import { serviceTerms } from "../../lib/utils/catalog/service-terms";
 import { useGallery } from "../../lib/services/catalog/use-gallery";
 import { ApiError } from "../../lib/http/request";
+import { listAdminOrganizerCatalog } from "../../lib/data/catalog/organizer-catalog";
+import { getAdminServices } from "../../lib/data/catalog/services";
 import "../../styles/catalog/package-editor.css";
 
 const blank = (): PackageContent => ({
@@ -48,6 +62,24 @@ const toContent = (item: AdminPackage): PackageContent => ({
   venueIsOptional: item.venueIsOptional ?? false,
   contents: item.contents ?? { inclusions: [], exclusions: [] },
   addons: item.addons ?? [],
+  services: [...(item.services ?? [])]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((service): PackageServiceInput => ({
+      serviceId: service.serviceId,
+      // Organizer and admin responses always name the pinned version.
+      serviceVersionId: service.serviceVersionId!,
+      useStandaloneConfig: service.useStandaloneConfig,
+      pricingMode: service.pricingMode,
+      rateUnit: service.rateUnit,
+      basePriceMinor: service.basePriceMinor,
+      includedPax: service.includedPax,
+      includedMinutes: service.includedMinutes,
+      allowExtraGuests: service.allowExtraGuests,
+      extraPaxRateMinor: service.extraPaxRateMinor,
+      allowExtraHours: service.allowExtraHours,
+      extraHourRateMinor: service.extraHourRateMinor,
+      sortOrder: service.sortOrder,
+    })),
 });
 
 /** Resolves picker names so the preview reads like the published package. */
@@ -58,21 +90,7 @@ const previewDetails = (
   const venue = references?.venues.find(({ id }) => id === content.venueId);
 
   return {
-    inclusions: (content.contents?.inclusions ?? []).map((inclusion) =>
-      inclusion.type === "service"
-        ? {
-            type: "service" as const,
-            serviceId: inclusion.service_id,
-            name:
-              references?.services.find(({ id }) => id === inclusion.service_id)
-                ?.name ?? null,
-            slug: null,
-            imageUrl: null,
-            pax: inclusion.pax,
-            minutes: inclusion.minutes,
-          }
-        : inclusion,
-    ),
+    inclusions: content.contents?.inclusions ?? [],
     venue: venue
       ? {
           id: venue.id,
@@ -90,7 +108,10 @@ export function PackageCard({
   item,
   action,
 }: {
-  item: PackageContent & { imageUrl?: string | null };
+  item: Pick<
+    PackageContent,
+    "name" | "description" | "price" | "maxGuests" | "eventType"
+  > & { imageUrl?: string | null };
   action?: React.ReactNode;
 }) {
   return (
@@ -104,7 +125,10 @@ export function PackageCard({
           label: "Package price",
           value: priceLabel(item.price).replace(/ total$/, ""),
         },
-        { label: "Maximum guests", value: `Up to ${item.maxGuests} guests` },
+        {
+          label: "Guests included",
+          value: `${item.maxGuests} guests included`,
+        },
       ]}
       eventTypeBadge={item.eventType ? EVENT_TYPE_LABELS[item.eventType] : null}
       action={action}
@@ -140,8 +164,98 @@ export function PackageEditor({
   const [draft, setDraft] = useState(blank);
   const [prepared, setPrepared] = useState(false);
   const [tab, setTab] = useState("overview");
+  const [loadedReferences, setLoadedReferences] = useState<PackageReferences>();
+  const [referenceError, setReferenceError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Kept here because switching tabs removes the inclusion fields.
+  const [pricingTypes, setPricingTypes] = useState<
+    Record<string, PricingType | undefined>
+  >({});
+
+  useEffect(() => {
+    if (references) return;
+
+    let active = true;
+
+    const load = async () => {
+      if (organizerSlug) {
+        const catalog = await listAdminOrganizerCatalog(organizerSlug);
+
+        return packageReferenceOptions(catalog.items);
+      }
+
+      const services: PackageReferences["services"] = [];
+      let cursor: string | undefined;
+
+      do {
+        const page = await getAdminServices({ archived: "active", cursor });
+        services.push(
+          ...page.services.flatMap((service) =>
+            service.serviceVersionId
+              ? [
+                  {
+                    id: service.id,
+                    name: service.name,
+                    imageUrl: service.imageUrl,
+                    serviceVersionId: service.serviceVersionId,
+                    standalone: {
+                      ...serviceTerms(service),
+                      basePriceMinor: service.basePriceMinor ?? 0,
+                    },
+                  },
+                ]
+              : [],
+          ),
+        );
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+
+      return { services, venues: [] };
+    };
+
+    void load()
+      .then((result) => {
+        if (active) setLoadedReferences(result);
+      })
+      .catch(() => {
+        if (active) setReferenceError("Could not load services. Try again.");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [references, organizerSlug]);
+
+  const packageReferences = references ?? loadedReferences;
 
   const gallery = useGallery(initial, organizerSlug);
+
+  /** Shows each service problem beside its field and stops the save. */
+  const checkServices = (content: PackageContent) => {
+    const problems = (content.services ?? []).flatMap((row) => {
+      const { terms } = pinnedService(
+        row,
+        initial?.services?.find((item) => item.serviceId === row.serviceId),
+        packageReferences?.services.find((item) => item.id === row.serviceId),
+      );
+
+      return validatePackageServiceTerms(
+        { pricingMode: terms?.pricingMode ?? "fixed" },
+        row,
+      ).map(({ field, message }) => [
+        `services.${row.serviceId}.${field}`,
+        message,
+      ]);
+    });
+
+    setFieldErrors(Object.fromEntries(problems));
+
+    if (!problems.length) return undefined;
+
+    setTab("inclusions");
+
+    return "Check the highlighted service settings.";
+  };
 
   const cancel = () => {
     gallery.cancelAndCleanup();
@@ -185,9 +299,14 @@ export function PackageEditor({
       saveLabel={saveCustom ? "Save private package" : "Save changes"}
       onClose={onClose}
       onSaved={onSaved}
+      onDiscard={() => {
+        setFieldErrors({});
+        setPricingTypes({});
+      }}
       gallery={gallery}
       validate={(content) =>
         validatePackageDetails(content) ??
+        checkServices(content) ??
         (!initial && !saveCustom && !gallery.coverId
           ? "Add at least one photo."
           : undefined)
@@ -201,26 +320,37 @@ export function PackageEditor({
         };
         const thumbnailId = gallery.mediaId;
 
-        if (saveCustom) {
-          try {
-            await saveCustom(content, thumbnailId);
-          } catch (error) {
-            if (error instanceof ApiError && error.status === 409)
-              gallery.cancelAndCleanup();
+        setFieldErrors({});
 
-            throw error;
+        try {
+          if (saveCustom) {
+            try {
+              await saveCustom(content, thumbnailId);
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 409)
+                gallery.cancelAndCleanup();
+
+              throw error;
+            }
+          } else if (onSave) {
+            await onSave(content, thumbnailId);
+          } else if (initial)
+            await updatePackage(
+              initial.id,
+              content,
+              initial.updatedAt,
+              thumbnailId,
+              organizerSlug,
+            );
+          else await createPackage(content, thumbnailId, organizerSlug);
+        } catch (error) {
+          if (error instanceof ApiError && error.fieldErrors) {
+            setFieldErrors(error.fieldErrors);
+            setTab("inclusions");
           }
-        } else if (onSave) {
-          await onSave(content, thumbnailId);
-        } else if (initial)
-          await updatePackage(
-            initial.id,
-            content,
-            initial.updatedAt,
-            thumbnailId,
-            organizerSlug,
-          );
-        else await createPackage(content, thumbnailId, organizerSlug);
+
+          throw error;
+        }
       }}
       renderFields={(content, setContent) => {
         const props = { content, onChange: setContent };
@@ -229,7 +359,9 @@ export function PackageEditor({
           {
             value: "inclusions",
             label: "Inclusions",
-            count: content.contents?.inclusions.length ?? 0,
+            count:
+              (content.contents?.inclusions.length ?? 0) +
+              (content.services?.length ?? 0),
           },
           {
             value: "exclusions",
@@ -245,6 +377,7 @@ export function PackageEditor({
 
         return (
           <>
+            {referenceError && <p role="alert">{referenceError}</p>}
             <Tabs
               role="tablist"
               className="pes-tabs"
@@ -271,7 +404,29 @@ export function PackageEditor({
                   }
                 />
               ) : tab === "inclusions" ? (
-                <PackageInclusionsFields {...props} references={references} />
+                <PackageInclusionsFields
+                  {...props}
+                  references={packageReferences}
+                  savedServices={initial?.services}
+                  fieldErrors={fieldErrors}
+                  pricingTypes={pricingTypes}
+                  onPricingTypeChange={(serviceId, type) =>
+                    setPricingTypes((current) => ({
+                      ...current,
+                      [serviceId]: type,
+                    }))
+                  }
+                  onClearFieldErrors={(serviceId, fields) =>
+                    setFieldErrors((current) => {
+                      const next = { ...current };
+
+                      for (const field of fields)
+                        delete next[`services.${serviceId}.${field}`];
+
+                      return next;
+                    })
+                  }
+                />
               ) : tab === "exclusions" ? (
                 <PackageExclusionsFields {...props} />
               ) : (
@@ -287,7 +442,7 @@ export function PackageEditor({
           item={{
             ...content,
             ...gallery.preview,
-            details: previewDetails(content, references),
+            details: previewDetails(content, packageReferences),
           }}
         />
       )}

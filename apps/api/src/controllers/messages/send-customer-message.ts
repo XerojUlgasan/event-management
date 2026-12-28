@@ -21,14 +21,14 @@ export const sendCustomerMessageRoute = createRoute({
   responses: {
     201: {
       content: json(customerMessageResultSchema),
-      description: "Customer message saved with assistant outcome",
+      description: "Customer message saved",
     },
     400: errors[400],
     401: errors[401],
     403: errors[403],
     404: errors[404],
     409: errors[409],
-    502: { description: "Image interpretation or storage failed" },
+    502: { description: "Image storage failed" },
   },
 });
 
@@ -46,7 +46,6 @@ export const sendCustomerMessageRouteHandler: AppRouteHandler<
       c.req.raw.signal,
       input.requestId,
       input.images,
-      input.reviewMessageId,
     );
 
     return c.json(result, 201);

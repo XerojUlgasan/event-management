@@ -12,11 +12,9 @@ let server,
   cacheDir,
   ui,
   MessagesWorkspace,
-  MessageProcessing,
   MessageImages,
   CustomerEventTimeline,
-  SharedCatalogCard,
-  CatalogRecommendations;
+  SharedCatalogCard;
 
 const eventDay = {
   id: "event-day",
@@ -57,12 +55,6 @@ before(async () => {
   ));
   ({ SharedCatalogCard } = await server.ssrLoadModule(
     "/src/components/messages/SharedCatalogCard.tsx",
-  ));
-  ({ CatalogRecommendations } = await server.ssrLoadModule(
-    "/src/components/messages/CatalogRecommendations.tsx",
-  ));
-  ({ MessageProcessing } = await server.ssrLoadModule(
-    "/src/components/messages/MessageProcessing.tsx",
   ));
   ({ MessageImages } = await server.ssrLoadModule(
     "/src/components/messages/MessageImages.tsx",
@@ -155,8 +147,8 @@ test("message images show their alt text without loading sender-supplied URLs", 
 const message = (id, senderRole, body, quotationId = null) => ({
   id,
   senderRole,
-  senderId: senderRole === "assistant" ? null : senderRole,
-  senderName: senderRole === "assistant" ? "AMAC AI" : senderRole,
+  senderId: senderRole,
+  senderName: senderRole,
   body,
   quotationId,
   eventDayId: quotationId ? "event-day" : null,
@@ -164,66 +156,22 @@ const message = (id, senderRole, body, quotationId = null) => ({
   readAt: null,
 });
 
-test("pending processing phases stay hidden while authorized failure retry remains", () => {
-  const render = (status, canRetry = false) =>
-    renderToStaticMarkup(
-      createElement(MessageProcessing, {
-        message: {
-          ...message("image", "customer", ""),
-          processing: { status, canRetry, errorCode: null },
-        },
-        onRetry: async () => {},
-      }),
-    );
+test("human image renders without AI interpretation", () => {
+  const html = renderToStaticMarkup(
+    createElement(MessageImages, {
+      message: {
+        ...message("image", "customer", ""),
+        images: [{ id: "photo", url: "/human-photo" }],
+      },
+    }),
+  );
 
-  for (const status of ["queued", "interpreting", "replying"])
-    assert.equal(render(status), "");
-
-  assert.match(render("failed", true), /message was saved.*Retry processing/);
-  assert.doesNotMatch(render("failed"), /Retry processing/);
-  assert.equal(render("completed"), "");
-  assert.equal(render("suppressed"), "");
-});
-
-test("images load only after interpretation; pending and failed originals remain hidden", () => {
-  const render = (status) =>
-    renderToStaticMarkup(
-      createElement(MessageImages, {
-        message: {
-          ...message("image", "customer", ""),
-          processing: {
-            status,
-            canRetry: status === "failed",
-            errorCode: null,
-          },
-          images: [
-            { id: "pending", interpretation: null, url: "/secret-pending" },
-            {
-              id: "ready",
-              interpretation: { summary: "A photo" },
-              url: "/safe-image",
-            },
-          ],
-        },
-      }),
-    );
-
-  for (const status of ["queued", "interpreting", "replying"]) {
-    const html = render(status);
-    assert.match(html, /Image attachment/);
-    assert.doesNotMatch(html, /secret-pending/);
-    assert.match(html, /safe-image/);
-  }
-
-  const failed = render("failed");
-  assert.match(failed, /Image unavailable/);
-  assert.doesNotMatch(failed, /secret-pending/);
-  assert.match(failed, /safe-image/);
+  assert.match(html, /human-photo/);
+  assert.match(html, /View image 1/);
 });
 
 const messages = [
   message("customer", "customer", "**Customer text**"),
-  message("assistant", "assistant", "*Assistant text*"),
   message("admin", "admin", "[Admin text](https://example.com)"),
   message("quotation", "admin", "**Quotation notice**", "quotation-version"),
 ];
@@ -234,22 +182,15 @@ const conversation = {
   customerName: "Example customer",
   customerEmail: "example@example.com",
   bookingRequestId: null,
-  aiEnabled: true,
-  aiVersion: 0,
   lastMessage: messages.at(-1),
   unreadCount: 0,
   updatedAt: "2026-11-19T08:00:00.000Z",
 };
 
 for (const viewerRole of ["customer", "admin"]) {
-  test(`${viewerRole} sees processing retry only for permitted message sources`, () => {
+  test(`${viewerRole} does not see AI processing controls`, () => {
     const failed = (id, role) => ({
       ...message(id, role, `${role} image`),
-      processing: {
-        status: "failed",
-        canRetry: true,
-        errorCode: "vision_unavailable",
-      },
     });
 
     const html = renderToStaticMarkup(
@@ -268,7 +209,6 @@ for (const viewerRole of ["customer", "admin"]) {
           loading: false,
           error: null,
           async onSend() {},
-          async onRetryProcessing() {},
           conversationOpen: true,
           listEmpty: { title: "Empty", body: "No conversations" },
           threadEmpty: { title: "Empty", body: "No messages" },
@@ -276,11 +216,9 @@ for (const viewerRole of ["customer", "admin"]) {
       ),
     );
 
-    assert.equal(
-      (html.match(/Retry processing/g) ?? []).length,
-      viewerRole === "admin" ? 2 : 1,
-    );
-    assert.equal((html.match(/Your message was saved/g) ?? []).length, 2);
+    assert.doesNotMatch(html, /Retry processing|Your message was saved/);
+    assert.match(html, /customer image/);
+    assert.match(html, /admin image/);
   });
 }
 
@@ -309,62 +247,14 @@ for (const viewerRole of ["customer", "admin"]) {
     );
 
     assert.match(html, /<strong>Customer text<\/strong>/);
-    assert.match(html, /<em>Assistant text<\/em>/);
     assert.match(html, /<a href="https:\/\/example.com">Admin text<\/a>/);
-    assert.equal((html.match(/ui-markdown-message/g) ?? []).length, 3);
+    assert.equal((html.match(/ui-markdown-message/g) ?? []).length, 2);
     assert.match(html, /message-quotation/);
     assert.match(html, /<p>\*\*Quotation notice\*\*<\/p>/);
     assert.match(html, /View quotation/);
     assert.match(html, /Delivery could not be confirmed/);
     assert.match(html, />Retry<\/button>/);
     assert.equal(messages[0].body, "**Customer text**");
-  });
-}
-
-test("assistant typing status is accessible and decorative dots are hidden", () => {
-  const html = renderToStaticMarkup(createElement(ui.AssistantTyping));
-  assert.match(html, /role="status"/);
-  assert.match(html, /aria-label="AI is preparing a reply"/);
-  assert.match(html, /aria-hidden="true"/);
-  assert.equal((html.match(/<i>/g) ?? []).length, 3);
-});
-
-for (const viewerRole of ["customer", "admin"]) {
-  test(`${viewerRole} sees one typing indicator only when AI reply is pending`, () => {
-    const render = (active) =>
-      renderToStaticMarkup(
-        createElement(
-          ui.NotificationProvider,
-          null,
-          createElement(MessagesWorkspace, {
-            viewerRole,
-            conversations: [active],
-            activeConversation: active,
-            activeId: active.id,
-            onSelect() {},
-            messages,
-            loading: false,
-            error: null,
-            async onSend() {},
-            conversationOpen: true,
-            listEmpty: { title: "Empty", body: "Empty" },
-            threadEmpty: { title: "Empty", body: "Empty" },
-          }),
-        ),
-      );
-
-    assert.equal(
-      (
-        render({ ...conversation, aiReplyPending: true }).match(
-          /AI is preparing a reply/g,
-        ) ?? []
-      ).length,
-      1,
-    );
-    assert.doesNotMatch(
-      render({ ...conversation, aiReplyPending: true, aiEnabled: false }),
-      /AI is preparing a reply/,
-    );
   });
 }
 
@@ -400,10 +290,7 @@ for (const viewerRole of ["customer", "admin"]) {
     assert.match(html, /aria-label="Write a message"/);
     assert.doesNotMatch(html, /conversation is closed|>Closed</);
 
-    if (viewerRole === "admin") {
-      assert.match(html, /aria-label="AI replies"/);
-      assert.doesNotMatch(html, /aria-label="AI replies"[^>]*disabled/);
-    }
+    assert.doesNotMatch(html, /aria-label="AI replies"/);
   });
 }
 
@@ -581,76 +468,4 @@ test("customer event cards show public milestones with an ordinary status fallba
   assert.match(render("quote_sent"), /Quote sent/);
   assert.match(render("inquiry_closed"), /Inquiry closed/);
   assert.match(render(null), /Under review/);
-});
-
-test("catalog recommendation cards keep historical options and terms in order", () => {
-  const recommendations = [
-    {
-      type: "package",
-      id: "package-id",
-      slug: "garden-package",
-      name: "Garden Celebration",
-      description: "A relaxed garden event.",
-      imageUrl: null,
-      price: { kind: "fixed", currency: "PHP", amountMinor: 1250000 },
-      maxGuests: 80,
-      inclusions: [
-        { name: "Catering" },
-        { name: "Styling" },
-        { name: "Sound" },
-      ],
-    },
-    {
-      type: "service",
-      id: "service-id",
-      slug: "live-music",
-      name: "Live Music",
-      description: "Acoustic music for your event.",
-      imageUrl: null,
-      pricingMode: "base_excess",
-      basePriceMinor: 500000,
-      includedMinutes: 180,
-      extraHourRateMinor: 120000,
-    },
-  ];
-
-  const historicalRecommendations = [
-    ...recommendations,
-    ...["Ceremony", "Reception", "Anniversary"].map((name) => ({
-      ...recommendations[0],
-      id: `${name.toLowerCase()}-id`,
-      slug: name.toLowerCase(),
-      name,
-    })),
-  ];
-
-  const html = renderToStaticMarkup(
-    createElement(CatalogRecommendations, {
-      recommendations: historicalRecommendations,
-    }),
-  );
-
-  const titles = [
-    ...html.matchAll(/<span class="ui-listing-card-title">([^<]+)<\/span>/g),
-  ].map(([, name]) => name);
-
-  assert.deepEqual(
-    titles,
-    historicalRecommendations.map(({ name }) => name),
-  );
-  assert.match(html, /href="\/packages\/garden-package\?catalogId=package-id"/);
-  assert.match(html, /href="\/services\/live-music\?catalogId=service-id"/);
-  assert.match(html, /target="_blank"/);
-  assert.match(html, /₱12,500 total/);
-  assert.match(html, /Up to 80 guests/);
-  assert.match(html, /₱5,000 for 3 hours/);
-  assert.match(html, /₱1,200 \/ additional hour/);
-  assert.match(html, /opens in a new tab/);
-  assert.doesNotMatch(html, />package<|>service</i);
-  assert.doesNotMatch(html, /Includes Catering|Acoustic music for your event/);
-
-  assert.equal(
-    renderToStaticMarkup(createElement(CatalogRecommendations, {})),
-    "",
-  );
 });

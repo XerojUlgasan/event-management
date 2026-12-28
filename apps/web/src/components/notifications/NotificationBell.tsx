@@ -32,7 +32,6 @@ import {
 } from "../../lib/services/messages/realtime-event";
 import {
   organizerBookingHref,
-  organizerConversationHref,
   organizerChangeRequestsHref,
   organizerWorkspaceHref,
 } from "../../lib/navigation/salikha-routes";
@@ -96,7 +95,9 @@ function presentation(content: Notification): NotificationPresentation {
     case "booking_status_updated":
       return {
         title: statusTitles[content.payload.status],
-        details: eventDetails.join(" · "),
+        details: [...eventDetails, content.payload.reason]
+          .filter(Boolean)
+          .join(" · "),
         icon: "refresh",
         action: "View request",
         path: customerBookingRequestPath(content.payload.bookingRequestId),
@@ -117,18 +118,6 @@ function presentation(content: Notification): NotificationPresentation {
           content.payload,
         ),
       };
-    case "human_review_requested":
-      return {
-        title: "Human review requested",
-        icon: "message",
-        action: "View conversation",
-        path: content.payload.organizerId
-          ? organizerConversationHref(
-              organizerWorkspaceHref(content.payload.organizerId),
-              content.payload.conversationId,
-            )
-          : customerConversationPath(content.payload.conversationId),
-      };
     case "event_day_updated": {
       const { change, date, previousDate } = content.payload;
       const day = bookingDate(date);
@@ -146,6 +135,30 @@ function presentation(content: Notification): NotificationPresentation {
         path: customerBookingRequestPath(content.payload.bookingRequestId),
       };
     }
+    case "event_day_declined":
+      return {
+        title: "Event day declined",
+        details: [
+          eventType,
+          bookingDate(content.payload.date),
+          content.payload.reason,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        icon: "calendar",
+        action: "View booking",
+        path: customerBookingRequestPath(content.payload.bookingRequestId),
+      };
+    case "booking_confirmed":
+      return {
+        title: "Booking confirmed",
+        details: [eventType, ...content.payload.dates.map(bookingDate)]
+          .filter(Boolean)
+          .join(" · "),
+        icon: "calendar",
+        action: "View booking",
+        path: customerBookingRequestPath(content.payload.bookingRequestId),
+      };
     case "consultation_updated":
       return {
         title: `Consultation ${content.payload.change}`,
@@ -163,7 +176,11 @@ function presentation(content: Notification): NotificationPresentation {
           content.payload.kind === "cancel"
             ? "Cancellation request declined"
             : "Date change request declined",
-        details: [eventType, bookingDate(content.payload.date)]
+        details: [
+          eventType,
+          bookingDate(content.payload.date),
+          content.payload.reason,
+        ]
           .filter(Boolean)
           .join(" · "),
         icon: "calendar",

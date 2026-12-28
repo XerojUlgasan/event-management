@@ -66,7 +66,6 @@ const sections = [
   { id: "messages", label: "Messages", icon: "message" },
   { id: "calendar", label: "Calendar", icon: "calendar" },
   { id: "customers", label: "Customers", icon: "users" },
-  { id: "ai", label: "AI agent", icon: "spark" },
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
 
 function OrganizerOverview({

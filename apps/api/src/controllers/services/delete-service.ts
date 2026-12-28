@@ -25,3 +25,23 @@ export const deleteServiceRouteHandler: AppRouteHandler<
 
   return c.body(null, 204);
 };
+
+export const deleteOrganizerServiceRoute = createRoute({
+  ...deleteServiceRoute,
+  path: "/admin/organizer-catalog/services/{id}",
+  tags: ["Organizer catalog"],
+});
+
+export const deleteOrganizerServiceRouteHandler: AppRouteHandler<
+  typeof deleteOrganizerServiceRoute
+> = async (c) => {
+  const value = await deleteServiceService(
+    c.get("db"),
+    c.req.valid("param").id,
+    c.get("organizer").id,
+  );
+
+  if (value) return jsonError(c, value.message, value.status);
+
+  return c.body(null, 204);
+};

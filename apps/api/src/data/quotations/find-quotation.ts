@@ -2,7 +2,7 @@ import type {
   QuotationItem,
   QuotationItemInput,
 } from "@event-management/contracts/quotations";
-import type { Selectable } from "kysely";
+import { sql, type Selectable } from "kysely";
 import type { EventDaysQuotationsItems } from "../../db/types.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
 import type { Database } from "./quotation-revision.js";
@@ -30,6 +30,26 @@ export function quotationItemAmount(item: QuotationItemInput): number | null {
   return fixed;
 }
 
+export function mapQuotationLineFields(
+  row: Selectable<EventDaysQuotationsItems>,
+) {
+  const legacyBase =
+    row.part === null &&
+    row.item_type !== "fee" &&
+    row.item_type !== "discount";
+
+  return {
+    part: legacyBase ? "base" : row.part,
+    addonId: row.addon_id,
+    quantity: Number(row.quantity),
+    unitPriceMinor: safeInteger(
+      legacyBase
+        ? (row.unit_price_minor ?? row.fixed_price_minor)
+        : row.unit_price_minor,
+    ),
+  };
+}
+
 export function mapQuotationItem(
   row: Selectable<EventDaysQuotationsItems>,
 ): QuotationItem {
@@ -41,6 +61,7 @@ export function mapQuotationItem(
     serviceId: row.service_id,
     name: row.name,
     description: row.description,
+    ...mapQuotationLineFields(row),
     fixedPriceMinor: safeInteger(row.fixed_price_minor)!,
     totalHours: safeInteger(row.total_hours),
     sortOrder: row.sort_order,
@@ -78,7 +99,7 @@ export async function findQuoteData(db: Database, id: string) {
       utcTimestampSql("bq.updated_at").as("revision"),
     ])
     .where("q.id", "=", id)
-    .where("bq.status", "in", ["sent", "superseded"])
+    .where("bq.status", "in", ["sent", "superseded", "outdated"])
     .executeTakeFirst();
 
   if (!row) return undefined;
@@ -101,10 +122,10 @@ export async function findQuoteData(db: Database, id: string) {
   if (total < 0n || total > BigInt(Number.MAX_SAFE_INTEGER))
     throw new Error("Stored quotation total is outside the supported range");
 
-  return { ...row, items, total_amount_minor: Number(total) };
+  return { ...row, items, itemRows, total_amount_minor: Number(total) };
 }
 
-export async function findLatestSentQuotation(
+export async function findLatestDeliveredQuotation(
   db: Database,
   eventDayId: string,
 ) {
@@ -113,10 +134,96 @@ export async function findLatestSentQuotation(
     .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
     .select("q.id")
     .where("q.event_day_id", "=", eventDayId)
-    .where("bq.status", "=", "sent")
+    .where("bq.status", "in", ["sent", "outdated"])
+    .orderBy("bq.version", "desc")
     .executeTakeFirst();
 
   return row ? findQuoteData(db, row.id) : undefined;
+}
+
+export async function findAgreedQuotation(db: Database, eventDayId: string) {
+  // Stop at the nearest brief. Older moves are relevant only until a
+  // replacement has been confirmed against a new quotation.
+  const {
+    rows: [brief],
+  } = await sql<{ quotation_id: string; day_ids: string[] }>`
+    with recursive lineage as (
+      select id, booking_request_id, array[id] as day_ids
+      from event_days where id = ${eventDayId}::uuid
+      union all
+      select previous.id, previous.booking_request_id, lineage.day_ids || previous.id
+      from lineage join event_days previous
+        on previous.replacement_event_day_id = lineage.id
+        and previous.booking_request_id = lineage.booking_request_id
+        and previous.status = 'moved'
+      where not previous.id = any(lineage.day_ids)
+        and not exists (select from inquiry_event_briefs where event_day_id = lineage.id)
+    )
+    select brief.quotation_id, lineage.day_ids
+    from lineage join inquiry_event_briefs brief on brief.event_day_id = lineage.id
+    order by cardinality(lineage.day_ids), brief.confirmed_at desc, brief.id desc
+    limit 1
+  `.execute(db);
+
+  if (!brief) return undefined;
+
+  const quote = await findQuoteData(db, brief.quotation_id);
+
+  return quote && { ...quote, dayIds: brief.day_ids };
+}
+
+export async function findRetainedQuotationSelections(
+  db: Database,
+  dayIds: string[],
+) {
+  const {
+    rows: [selections],
+  } = await sql<{
+    package_id: string | null;
+    venue_id: string | null;
+    service_ids: string[];
+    package_choices_unchanged: boolean;
+    venue_choices_unchanged: boolean;
+    legacy_package_id: string | null;
+    legacy_venue_id: string | null;
+  }>`
+    select (
+      select package_id from event_days_package where event_day_id = any(${dayIds}::uuid[])
+      group by package_id, package_version_id having count(*) = ${dayIds.length}
+    ) as package_id, (
+      select venue_id from event_days_venue where event_day_id = any(${dayIds}::uuid[])
+      group by venue_id, venue_version_id having count(*) = ${dayIds.length}
+    ) as venue_id, array(
+      select service.service_id
+      from event_days_services service
+      where service.event_day_id = any(${dayIds}::uuid[])
+      group by service.service_id, service.service_version_id, service.requested_hours, service.requested_pax, service.notes
+      having count(*) = ${dayIds.length}
+    ) as service_ids,
+    exists (
+      select 1 from event_days_package p join event_days d on d.id = p.event_day_id
+      where p.event_day_id = any(${dayIds}::uuid[])
+      group by p.package_id, p.package_version_id, d.guest_count, (
+        select jsonb_agg(choice order by choice->>'addonId')
+        from jsonb_array_elements(p.addon_quantities) as choice
+      )
+      having count(*) = ${dayIds.length}
+    ) as package_choices_unchanged,
+    exists (
+      select 1 from event_days_venue v
+      where v.event_day_id = any(${dayIds}::uuid[])
+      group by v.venue_id, v.venue_version_id, v.excess_minutes
+      having count(*) = ${dayIds.length}
+    ) as venue_choices_unchanged, (
+      select package_id from event_days_package where event_day_id = any(${dayIds}::uuid[])
+      group by package_id, package_version_id, notes having count(*) = ${dayIds.length}
+    ) as legacy_package_id, (
+      select venue_id from event_days_venue where event_day_id = any(${dayIds}::uuid[])
+      group by venue_id, venue_version_id, notes having count(*) = ${dayIds.length}
+    ) as legacy_venue_id
+  `.execute(db);
+
+  return selections!;
 }
 
 export async function hasPendingQuotationReviews(

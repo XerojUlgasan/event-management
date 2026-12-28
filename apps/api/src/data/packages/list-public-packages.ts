@@ -1,8 +1,9 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import type { Database } from "../catalog/catalog-types.js";
 
 export function listPublicPackagesData(db: Database, id: string) {
   let query = db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .where((eb) =>
       eb.exists(
         eb

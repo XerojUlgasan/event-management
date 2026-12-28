@@ -1,6 +1,5 @@
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { hasAtLeastOneSelection } from "@event-management/contracts/booking-draft";
-import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { initialOrganizerId } from "../../constants/organizers.js";
 import type { DB } from "../../db/types.js";
@@ -19,12 +18,8 @@ import {
   writeBookingIntakeData,
   readBookingIntakeData,
 } from "../../data/booking-requests/booking-intake.js";
-import {
-  publishedPackages,
-  publishedServices,
-} from "../../data/organizers/organizers.js";
-import { activeVenues } from "../../data/venues/venue-queries.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
+import { readBookingDayCatalog } from "../../data/booking-requests/read-booking-draft-catalog.js";
+import { resolveCustomerDay } from "./resolve-customer-day.js";
 import { error } from "./booking-request-rules.js";
 import { submittedDayTimesError } from "./requested-day-times.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
@@ -83,10 +78,6 @@ export async function createBookingRequestService(
       return (await bookingRequestDtos(trx, [prior]))[0]!;
     }
 
-    const invalid = submittedDayTimesError(input.requestedDays, input.timeZone);
-
-    if (invalid) return error(invalid, 400);
-
     const pending = await trx
       .selectFrom("booking_requests")
       .select("id")
@@ -128,8 +119,6 @@ export function lockBookingConversation(
     .where("id", "=", conversationId)
     .where("customer_id", "=", customerId)
     .where("organizer_id", "=", organizerId)
-    .where("guest_identity_id", "is", null)
-    .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
     .forUpdate()
     .executeTakeFirst();
 }
@@ -142,7 +131,6 @@ export async function createBookingRequestInTransaction(
   storefront?: {
     organizerId: string;
     submissionKey: string;
-    assistantDraft?: { id: string; conversationId: string };
     conversation?: NonNullable<
       Awaited<ReturnType<typeof lockBookingConversation>>
     >;
@@ -172,8 +160,7 @@ export async function createBookingRequestInTransaction(
   if (conversationId && !conversation)
     return error("Conversation is unavailable", 409);
 
-  const draftId =
-    storefront?.assistantDraft?.id ?? conversation?.booking_request_id;
+  const draftId = conversation?.booking_request_id;
 
   const submissionKey = storefront?.submissionKey ?? input.submissionKey;
   await sql`select pg_advisory_xact_lock(hashtextextended(${`storefront:${organizerId}:${customerId}:${submissionKey}`}, 0))`.execute(
@@ -190,6 +177,8 @@ export async function createBookingRequestInTransaction(
   if (existing && existing.id !== draftId)
     return error("This submission belongs to another booking", 409);
 
+  let draftDays: Awaited<ReturnType<typeof readBookingIntakeData>>["days"] = [];
+
   if (draftId) {
     const draft = await trx
       .selectFrom("booking_requests")
@@ -203,11 +192,9 @@ export async function createBookingRequestInTransaction(
 
     if (!draft) return error("Conversation is unavailable", 409);
 
-    const ids = new Set(
-      (await readBookingIntakeData(trx, draft)).days.map(
-        (day) => day.eventDayId,
-      ),
-    );
+    draftDays = (await readBookingIntakeData(trx, draft)).days;
+
+    const ids = new Set(draftDays.map((day) => day.eventDayId));
 
     if (
       input.requestedDays.some(
@@ -218,101 +205,65 @@ export async function createBookingRequestInTransaction(
   } else if (input.requestedDays.some((day) => day.eventDayId))
     return error("Choose a day on the current draft", 400);
 
-  const packageIds = [
-    ...new Set(
-      input.requestedDays.flatMap((day) =>
-        day.packageId ? [day.packageId] : [],
-      ),
-    ),
-  ].sort();
+  const currentCatalog = draftId
+    ? undefined
+    : await readBookingDayCatalog(trx, organizerId, input.requestedDays, true);
+  const days = [];
 
-  const venueIds = [
-    ...new Set(
-      input.requestedDays.flatMap((day) => (day.venueId ? [day.venueId] : [])),
-    ),
-  ].sort();
+  for (const requested of input.requestedDays) {
+    const previous = draftDays.find((day) =>
+      requested.eventDayId
+        ? day.eventDayId === requested.eventDayId
+        : day.date === requested.date,
+    );
 
-  const serviceIds = [
-    ...new Set(
-      input.requestedDays.flatMap(
-        (day) => day.services?.map((service) => service.serviceId) ?? [],
-      ),
-    ),
-  ].sort();
+    const catalog =
+      currentCatalog ??
+      (await readBookingDayCatalog(
+        trx,
+        organizerId,
+        [requested],
+        true,
+        previous,
+      ));
+    const { day, unavailable, addonError, pkg } = resolveCustomerDay(
+      requested,
+      catalog,
+    );
 
-  const packages = packageIds.length
-    ? await publishedPackages(trx, organizerId)
-        .select("id")
-        .where("id", "in", packageIds)
-        .orderBy("id")
-        .forUpdate()
-        .execute()
-    : [];
-  const venues = venueIds.length
-    ? await activeVenues(trx, organizerId)
-        .select("id")
-        .where("published_at", "is not", null)
-        .where("id", "in", venueIds)
-        .orderBy("id")
-        .forUpdate()
-        .execute()
-    : [];
-  const services = serviceIds.length
-    ? await publishedServices(trx, organizerId)
-        .select([
-          "id",
-          "maximum_pax",
-          "maximum_minutes",
-        ])
-        .where("id", "in", serviceIds)
-        .orderBy("id")
-        .forUpdate()
-        .execute()
-    : [];
+    if (unavailable[0])
+      return {
+        ...error(
+          "A selected listing is no longer available. Choose another listing.",
+          409,
+        ),
+        code: "listing_unavailable" as const,
+        resourceId: unavailable[0],
+      };
 
-  const missing = (ids: string[], rows: { id: string }[]) => {
-    const available = new Set(rows.map((row) => row.id));
+    if (addonError) return error(addonError, 400);
 
-    return ids.find((id) => !available.has(id));
-  };
-
-  const unavailable =
-    missing(packageIds, packages) ??
-    missing(venueIds, venues) ??
-    missing(serviceIds, services);
-
-  if (unavailable)
-    return {
-      ...error(
-        "A selected listing is no longer available. Choose another listing.",
-        409,
-      ),
-      code: "listing_unavailable" as const,
-      resourceId: unavailable,
-    };
-
-  const serviceTerms = new Map(
-    services.map((service) => [
-      service.id,
-      {
-        maximumPax: service.maximum_pax,
-        maximumMinutes: service.maximum_minutes,
-      },
-    ]),
-  );
-
-  for (const day of input.requestedDays) {
     if (!hasAtLeastOneSelection(day))
       return error("Each event day needs a package, venue, or service.", 400);
 
-    for (const service of day.services ?? []) {
-      const limit = requestedServiceLimitError(
-        serviceTerms.get(service.serviceId) ?? null,
-        service,
-      );
+    const invalid = submittedDayTimesError(
+      [{ ...day, endsAt: day.startsAt ? day.endsAt : requested.endsAt }],
+      input.timeZone,
+    );
 
-      if (limit) return error(limit, 400);
-    }
+    if (invalid) return error(invalid, 400);
+
+    const venue = day.venueId ? catalog.venues.get(day.venueId) : undefined;
+    days.push({
+      ...day,
+      packageVersionId: pkg?.version_id,
+      venueVersionId: venue?.version_id,
+      venueIncludedMinutes: venue?.included_minutes,
+      services: day.services.map((service) => ({
+        ...service,
+        serviceVersionId: catalog.services.get(service.serviceId)!.version_id,
+      })),
+    });
   }
 
   const values = {
@@ -351,20 +302,8 @@ export async function createBookingRequestInTransaction(
     inquiry_workflow_booking_id: null,
     created_at: values.submitted_at,
   });
-  await writeBookingIntakeData(trx, row, input.requestedDays, !!draftId);
+  await writeBookingIntakeData(trx, row, days, !!draftId);
   await addStatusHistoryData(trx, row.id, "under_review", customerId, null);
-
-  if (storefront?.assistantDraft)
-    await trx
-      .updateTable("conversations")
-      .set({ booking_request_id: null })
-      .where("id", "=", storefront.assistantDraft.conversationId)
-      .where("booking_request_id", "=", row.id)
-      .where("organizer_id", "=", organizerId)
-      .where("customer_id", "=", customerId)
-      .where(organizerAssistantPredicate("ai_handoff"))
-      .returning("id")
-      .executeTakeFirstOrThrow();
 
   if (conversation && !draftId)
     await trx
@@ -377,7 +316,6 @@ export async function createBookingRequestInTransaction(
       customer_id: customerId,
       booking_request_id: row.id,
       organizer_id: organizerId,
-      ...(storefront ? { ai_enabled: false } : {}),
     });
 
   await createNotificationData(

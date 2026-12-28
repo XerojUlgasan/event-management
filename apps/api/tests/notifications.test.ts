@@ -1,14 +1,21 @@
+import {
+  insertQuoteItemFixture,
+  revisePackageFixture,
+  insertVenueFixture,
+  insertPackageFixture,
+} from "./helpers/catalog-versions.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { notificationPageSchema } from "@event-management/contracts/notifications";
+import {
+  notificationPageSchema,
+  type Notification,
+} from "@event-management/contracts/notifications";
 import { sql } from "kysely";
 import { Pool } from "pg";
 import { matchRouteFamily } from "../src/edge/match-route.js";
-import { startToolCallData } from "../src/data/ai/start-tool-call.js";
-import { requestHumanHandoffData } from "../src/data/messages/request-human-handoff.js";
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
@@ -165,16 +172,12 @@ const bookingInput = {
 
 // Every requested day needs a package, venue, or service.
 async function openVenue() {
-  const { id } = await db
-    .insertInto("venues")
-    .values({
-      organizer_id: testOrganizerId,
-      name: "Notification venue",
-      slug: randomUUID(),
-      published_at: new Date(),
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const { id } = await insertVenueFixture(db, {
+    organizer_id: testOrganizerId,
+    name: "Notification venue",
+    slug: randomUUID(),
+    published_at: new Date(),
+  });
 
   return id;
 }
@@ -306,7 +309,16 @@ test("booking creation fans out private notifications and status changes notify 
     }),
     200,
   );
-  assert.deepEqual(await notifications(customer), customerPage);
+
+  const withNoActiveDate = (notice: Notification) => ({
+    ...notice,
+    booking: { eventType: bookingInput.eventType, preferredDate: null },
+  });
+
+  assert.deepEqual(await notifications(customer), {
+    ...customerPage,
+    notifications: customerPage.notifications.map(withNoActiveDate),
+  });
   await expectStatus(
     await call(`/booking-requests/${booking.id}/cancel`, customer, "PATCH", {
       reason: "Again",
@@ -319,7 +331,7 @@ test("booking creation fans out private notifications and status changes notify 
     bookingRequestId: booking.id,
     organizerId: testOrganizerId,
   });
-  assert.deepEqual(earlier, secondPage.notifications);
+  assert.deepEqual(earlier, secondPage.notifications.map(withNoActiveDate));
   assert.deepEqual(
     (await organizerNotifications(second)).map(({ type }) => type),
     ["booking_cancelled_by_customer"],
@@ -367,6 +379,32 @@ test("older booking notifications without an accessible booking still load", asy
   assert.deepEqual(persisted.payload, references[0]);
 });
 
+test("stored per-day confirmations remain readable in the notification list", async () => {
+  const viewer = await account("customer");
+  const payload = {
+    bookingRequestId: randomUUID(),
+    eventDayId: randomUUID(),
+    change: "confirmed" as const,
+    date: "2027-02-13",
+    previousDate: null,
+  };
+
+  await db.transaction().execute((trx) =>
+    createNotificationData(trx, { userId: viewer.id }, randomUUID(), {
+      type: "event_day_updated",
+      payload,
+    }),
+  );
+
+  for (const application of [app, edge]) {
+    const result = await notifications(viewer, undefined, application);
+
+    assert.equal(result.notifications.length, 1);
+    assert.equal(result.notifications[0]?.type, "event_day_updated");
+    assert.deepEqual(result.notifications[0]?.payload, payload);
+  }
+});
+
 test("Node and Edge paginate an account's own notifications and keep exact ordering for timestamp ties", async () => {
   const customer = await account("customer");
   const other = await account("customer");
@@ -379,9 +417,9 @@ test("Node and Edge paginate an account's own notifications and keep exact order
       sourceIds.map((id, index) => ({
         id,
         recipient_user_id: customer.id,
-        type: "human_review_requested",
+        type: "booking_request_created",
         source_event_id: id,
-        payload: { conversationId: id },
+        payload: { bookingRequestId: id },
         created_at:
           index < 22
             ? "2026-11-21T01:00:00.123456Z"
@@ -447,16 +485,12 @@ test("booking quotation notifications correlate historical versions and exclude 
   const dates = ["2099-06-01", "2099-06-02"];
   const quoteIds = [randomUUID(), randomUUID()];
   const sectionIds = [randomUUID(), randomUUID()];
-  const pkg = await db
-    .insertInto("packages")
-    .values({
-      slug: `history-${randomUUID()}`,
-      name: "Original package",
-      max_guests: 100,
-      price: 1000,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const pkg = await insertPackageFixture(db, {
+    slug: `history-${randomUUID()}`,
+    name: "Original package",
+    max_guests: 100,
+    price: 1000,
+  });
   await pool.query(
     `insert into booking_requests (id, organizer_id, customer_id, submission_key, event_type, time_zone, contact_name, phone_number, submitted_at)
      values ($1, $2, $3, $4, 'Wedding', 'Asia/Manila', 'Customer', '09123456789', now())`,
@@ -530,12 +564,24 @@ test("booking quotation notifications correlate historical versions and exclude 
           quote.version === 2 ? "Revision" : null,
         ],
       );
-      await pool.query(
-        "insert into event_days_quotations_items (quotation_id, item_type, package_id, name, fixed_price_minor, sort_order) values ($1, 'package', $2, 'Original package', $3, 0)",
-        [section, pkg.id, quote.price],
-      );
+      await insertQuoteItemFixture(db, {
+        quotation_id: section,
+        item_type: "package",
+        package_id: pkg.id,
+        name: "Original package",
+        fixed_price_minor: quote.price,
+        sort_order: 0,
+        part: "base",
+      });
     }
 
+    await pool.query(
+      `update event_days d set decision_at=now(), decision_by=q.created_by,
+        decision_snapshot=public.event_day_decision_scope(d.id)
+        from booking_quotations q join event_days_quotations s on s.booking_quotation_id=q.id
+        where q.id=$1 and d.id=s.event_day_id`,
+      [quote.id],
+    );
     await pool.query(
       "update booking_quotations set status = 'sent', sent_at = now() where id = $1",
       [quote.id],
@@ -575,11 +621,10 @@ test("booking quotation notifications correlate historical versions and exclude 
     });
   }
 
-  await db
-    .updateTable("packages")
-    .set({ name: "Renamed package", price: 9999 })
-    .where("id", "=", pkg.id)
-    .execute();
+  await revisePackageFixture(db, pkg.id, {
+    name: "Renamed package",
+    price: 9999,
+  });
   const items = await pool.query(
     "select quotation_id, name, sum(fixed_price_minor)::integer as total from event_days_quotations_items where quotation_id = any($1::uuid[]) group by quotation_id, name",
     [sectionIds],
@@ -671,103 +716,12 @@ test("booking quotation notifications correlate historical versions and exclude 
   );
 });
 
-test("successful customer and guest handoffs notify admins once and stale execution adds nothing", async () => {
-  const admin = await account("admin");
-  const customer = await account("customer");
-
-  for (const guest of [false, true]) {
-    const guestIdentityId = guest
-      ? (
-          await db
-            .insertInto("guest_chat_identities")
-            .values({
-              token_hash: hashSessionToken(randomUUID()),
-            })
-            .returning("id")
-            .executeTakeFirstOrThrow()
-        ).id
-      : undefined;
-    const customerId = guest ? null : customer.id;
-    const { id: conversationId } = await db
-      .insertInto("conversations")
-      .values({
-        organizer_id: testOrganizerId,
-        customer_id: customerId,
-        guest_identity_id: guestIdentityId,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    const { id: customerMessageId } = await db
-      .insertInto("messages")
-      .values({
-        conversation_id: conversationId,
-        sender_id: customerId,
-        sender_role: "customer",
-        guest_origin: guest,
-        body: "Private inquiry",
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    async function handoff(aiVersion: number) {
-      const turnId = randomUUID();
-      const handoff = {
-        reason: "customer_requested",
-        summary: "Private request",
-        pending: true,
-      } as const;
-      const { id: callId } = await startToolCallData(db, {
-        turnId,
-        toolCallId: "test",
-        customerMessageId,
-        toolName: "requestHumanHandoff",
-        input: handoff,
-      });
-
-      return requestHumanHandoffData({
-        db,
-        scope: {
-          conversationId,
-          customerId,
-          guestIdentityId,
-          customerMessageId,
-          aiVersion,
-        },
-        handoff,
-        callId,
-        turnId,
-      });
-    }
-
-    const before = await notifications(admin);
-    await assert.rejects(handoff(99), /no longer active/);
-    assert.deepEqual(await notifications(admin), before);
-    const reply = await handoff(0);
-    assert.equal((await handoff(0)).id, reply.id);
-    const after = await notifications(admin);
-    assert.equal(after.unreadCount, before.unreadCount + 1);
-    assert.equal(after.notifications[0].type, "human_review_requested");
-    assert.deepEqual(after.notifications[0].payload, {
-      conversationId,
-      organizerId: testOrganizerId,
-    });
-    const row = await db
-      .selectFrom("notifications")
-      .select("source_event_id")
-      .where("id", "=", after.notifications[0].id)
-      .executeTakeFirstOrThrow();
-    assert.equal(row.source_event_id, customerMessageId);
-  }
-
-  assert.equal((await notifications(customer)).unreadCount, 0);
-});
-
 test("rolled-back writes leave no notification and replay preserves its read state", async () => {
   const admin = await account("admin");
   const sourceEventId = randomUUID();
   const content = {
-    type: "human_review_requested",
-    payload: { conversationId: randomUUID() },
+    type: "booking_request_created",
+    payload: { bookingRequestId: randomUUID() },
   } as const;
 
   const write = () =>

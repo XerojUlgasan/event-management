@@ -1,4 +1,11 @@
 import {
+  insertPackageFixture,
+  insertServiceFixture,
+  insertDayServiceFixture,
+  insertVenueFixture,
+  insertDayVenueFixture,
+} from "./helpers/catalog-versions.js";
+import {
   prepareLegacyOrganizer,
   grantLegacyAdmin,
 } from "./helpers/legacy-admin-fixture.js";
@@ -74,17 +81,13 @@ before(async () => {
   adminCookie = await session("admin");
   customerCookie = await session("customer");
   packageId = (
-    await db
-      .insertInto("packages")
-      .values({
-        name: "Schedule package",
-        slug: "schedule-package",
-        max_guests: 100,
-        price: 1000,
-        published_at: new Date(),
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow()
+    await insertPackageFixture(db, {
+      name: "Schedule package",
+      slug: "schedule-package",
+      max_guests: 100,
+      price: 1000,
+      published_at: new Date(),
+    })
   ).id;
 });
 after(async () => {
@@ -222,6 +225,20 @@ test("Node and Edge expose catalog venues but no retired scheduling, staff or ch
       );
 
     assert.ok(document.paths["/v1/admin/venues"].get);
+    assert.ok(document.paths["/v1/admin/venues/{id}/archive"].post);
+    assert.equal(document.paths["/v1/admin/venues/{id}"].delete, undefined);
+
+    for (const collection of ["packages", "services"]) {
+      const listing = `/v1/admin/organizer-catalog/${collection}/{id}`;
+      assert.ok(document.paths[listing].delete);
+      assert.ok(document.paths[`${listing}/archive`].post);
+      const denied = await runtime.request(
+        `${listing.replace("{id}", "00000000-0000-4000-8000-000000000001")}/archive`,
+        { method: "POST" },
+      );
+      assert.equal(denied.status, 401);
+    }
+
     assert.equal(document.paths[`/v1${schedulePath}`], undefined);
 
     for (const method of ["GET", "POST", "PATCH"]) {
@@ -314,7 +331,7 @@ test("overnight times persist on the selected day without changing its sibling",
   );
 });
 
-test("moving an event day copies requested_pax to the replacement selections", async () => {
+test("moving an event day copies service pax, package add-ons and venue excess", async () => {
   const inquiry = await booking(["2099-08-01"]);
   await accept(inquiry.id);
 
@@ -337,27 +354,39 @@ test("moving an event day copies requested_pax to the replacement selections", a
     [day.id],
   );
 
-  const service = await db
-    .insertInto("services")
-    .values({
-      name: "Move service",
-      slug: `move-service-${randomUUID()}`,
-      description: "Copied on reschedule",
-      base_price_minor: "10000",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const service = await insertServiceFixture(db, {
+    name: "Move service",
+    slug: `move-service-${randomUUID()}`,
+    description: "Copied on reschedule",
+    base_price_minor: "10000",
+  });
 
+  await insertDayServiceFixture(db, {
+    event_day_id: day.id,
+    service_id: service.id,
+    requested_hours: 3,
+    requested_pax: 42,
+    added_by: "organizer",
+  });
+
+  const venue = await insertVenueFixture(db, {
+    name: "Move venue",
+    slug: `move-venue-${randomUUID()}`,
+    included_minutes: 300,
+  });
   await db
-    .insertInto("event_days_services")
-    .values({
-      event_day_id: day.id,
-      service_id: service.id,
-      requested_hours: 3,
-      requested_pax: 42,
-      added_by: "organizer",
+    .updateTable("event_days_package")
+    .set({
+      addon_quantities: JSON.stringify([{ addonId: "hour", quantity: 2 }]),
     })
+    .where("event_day_id", "=", day.id)
     .execute();
+  await insertDayVenueFixture(db, {
+    event_day_id: day.id,
+    venue_id: venue.id,
+    added_by: "customer",
+    excess_minutes: 120,
+  });
 
   const moved = await read(
     await call(`/admin/event-days/${day.id}/move`, "POST", {
@@ -379,6 +408,18 @@ test("moving an event day copies requested_pax to the replacement selections", a
   assert.equal(copied.rows.length, 1);
   assert.equal(Number(copied.rows[0].hours), 3);
   assert.equal(copied.rows[0].requested_pax, 42);
+
+  const choices = await pool.query(
+    `select dp.addon_quantities, dv.excess_minutes from event_days_package dp
+     join event_days_venue dv using (event_day_id) where dp.event_day_id = $1`,
+    [replacement.id],
+  );
+  assert.deepEqual(choices.rows, [
+    {
+      addon_quantities: [{ addonId: "hour", quantity: 2 }],
+      excess_minutes: 120,
+    },
+  ]);
 
   const source = await pool.query(
     "select status from event_days where id = $1",

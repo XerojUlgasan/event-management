@@ -1,3 +1,4 @@
+import { currentCatalog } from "../catalog/catalog-version.js";
 import { type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -9,7 +10,7 @@ export function findPackageData(
   organizerId?: string,
 ) {
   return db
-    .selectFrom("packages")
+    .selectFrom(currentCatalog("packages", "packages"))
     .selectAll()
     .where("package_type", "=", "catalog")
     .where("id", "=", id)

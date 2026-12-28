@@ -99,6 +99,15 @@
   outline-offset: -3px;
 }
 
+.booking-details-quotation-panel:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.booking-details-quotation-panel:focus-visible {
+  outline: 1px solid var(--border-strong);
+  outline-offset: -2px;
+}
+
 .event-drawer-panel h2,
 .event-drawer-panel h3 {
   margin: 0;

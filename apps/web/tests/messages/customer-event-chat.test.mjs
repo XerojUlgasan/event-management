@@ -507,6 +507,7 @@ test("customer event next steps and quotation states", async (t) => {
     version: 3,
     days: [day],
     canRespond: true,
+    canWithdraw: false,
     customerResponse: null,
     withdrawnAt: null,
   };
@@ -633,16 +634,17 @@ test("customer event next steps and quotation states", async (t) => {
   const accepted = {
     ...offer,
     canRespond: false,
+    canWithdraw: true,
     customerResponse: "accepted",
   };
   await render({ quote: accepted });
-  assert.match(text(), /Waiting for the organizer to confirm Jan 10\./);
+  assert.match(text(), /Waiting for the organizer to confirm your booking\./);
   assert.match(text(), /Agreed total/);
   await render({
     quote: accepted,
     days: [day, { ...day, id: "second", date: "2027-01-11" }],
   });
-  assert.match(text(), /confirm 2 event days/);
+  assert.match(text(), /Waiting for the organizer to confirm your booking\./);
 
   for (const response of ["declined", "changes_requested", null]) {
     await render({ quote: { ...accepted, customerResponse: response } });
@@ -668,7 +670,17 @@ test("customer event next steps and quotation states", async (t) => {
   await render({ quote: { ...offer, days: [day, day] } });
   assert.match(text(), /₱72,000 for all event days/);
   assert.doesNotMatch(text(), /Quotation version|Agreed total/);
-  await render({ quote: accepted, days: [{ ...day, status: "scheduled" }] });
+  await render({
+    status: "needs_details",
+    quote: { ...offer, expiresAt: "2000-01-01T00:00:00Z" },
+  });
+  assert.match(text(), /Reply with more details/);
+  assert.doesNotMatch(text(), /Review your quotation/);
+  await render({
+    quote: { ...accepted, canWithdraw: false },
+    days: [{ ...day, status: "scheduled" }],
+  });
+  assert.match(text(), /Agreed total/);
   assert.doesNotMatch(text(), /Waiting for the organizer/);
   await render({ prep: null });
   assert.doesNotMatch(text(), /No planning shared yet|Shared planning/);
@@ -723,7 +735,13 @@ test("customer event next steps and quotation states", async (t) => {
   await render({
     inquiry: { budget: "50000", notes: "Near the sea" },
     days: [
-      { ...day, id: "late", date: "2027-01-12", status: "postponed" },
+      {
+        ...day,
+        id: "late",
+        date: "2027-01-12",
+        status: "postponed",
+        packageVenueName: "Hall",
+      },
       {
         ...day,
         id: "early",
@@ -731,6 +749,9 @@ test("customer event next steps and quotation states", async (t) => {
         status: "moved",
         venueName: "Garden",
         guestCount: 22,
+        packageMaxGuests: 20,
+        venueIncludedMinutes: 180,
+        venueExcessMinutes: 60,
         startsAt: "2027-01-09T08:00:00Z",
         endsAt: "2027-01-09T12:00:00Z",
         replacementEventDayId: "late",
@@ -751,7 +772,7 @@ test("customer event next steps and quotation states", async (t) => {
   assert.equal(dayText.length, 3);
   assert.match(
     dayText[0],
-    /January 9, 2027.*4:00 PM to 8:00 PM.*Garden · 22 guests.*Moved.*Replacement date · .*12.*Garden package.*Acoustic Duo · 4 h.*Grazing Table · 30 pax/is,
+    /January 9, 2027.*4:00 PM to 8:00 PM.*Garden · 3 hr included \+ 1 hr overtime · Guests: 22 \(20 included \+ 2 additional\).*Moved.*Replacement date · .*12.*Garden package.*Acoustic Duo · 4 h.*Grazing Table · 30 pax/is,
   );
   assert.match(
     dayText[1],
@@ -761,7 +782,10 @@ test("customer event next steps and quotation states", async (t) => {
     dayText[1],
     /guests|AM|PM|Time to be arranged|Package and services/,
   );
-  assert.match(dayText[2], /January 12, 2027.*Postponed/s);
+  assert.match(
+    dayText[2],
+    /January 12, 2027.*Hall · included in package.*Postponed/s,
+  );
 
   const budget = document.querySelector(".customer-event-budget");
   assert.equal(budget.open, false);

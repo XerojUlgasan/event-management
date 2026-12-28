@@ -1,11 +1,20 @@
-import type { CatalogPackage } from "@event-management/contracts/catalog";
-import type { Selectable, Transaction } from "kysely";
+import type { CatalogItem } from "../../data/catalog/catalog-version.js";
+import type { Transaction } from "kysely";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
-import type { DB, Packages } from "../../db/types.js";
+import type { DB } from "../../db/types.js";
 import { packageDto } from "../packages/package-response.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
+
+type PackageResponse = Awaited<ReturnType<typeof packageDto>>;
+
+const packageSnapshot = (pkg: PackageResponse) => ({
+  ...pkg,
+  services: pkg.services.map(
+    ({ standalone: _standalone, ...service }) => service,
+  ),
+});
 
 export async function customPackageResult(
   trx: Transaction<DB>,
@@ -14,8 +23,8 @@ export async function customPackageResult(
     eventDayId: string;
     actorId: string;
     create: boolean;
-    before: CatalogPackage | null;
-    saved: Selectable<Packages>;
+    before: PackageResponse | null;
+    saved: CatalogItem<"packages">;
   },
 ) {
   const { bookingId, eventDayId, actorId, create, before, saved } = input;
@@ -26,6 +35,7 @@ export async function customPackageResult(
   if (!updatedBooking) throw new Error("Saved booking request is unavailable");
 
   const pkg = await packageDto(trx, saved, {
+    serviceVersions: true,
     resolveReferences: true,
   });
   await createAuditEventData(trx, {
@@ -40,8 +50,8 @@ export async function customPackageResult(
       eventDayId,
       previousPackageId: before?.id ?? null,
       packageId: saved.id,
-      before,
-      after: pkg,
+      before: before ? packageSnapshot(before) : null,
+      after: packageSnapshot(pkg),
     }),
   });
   const [bookingRequest] = await bookingRequestDtos(

@@ -7,12 +7,15 @@ export async function findMediaOwnersData(db: Database, id: string) {
   const packages = await db
     .selectFrom("packages as p")
     .select(["p.id", "p.package_type", "p.custom_for_booking_request_id"])
+    .where("p.deleted_at", "is", null)
+    .where("p.deleted_at", "is", null)
     .where(catalogOwnerContainsMedia("p", sql`${id}`))
     .execute();
 
   const services = await db
     .selectFrom("services as s")
     .select("s.id")
+    .where("s.deleted_at", "is", null)
     .where(catalogOwnerContainsMedia("s", sql`${id}`))
     .execute();
 

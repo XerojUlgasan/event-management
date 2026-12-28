@@ -23,6 +23,10 @@ export const Guests: Story = {
   args: { value: 100, min: 1, max: 180, label: "Guests" },
 };
 
+export const HalfHours: Story = {
+  args: { value: 3.5, min: 1, max: 8, step: 0.5, label: "Hours" },
+};
+
 export const AtMaximum: Story = { args: { value: 5, max: 5 } };
 
 export const Disabled: Story = { args: { disabled: true } };

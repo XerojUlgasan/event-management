@@ -16,8 +16,7 @@ export function ConversationInquiryAction({
   if (
     !conversation.organizerId ||
     !conversation.organizerSlug ||
-    !conversation.customerId ||
-    conversation.isOrganizerAssistant
+    !conversation.customerId
   )
     return null;
 

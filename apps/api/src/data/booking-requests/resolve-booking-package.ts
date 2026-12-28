@@ -1,3 +1,4 @@
+import { pinnedCatalog } from "../catalog/catalog-version.js";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 
@@ -15,7 +16,7 @@ export function resolveBookingPackageData(
       "selection.event_day_id",
       "day.id",
     )
-    .innerJoin("packages as package", "package.id", "selection.package_id")
+    .innerJoin(pinnedCatalog("packages", "package"), "package.version_id", "selection.package_version_id")
     .selectAll("package")
     .where("day.id", "=", eventDayId)
     .where("day.booking_request_id", "=", booking.id)

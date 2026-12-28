@@ -1,13 +1,12 @@
+import { packageAddonsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { getInquiryTerminalState } from "../../data/inquiries/terminal-state.js";
 import { randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
 import { findBookingRequestData } from "../../data/booking-requests/find-booking-request.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
 import { resolveBookingPackageData } from "../../data/booking-requests/resolve-booking-package.js";
-import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { findCustomPackageData } from "../../data/booking-requests/find-custom-package.js";
 import { findAnyPackageData } from "../../data/booking-requests/find-any-package.js";
 import { lockAnyPackageData } from "../../data/booking-requests/lock-any-package.js";
@@ -29,6 +28,9 @@ import {
   nextUpdate,
   validateIncludedServices,
 } from "../packages/package-rules.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceInput } from "../packages/package-service-card.js";
+import { bookingRequestDtos } from "./booking-request-response.js";
 import { customPackageResult } from "./custom-package-result.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { pendingCatalogMediaKey } from "../../utils/catalog-media-paths.js";
@@ -36,7 +38,6 @@ import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalo
 import { readCatalogMediaService } from "../catalog-media/read-catalog-media.js";
 import { putCatalogMedia } from "../../utils/catalog-media-storage.js";
 import { serviceError } from "../../utils/service-result.js";
-import { refreshInquiryCheckStaleness } from "./inquiry-workflow.js";
 
 const error = (message: string, status: 400 | 404 | 409 | 502) =>
   serviceError(message, status);
@@ -151,9 +152,9 @@ export async function saveCustomPackageService(
     const sourceId = create
       ? (input.sourcePackageId ?? selected?.id)
       : custom?.id;
-    const source = sourceId
+    const source = selected ?? (sourceId
       ? await findAnyPackageData(db, sourceId)
-      : undefined;
+      : undefined);
 
     if (sourceId && (!source || source.organizer_id !== booking.organizer_id))
       return error("Package not found", 404);
@@ -181,6 +182,12 @@ export async function saveCustomPackageService(
     let content: Content = input;
 
     if (create && source) {
+      const addons = packageAddonsInputSchema.safeParse(
+        input.addons ?? parseAddons(source.addons),
+      );
+
+      if (!addons.success) return error(addons.error.issues[0].message, 400);
+
       try {
         content = await stageSourceMedia(
           db,
@@ -188,7 +195,7 @@ export async function saveCustomPackageService(
           {
             ...input,
             contents: input.contents ?? parseContents(source.contents),
-            addons: input.addons ?? parseAddons(source.addons),
+            addons: addons.data,
             thumbnailMediaId:
               input.thumbnailMediaId === undefined
                 ? source.thumbnail_media_id
@@ -276,7 +283,10 @@ export async function saveCustomPackageService(
           409,
         );
 
-      const before = current ? await packageDto(trx, current) : null;
+      const sourceVersion = selected
+        ? await resolveBookingPackageData(trx, currentBooking, input.eventDayId)
+        : current;
+      const before = sourceVersion ? await packageDto(trx, sourceVersion) : null;
       const now = current ? nextUpdate(current.updated_at) : new Date();
 
       if (!create && !current)
@@ -285,11 +295,18 @@ export async function saveCustomPackageService(
           409,
         );
 
+      const existingServices = sourceVersion
+        ? (await loadPackageServices(trx, [sourceVersion.version_id])).map(
+            packageServiceInput,
+          )
+        : [];
+      const requestedServices =
+        content.services ?? (create && current ? existingServices : undefined);
       const inclusionError = await validateIncludedServices(
         trx,
-        content.contents,
+        requestedServices,
         currentBooking.organizer_id,
-        current && parseContents(current.contents),
+        existingServices,
       );
 
       if (inclusionError) return inclusionError;
@@ -303,20 +320,23 @@ export async function saveCustomPackageService(
         currentBooking.organizer_id,
       );
 
+      const versionContent = { ...content, services: requestedServices };
       const saved = create
         ? await createCustomPackageData(
             trx,
             id,
             currentBooking.organizer_id,
-            content,
+            versionContent,
             now,
             `private:${randomUUID()}`,
           )
-        : current
-          ? await updatePackageData(trx, current.id, content, current.slug, now)
-          : undefined;
-
-      if (!saved) throw new Error("Custom package state is unavailable");
+        : await updatePackageData(
+            trx,
+            current!,
+            versionContent,
+            current!.slug,
+            now,
+          );
 
       if (!create && current?.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);
@@ -332,53 +352,6 @@ export async function saveCustomPackageService(
         before,
         saved,
       });
-
-      if (!create && before) {
-        const fields = [
-          "name",
-          "description",
-          "price",
-          "maxGuests",
-          "contents",
-          "addons",
-          "gallery",
-          "imageUrl",
-          "eventType",
-        ] as const;
-
-        const changed = fields.filter(
-          (field) => !isDeepStrictEqual(before[field], result.package[field]),
-        );
-
-        if (changed.length) {
-          const previous = Object.fromEntries(
-            changed.map((field) => [field, before[field]]),
-          );
-
-          const current = Object.fromEntries(
-            changed.map((field) => [field, result.package[field]]),
-          );
-
-          for (const day of affectedDays) {
-            if (day.package_id !== saved.id) continue;
-
-            await recordDayQuotationReviews(trx, {
-              bookingId: id,
-              eventDayId: day.id,
-              actorId,
-              changes: [
-                {
-                  type: "package",
-                  previous: { packageId: saved.id, ...previous },
-                  current: { packageId: saved.id, ...current },
-                },
-              ],
-            });
-          }
-
-          await refreshInquiryCheckStaleness(trx, id);
-        }
-      }
 
       return result;
     });

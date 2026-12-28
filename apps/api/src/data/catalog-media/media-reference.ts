@@ -14,6 +14,6 @@ export const catalogOwnerContainsMedia = (
 export const anyCatalogOwnerContainsMedia = (
   id: RawBuilder<unknown>,
 ) => sql<boolean>`(
-  EXISTS (SELECT 1 FROM packages p WHERE ${catalogOwnerContainsMedia("p", id)})
-  OR EXISTS (SELECT 1 FROM services s WHERE ${catalogOwnerContainsMedia("s", id)})
+  EXISTS (SELECT 1 FROM packages p WHERE p.deleted_at IS NULL AND ${catalogOwnerContainsMedia("p", id)})
+  OR EXISTS (SELECT 1 FROM services s WHERE s.deleted_at IS NULL AND ${catalogOwnerContainsMedia("s", id)})
 )`;

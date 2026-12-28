@@ -347,7 +347,7 @@ before(async () => {
         servicePreferences: [],
         timeZone: "Asia/Manila",
         bookingTimeZone: "Asia/Manila",
-        checks: [],
+        dayDecisions: [],
         submittedScope: {},
         agreedDetails,
         resolvedDetails: {
@@ -365,29 +365,25 @@ before(async () => {
 
     if (path === `/inquiries/${inquiryId}/confirmation`)
       return Response.json({
-        eventDayId: url.searchParams.get("eventDayId"),
+        bookingRequestId: inquiryId,
+        timeZone: "Asia/Manila",
         canConfirm: false,
         readOnly: Boolean(attention.confirmed || attention.closed),
-        dayCount: 0,
         blockers: [],
-        currentQuote: null,
-        budget: { agreed: null, reviewed: false, revision: "a".repeat(64) },
-        brief: attention.confirmed
+        currentQuotation: null,
+        confirmed: attention.confirmed
           ? {
               confirmedAt: "2099-03-01T00:00:00Z",
-              timeZone: "Asia/Manila",
-              day: {
-                id: url.searchParams.get("eventDayId"),
-                date: url.searchParams.get("eventDayId"),
-              },
               quotation: {
                 id: "00000000-0000-4000-8000-000000000001",
-                eventDayId: url.searchParams.get("eventDayId"),
                 version: 1,
-                currency: "PHP",
                 totalAmountMinor: 100000,
-                items: [],
-                scope: null,
+                downPaymentMinor: null,
+                days: requestedDates.map((date) => ({
+                  id: date,
+                  eventDate: date,
+                  totalAmountMinor: 100000,
+                })),
               },
               tasks: [],
             }
@@ -868,16 +864,15 @@ test("a cancelled booking takes precedence over its historical confirmation", as
   await click("button", "Event details");
   await click('[role="tab"]', "Booking");
   const handoff = container.querySelector("dialog .inquiry-confirmation");
-  assert.match(handoff.textContent, /Quote version 1.*1,000/);
-  assert.equal(
-    requests.find(({ path }) => path.endsWith("/confirmation")).query
-      .eventDayId,
-    "2099-03-01",
+  assert.match(handoff.textContent, /Previously confirmed.*Version 1.*1,000/);
+  assert.deepEqual(
+    requests.find(({ path }) => path.endsWith("/confirmation")).query,
+    {},
   );
   assert.doesNotMatch(handoff.textContent, /Open preparation/);
 });
 
-test("Messages links an accepted, unscheduled booking to its workspace preparation page for managers", async (t) => {
+test("Messages exposes the booking tab to managers and waits for confirmation to link preparation", async (t) => {
   reset();
   const status = booking.status;
   t.after(() => {
@@ -900,11 +895,8 @@ test("Messages links an accepted, unscheduled booking to its workspace preparati
     }
 
     await click('[role="tab"]', "Booking");
-    const link = container.querySelector("dialog .inquiry-confirmation a");
-    assert.equal(
-      link?.getAttribute("href"),
-      `${workspaceHref}/preparation/${inquiryId}`,
-    );
+    assert.ok(container.querySelector("dialog .inquiry-confirmation"));
+    assert.ok(!container.querySelector("dialog .inquiry-confirmation a"));
   }
 });
 

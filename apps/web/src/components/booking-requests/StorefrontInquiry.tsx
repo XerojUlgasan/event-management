@@ -1,5 +1,5 @@
 import "../../styles/booking-requests/storefront-inquiry.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActionLink,
   Badge,
@@ -23,6 +23,7 @@ import {
 } from "../../lib/navigation/workspace-navigation";
 import { ApiError } from "../../lib/http/request";
 import {
+  applyStorefrontEstimate,
   clearStorefrontInquiryDraft,
   inquiryFieldErrors,
   inquiryPayload,
@@ -33,12 +34,19 @@ import {
   selectInquiryListing,
   storefrontHref,
   type InquiryDraft,
+  type StorefrontEstimateChoices,
   type StorefrontInquiryContext,
   type StorefrontIntent,
 } from "../../lib/services/salikha/storefront-intent";
 import { canUseCustomerWorkspace } from "../app/routes";
 import { AuthDialog } from "../auth/AuthDialog";
 import { BookingWizard } from "./BookingWizard";
+import {
+  bookingWizardDay,
+  chooseInquiryPackage,
+  inquiryChoicesAreShared,
+  shareInquiryDay,
+} from "./booking-wizard-day";
 
 const bookLabels = {
   packages: "Inquire about this package",
@@ -47,14 +55,21 @@ const bookLabels = {
   showcases: "Plan a custom event",
 };
 
-function newDraft(listing?: StorefrontListing): InquiryDraft {
-  const day = newInquiryDay();
+function newDraft(
+  listing?: StorefrontListing,
+  estimate?: StorefrontEstimateChoices,
+): InquiryDraft {
+  let day = newInquiryDay();
 
-  if (listing && isInquiryCollection(listing.collection))
+  if (listing && estimate?.collection === listing.collection)
+    day = applyStorefrontEstimate(day, listing, estimate);
+  else if (listing && isInquiryCollection(listing.collection))
     day.selections = selectInquiryListing(day.selections, listing);
 
   return {
     applyToAll: true,
+    dayChoiceVersion: 2,
+    fromEstimate: estimate ? true : undefined,
     fields: {
       eventType: "",
       contactName: "",
@@ -73,6 +88,9 @@ export function StorefrontInquiry({
   items = [],
   resume = false,
   autoOpen = false,
+  estimateChoices,
+  initialEstimate,
+  renderActions,
   unavailableIntent,
   conversation,
 }: {
@@ -81,6 +99,9 @@ export function StorefrontInquiry({
   items?: readonly StorefrontListing[];
   resume?: boolean;
   autoOpen?: boolean;
+  estimateChoices?: StorefrontEstimateChoices;
+  initialEstimate?: StorefrontEstimateChoices;
+  renderActions?: (hero: ReactNode, estimate?: ReactNode) => ReactNode;
   unavailableIntent?: StorefrontIntent;
   conversation?: {
     id: string;
@@ -128,7 +149,7 @@ export function StorefrontInquiry({
   const accountMismatch = Boolean(
     draft?.attempt && draft.attempt.customerId !== profile?.id,
   );
-  function openInquiry(restore = false) {
+  function openInquiry(restore = false, estimate?: StorefrontEstimateChoices) {
     if (!intent) return;
 
     const saved = readStorefrontInquiryDraft(intent, current);
@@ -136,32 +157,109 @@ export function StorefrontInquiry({
 
     if (!nextContext || (unavailableIntent && !saved)) return;
 
-    let next = saved?.draft ?? newDraft(listing);
+    let next = saved?.draft ?? newDraft(listing, estimate);
 
-    if (
-      !restore &&
-      saved &&
-      !next.attempt &&
-      listing &&
-      isInquiryCollection(listing.collection) &&
-      (saved.context.listing?.slug !== listing.slug ||
-        saved.context.listing?.collection !== listing.collection)
-    ) {
-      next = {
-        ...next,
-        days: next.days.map((day, index) =>
+    if (!restore && saved && !next.attempt && listing) {
+      const first = next.days[0];
+      const shared = inquiryChoicesAreShared(next);
+
+      const applyToDays = (
+        choice: InquiryDraft["days"][number],
+        keepDayItems = true,
+      ) =>
+        next.days.map((day, index) =>
           index === 0
-            ? {
-                ...day,
-                selections: selectInquiryListing(day.selections, listing),
-              }
-            : day,
-        ),
-      };
+            ? choice
+            : shared
+              ? shareInquiryDay(choice, day, items, keepDayItems)
+              : day,
+        );
+
+      if (estimate?.collection === listing.collection) {
+        const packageEstimate = estimate.collection === "packages";
+        const days = applyToDays(
+          applyStorefrontEstimate(first, listing, estimate),
+          !packageEstimate,
+        );
+
+        const replacedChoices =
+          packageEstimate &&
+          next.days.some((day, index) => {
+            if (index > 0 && !shared) return false;
+
+            const previous = day.selections;
+            const replacement = days[index];
+
+            return Boolean(
+              previous.venue ||
+              previous.chooseVenue ||
+              previous.services.length ||
+              (previous.package && previous.package.id !== listing.id) ||
+              (day.guestCount && day.guestCount !== replacement.guestCount) ||
+              previous.packageAddons?.some(
+                (old) =>
+                  !replacement.selections.packageAddons?.some(
+                    (addon) =>
+                      addon.addonId === old.addonId &&
+                      addon.quantity === old.quantity,
+                  ),
+              ),
+            );
+          });
+
+        next = {
+          ...next,
+          fromEstimate: true,
+          replacedChoices: replacedChoices || undefined,
+          days,
+        };
+      } else if (!estimate && listing.collection === "packages") {
+        const selected = chooseInquiryPackage(
+          first,
+          listing,
+          bookingWizardDay(first, items),
+        );
+
+        if (selected !== first) {
+          next = {
+            ...next,
+            fromEstimate: undefined,
+            replacedChoices: undefined,
+            days: applyToDays(selected),
+          };
+        }
+      } else if (
+        !estimate &&
+        isInquiryCollection(listing.collection) &&
+        (saved.context.listing?.slug !== listing.slug ||
+          saved.context.listing?.collection !== listing.collection)
+      ) {
+        next = {
+          ...next,
+          days: next.days.map((day, index) =>
+            index === 0
+              ? {
+                  ...day,
+                  selections: selectInquiryListing(day.selections, listing),
+                }
+              : day,
+          ),
+        };
+      }
     }
 
     setInquiry({ context: nextContext, draft: next });
-    setHasSaved(saveStorefrontInquiryDraft(nextContext, next));
+    const stored = saveStorefrontInquiryDraft(nextContext, next);
+
+    setHasSaved(stored);
+
+    if (stored && estimate && !restore && !conversation) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("inquiry", "resume");
+      url.searchParams.delete("estimate");
+      window.history.replaceState(window.history.state, "", url);
+    }
+
     setError(next.rejection ?? "");
     setStage(restore && next.attempt ? "review" : "details");
   }
@@ -172,7 +270,7 @@ export function StorefrontInquiry({
     setHasSaved(Boolean(saved));
 
     if (resume && saved) openInquiry(true);
-    else if (autoOpen && current) openInquiry();
+    else if (autoOpen && current) openInquiry(false, initialEstimate);
   }, [resume, autoOpen]);
   function save(next: InquiryDraft) {
     if (!context) return false;
@@ -305,30 +403,51 @@ export function StorefrontInquiry({
   function close() {
     if (busy.current) return;
 
+    if (draft?.fromEstimate && !conversation) {
+      const url = new URL(window.location.href);
+
+      if (url.searchParams.get("inquiry") === "resume") {
+        url.searchParams.delete("inquiry");
+        window.history.replaceState(window.history.state, "", url);
+      }
+    }
+
     setStage(null);
     setReceipt(null);
     setError("");
     conversation?.onClose();
   }
 
-  if ((!current || unavailableIntent) && !hasSaved && !stage) return null;
+  if ((!current || unavailableIntent) && !hasSaved && !stage)
+    return renderActions?.(null) ?? null;
+
+  const estimateAction =
+    listingCta && estimateChoices?.collection === listing?.collection ? (
+      <Button onClick={() => openInquiry(false, estimateChoices)}>
+        Inquire with this estimate <Icon name="arrow" size={18} />
+      </Button>
+    ) : undefined;
+
+  const hero = !conversation && (current || hasSaved) && (
+    <Button
+      className="salikha-primary"
+      icon={listingCta ? undefined : "message"}
+      onClick={() => openInquiry()}
+    >
+      {!current || unavailableIntent
+        ? "Open saved inquiry"
+        : listing
+          ? bookLabels[listing.collection]
+          : "Plan a custom event"}
+      {listingCta && <Icon name="arrow" size={18} />}
+    </Button>
+  );
 
   return (
     <>
-      {!conversation && (current || hasSaved) && (
-        <Button
-          className="salikha-primary"
-          icon={listingCta ? undefined : "message"}
-          onClick={() => openInquiry()}
-        >
-          {!current || unavailableIntent
-            ? "Open saved inquiry"
-            : listing
-              ? bookLabels[listing.collection]
-              : "Plan a custom event"}
-          {listingCta && <Icon name="arrow" size={18} />}
-        </Button>
-      )}
+      {renderActions
+        ? renderActions(hero, estimateAction)
+        : (estimateAction ?? hero)}
       {stage && stage !== "receipt" && context && draft && (
         <BookingWizard
           key={reset}

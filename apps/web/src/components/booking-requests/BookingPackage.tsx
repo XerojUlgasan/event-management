@@ -327,7 +327,7 @@ export function BookingPackage({
           />
         )}
       </FormField>
-      <FormField label="Maximum guests" error={fieldError("maxGuests")}>
+      <FormField label="Included guests" error={fieldError("maxGuests")}>
         {(field) => (
           <Input
             {...field}
@@ -388,12 +388,12 @@ export function BookingPackage({
             <p>
               Previous:{" "}
               {entry.before
-                ? `${entry.before.name} · ${entry.before.maxGuests} guests · ${centavosToPesos(entry.before.price.amountMinor)} PHP`
+                ? `${entry.before.name} · ${entry.before.maxGuests} guests included · ${centavosToPesos(entry.before.price.amountMinor)} PHP`
                 : "No package"}
             </p>
             <p>
-              Saved: {entry.after.name} · {entry.after.maxGuests} guests ·{" "}
-              {centavosToPesos(entry.after.price.amountMinor)} PHP
+              Saved: {entry.after.name} · {entry.after.maxGuests} guests
+              included · {centavosToPesos(entry.after.price.amountMinor)} PHP
             </p>
             <p>
               Historical media may no longer be available unless retained in a
@@ -484,6 +484,7 @@ export function BookingPackage({
               {selectedPackage && (
                 <CatalogThumbnail
                   src={packageImageSrc(selectedPackage.imageUrl)}
+                  fallbackIcon="box"
                 />
               )}
               <div className="quotation-package-label">

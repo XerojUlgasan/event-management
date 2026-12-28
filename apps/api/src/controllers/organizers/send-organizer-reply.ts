@@ -49,9 +49,6 @@ export const sendOrganizerReplyRouteHandler: AppRouteHandler<
     return c.json(
       {
         message: messageDto(result.message),
-        aiEnabled: result.aiEnabled,
-        aiVersion: result.aiVersion,
-        aiHandoff: result.aiHandoff,
       },
       201,
     );

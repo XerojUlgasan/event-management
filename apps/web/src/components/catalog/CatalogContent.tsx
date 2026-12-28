@@ -1,9 +1,9 @@
 import {
-  Button,
   CatalogHeadline,
   ChecklistRows,
   DetailRows,
   Icon,
+  ListingCard,
   Markdown,
   MetaInline,
   PhotoGallery,
@@ -16,47 +16,60 @@ import {
 } from "@event-management/ui";
 import type {
   PackageContent,
+  CatalogPackage,
   ServiceContent,
 } from "@event-management/contracts/catalog";
 import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
+import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-service-terms";
+import type { HouseRule } from "@event-management/contracts/catalog-service-terms";
 import {
-  calculateServiceTotalMinor,
-  type HouseRule,
-} from "@event-management/contracts/catalog-service-terms";
+  priceBookingDay,
+  type BookingDayPriceInput,
+} from "@event-management/contracts/booking-day-price";
 import {
-  createContext,
-  useContext,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+  chargesPerGuest,
+  venueExcessMinutes,
+} from "@event-management/contracts/booking-day-choices";
+import { createContext, useId, useState, type ReactNode } from "react";
+import {
+  maxInquiryGuests,
+  type StorefrontEstimateChoices,
+} from "../../lib/services/salikha/storefront-intent";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import {
   centavosToPesos,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
 import {
-  serviceLimitCopy,
   serviceTerms,
   serviceTermsPriceLabel,
 } from "../../lib/utils/catalog/service-terms";
 import "../../styles/catalog/catalog-detail.css";
-import { useCatalogNavigation } from "./catalog-navigation-context";
 
 /** Organizer storefront path that linked listings open under, e.g. `/o/slug`. */
 export const CatalogReferenceBase = createContext("");
 
 type Gallery = { id: string; url: string }[];
 
+type RenderBookingActions = (
+  hero: ReactNode,
+  estimate?: ReactNode,
+) => ReactNode;
+
 type DetailProps = {
   /** Compact single column without page navigation, for narrow previews. */
   preview?: boolean;
-  bookingAction?: ReactNode;
+  bookingAction?:
+    | ReactNode
+    | ((
+        choices: StorefrontEstimateChoices | undefined,
+        render: RenderBookingActions,
+      ) => ReactNode);
   organizerName?: string | null;
 };
 
 export type VenueContent = {
+  id?: string;
   name: string;
   description: string;
   location?: string | null;
@@ -79,6 +92,31 @@ const peso = (amountMinor: number) =>
     maximumFractionDigits: 2,
   }).format(centavosToPesos(amountMinor));
 
+const amountLabel = (amountMinor: number | null | undefined) =>
+  amountMinor == null ? "Price on request" : peso(amountMinor);
+
+function catalogEstimate(
+  selection: Pick<BookingDayPriceInput, "guestCount"> &
+    Partial<BookingDayPriceInput>,
+) {
+  try {
+    return priceBookingDay({
+      package: null,
+      packageAddons: [],
+      venue: null,
+      services: [],
+      ...selection,
+    });
+  } catch (cause) {
+    if (!(cause instanceof RangeError)) throw cause;
+  }
+}
+
+const totalLabel = (estimate: ReturnType<typeof catalogEstimate>) =>
+  estimate?.lines.some(({ amountMinor }) => amountMinor !== null)
+    ? peso(estimate.totalMinor)
+    : "Price on request";
+
 const count = (value: number, unit: string) =>
   `${value} ${unit}${value === 1 ? "" : "s"}`;
 
@@ -99,40 +137,6 @@ const photosFor = (
       alt: index ? `${name} photo ${index + 1}` : name,
     }));
 
-function useReference(preview: boolean) {
-  const openCatalog = useCatalogNavigation();
-  const base = useContext(CatalogReferenceBase);
-
-  return (
-    collection: "services" | "venues",
-    name: string,
-    listing?: { id: string; slug: string | null },
-  ): Pick<ChecklistItem, "title" | "href"> => {
-    if (openCatalog && listing && collection === "services")
-      return {
-        title: (
-          <Button
-            variant="link"
-            onClick={() => openCatalog({ entity: "service", id: listing.id })}
-          >
-            {name}
-          </Button>
-        ),
-      };
-
-    // Previews sit beside unsaved forms, and venues only exist on storefronts.
-    if (preview || !listing?.slug || (collection === "venues" && !base))
-      return { title: name };
-
-    const query = base ? "" : `?catalogId=${encodeURIComponent(listing.id)}`;
-
-    return {
-      title: name,
-      href: `${base}/${collection}/${encodeURIComponent(listing.slug)}${query}`,
-    };
-  };
-}
-
 function CatalogDetail({
   id,
   name,
@@ -143,6 +147,7 @@ function CatalogDetail({
   price,
   main,
   aside,
+  estimateChoices,
   preview = false,
   bookingAction,
   organizerName,
@@ -161,79 +166,68 @@ function CatalogDetail({
   };
   main: ReactNode;
   aside?: (action: ReactNode) => ReactNode;
+  estimateChoices?: StorefrontEstimateChoices;
 }) {
   const overview = `${id}overview`;
-  const actionRef = useRef<HTMLDivElement>(null);
 
-  // One booking flow per page: the estimate button opens the hero action.
-  const estimateAction =
-    !preview && bookingAction ? (
-      <Button
-        onClick={() =>
-          actionRef.current?.querySelector<HTMLElement>("button, a")?.click()
-        }
+  const render: RenderBookingActions = (hero, estimate) => {
+    const asideContent = aside?.(preview ? undefined : estimate);
+
+    return (
+      <div
+        className={`catalog-detail ui-catalog-theme${preview ? " catalog-detail-preview" : ""}`}
       >
-        Inquire with this estimate
-        <Icon name="arrow" size={18} />
-      </Button>
-    ) : undefined;
-
-  const asideContent = aside?.(estimateAction);
-
-  return (
-    <div
-      className={`catalog-detail ui-catalog-theme${preview ? " catalog-detail-preview" : ""}`}
-    >
-      <div className="catalog-detail-hero" id={overview}>
-        <PhotoGallery
-          photos={photos}
-          aria-label={`${name} photos`}
-          coverOnly={preview}
-        />
-        <div className="catalog-detail-copy">
-          <CatalogHeadline
-            title={name}
-            eyebrow={eyebrow}
-            level={preview ? 2 : 1}
+        <div className="catalog-detail-hero" id={overview}>
+          <PhotoGallery
+            photos={photos}
+            aria-label={`${name} photos`}
+            coverOnly={preview}
           />
-          {description}
-          {meta.length > 0 && <MetaInline items={meta} />}
-          <div className="catalog-detail-price">
-            <p>{price.label}</p>
-            <p className="catalog-detail-amount">
-              <strong>{price.amount}</strong>
-              {price.unit && <span>{price.unit}</span>}
-            </p>
-            {price.note && <p>{price.note}</p>}
-          </div>
-          {bookingAction && (
-            <div className="catalog-detail-cta" ref={actionRef}>
-              {bookingAction}
+          <div className="catalog-detail-copy">
+            <CatalogHeadline
+              title={name}
+              eyebrow={eyebrow}
+              level={preview ? 2 : 1}
+            />
+            {description}
+            {meta.length > 0 && <MetaInline items={meta} />}
+            <div className="catalog-detail-price">
+              <p>{price.label}</p>
+              <p className="catalog-detail-amount">
+                <strong>{price.amount}</strong>
+                {price.unit && <span>{price.unit}</span>}
+              </p>
+              {price.note && <p>{price.note}</p>}
             </div>
-          )}
+            {hero && <div className="catalog-detail-cta">{hero}</div>}
+          </div>
         </div>
+        {(main || asideContent) && (
+          <div
+            className={`catalog-detail-body${asideContent ? "" : " catalog-detail-body-single"}`}
+          >
+            <div className="catalog-detail-main">{main}</div>
+            {asideContent && (
+              <div className="catalog-detail-aside">{asideContent}</div>
+            )}
+          </div>
+        )}
+        {!preview && (
+          <div className="catalog-detail-crumbs">
+            <p>
+              {organizerName ?? "SALIKHA"} <span aria-hidden="true">/</span>{" "}
+              {name}
+            </p>
+            <a href={`#${overview}`}>Back to top</a>
+          </div>
+        )}
       </div>
-      {(main || asideContent) && (
-        <div
-          className={`catalog-detail-body${asideContent ? "" : " catalog-detail-body-single"}`}
-        >
-          <div className="catalog-detail-main">{main}</div>
-          {asideContent && (
-            <div className="catalog-detail-aside">{asideContent}</div>
-          )}
-        </div>
-      )}
-      {!preview && (
-        <div className="catalog-detail-crumbs">
-          <p>
-            {organizerName ?? "SALIKHA"} <span aria-hidden="true">/</span>{" "}
-            {name}
-          </p>
-          <a href={`#${overview}`}>Back to top</a>
-        </div>
-      )}
-    </div>
-  );
+    );
+  };
+
+  return typeof bookingAction === "function"
+    ? bookingAction(estimateChoices, render)
+    : render(bookingAction);
 }
 
 function Block({
@@ -270,77 +264,102 @@ export function PackageDetail({
   preview = false,
   bookingAction,
   organizerName,
-}: DetailProps & { item: PackageContent & { imageUrl?: string | null } }) {
+}: DetailProps & {
+  item: (PackageContent | CatalogPackage) & {
+    id?: string;
+    imageUrl?: string | null;
+  };
+}) {
   const id = useId();
-  const reference = useReference(preview);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const name = item.name || "Untitled package";
-  const resolved = item.details?.inclusions ?? [];
-
-  const inclusions =
-    item.contents?.inclusions ??
-    resolved.map((entry) =>
-      entry.type === "service"
-        ? { ...entry, service_id: entry.serviceId }
-        : entry,
-    );
-
+  const inclusions = item.contents?.inclusions ?? [];
   const rows: ChecklistItem[] = [];
   const notes: string[] = [];
   const venue = item.details?.venue;
 
-  if (venue && (item.venueId === undefined || item.venueId === venue.id))
-    rows.push({
-      id: venue.id,
-      ...reference("venues", venue.name, venue),
-      detail: item.venueIsOptional ? "Optional venue" : "Venue",
-    });
+  const services = [...(item.services ?? [])].sort(
+    (a, b) => a.sortOrder - b.sortOrder,
+  ) as (
+    | CatalogPackage["services"][number]
+    | NonNullable<PackageContent["services"]>[number]
+  )[];
 
   inclusions.forEach((inclusion, index) => {
-    if (inclusion.type === "note") {
-      notes.push(inclusion.text);
-    } else if (inclusion.type === "item") {
+    if (inclusion.type === "note") notes.push(inclusion.text);
+    else
       rows.push({
         id: `item-${index}`,
         title: inclusion.name,
         detail: count(inclusion.quantity, INCLUSION_UNITS[inclusion.unit]),
       });
-    } else {
-      const match = resolved.find(
-        (entry) =>
-          entry.type === "service" && entry.serviceId === inclusion.service_id,
-      );
-
-      const service = match?.type === "service" ? match : undefined;
-      const detail = [
-        inclusion.pax != null && count(inclusion.pax, "guest"),
-        inclusion.minutes != null && duration(inclusion.minutes),
-      ]
-        .filter(Boolean)
-        .join(" · ");
-
-      rows.push({
-        id: `service-${index}`,
-        ...reference(
-          "services",
-          service?.name ?? "Included service",
-          service && { id: service.serviceId, slug: service.slug },
-        ),
-        detail: detail || undefined,
-      });
-    }
   });
-
   const exclusions = item.contents?.exclusions ?? [];
   const addons = item.addons ?? [];
   const base = item.price?.amountMinor;
 
-  const extras = addons.reduce(
-    (total, addon) => total + addon.priceMinor * (quantities[addon.id] ?? 0),
+  // Older packages can have more than one guest add-on. Day pricing
+  // uses the first guest rate for the event's additional guest count.
+  const guestAddon = addons.find(({ unit }) => unit === "guest");
+
+  const selectableAddons = addons.filter(
+    (addon) => addon.unit !== "guest" || addon === guestAddon,
+  );
+
+  const includedGuests = item.maxGuests ?? 0;
+  const guestCount =
+    includedGuests + (guestAddon ? (quantities[guestAddon.id] ?? 0) : 0);
+
+  const packageAddons = selectableAddons.flatMap(({ id: addonId, unit }) =>
+    unit !== "guest" && quantities[addonId]
+      ? [{ addonId, quantity: quantities[addonId] }]
+      : [],
+  );
+
+  const estimate = catalogEstimate({
+    guestCount,
+    package: {
+      id: item.id ?? id,
+      name,
+      priceMinor: base ?? null,
+      includedGuests,
+      addons,
+      venueId: item.venueId ?? venue?.id ?? null,
+      includedServiceIds: services.map((entry) => entry.serviceId),
+    },
+    packageAddons,
+    services: services.flatMap((row) =>
+      "standalone" in row
+        ? [
+            {
+              ...row.standalone,
+              id: row.serviceId,
+              name: row.name,
+              packageTerms: resolvePackageServiceTerms(row.standalone, row),
+            },
+          ]
+        : [],
+    ),
+  });
+
+  const baseLine = estimate?.lines.find(({ part }) => part === "base");
+
+  const extraLines =
+    estimate?.lines.filter(({ part }) => part !== "base") ?? [];
+
+  const extras = extraLines.reduce(
+    (total, { amountMinor }) => total + (amountMinor ?? 0),
     0,
   );
 
-  const hasInclusions = rows.length > 0 || notes.length > 0;
+  const estimateChoices: StorefrontEstimateChoices = {
+    collection: "packages",
+    guestCount: guestCount || undefined,
+    packageAddons,
+  };
+
+  const hasInclusions =
+    rows.length > 0 || notes.length > 0 || services.length > 0 || !!venue;
 
   const meta: MetaInlineItem[] = [];
 
@@ -348,7 +367,7 @@ export function PackageDetail({
     meta.push({
       id: "guests",
       icon: "users",
-      label: `Up to ${count(item.maxGuests, "guest")}`,
+      label: `${count(item.maxGuests, "guest")} included`,
     });
 
   if (item.durationMinutes)
@@ -394,6 +413,125 @@ export function PackageDetail({
                 title="What’s included"
                 preview={preview}
               >
+                <div className="catalog-package-cards">
+                  {venue && (
+                    <ListingCard
+                      title={venue.name}
+                      eyebrow="Venue"
+                      image={
+                        venue.imageUrl ? catalogMediaSrc(venue.imageUrl) : null
+                      }
+                      metadata={venue.location}
+                    />
+                  )}
+                  {services.map((row) => {
+                    if (!("standalone" in row))
+                      return (
+                        <ListingCard
+                          key={row.serviceId}
+                          title="Included service"
+                          eyebrow="Included"
+                        />
+                      );
+
+                    const standalone = row.standalone;
+                    const terms = resolvePackageServiceTerms(standalone, row);
+                    const oldPrice =
+                      terms.basePriceMinor > 0
+                        ? `${peso(terms.basePriceMinor)}${terms.pricingMode === "rate" ? ` per ${terms.rateUnit === "hour" ? "hour" : "guest"}` : ""}`
+                        : null;
+
+                    return (
+                      <ListingCard
+                        key={row.serviceId}
+                        title={row.name}
+                        image={
+                          row.imageUrl ? catalogMediaSrc(row.imageUrl) : null
+                        }
+                        metadata={
+                          <>
+                            <p>{oldPrice && <del>{oldPrice}</del>} Included</p>
+                            {terms.includedPax != null && (
+                              <p>
+                                {standalone.includedPax != null &&
+                                  terms.includedPax >
+                                    standalone.includedPax && (
+                                    <del>
+                                      {count(
+                                        standalone.includedPax,
+                                        "guest",
+                                      )}{" "}
+                                    </del>
+                                  )}
+                                {count(terms.includedPax, "guest")} included
+                              </p>
+                            )}
+                            {terms.includedMinutes != null && (
+                              <p>
+                                {standalone.includedMinutes != null &&
+                                  terms.includedMinutes >
+                                    standalone.includedMinutes && (
+                                    <del>
+                                      {duration(
+                                        standalone.includedMinutes,
+                                      )}{" "}
+                                    </del>
+                                  )}
+                                {duration(terms.includedMinutes)} included
+                              </p>
+                            )}
+                            {(terms.includedPax != null ||
+                              terms.rateUnit === "pax") && (
+                              <p>
+                                Extra guest:{" "}
+                                {terms.allowExtraGuests ? (
+                                  <>
+                                    {standalone.extraPaxRateMinor != null &&
+                                      terms.extraPaxRateMinor != null &&
+                                      terms.extraPaxRateMinor <
+                                        standalone.extraPaxRateMinor && (
+                                        <del>
+                                          {peso(
+                                            standalone.extraPaxRateMinor,
+                                          )}{" "}
+                                        </del>
+                                      )}
+                                    {amountLabel(terms.extraPaxRateMinor)}
+                                  </>
+                                ) : (
+                                  "Not available"
+                                )}
+                              </p>
+                            )}
+                            {(terms.includedMinutes != null ||
+                              terms.rateUnit === "hour") && (
+                              <p>
+                                Extra hour:{" "}
+                                {terms.allowExtraHours ? (
+                                  <>
+                                    {standalone.extraHourRateMinor != null &&
+                                      terms.extraHourRateMinor != null &&
+                                      terms.extraHourRateMinor <
+                                        standalone.extraHourRateMinor && (
+                                        <del>
+                                          {peso(
+                                            standalone.extraHourRateMinor,
+                                          )}{" "}
+                                        </del>
+                                      )}
+                                    {amountLabel(terms.extraHourRateMinor)}
+                                  </>
+                                ) : (
+                                  "Not available"
+                                )}
+                              </p>
+                            )}
+                          </>
+                        }
+                      />
+                    );
+                  })}
+                </div>
                 <ChecklistRows items={rows} />
                 {notes.map((note, index) => (
                   <p className="catalog-detail-note" key={index}>
@@ -427,29 +565,21 @@ export function PackageDetail({
               <PriceSummaryCard
                 title="Optional add-ons"
                 headingLevel={preview ? 3 : 2}
-                items={
-                  base
-                    ? [
-                        {
-                          id: "base",
-                          label: "Base price",
-                          value: peso(base),
-                        },
-                        {
-                          id: "addons",
-                          label: "Add-ons",
-                          value: peso(extras),
-                        },
-                      ]
-                    : undefined
-                }
+                items={[
+                  {
+                    id: "base",
+                    label: "Base price",
+                    value: amountLabel(baseLine?.amountMinor),
+                  },
+                  { id: "addons", label: "Add-ons", value: peso(extras) },
+                ]}
                 total={{
                   label: "Estimated total",
-                  value: base ? peso(base + extras) : "Price on request",
+                  value: totalLabel(estimate),
                 }}
                 action={action}
               >
-                {addons.map((addon) => (
+                {selectableAddons.map((addon) => (
                   <PriceSummaryRow
                     key={addon.id}
                     label={addon.label}
@@ -458,7 +588,11 @@ export function PackageDetail({
                     <QuantityStepper
                       label={addon.label}
                       value={quantities[addon.id] ?? 0}
-                      max={9999}
+                      max={
+                        addon.unit === "guest"
+                          ? Math.min(9999, maxInquiryGuests - includedGuests)
+                          : 9999
+                      }
                       onChange={(value) =>
                         setQuantities((current) => ({
                           ...current,
@@ -473,6 +607,7 @@ export function PackageDetail({
           : undefined
       }
       preview={preview}
+      estimateChoices={estimateChoices}
       bookingAction={bookingAction}
       organizerName={organizerName}
     />
@@ -485,15 +620,14 @@ const sentence = (value: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-const bigMinor = (value: number | null | undefined) =>
-  value == null ? null : BigInt(value);
-
 export function ServiceDetail({
   item,
   preview = false,
   bookingAction,
   organizerName,
-}: DetailProps & { item: ServiceContent & { imageUrl?: string | null } }) {
+}: DetailProps & {
+  item: ServiceContent & { id?: string; imageUrl?: string | null };
+}) {
   const id = useId();
   const [guestCount, setGuestCount] = useState<number | null>(null);
   const [hourCount, setHourCount] = useState<number | null>(null);
@@ -507,11 +641,9 @@ export function ServiceDetail({
   const mode = terms.pricingMode;
   const rateUnit = flat.rateUnit ?? null;
   const base = terms.basePriceMinor;
-  const { maximumPax, maximumMinutes, extraPaxRateMinor, extraHourRateMinor } =
-    terms;
+  const { extraPaxRateMinor, extraHourRateMinor } = terms;
   const includedPax = mode === "base_excess" ? terms.includedPax : null;
   const includedMinutes = mode === "base_excess" ? terms.includedMinutes : null;
-  const minimumPax = flat.minimumPax ?? null;
 
   const included = [
     includedPax != null && count(includedPax, "guest"),
@@ -526,64 +658,45 @@ export function ServiceDetail({
         : mode === "fixed"
           ? "per booking"
           : included.length
-            ? `for ${included.join(" or ")}`
+            ? `for ${included.join(" and ")}`
             : "base price";
 
-  const asksGuests =
-    mode === "rate"
-      ? rateUnit === "pax"
-      : mode === "base_excess" &&
-        (includedPax != null || extraPaxRateMinor != null);
+  const asksGuests = chargesPerGuest(terms);
   const asksHours =
-    mode === "rate"
-      ? rateUnit === "hour"
-      : mode === "base_excess" &&
-        (includedMinutes != null || extraHourRateMinor != null);
-  const maxGuests = maximumPax ?? 9999;
-  const maxHours = maximumMinutes
-    ? Math.max(1, Math.floor(maximumMinutes / 60))
-    : 999;
-  const minGuests = Math.min(maxGuests, minimumPax ?? 1);
-  const guests =
-    guestCount ?? Math.min(maxGuests, minimumPax ?? includedPax ?? 1);
+    (mode === "rate" && rateUnit === "hour") ||
+    (mode === "base_excess" && includedMinutes != null);
+  const maxGuests = 9999;
+  const maxHours = 999;
+  const minHours = 1;
+  const minGuests = 1;
+  const guests = guestCount ?? Math.min(maxGuests, includedPax ?? 1);
   const hours =
-    hourCount ??
-    Math.min(maxHours, Math.max(1, Math.floor((includedMinutes ?? 60) / 60)));
-
-  const result =
-    base != null && (asksGuests || asksHours)
-      ? calculateServiceTotalMinor({
-          pricingMode: mode,
-          rateUnit,
-          minimumPax,
-          basePriceMinor: BigInt(base),
-          pax: asksGuests ? guests : null,
-          minutes: asksHours ? hours * 60 : null,
-          includedPax,
-          includedMinutes,
-          extraPaxRateMinor: bigMinor(extraPaxRateMinor),
-          extraHourRateMinor: bigMinor(extraHourRateMinor),
-          maximumPax,
-          maximumMinutes,
-        })
-      : null;
-
-  const formula = () => {
-    if (!result?.ok || base == null) return undefined;
-
-    if (mode === "rate")
-      return `${rateUnit === "pax" ? count(result.billedPax ?? guests, "guest") : count(hours, "hour")} × ${peso(base)}`;
-
-    return [
-      `${peso(base)} base`,
-      result.extraPax > 0 &&
-        `${count(result.extraPax, "extra guest")} × ${peso(extraPaxRateMinor ?? 0)}`,
-      result.extraHours > 0 &&
-        `${count(result.extraHours, "extra hour")} × ${peso(extraHourRateMinor ?? 0)}`,
-    ]
-      .filter(Boolean)
-      .join(" + ");
+    hourCount ?? Math.min(maxHours, Math.max(1, (includedMinutes ?? 60) / 60));
+  const estimateChoices: StorefrontEstimateChoices = {
+    collection: "services",
+    requestedPax: asksGuests ? guests : undefined,
+    requestedHours: asksHours ? hours : undefined,
   };
+  const estimate = catalogEstimate({
+    guestCount: estimateChoices.requestedPax ?? null,
+    services: [
+      {
+        ...terms,
+        id: item.id ?? id,
+        name,
+        requestedPax: estimateChoices.requestedPax,
+        requestedHours: estimateChoices.requestedHours,
+      },
+    ],
+  });
+
+  const formula = estimate?.lines
+    .map((line) =>
+      line.part === "base" && mode === "base_excess"
+        ? `${amountLabel(line.amountMinor)} base`
+        : `${count(line.quantity, line.part === "hours" ? "extra hour" : line.part === "guests" ? "extra guest" : rateUnit === "hour" ? "hour" : "guest")} × ${amountLabel(line.unitRateMinor)}`,
+    )
+    .join(" + ");
 
   const rows: DetailRow[] = [];
 
@@ -622,20 +735,10 @@ export function ServiceDetail({
   if (mode === "base_excess" && extraHourRateMinor != null)
     row("extra-hour", "Extra hour", `${peso(extraHourRateMinor)} per hour`);
 
-  if (minimumPax) row("minimum", "Minimum", count(minimumPax, "guest"));
-
-  const limit = serviceLimitCopy(flat);
   const meta: MetaInlineItem[] = [];
 
   if (availability)
     meta.push({ id: "available", icon: "users", label: availability });
-
-  if (maximumPax)
-    meta.push({
-      id: "guests",
-      icon: "users",
-      label: `Up to ${count(maximumPax, "guest")}`,
-    });
 
   if (item.minimumLeadDays)
     meta.push({
@@ -644,7 +747,7 @@ export function ServiceDetail({
       label: `${count(item.minimumLeadDays, "day")}${item.minimumLeadDays === 1 ? "’s" : "’"} notice`,
     });
 
-  const hasDetails = rows.length > 0 || Boolean(limit);
+  const hasDetails = rows.length > 0;
 
   return (
     <CatalogDetail
@@ -673,22 +776,19 @@ export function ServiceDetail({
         hasDetails && (
           <Block id={`${id}details`} title="Service details" preview={preview}>
             <DetailRows items={rows} />
-            {limit && <p className="catalog-detail-note">{limit}</p>}
           </Block>
         )
       }
       aside={
-        result
+        asksGuests || asksHours
           ? (action) => (
               <PriceSummaryCard
                 title="Estimate your total"
                 headingLevel={preview ? 3 : 2}
-                note={formula()}
+                note={formula}
                 total={{
                   label: "Estimated total",
-                  value: result.ok
-                    ? peso(Number(result.totalMinor))
-                    : "Price on request",
+                  value: totalLabel(estimate),
                 }}
                 action={action}
               >
@@ -708,8 +808,9 @@ export function ServiceDetail({
                     <QuantityStepper
                       label="Hours"
                       value={hours}
-                      min={1}
+                      min={minHours}
                       max={maxHours}
+                      step={0.5}
                       onChange={setHourCount}
                     />
                   </PriceSummaryRow>
@@ -719,6 +820,7 @@ export function ServiceDetail({
           : undefined
       }
       preview={preview}
+      estimateChoices={estimateChoices}
       bookingAction={bookingAction}
       organizerName={organizerName}
     />
@@ -763,7 +865,23 @@ export function VenueDetail({
 
   const rules = item.houseRules ?? [];
   const hasDetails = access.length > 0 || rules.length > 0;
-  const estimates = base != null && overtime != null;
+  const includedMinutes = item.includedMinutes ?? null;
+  const venueMinutes =
+    includedMinutes === null ? undefined : includedMinutes + extraHours * 60;
+  const estimateChoices: StorefrontEstimateChoices = {
+    collection: "venues",
+    venueMinutes,
+  };
+  const estimate = catalogEstimate({
+    guestCount: null,
+    venue: {
+      id: item.id ?? id,
+      name,
+      priceMinor: base,
+      overtimeRateMinor: overtime,
+      excessMinutes: venueExcessMinutes(venueMinutes, includedMinutes),
+    },
+  });
 
   const meta: MetaInlineItem[] = [];
 
@@ -836,15 +954,15 @@ export function VenueDetail({
         )
       }
       aside={
-        estimates
+        includedMinutes !== null
           ? (action) => (
               <PriceSummaryCard
                 title="Estimate your total"
                 headingLevel={preview ? 3 : 2}
-                note={`${peso(base)} + ${extraHours} × ${peso(overtime)} overtime`}
+                note={`${amountLabel(base)} + ${extraHours} × ${amountLabel(overtime)} overtime`}
                 total={{
                   label: "Estimated total",
-                  value: peso(base + extraHours * overtime),
+                  value: totalLabel(estimate),
                 }}
                 action={action}
               >
@@ -861,6 +979,7 @@ export function VenueDetail({
           : undefined
       }
       preview={preview}
+      estimateChoices={estimateChoices}
       bookingAction={bookingAction}
       organizerName={organizerName}
     />

@@ -62,7 +62,7 @@ test("daily read routes carry the selected day and organizer scope", async () =>
   });
   await quotations.prepareQuotation("inquiry/1", "day-2", "org-1");
   await quotations.getQuotationComparison("org-1", "inquiry/1", "day-2");
-  await confirmation.getInquiryConfirmation("org-1", "inquiry/1", "day-2");
+  await confirmation.getInquiryConfirmation("org-1", "inquiry/1");
   assert.deepEqual(
     calls.map((call) => new URL(call.url).pathname),
     [
@@ -76,7 +76,7 @@ test("daily read routes carry the selected day and organizer scope", async () =>
   for (const call of calls) {
     assert.equal(
       new URL(call.url).searchParams.get("eventDayId"),
-      call === calls[0] ? null : "day-2",
+      call === calls[1] || call === calls[2] ? "day-2" : null,
     );
     assert.equal(call.method, "GET");
     assert.equal(call.headers["X-Organizer-Id"], "org-1");
@@ -85,7 +85,7 @@ test("daily read routes carry the selected day and organizer scope", async () =>
   assert.equal(new URL(calls[0].url).searchParams.get("cursor"), "next");
 });
 
-test("keep and confirm submit the exact day and quotation", async () => {
+test("keep uses the day and confirmation uses the booking quotation", async () => {
   calls.length = 0;
   const keep = {
     eventDayId: "day-2",
@@ -95,7 +95,6 @@ test("keep and confirm submit the exact day and quotation", async () => {
   };
   await quotations.keepQuotation("org-1", "inquiry-1", keep);
   await confirmation.confirmInquiry("org-1", "inquiry-1", {
-    eventDayId: "day-2",
     quotationId: "quote-3",
   });
   assert.deepEqual(
@@ -104,7 +103,6 @@ test("keep and confirm submit the exact day and quotation", async () => {
   );
   assert.deepEqual(JSON.parse(calls[0].body), keep);
   assert.deepEqual(JSON.parse(calls[1].body), {
-    eventDayId: "day-2",
     quotationId: "quote-3",
   });
 });

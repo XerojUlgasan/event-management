@@ -203,3 +203,113 @@ test("stale conversations hide composer and drafts follow their selected convers
   await clickLink("Bob");
   assert.equal(container.querySelector("textarea").value, "Draft for Bob");
 });
+
+test("Planning shows the selected day's package, venue and service extras", async () => {
+  const { InquiryDayDetails } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryDayDetails.tsx",
+  );
+
+  if (root) await act(async () => root.unmount());
+
+  container?.remove();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  const first = {
+    id: "day-1",
+    date: "2099-03-01",
+    status: "requested",
+    startsAt: "2099-03-01T03:00:00.000Z",
+    endsAt: "2099-03-01T07:00:00.000Z",
+    guestCount: 50,
+    packageName: "Reception package",
+    packageMaxGuests: 50,
+    packageIncludedMinutes: 240,
+    packageVenueName: "Reception hall",
+    services: [],
+  };
+  const second = {
+    ...first,
+    id: "day-2",
+    date: "2099-03-02",
+    startsAt: "2099-03-02T03:00:00.000Z",
+    endsAt: null,
+    guestCount: 65,
+    venueName: "Garden",
+    venueIsSeparate: true,
+    venueIncludedMinutes: 120,
+    venueExcessMinutes: 90,
+    venueOvertimeRateMinor: null,
+    packageAddons: [
+      { id: "hour", label: "Extra hour", unit: "hour", quantity: 2 },
+      { id: "item", label: "Table", unit: "item", quantity: 3 },
+    ],
+    services: [
+      {
+        serviceId: "dj",
+        name: "DJ",
+        included: true,
+        includedPax: 40,
+        includedMinutes: 120,
+        requestedPax: 45,
+        requestedHours: null,
+      },
+    ],
+  };
+
+  const dayDecisions = [first, second].map((day) => ({ eventDayId: day.id }));
+
+  const render = (day, position) =>
+    act(async () =>
+      root.render(
+        createElement(InquiryDayDetails, {
+          day,
+          position,
+          total: 2,
+          state: {
+            days: [first, second],
+            dayDecisions,
+            canManageDays: true,
+            bookingTimeZone: "Asia/Manila",
+          },
+          onConfirm() {},
+          onCommand() {},
+          onSelectDay() {},
+        }),
+      ),
+    );
+
+  await render(second, 2);
+  const text = container.textContent;
+  assert.match(text, /Day 2 of 2/);
+  assert.match(text, /65 guests \(50 included \+ 15 additional\)/);
+  assert.match(
+    text,
+    /4 hr included \+ 2 hr additional.*Extra hour × 2.*Table × 3/,
+  );
+  assert.match(
+    text,
+    /GardenChosen separately3.5 hr total \(2 hr included \+ 1.5 hr overtime\)/,
+  );
+  assert.match(
+    text,
+    /DJ45 guests \(40 included \+ 5 additional\).*2 hours \(2 included \+ 0 additional\)/,
+  );
+  assert.match(text, /End time is missing/);
+
+  const confirm = () =>
+    [...container.querySelectorAll("button")].find(
+      (node) => node.textContent === "Confirm day",
+    );
+
+  assert.ok(confirm().disabled);
+  await render({ ...second, endsAt: "2099-03-02T09:00:00.000Z" }, 2);
+  assert.ok(!confirm().disabled);
+  await render(first, 1);
+  assert.match(container.textContent, /Reception hallIncluded in package/);
+  assert.doesNotMatch(
+    container.textContent,
+    /Garden|Table × 3|End time is missing/,
+  );
+});

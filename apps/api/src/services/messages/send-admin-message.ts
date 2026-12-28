@@ -4,10 +4,8 @@ import {
   cleanupMessageImages,
   type CheckedMessageImage,
 } from "./prepare-message-images.js";
-import type { AiHandoff } from "@event-management/contracts/ai-handoff";
 import type { InquiryReply } from "@event-management/contracts/inquiry-desk";
 import type { Kysely } from "kysely";
-import { GuestChatError } from "../../data/guest-chat/guest-conversation.js";
 import type { DB } from "../../db/types.js";
 import { createMessageData } from "../../data/messages/create-message.js";
 import { findConversationData } from "../../data/messages/find-conversation.js";
@@ -18,12 +16,8 @@ export type SendAdminMessageResult =
   | {
       kind: "ok";
       message: MessageDto;
-      aiEnabled: boolean;
-      aiVersion: number;
-      aiHandoff: AiHandoff | null;
     }
-  | { kind: "not-found" }
-  | { kind: "expired" };
+  | { kind: "not-found" };
 
 async function performSend(
   db: Kysely<DB>,
@@ -44,7 +38,7 @@ async function performSend(
     storefrontOnly,
   );
 
-  if (!conversation || conversation.is_organizer_assistant)
+  if (!conversation)
     return { kind: "not-found" };
 
   let images: Awaited<ReturnType<typeof prepareMessageImages>> = [];
@@ -92,14 +86,9 @@ async function performSend(
     return {
       kind: "ok",
       message: messageDto(saved.message),
-      aiEnabled: saved.aiEnabled,
-      aiVersion: saved.aiVersion,
-      aiHandoff: saved.aiHandoff,
     };
   } catch (error) {
     await cleanupMessageImages(images);
-
-    if (error instanceof GuestChatError) return { kind: "expired" };
 
     if (error instanceof Error && error.message === "Conversation not found")
       return { kind: "not-found" };

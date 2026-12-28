@@ -52,8 +52,6 @@ const serviceListing = {
     includedMinutes: 240,
     extraPaxRateMinor: null,
     extraHourRateMinor: 150000,
-    maximumPax: null,
-    maximumMinutes: null,
   },
   location: null,
   maxGuests: null,
@@ -556,7 +554,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
   await click("Add package");
   const pkgDialog = document.querySelector("dialog");
   await typeField("Package name", "Sunset Package", pkgDialog);
-  await typeField("Guest limit", "80", pkgDialog);
+  await typeField("Guests included", "80", pkgDialog);
   await typeField("Base price", "25000", pkgDialog);
   await typeField("Description", "Golden hour celebration.", pkgDialog);
   await uploadThumbnail(pkgDialog);
@@ -590,7 +588,6 @@ test("edits package and service, recovers inline on failed save, retries without
     imageUrl: mediaUrl,
     ...serviceListing.pricing,
     rateUnit: null,
-    minimumPax: null,
     eventType: null,
     archivedAt: null,
     createdAt: publishedAt,
@@ -763,3 +760,207 @@ test("isolates cross-organizer requests and surfaces denied load errors without 
   assert.deepEqual(cardTitles(), [serviceListing.name]);
   assert.equal(seen[seen.length - 1].slug, "org-b");
 });
+
+test("uses organizer scope for catalog removal and displays reference conflicts", async (t) => {
+  let items = [packageListing, serviceListing, venue];
+  let serviceConflict = true;
+  const writes = [];
+
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    const path = new URL(String(url)).pathname;
+    assert.equal(request.headers["X-Organizer-Slug"], organizerSlug);
+
+    if (path === "/v1/admin/organizer-catalog" && request.method === "GET")
+      return Response.json({
+        organizer: { id: venue.id, slug: organizerSlug, name: "Catalog test" },
+        items,
+      });
+
+    writes.push([request.method, path]);
+
+    if (
+      path === `/v1/admin/organizer-catalog/services/${serviceListing.id}` &&
+      request.method === "DELETE"
+    ) {
+      if (serviceConflict) {
+        serviceConflict = false;
+
+        return Response.json(
+          { error: "Referenced services cannot be deleted" },
+          { status: 409 },
+        );
+      }
+
+      items = items.filter(({ id }) => id !== serviceListing.id);
+
+      return new Response(null, { status: 204 });
+    }
+
+    for (const [item, prefix] of [
+      [packageListing, "organizer-catalog/packages"],
+      [venue, "venues"],
+    ]) {
+      if (
+        path === `/v1/admin/${prefix}/${item.id}/archive` &&
+        request.method === "POST"
+      ) {
+        items = items.filter(({ id }) => id !== item.id);
+
+        return Response.json({ ...item, archivedAt: publishedAt });
+      }
+    }
+
+    throw new Error(`Unexpected request ${request.method} ${path}`);
+  });
+
+  async function choose(item, label) {
+    const card = cardByTitle(item.name);
+    const menu = card.querySelector("summary");
+
+    assert.ok(menu);
+    await act(async () => menu.click());
+    await click(label, card);
+    const dialog = document.querySelector("dialog[open]");
+
+    assert.ok(dialog);
+    assert.match(dialog.textContent, new RegExp(`${label} ${item.name}`));
+
+    return dialog;
+  }
+
+  await mount(true);
+  const venueActions = cardByTitle(venue.name).querySelector("details");
+
+  assert.ok(venueActions);
+  assert.deepEqual(
+    [...venueActions.querySelectorAll("button")].map((button) =>
+      button.textContent.trim(),
+    ),
+    ["Archive"],
+  );
+  await click("Cancel", await choose(packageListing, "Archive"));
+  assert.equal(writes.length, 0);
+  await click("Archive", await choose(packageListing, "Archive"));
+  assert.ok(!cardByTitle(packageListing.name));
+
+  const confirmService = await choose(serviceListing, "Delete");
+
+  await click("Delete", confirmService);
+
+  const conflictAlerts = [
+    ...document.querySelectorAll('[role="alert"]'),
+  ].filter((alert) =>
+    alert.textContent.includes("Referenced services cannot be deleted"),
+  );
+
+  assert.equal(conflictAlerts.length, 1);
+  assert.ok(confirmService.contains(conflictAlerts[0]));
+  assert.ok(cardByTitle(serviceListing.name));
+  await click("Delete", confirmService);
+  assert.ok(!cardByTitle(serviceListing.name));
+
+  await click("Archive", await choose(venue, "Archive"));
+  assert.ok(!cardByTitle(venue.name));
+  assert.deepEqual(writes, [
+    [
+      "POST",
+      `/v1/admin/organizer-catalog/packages/${packageListing.id}/archive`,
+    ],
+    ["DELETE", `/v1/admin/organizer-catalog/services/${serviceListing.id}`],
+    ["DELETE", `/v1/admin/organizer-catalog/services/${serviceListing.id}`],
+    ["POST", `/v1/admin/venues/${venue.id}/archive`],
+  ]);
+});
+
+for (const [collection, component, listing] of [
+  ["packages", "PackagesPage", packageWithServiceRecord],
+  [
+    "services",
+    "ServicesPage",
+    { ...serviceListing, ...serviceListing.pricing },
+  ],
+]) {
+  test(`legacy ${collection} page archives and deletes through admin endpoints`, async (t) => {
+    const { [component]: Page } = await server.ssrLoadModule(
+      `/src/components/workspaces/admin/catalog/${component}.tsx`,
+    );
+    const path = `/v1/admin/${collection}`;
+    const listingPath = `${path}/${listing.id}`;
+    const writes = [];
+    let row = listing;
+
+    t.mock.method(globalThis, "fetch", async (url, request) => {
+      const { pathname, searchParams } = new URL(String(url));
+
+      assert.equal(request.headers["X-Organizer-Slug"], undefined);
+
+      if (pathname === path && request.method === "GET") {
+        const archived = searchParams.get("archived") === "archived";
+        const rows = row && Boolean(row.archivedAt) === archived ? [row] : [];
+
+        return Response.json({
+          [collection]: rows,
+          nextCursor: null,
+          counts: {
+            active: row && !row.archivedAt ? 1 : 0,
+            archived: row?.archivedAt ? 1 : 0,
+            filtered: rows.length,
+          },
+        });
+      }
+
+      writes.push([request.method, pathname]);
+
+      if (pathname === `${listingPath}/archive` && request.method === "POST") {
+        row = { ...row, archivedAt: publishedAt };
+
+        return Response.json(row);
+      }
+
+      if (pathname === listingPath && request.method === "DELETE") {
+        row = null;
+
+        return new Response(null, { status: 204 });
+      }
+
+      throw new Error(`Unexpected request ${request.method} ${pathname}`);
+    });
+
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () =>
+      root.render(createElement(Provider, null, createElement(Page))),
+    );
+
+    async function remove(action) {
+      const card = cardByTitle(listing.name);
+
+      assert.ok(card);
+      await act(async () => card.querySelector("summary").click());
+      await click(action, card);
+
+      if (collection === "services") {
+        const dialog = document.querySelector("dialog[open]");
+
+        assert.ok(dialog);
+        await click(action, dialog);
+      }
+    }
+
+    await remove("Archive");
+    assert.ok(!cardByTitle(listing.name));
+    const archives = container.querySelector(
+      'button[data-tab-value="Archives"]',
+    );
+
+    assert.ok(archives);
+    await act(async () => archives.click());
+    await remove("Delete");
+    assert.ok(!cardByTitle(listing.name));
+    assert.deepEqual(writes, [
+      ["POST", `${listingPath}/archive`],
+      ["DELETE", listingPath],
+    ]);
+  });
+}

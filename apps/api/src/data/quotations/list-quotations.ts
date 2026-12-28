@@ -1,8 +1,8 @@
 import { sql } from "kysely";
-import { findLatestSentQuotation } from "./find-quotation.js";
+import { findLatestDeliveredQuotation } from "./find-quotation.js";
 import type { Database } from "./quotation-revision.js";
 
-export const latestDeliveredQuoteData = findLatestSentQuotation;
+export const latestDeliveredQuoteData = findLatestDeliveredQuotation;
 
 export async function latestQuoteVersionData(db: Database, eventDayId: string) {
   const row = await db

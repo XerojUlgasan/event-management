@@ -71,11 +71,11 @@ export function bookingCancelledByOrganizer(
 ) {
   return customer(i, {
     subject: `Your ${event(i.eventType)} booking was cancelled`,
-    previewText: `${i.organizerName} cancelled this booking, including its scheduled days.`,
+    previewText: `Your booking with ${i.organizerName} was cancelled, including its scheduled days.`,
     status: { label: "Booking cancelled", tone: "danger" },
     heading: "Your booking was cancelled",
     paragraphs: [
-      `${i.organizerName} cancelled your booking. Any scheduled event days were cancelled too.`,
+      `Your booking with ${i.organizerName} was cancelled. Any scheduled event days were cancelled too.`,
     ],
     details: [row("Event", i.eventType), row("Event date", i.date)],
     quote: { label: "Reason", text: i.reason },
@@ -95,7 +95,7 @@ export function quotationReady(
     status: { label: "Quotation ready", tone: "info" },
     heading: "Your quotation is ready to review",
     paragraphs: [
-      `${i.organizerName} prepared a quotation for your event. You can accept it, decline it or ask for changes.`,
+      `${i.organizerName} prepared one quotation for your booking. You can accept it, decline it or ask for changes.`,
     ],
     details: [
       row("Event", i.eventType),
@@ -121,7 +121,7 @@ export function quotationUpdated(
     status: { label: "Quotation updated", tone: "info" },
     heading: "You have an updated quotation",
     paragraphs: [
-      `${i.organizerName} sent a new version of your quotation. It replaces the previous one, so please review it again.`,
+      `${i.organizerName} sent a new version of your quotation. Please review the changes. Any scheduled days keep their agreed prices until you accept the new version and the organizer confirms it.`,
     ],
     details: [
       row("Event", i.eventType),
@@ -133,37 +133,6 @@ export function quotationUpdated(
     ],
     button: "Review quotation",
     note: "Accepting the quotation does not take payment or reserve your date.",
-  });
-}
-
-export function eventDayConfirmed(
-  i: CustomerFields<
-    | "date"
-    | "eventType"
-    | "packageName"
-    | "shortDate"
-    | "time"
-    | "timezone"
-    | "venue"
-  >,
-) {
-  return customer(i, {
-    subject: `Confirmed: your ${event(i.eventType)}${i.shortDate?.trim() ? ` on ${i.shortDate}` : ""}`,
-    previewText: `${i.organizerName} confirmed your event day.`,
-    status: { label: "Event day confirmed", tone: "success" },
-    heading: "Your event day is confirmed",
-    paragraphs: [
-      `${i.organizerName} confirmed your event day. Here is your schedule.`,
-    ],
-    details: [
-      row("Event", i.eventType),
-      row("Date", i.date),
-      row("Time", time(i.time, i.timezone)),
-      row("Venue", i.venue),
-      row("Package", i.packageName),
-    ],
-    button: booking,
-    note: "Need to move or cancel this day? Send a change request from your booking.",
   });
 }
 
@@ -240,7 +209,9 @@ export function eventDayCancelled(
 }
 
 export function dayChangeDeclined(
-  i: CustomerFields<"date" | "eventType" | "newDate" | "shortDate"> & {
+  i: CustomerFields<
+    "date" | "eventType" | "newDate" | "shortDate" | "reason"
+  > & {
     kind: "move" | "cancel";
   },
 ) {
@@ -262,6 +233,7 @@ export function dayChangeDeclined(
       row("Current date", i.date),
       ...(i.kind === "move" ? [row("Date you asked for", i.newDate)] : []),
     ],
+    quote: { label: "Reason", text: i.reason },
     button: booking,
     note: "To discuss other options, send a message in your booking chat.",
   });
@@ -349,5 +321,38 @@ export function consultationCancelled(
     ],
     button: booking,
     note: "To arrange another time, send a message in your booking chat.",
+  });
+}
+
+export function bookingConfirmed(i: CustomerFields<"date" | "eventType">) {
+  return customer(i, {
+    subject: `Confirmed: your ${event(i.eventType)} booking`,
+    previewText: `${i.organizerName} confirmed your booking.`,
+    status: { label: "Booking confirmed", tone: "success" },
+    heading: "Your booking is confirmed",
+    paragraphs: [
+      `${i.organizerName} scheduled the event days in your accepted quotation.`,
+    ],
+    details: [row("Event", i.eventType), row("Event days", i.date)],
+    button: booking,
+    note: "Open your booking to see the schedule for each day.",
+  });
+}
+
+export function eventDayDeclined(
+  i: CustomerFields<"date" | "eventType" | "reason" | "shortDate">,
+) {
+  return customer(i, {
+    subject: `Update on your ${event(i.eventType)} request for ${i.shortDate}`,
+    previewText: `${i.organizerName} declined this requested day.`,
+    status: { label: "Event day declined", tone: "danger" },
+    heading: "A requested event day was declined",
+    paragraphs: [
+      `${i.organizerName} is unable to take your booking on the date below.`,
+    ],
+    details: [row("Event", i.eventType), row("Declined date", i.date)],
+    quote: { label: "Reason", text: i.reason },
+    button: booking,
+    note: chat,
   });
 }

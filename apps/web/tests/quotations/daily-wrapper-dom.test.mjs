@@ -92,8 +92,8 @@ async function render(overrides = {}) {
     root.render(
       React.createElement(InquiryQuotations, {
         inquiry,
-        organizer: { id: "org", slug: "org" },
-        eventDayId: "day-2",
+        organizerId: "org",
+        readOnly: false,
         ...overrides,
       }),
     ),
@@ -107,8 +107,8 @@ async function cleanup(view) {
   view.container.remove();
 }
 
-test("wrapper forwards all event days and booking scope, independent of selected day", async () => {
-  const view = await render({ eventDayId: "day-1", planningRevision: 3 });
+test("wrapper forwards all event days and booking scope", async () => {
+  const view = await render({ planningRevision: 3 });
   const props = globalThis.quotationBoundaryProps;
   assert.equal(props.bookingId, inquiry.id);
   assert.equal(props.organizerId, "org");
@@ -121,23 +121,32 @@ test("wrapper forwards all event days and booking scope, independent of selected
   await cleanup(view);
 });
 
-test("terminal bookings and explicit read-only mode are passed to the booking quotation", async () => {
-  let view = await render({ inquiry: { ...inquiry, status: "cancelled" } });
+test("read-only mode and saved day decisions reach the quotation", async () => {
+  const dayDecisions = [
+    { eventDayId: "day-2", confirmedAt: "2099-07-01T00:00:00Z" },
+  ];
+  const workflow = { days: inquiry.eventDays, dayDecisions };
+  const view = await render({ workflow, readOnly: true });
   assert.equal(globalThis.quotationBoundaryProps.readOnly, true);
-  await cleanup(view);
-  view = await render({ readOnly: true });
-  assert.equal(globalThis.quotationBoundaryProps.readOnly, true);
+  assert.deepEqual(
+    globalThis.quotationBoundaryProps.dayDecisions,
+    dayDecisions,
+  );
   await cleanup(view);
 });
 
 test("wrapper forwards navigation and change callbacks", async () => {
   let changes = 0;
   let opened;
+  let editing;
   const draftNavigationRef = React.createRef();
 
   const view = await render({
     draftNavigationRef,
     onChange: () => changes++,
+    onEditingChange: (value) => {
+      editing = value;
+    },
     onOpenPlanning: (day) => {
       opened = day;
     },
@@ -147,6 +156,8 @@ test("wrapper forwards navigation and change callbacks", async () => {
   assert.equal(props.draftNavigationRef, draftNavigationRef);
   props.onQuotationSent();
   props.onOpenPlanning("day-2");
+  props.onEditingChange(true);
+  assert.equal(editing, true);
   assert.equal(changes, 1);
   assert.equal(opened, "day-2");
   await cleanup(view);

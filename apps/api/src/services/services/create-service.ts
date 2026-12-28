@@ -3,15 +3,13 @@ import type { DB } from "../../db/types.js";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { createServiceData } from "../../data/services/create-service.js";
 import { serviceDto } from "./service-response.js";
-import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
-import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import {
   InvalidCatalogMedia,
   validateCatalogImages,
 } from "../catalog-media/validate-catalog-images.js";
 import { error } from "../packages/package-rules.js";
 import { servicePricingTerms } from "../../data/services/service-columns.js";
-import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
+import { servicePricingTermsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
@@ -22,7 +20,7 @@ export async function createServiceService(
   actorId: string,
   organizerId?: string,
 ) {
-  const pricing = servicePricingTermsSchema.safeParse(
+  const pricing = servicePricingTermsInputSchema.safeParse(
     servicePricingTerms(data),
   );
 
@@ -49,17 +47,8 @@ export async function createServiceService(
 
       await validateCatalogImages(trx, actorId, data, undefined, organizerId);
       const row = await createServiceData(trx, data, title.slug, organizerId);
-      const chunks = await syncCatalogKnowledge(trx, {
-        kind: "service",
-        id: row.id,
-      });
 
-      if (chunks.length)
-        await enqueueBackgroundJobService(trx, "embed_service", {
-          serviceId: row.id,
-        });
-
-      return serviceDto(row);
+      return serviceDto(row, { versioned: true });
     });
 
     if (!("status" in outcome)) {

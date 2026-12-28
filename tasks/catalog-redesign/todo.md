@@ -80,15 +80,15 @@ Plan: [tasks/catalog-redesign/plan.md](plan.md) · Specs: `spec/capability-map.m
 - **Likely files** — `apps/api/src/data/booking-requests/*`, `apps/api/src/data/inquiries/catalog.ts`, `apps/api/src/services/booking-requests/*`, `apps/web/src/components/workspaces/organizer/operations/*`, `apps/web/src/components/booking-requests/manual-booking-days.ts`
 - **Size** — Large
 
-## Task 8 — Picker, AI search & knowledge indexing (`catalog-search`)
+## Task 8 — Picker (`catalog-search`)
 
 - [ ] Implement and verify task 8.
-- **Description** — Remove `hourly_rate_pesos IS NOT NULL` from `list-public-services-page.ts` (exclude `rate`); update `search-public-catalog` contracts/SQL to `fixed | base_excess` with centavo bounds; replace `readCatalogSectionsService` in `load-catalog-knowledge-source.ts` with structured serialization of packages/services; update `catalog-knowledge-hash.ts`; include `requested_pax` in `get-my-booking-facts.ts`.
-- **Acceptance** — Picker returns `fixed`/`base_excess` services with NULL legacy hourly rate; AI filters use `base_price_minor` centavos and reject `rate`; knowledge hash changes on any structured field edit; private/custom + archived items excluded everywhere; venues stay out of `catalog_knowledge` unless approved.
-- **Verification** — `pnpm --filter @event-management/api check`; Checkpoint B runs `test:catalog-knowledge` + `test:organizer-assistant` grouped assertions.
-- **Dependencies** — Task 3 (structured fields). Resolve open questions: `pricingType` enum transition, venue indexing.
-- **Likely files** — `apps/api/src/data/services/list-public-services-page.ts`, `apps/api/src/services/ai/*`, `apps/api/src/data/ai/*`
-- **Size** — Medium
+- **Description** — Remove the legacy hourly-rate restriction from `list-public-services-page.ts`; exclude `rate`.
+- **Acceptance** — Picker returns `fixed`/`base_excess` services with a NULL legacy hourly rate and excludes private/custom and archived items.
+- **Verification** — `pnpm --filter @event-management/api check` and focused picker tests.
+- **Dependencies** — Task 3 (structured fields).
+- **Likely files** — `apps/api/src/data/services/list-public-services-page.ts`.
+- **Size** — Medium.
 
 ## Task 9 — Quotations & pricing (`quotations`)
 

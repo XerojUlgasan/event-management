@@ -1,4 +1,5 @@
-import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
+import { currentCatalog, pinnedCatalog } from "../catalog/catalog-version.js";
+import { loadPackageServices } from "../packages/load-package-services.js";
 import type {
   InquiryCatalogItem,
   InquiryCatalogPreview,
@@ -14,17 +15,6 @@ export type CatalogDestination = { organizerSlug: string; listingSlug: string };
 const listingSlugs = sql<CatalogDestination>`json_build_object(
   'organizerSlug', organizer.slug, 'listingSlug', listing.slug
 )`;
-
-type ListingColumns = Pick<
-  DB["packages"],
-  | "id"
-  | "organizer_id"
-  | "thumbnail_media_id"
-  | "name"
-  | "description"
-  | "published_at"
-  | "archived_at"
->;
 
 const catalogTables = {
   package: "packages",
@@ -42,9 +32,7 @@ function published(kind: CatalogKind, alias: string) {
 
 function selectCatalog(db: Kysely<DB>, organizerId: string, kind: CatalogKind) {
   return db
-    .selectFrom(
-      sql<ListingColumns>`${sql.table(catalogTables[kind])}`.as("listing"),
-    )
+    .selectFrom(currentCatalog(catalogTables[kind], "listing"))
     .innerJoin(
       "organizers as organizer",
       "organizer.id",
@@ -91,43 +79,53 @@ function catalogItem(
 export async function getInquiryCatalogPreview(
   db: Kysely<DB>,
   organizerId: string,
-  packageId: string | null,
-  serviceIds: string[],
+  packageVersionId: string | null,
+  serviceVersionIds: string[],
 ): Promise<InquiryCatalogPreview> {
-  const pkg = packageId
-    ? await selectCatalog(db, organizerId, "package")
-        .select(sql<unknown>`listing.contents`.as("contents"))
-        .where("listing.id", "=", packageId)
+  const pkg = packageVersionId
+    ? await db
+        .selectFrom(pinnedCatalog("packages", "p"))
+        .select("p.thumbnail_media_id")
+        .where("p.version_id", "=", packageVersionId)
+        .where("p.organizer_id", "=", organizerId)
+        .where("p.archived_at", "is", null)
         .executeTakeFirst()
-    : null;
-  const contents = packageContentsSchema.safeParse(pkg?.contents);
-
-  const included = new Set(
-    (contents.success ? contents.data.inclusions : []).flatMap((item) =>
-      item.type === "service" ? [item.service_id.toLowerCase()] : [],
-    ),
-  );
-
-  const ids = [...new Set([...included, ...serviceIds])];
-  const rows = ids.length
-    ? await selectCatalog(db, organizerId, "service")
-        .where("listing.id", "in", ids)
+    : undefined;
+  const packageServices = packageVersionId
+    ? await loadPackageServices(db, [packageVersionId])
+    : [];
+  const standalone = serviceVersionIds.length
+    ? await db
+        .selectFrom(pinnedCatalog("services", "s"))
+        .select(["s.id", "s.name", "s.thumbnail_media_id"])
+        .where("s.version_id", "in", serviceVersionIds)
+        .where("s.organizer_id", "=", organizerId)
         .execute()
     : [];
 
-  const byId = new Map(rows.map((row) => [row.id, row]));
+  const photo = (mediaId: string | null | undefined) =>
+    mediaId ? `/v1/catalog-media/${mediaId}` : null;
+
+  const included = new Set(packageServices.map(({ service_id }) => service_id));
 
   return {
-    packagePhotoUrl: pkg ? catalogItem(pkg, "package").photoUrl : null,
-    services: ids.flatMap((id) => {
-      const row = byId.get(id);
-
-      if (!row) return [];
-
-      const { name, photoUrl } = catalogItem(row, "service");
-
-      return [{ id, name, photoUrl, included: included.has(id) }];
-    }),
+    packagePhotoUrl: photo(pkg?.thumbnail_media_id),
+    services: [
+      ...packageServices.map((row) => ({
+        id: row.service_id,
+        name: row.name,
+        photoUrl: photo(row.thumbnail_media_id),
+        included: true,
+      })),
+      ...standalone
+        .filter(({ id }) => !included.has(id))
+        .map((row) => ({
+          id: row.id,
+          name: row.name,
+          photoUrl: photo(row.thumbnail_media_id),
+          included: false,
+        })),
+    ],
   };
 }
 
@@ -189,7 +187,7 @@ export function sharedCatalogDestinationSelection(alias = "m") {
   const snapshot = sql.ref(alias + ".shared_catalog");
 
   const destination = (kind: CatalogKind) => sql`
-    (select ${listingSlugs} from ${sql.table(catalogTables[kind])} listing
+    (select ${listingSlugs} from ${currentCatalog(catalogTables[kind], "listing")}
       join conversations thread on thread.id = ${sql.ref(alias + ".conversation_id")}
       join organizers organizer on organizer.id = thread.organizer_id
       where listing.id = (${snapshot}->>'id')::uuid

@@ -3,7 +3,6 @@ import messageImageRoutes from "./controllers/message-images/index.js";
 import { messageBodyLimit } from "./constants/http.js";
 import {
   SMALL_JSON_BODY_LIMIT_BYTES,
-  AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES,
   CATALOG_JSON_BODY_LIMIT_BYTES,
   MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
   BUSINESS_INFORMATION_JSON_BODY_LIMIT_BYTES,
@@ -12,12 +11,9 @@ import {
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { db } from "./db/client.js";
-import agentSettingsRoutes from "./controllers/ai-agent-settings/index.js";
-import aiRoutes from "./controllers/ai/index.js";
 import eventDayRoutes from "./controllers/event-days/index.js";
 import bookingRequestRoutes from "./controllers/booking-requests/index.js";
 import authRoutes from "./controllers/auth/index.js";
-import guestChatRoutes from "./controllers/guest-chat/index.js";
 import staffTimelineRoutes from "./controllers/staff-timeline/index.js";
 import messageRoutes from "./controllers/messages/index.js";
 import notificationRoutes from "./controllers/notifications/index.js";
@@ -50,19 +46,6 @@ app.use("/v1/*", async (c, next) => {
 });
 
 app.use("/v1/auth/*", bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }));
-app.use(
-  "/v1/admin/ai/knowledge/search",
-  bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
-);
-app.use(
-  "/v1/admin/ai/knowledge/index",
-  bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
-);
-app.use("/v1/guest/*", (c, next) =>
-  bodyLimit({
-    maxSize: messageBodyLimit(c.req.path, c.req.header("content-type")),
-  })(c, next),
-);
 app.use("/v1/messages/*", (c, next) =>
   bodyLimit({
     maxSize: messageBodyLimit(c.req.path, c.req.header("content-type")),
@@ -93,16 +76,6 @@ app.use(
 app.route("/v1", healthRoutes);
 app.route("/v1", webhookRoutes);
 app.route("/v1", organizerRoutes);
-app.route("/v1", aiRoutes);
-app.use(
-  "/v1/admin/ai/agent-settings",
-  bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
-);
-app.use(
-  "/v1/admin/ai/agent-settings/preview",
-  bodyLimit({ maxSize: AGENT_PREVIEW_JSON_BODY_LIMIT_BYTES }),
-);
-app.route("/v1", agentSettingsRoutes);
 app.use(
   "/v1/admin/catalog-media",
   bodyLimit({
@@ -165,7 +138,6 @@ app.use(
   bodyLimit({ maxSize: SMALL_JSON_BODY_LIMIT_BYTES }),
 );
 app.route("/v1", notificationRoutes);
-app.route("/v1", guestChatRoutes);
 app.route("/v1", staffTimelineRoutes);
 app.route("/v1", authRoutes);
 app.route("/v1", platformRoutes);

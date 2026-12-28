@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { bookingStatusSchema } from "./booking-requests.js";
+import {
+  bookingStatusSchema,
+  dayChangeDeclineReasonSchema,
+} from "./booking-requests.js";
 
 const bookingPayload = {
   bookingRequestId: z.uuid(),
@@ -21,6 +24,7 @@ const bookingStatusUpdated = z.strictObject({
   payload: z.strictObject({
     ...bookingPayload,
     status: bookingStatusSchema,
+    reason: dayChangeDeclineReasonSchema.optional(),
   }),
 });
 
@@ -34,14 +38,6 @@ const quotationSent = z.strictObject({
   }),
 });
 
-const humanReviewRequested = z.strictObject({
-  type: z.literal("human_review_requested"),
-  payload: z.strictObject({
-    conversationId: z.uuid(),
-    organizerId: z.uuid().optional(),
-  }),
-});
-
 // Dates are saved with the notification because the booking can change again.
 const eventDayUpdated = z.strictObject({
   type: z.literal("event_day_updated"),
@@ -51,6 +47,25 @@ const eventDayUpdated = z.strictObject({
     change: z.enum(["confirmed", "moved", "postponed", "cancelled"]),
     date: z.iso.date(),
     previousDate: z.iso.date().nullable(),
+  }),
+});
+
+const eventDayDeclined = z.strictObject({
+  type: z.literal("event_day_declined"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    eventDayId: z.uuid(),
+    date: z.iso.date(),
+    reason: dayChangeDeclineReasonSchema,
+  }),
+});
+
+const bookingConfirmed = z.strictObject({
+  type: z.literal("booking_confirmed"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    quotationId: z.uuid(),
+    dates: z.array(z.iso.date()).min(1),
   }),
 });
 
@@ -78,7 +93,11 @@ const dayChange = {
 
 const dayChangeDeclined = z.strictObject({
   type: z.literal("day_change_declined"),
-  payload: z.strictObject({ ...bookingPayload, ...dayChange }),
+  payload: z.strictObject({
+    ...bookingPayload,
+    ...dayChange,
+    reason: dayChangeDeclineReasonSchema,
+  }),
 });
 
 const dayChangeRequested = z.strictObject({
@@ -109,8 +128,9 @@ export const notificationContentSchema = z.discriminatedUnion("type", [
   bookingRequestCreated,
   bookingStatusUpdated,
   quotationSent,
-  humanReviewRequested,
   eventDayUpdated,
+  eventDayDeclined,
+  bookingConfirmed,
   consultationUpdated,
   dayChangeDeclined,
   dayChangeRequested,
@@ -138,8 +158,9 @@ export const notificationSchema = z.discriminatedUnion("type", [
   bookingRequestCreated.extend(bookingNotificationFields),
   bookingStatusUpdated.extend(bookingNotificationFields),
   quotationSent.extend(bookingNotificationFields),
-  humanReviewRequested.extend(notificationFields),
   eventDayUpdated.extend(bookingNotificationFields),
+  eventDayDeclined.extend(bookingNotificationFields),
+  bookingConfirmed.extend(bookingNotificationFields),
   consultationUpdated.extend(bookingNotificationFields),
   dayChangeDeclined.extend(bookingNotificationFields),
   dayChangeRequested.extend(bookingNotificationFields),

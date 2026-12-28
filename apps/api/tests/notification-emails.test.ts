@@ -1,5 +1,16 @@
+import {
+  insertVenueFixture,
+  insertPackageFixture,
+  insertDayPackageFixture,
+  insertServiceFixture,
+  insertPackageServiceFixture,
+  insertDayServiceFixture,
+} from "./helpers/catalog-versions.js";
 import "dotenv/config";
-import type { NotificationContent } from "@event-management/contracts/notifications";
+import {
+  notificationContentSchema,
+  type NotificationContent,
+} from "@event-management/contracts/notifications";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -146,14 +157,39 @@ async function fixture() {
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const confirmed = (f: Fixture): NotificationContent => ({
-  type: "event_day_updated",
+  type: "booking_confirmed",
   payload: {
     bookingRequestId: f.id,
-    eventDayId: f.day,
-    change: "confirmed",
-    date: "2027-02-13",
-    previousDate: null,
+    quotationId: randomUUID(),
+    dates: ["2027-02-13"],
   },
+});
+
+test("notification contract reads historical day and whole-booking confirmations", () => {
+  assert.equal(
+    notificationContentSchema.safeParse({
+      type: "event_day_updated",
+      payload: {
+        bookingRequestId: randomUUID(),
+        eventDayId: randomUUID(),
+        change: "confirmed",
+        date: "2027-02-13",
+        previousDate: null,
+      },
+    }).success,
+    true,
+  );
+  assert.equal(
+    notificationContentSchema.safeParse({
+      type: "booking_confirmed",
+      payload: {
+        bookingRequestId: randomUUID(),
+        quotationId: randomUUID(),
+        dates: ["2027-02-13", "2027-02-14"],
+      },
+    }).success,
+    true,
+  );
 });
 
 const notifyCustomer = (f: Fixture) =>
@@ -364,12 +400,9 @@ test("the worker sends once through Resend and saves the receipt", async () => {
     '"Lumina  Best  Events via SALIKHA" <notify@example.test>',
   );
   assert.equal(sent[0]!.to, f.customer.email);
-  assert.equal(
-    sent[0]!.subject,
-    "Confirmed: your Wedding on February 13, 2027",
-  );
+  assert.equal(sent[0]!.subject, "Confirmed: your Wedding booking");
   assert.match(sent[0]!.text, /Hi Maria,/);
-  assert.match(sent[0]!.text, /2:00 PM to 10:00 PM \(Asia\/Manila\)/);
+  assert.match(sent[0]!.text, /February 13, 2027/);
   assert.match(
     sent[0]!.text,
     new RegExp(
@@ -455,6 +488,47 @@ test("nothing is requested while an email setting is missing", async () => {
 
 test("each notification rebuilds its approved email with the right sender and link", async () => {
   const f = await fixture();
+  const venue = await insertVenueFixture(db, {
+    name: "Package Pavilion",
+    slug: randomUUID(),
+    organizer_id: f.organizerId,
+  });
+  const pkg = await insertPackageFixture(db, {
+    name: "Venue package",
+    slug: randomUUID(),
+    organizer_id: f.organizerId,
+    venue_id: venue.id,
+    price: 20000,
+    max_guests: 120,
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: f.day,
+    package_id: pkg.id,
+    added_by: "customer",
+  });
+  const service = await insertServiceFixture(db, {
+    organizer_id: f.organizerId,
+    name: "Email package booth",
+    slug: randomUUID(),
+    description: "Photo booth",
+    pricing_mode: "base_excess",
+    base_price_minor: 400000n,
+    included_pax: 30,
+    extra_pax_rate_minor: 5000n,
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: f.organizerId,
+    package_id: pkg.id,
+    service_id: service.id,
+    included_pax: 50,
+    allow_extra_guests: true,
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: f.day,
+    service_id: service.id,
+    requested_pax: 55,
+    added_by: "customer",
+  });
   const history = await db
     .insertInto("booking_request_status_history")
     .values({
@@ -513,14 +587,6 @@ test("each notification rebuilds its approved email with the right sender and li
     ),
     [
       {
-        type: "human_review_requested",
-        payload: { conversationId, organizerId: f.organizerId },
-      },
-      "A customer chat needs your reply",
-      `${workspace}/messages?conversation=${conversationId}`,
-    ],
-    [
-      {
         type: "event_day_updated",
         payload: {
           ...booking,
@@ -531,7 +597,7 @@ test("each notification rebuilds its approved email with the right sender and li
       },
       "New date for your Wedding: February 13, 2027",
       customerLink,
-      /Saturday, February 13, 2027[\s\S]*Saturday, February 6, 2027/,
+      /Saturday, February 13, 2027[\s\S]*Package Pavilion[\s\S]*Saturday, February 6, 2027/,
     ],
     [
       {
@@ -550,10 +616,13 @@ test("each notification rebuilds its approved email with the right sender and li
       customerLink,
     ],
     [
-      { type: "day_change_declined", payload: { ...booking, ...change } },
+      {
+        type: "day_change_declined",
+        payload: { ...booking, ...change, reason: "Unavailable" },
+      },
       "Your date change request was declined",
       customerLink,
-      /Saturday, February 20, 2027/,
+      /Saturday, February 20, 2027[\s\S]*Unavailable/,
     ],
     [
       { type: "day_change_requested", payload: { ...owned, ...change } },

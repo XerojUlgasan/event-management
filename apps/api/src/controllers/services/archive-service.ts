@@ -28,3 +28,23 @@ export const archiveServiceRouteHandler: AppRouteHandler<
 
   return c.json(value, 200);
 };
+
+export const archiveOrganizerServiceRoute = createRoute({
+  ...archiveServiceRoute,
+  path: "/admin/organizer-catalog/services/{id}/archive",
+  tags: ["Organizer catalog"],
+});
+
+export const archiveOrganizerServiceRouteHandler: AppRouteHandler<
+  typeof archiveOrganizerServiceRoute
+> = async (c) => {
+  const value = await archiveServiceService(
+    c.get("db"),
+    c.req.valid("param").id,
+    c.get("organizer").id,
+  );
+
+  if ("status" in value) return jsonError(c, value.message, value.status);
+
+  return c.json(value, 200);
+};

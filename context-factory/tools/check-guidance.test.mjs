@@ -6,7 +6,6 @@ import { dirname, join, relative } from "node:path";
 import { checkGuidance } from "./check-guidance.mjs";
 
 const skills = [
-  "areas/ai",
   "areas/api",
   "areas/background-jobs",
   "areas/frontend",

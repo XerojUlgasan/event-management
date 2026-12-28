@@ -14,7 +14,6 @@ import {
 } from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
-import { registerOrganizerSupportingDocumentRoutes } from "../supporting-documents/organizer-routes.js";
 import {
   getDetailsRoute,
   getDetailsHandler,
@@ -84,11 +83,7 @@ for (const path of ["conversations", "conversations/*", "inquiries/*"])
     requireOrganizerInquiryMember,
   );
 
-for (const path of [
-  "details",
-  "supporting-documents",
-  "supporting-documents/*",
-])
+for (const path of ["details"])
   routes.use(`/organizer-workspaces/:slug/${path}`, requireOrganizerAdmin);
 
 routes.use("/organizer-workspaces/:slug/details", async (c, next) => {
@@ -130,6 +125,5 @@ routes.openapi(saveDetailsRoute, saveDetailsHandler);
 routes.openapi(getPublicDetailsRoute, getPublicDetailsHandler);
 
 registerOrganizerDayChangeRoutes(routes);
-registerOrganizerSupportingDocumentRoutes(routes);
 
 export default routes;

@@ -1,6 +1,8 @@
-import { sql, type Kysely, type Selectable } from "kysely";
+import { randomUUID } from "node:crypto";
+import type { CatalogItem } from "../../data/catalog/catalog-version.js";
+import { sql, type Kysely } from "kysely";
 import type { VenueInput } from "@event-management/contracts/organizer-catalog";
-import type { DB, JsonValue, Venues } from "../../db/types.js";
+import type { DB, JsonValue } from "../../db/types.js";
 import { lockVenueData } from "../../data/venues/venue-queries.js";
 import { lockCatalogMediaSetData } from "../../data/catalog-media/lock-catalog-media.js";
 import { hasCatalogMediaReferenceData } from "../../data/catalog-media/has-catalog-media-reference.js";
@@ -13,7 +15,7 @@ import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalo
 import { catalogCard } from "./organizer-catalog.js";
 import { houseRulesSchema } from "@event-management/contracts/catalog-service-terms";
 
-export function adminVenueDto(venue: Selectable<Venues>) {
+export function adminVenueDto(venue: CatalogItem<"venues">) {
   const houseRules = houseRulesSchema.safeParse(venue.house_rules);
 
   const minor = (value: string | null) =>
@@ -128,35 +130,40 @@ export async function saveVenueService(
               ? sql<JsonValue>`${JSON.stringify(previous.house_rules)}::jsonb`
               : sql<JsonValue>`'[]'::jsonb`
             : sql<JsonValue>`${JSON.stringify(input.houseRules)}::jsonb`,
-        thumbnail_media_id: thumbnailId,
-        gallery_media_ids: gallery,
         published_at: input.published
           ? (previous?.published_at ?? new Date())
           : null,
       };
+      const versionId = randomUUID();
+      const now = previous ? nextUpdate(previous.updated_at) : new Date();
+      const identity = {
+        thumbnail_media_id: thumbnailId,
+        gallery_media_ids: gallery,
+        current_version_id: versionId,
+        updated_at: now,
+      };
       const row = previous
-        ? await trx
-            .updateTable("venues")
-            .set({
-              ...values,
-              updated_at: nextUpdate(previous.updated_at),
-            })
+        ? await trx.updateTable("venues")
+            .set(identity)
             .where("id", "=", previous.id)
             .where("organizer_id", "=", organizerId)
             .returningAll()
             .executeTakeFirstOrThrow()
-        : await trx
-            .insertInto("venues")
-            .values({
-              ...values,
-              organizer_id: organizerId,
-              slug: catalogTitle(input.name).slug,
-            })
+        : await trx.insertInto("venues")
+            .values({ ...identity, organizer_id: organizerId, slug: catalogTitle(input.name).slug })
             .returningAll()
             .executeTakeFirstOrThrow();
+      const { id: version_id, venue_id: _venueId, ...details } = await trx
+        .insertInto("venue_versions")
+        .values({
+          ...values, id: versionId, organizer_id: organizerId, venue_id: row.id,
+          version_no: (previous?.version_no ?? 0) + 1, created_at: now,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
 
       return {
-        venue: adminVenueDto(row),
+        venue: adminVenueDto({ ...details, ...row, version_id }),
         removed: [...previousIds].filter(
           (id) => byId.has(id) && !requestedIds.has(id),
         ),

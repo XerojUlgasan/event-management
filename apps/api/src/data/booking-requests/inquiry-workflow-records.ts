@@ -1,8 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-  inquiryCheckSchema,
   inquiryConsultationSchema,
-  type InquiryCheck,
   type InquiryConsultation,
 } from "@event-management/contracts/inquiry-workflow";
 import {
@@ -45,7 +43,8 @@ export async function recordDayQuotationReviews(
     .select("quote.id")
     .where("day.booking_request_id", "=", input.bookingId)
     .where("day.id", "=", input.eventDayId)
-    .where("header.status", "=", "sent")
+    .where("header.status", "in", ["sent", "outdated"])
+    .orderBy("header.version", "desc")
     .executeTakeFirst();
 
   if (!quote) return;
@@ -63,95 +62,6 @@ export async function recordDayQuotationReviews(
         reviewed_at: null,
       })),
     )
-    .execute();
-}
-
-export async function listInquiryChecks(db: Kysely<DB>, target: Target) {
-  const rows = await db
-    .selectFrom("inquiry_feasibility_checks")
-    .select([
-      "check_type",
-      "event_day_id",
-      "status",
-      "note",
-      "checked_by",
-      "checked_at",
-      "scope_snapshot",
-      "is_stale",
-    ])
-    .where("organizer_id", "=", target.organizerId)
-    .where("booking_request_id", "=", target.bookingId)
-    .execute();
-
-  return rows.map((row) =>
-    inquiryCheckSchema.parse({
-      group: row.check_type,
-      eventDayId: row.event_day_id,
-      status: row.status,
-      note: row.note,
-      checkedBy: row.checked_by,
-      checkedAt: row.checked_at?.toISOString() ?? null,
-      scope: row.scope_snapshot,
-      stale: row.is_stale,
-    }),
-  );
-}
-
-export async function recordInquiryCheck(
-  trx: Transaction<DB>,
-  target: Target,
-  check: InquiryCheck,
-  actorId: string,
-) {
-  const values = {
-    status: check.status,
-    note: check.note,
-    checked_by: check.checkedAt ? actorId : null,
-    checked_at: check.checkedAt,
-    scope_snapshot: JSON.stringify(check.scope),
-    is_stale: false,
-  };
-
-  await trx
-    .insertInto("inquiry_feasibility_checks")
-    .values({
-      booking_request_id: target.bookingId,
-      organizer_id: target.organizerId,
-      check_type: check.group,
-      event_day_id: check.eventDayId,
-      ...values,
-    })
-    .onConflict((oc) =>
-      oc.columns(["event_day_id", "check_type"]).doUpdateSet(values),
-    )
-    .execute();
-}
-
-export async function markStaleInquiryChecks(
-  trx: Transaction<DB>,
-  target: Target,
-  checks: InquiryCheck[],
-) {
-  const stale = checks.filter((check) => check.stale);
-
-  if (!stale.length) return;
-
-  await trx
-    .updateTable("inquiry_feasibility_checks")
-    .set({ is_stale: true })
-    .where("organizer_id", "=", target.organizerId)
-    .where("booking_request_id", "=", target.bookingId)
-    .where((eb) =>
-      eb.or(
-        stale.map(({ eventDayId, group }) =>
-          eb.and([
-            eb("event_day_id", "=", eventDayId),
-            eb("check_type", "=", group),
-          ]),
-        ),
-      ),
-    )
-    .where("is_stale", "=", false)
     .execute();
 }
 
