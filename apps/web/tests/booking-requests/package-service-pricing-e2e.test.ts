@@ -225,6 +225,54 @@ async function catalogFixture(browser: Browser, baseURL: string) {
         },
       ],
     });
+    const rateService = await create("admin/organizer-catalog/services", {
+      name: `Rate service ${suffix}`,
+      description: "Rate only booking service.",
+      pricingMode: "rate",
+      rateUnit: "pax",
+      basePriceMinor: 30000,
+    });
+    const ratePackage = await create("admin/organizer-catalog/packages", {
+      name: `Rate package ${suffix}`,
+      description: "Rate only booking test.",
+      maxGuests: 50,
+      durationMinutes: 300,
+      venueId: packageVenue.id,
+      price: { kind: "fixed", currency: "PHP", amountMinor: 14800000 },
+      contents: { inclusions: [], exclusions: [] },
+      services: [
+        {
+          serviceId: rateService.id,
+          serviceVersionId: rateService.serviceVersionId,
+          useStandaloneConfig: false,
+          pricingMode: "rate",
+          rateUnit: "pax",
+          basePriceMinor: 30000,
+          includedPax: 50,
+          includedMinutes: null,
+          allowExtraGuests: true,
+          extraPaxRateMinor: null,
+          allowExtraHours: false,
+          extraHourRateMinor: null,
+          sortOrder: 0,
+        },
+      ],
+    });
+    const rateEdited = await page.request.put(
+      new URL(`admin/organizer-catalog/services/${rateService.id}`, api).href,
+      {
+        headers,
+        data: {
+          name: rateService.name,
+          description: "Rate only booking service.",
+          pricingMode: "rate",
+          rateUnit: "pax",
+          basePriceMinor: 35000,
+          expectedUpdatedAt: rateService.updatedAt,
+        },
+      },
+    );
+    expect(rateEdited.status(), await rateEdited.text()).toBe(200);
 
     return {
       reception,
@@ -236,6 +284,8 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       ownService,
       bothService,
       bothPackage,
+      rateService,
+      ratePackage,
     };
   } finally {
     await context.close();
@@ -344,8 +394,16 @@ test("a followed service adds only its excess guest charge to a booking", async 
   baseURL,
 }) => {
   test.setTimeout(120_000);
-  const { reception, booth, ownPackage, ownService, bothService, bothPackage } =
-    await catalogFixture(browser, baseURL!);
+  const {
+    reception,
+    booth,
+    ownPackage,
+    ownService,
+    bothService,
+    bothPackage,
+    rateService,
+    ratePackage,
+  } = await catalogFixture(browser, baseURL!);
   const api = await signIn(page, 1);
   await openPackageWizard(
     page,
@@ -413,6 +471,27 @@ test("a followed service adds only its excess guest charge to a booking", async 
         requestedPax: 60,
         requestedHours: 7,
       }),
+    ]),
+  );
+  await openPackageWizard(
+    page,
+    `/o/${slug}/packages/${ratePackage.slug}`,
+    "Inquire about this package",
+  );
+  await enterDetails(page);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await scheduleDay(page, "In a week");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel(`Additional guests for ${rateService.name}`).fill("10");
+  await expect(page.locator(".wizard-estimate")).toContainText("₱151,000");
+  await page.getByRole("button", { name: "Review request" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Review your booking request" }),
+  ).toContainText("₱151,000");
+  const rateBooking = await submitInquiry(page, api);
+  expect(rateBooking.booking.eventDays[0].services).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ serviceId: rateService.id, requestedPax: 60 }),
     ]),
   );
   await page.request.post(new URL("auth/logout", api).href);
