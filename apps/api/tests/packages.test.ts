@@ -23,6 +23,7 @@ import {
   testOrganizerId,
   testOrganizerOptions,
 } from "./helpers/test-organizer.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_packages_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -72,6 +73,7 @@ before(async () => {
   }
 
   await provisionTestOrganizer(pool);
+  await activateOrganizerSubscription(pool, testOrganizerId);
 
   storageServer = createServer(async (req, res) => {
     const path = req.url!.split("?")[0]!;
@@ -4873,6 +4875,10 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     ])
     .returning(["id", "slug"])
     .execute();
+
+  for (const { id } of organizers)
+    await activateOrganizerSubscription(pool, id);
+
   const [first, second] = organizers;
   assert.ok(first && second);
 
@@ -5195,6 +5201,10 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     ])
     .returning(["id", "slug"])
     .execute();
+
+  for (const { id } of organizers)
+    await activateOrganizerSubscription(pool, id);
+
   const [first, second] = organizers;
   assert.ok(first && second);
 

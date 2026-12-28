@@ -12,7 +12,9 @@ import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { Kysely, PostgresDialect } from "kysely";
 import { Pool } from "pg";
+import type { DB } from "../src/db/types.js";
 import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import fixtures from "../../../scripts/salikha-fixtures.json" with { type: "json" };
 import { seedAssetUpload } from "../src/db/seed/asset-upload.js";
@@ -72,7 +74,11 @@ before(async () => {
   pool = new Pool({ ...connection, database, options: testOrganizerOptions });
   await applyMigrations(pool);
   storage = await startSeedStorage();
-  setTestConfig({ ...storage.env, SUPABASE_DB_URL: testDatabaseUrl(database) });
+  setTestConfig({
+    ...storage.env,
+    SUPABASE_DB_URL: testDatabaseUrl(database),
+    XENDIT_SECRET_KEY: "test-key",
+  });
   ({ db } = await import("../src/db/client.js"));
 });
 
@@ -1017,5 +1023,92 @@ test("standard seed provisions and preserves the three-organizer rollout", async
   } finally {
     await rolloutPool.end();
     await admin.query(`DROP DATABASE "${rolloutDatabase}"`);
+  }
+});
+
+test("rollout organizers stay subscribed across reruns and renewal", async (t) => {
+  const target = `${database}_subscriptions`;
+  await admin.query(`CREATE DATABASE "${target}"`);
+  const targetPool = new Pool({ connectionString: testDatabaseUrl(target) });
+
+  const rows = async () =>
+    (
+      await targetPool.query(`
+      SELECT s.id, s.organizer_id, s.plan_code, s.expires_at, s.expires_at > now() AS active,
+        p.id AS payment_id, p.status, p.paid_at,
+        s.expires_at = ((p.paid_at AT TIME ZONE 'Asia/Manila') + interval '1 month')
+          AT TIME ZONE 'Asia/Manila' AS matches_payment
+      FROM organizers o
+      LEFT JOIN organizer_subscriptions s ON s.organizer_id = o.id
+      LEFT JOIN organizer_subscription_payments p ON p.subscription_id = s.id
+      ORDER BY o.id, p.paid_at`)
+    ).rows;
+
+  try {
+    await applyMigrations(targetPool);
+    await runSeed(target);
+    const seeded = await rows();
+
+    assert.equal(seeded.length, 3);
+
+    for (const row of seeded) {
+      assert.equal(row.active, true);
+      assert.equal(row.status, "paid");
+      assert.equal(row.matches_payment, true);
+    }
+
+    await runSeed(target);
+    assert.deepEqual(await rows(), seeded);
+
+    // Renew the first organizer through the real webhook fulfilment.
+    const [first] = seeded;
+    const paymentId = randomUUID();
+    await targetPool.query(
+      `INSERT INTO organizer_subscription_payments
+         (id, subscription_id, plan_code, amount_centavos, currency, status, checkout_expires_at)
+       VALUES ($1, $2, 'starter', 49950, 'PHP', 'pending', now())`,
+      [paymentId, first.id],
+    );
+    const data = {
+      reference_id: paymentId,
+      business_id: "business",
+      payment_id: "payment",
+      payment_request_id: "request",
+      type: "PAY",
+      status: "SUCCEEDED",
+      capture_method: "AUTOMATIC",
+      currency: "PHP",
+      request_amount: 499.5,
+      captures: [
+        {
+          capture_id: "capture",
+          capture_amount: 499.5,
+          capture_timestamp: new Date().toISOString(),
+        },
+      ],
+    };
+    const { processXenditWebhook } =
+      await import("../src/services/organizer-subscriptions/fulfill-xendit-webhook.js");
+    t.mock.method(globalThis, "fetch", async () => Response.json(data));
+    const payload = { event: "payment.capture", business_id: "business", data };
+    await processXenditWebhook(
+      new Kysely<DB>({
+        dialect: new PostgresDialect({ pool: targetPool }),
+      }),
+      payload,
+      JSON.stringify(payload),
+    );
+
+    const renewed = await targetPool.query(
+      `SELECT expires_at = (($2::timestamptz AT TIME ZONE 'Asia/Manila') + interval '1 month')
+         AT TIME ZONE 'Asia/Manila' AS extended
+       FROM organizer_subscriptions WHERE id = $1`,
+      [first.id, first.expires_at],
+    );
+    assert.deepEqual(renewed.rows, [{ extended: true }]);
+  } finally {
+    t.mock.restoreAll();
+    await targetPool.end();
+    await admin.query(`DROP DATABASE "${target}"`);
   }
 });

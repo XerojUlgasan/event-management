@@ -20,6 +20,7 @@ import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 // Legacy admin routes only work for the initial organizer in a
 // single-organizer database, so this suite owns a database with just that one.
 const database = `em_subscription_routes_${randomUUID().replaceAll("-", "")}`;
+
 const organizerId = "00000000-0000-4000-8000-000000000001";
 const slug = "alpha";
 const dummyId = "00000000-0000-4000-8000-0000000000ff";
@@ -223,20 +224,24 @@ PUT /v1/admin/organizer-catalog/services/:id
 PUT /v1/admin/venues/:id
 PUT /v1/organizer-workspaces/:slug/details
 `;
+
 // Chat images are sent as multipart to these routes; there is no separate upload.
 const message = `
 POST /v1/admin/conversations/:id/messages
 POST /v1/organizer-operations/conversations/:id/messages
 POST /v1/organizer-workspaces/:slug/conversations/:id/messages
 `;
+
 const renew = `
 POST /v1/organizer-operations/subscription/checkout
 `;
+
 const markRead = `
 POST /v1/admin/conversations/:id/read
 POST /v1/messages/conversations/:id/read
 POST /v1/notifications/:id/read
 `;
+
 const notOrganizer: Record<string, string[]> = {
   "account sign-in and password": [
     "POST /v1/auth/link/firebase",
@@ -271,11 +276,13 @@ const notOrganizer: Record<string, string[]> = {
 };
 
 const lines = (value: string) => value.trim().split("\n");
+
 const guarded = new Map<string, SubscriptionAction>([
   ...lines(manage).map((route) => [route, "manage"] as const),
   ...lines(message).map((route) => [route, "message"] as const),
   ...lines(renew).map((route) => [route, "renew"] as const),
 ]);
+
 const open = [...lines(markRead), ...Object.values(notOrganizer).flat()];
 
 const registered = () =>
@@ -311,7 +318,9 @@ test("every route follows the plan table in all four statuses", async () => {
       const inactive = response.body?.code === "subscription_inactive";
 
       if (inactive !== refused || (refused && response.status !== 403))
-        failures.push(`${status} ${route}: ${response.status} ${response.text}`);
+        failures.push(
+          `${status} ${route}: ${response.status} ${response.text}`,
+        );
     }
   }
 
@@ -324,7 +333,10 @@ test("a non-member never receives the subscription code", async () => {
   for (const route of guarded.keys()) {
     const [method, path] = route.split(" ") as [string, string];
     const response = await call(method, fill(path), { as: customerId });
-    assert.ok([403, 404].includes(response.status), `${route}: ${response.text}`);
+    assert.ok(
+      [403, 404].includes(response.status),
+      `${route}: ${response.text}`,
+    );
     assert.notEqual(response.body?.code, "subscription_inactive", route);
   }
 });
@@ -336,15 +348,16 @@ async function booking(
   const dayId = randomUUID();
   const date = options.date ?? "2099-06-01";
   await pool.query(
-    `insert into booking_requests (id, organizer_id, customer_id, event_type, time_zone, contact_name, phone_number, submitted_at, status)
-     values ($1, $2, $3, 'Wedding', 'Asia/Manila', 'Customer', '09123456789', now(), $4)`,
-    [
-      bookingId,
-      organizerId,
-      customerId,
-      options.scheduled ? "accepted" : "",
-    ],
+    "insert into booking_requests (id, organizer_id, customer_id, event_type, time_zone, contact_name, phone_number, submitted_at) values ($1, $2, $3, 'Wedding', 'Asia/Manila', 'Customer', '09123456789', now())",
+    [bookingId, organizerId, customerId],
   );
+
+  if (options.scheduled)
+    await pool.query(
+      "update booking_requests set status = 'accepted' where id = $1",
+      [bookingId],
+    );
+
   await pool.query(
     "insert into event_days (id, booking_request_id, event_date, starts_at, ends_at, status, guest_count) values ($1, $2, $3, $4, $5, $6, 20)",
     [
@@ -375,7 +388,8 @@ async function booking(
     quotationId: "",
   };
 
-  if (options.quoted) result.quotationId = await sendQuotation(bookingId, dayId);
+  if (options.quoted)
+    result.quotationId = await sendQuotation(bookingId, dayId);
 
   return result;
 }
@@ -383,9 +397,11 @@ async function booking(
 // Uses the organizer routes, so the subscription must be active.
 async function sendQuotation(bookingId: string, dayId: string) {
   const path = `/v1/organizer-operations/inquiries/${bookingId}/quotations`;
+
   const prepare = async () =>
     (await ok("GET", `${path}/prepare?eventDayId=${dayId}`, { as: ownerId }))
       .preparation;
+
   const preparation = await prepare();
   await ok("POST", `${path}/draft`, {
     as: ownerId,
@@ -446,17 +462,6 @@ async function snapshot() {
 
 test("refused writes save nothing, and the same writes save when active", async () => {
   await setStatus("active");
-  const venue = {
-    name: "Hall",
-    description: "Hall",
-    location: null,
-    maxGuests: null,
-    published: false,
-  };
-  const existing = await ok("POST", "/v1/admin/venues", {
-    as: ownerId,
-    body: venue,
-  });
   const service = await insertServiceFixture(db, {
     organizer_id: organizerId,
     slug: randomUUID(),
@@ -475,37 +480,40 @@ test("refused writes save nothing, and the same writes save when active", async 
     "update event_days set staff_link_token = $2 where id = $1",
     [crew.dayId, token],
   );
-  await ok(
-    "POST",
-    `/v1/organizer-operations/inquiries/${crew.bookingId}/preparation`,
-    {
-      as: ownerId,
-      body: {
-        kind: "add_activity",
-        eventDayId: crew.dayId,
-        title: "Arrive",
-        scheduledAt: "2099-08-01T08:00:00Z",
-        owner: null,
-        notes: null,
-        isCustomerVisible: false,
-      },
+  const preparation = `/v1/organizer-operations/inquiries/${crew.bookingId}/preparation`;
+
+  const addActivity = (title: string, hour: string) => ({
+    as: ownerId,
+    body: {
+      kind: "add_activity",
+      eventDayId: crew.dayId,
+      activity: title,
+      description: title,
+      scheduledAt: `2099-08-01T${hour}:00:00Z`,
+      isCustomerVisible: false,
     },
-  );
+  });
+
+  await ok("POST", preparation, addActivity("Arrive", "08"));
+  await ok("POST", preparation, addActivity("Leave", "09"));
   const timeline = await ok("GET", "/v1/staff-timeline", { token });
-  const activity = timeline.activities[0];
+  const [activity, other] = timeline.activities;
   const writes: [string, Parameters<typeof call>][] = [
-    [
-      "create",
-      ["POST", "/v1/admin/venues", { as: ownerId, body: { ...venue, name: "Two" } }],
-    ],
+    ["create", ["POST", preparation, addActivity("Pack up", "10")]],
     [
       "update",
       [
-        "PUT",
-        `/v1/admin/venues/${existing.id}`,
+        "POST",
+        preparation,
         {
           as: ownerId,
-          body: { ...venue, name: "New", expectedUpdatedAt: existing.updatedAt },
+          body: {
+            kind: "set_visibility",
+            target: "activity",
+            id: other.id,
+            expectedUpdatedAt: other.updatedAt,
+            isCustomerVisible: true,
+          },
         },
       ],
     ],
@@ -563,7 +571,9 @@ test("organizer reads and existing customer actions work in all four statuses", 
 
   for (const status of subscriptionStatuses) {
     await setStatus("active");
+
     const next = () => `2100-${String(++month).padStart(2, "0")}-01`;
+
     const accept = await booking({ quoted: true, date: next() });
     const decline = await booking({ quoted: true, date: next() });
     const cancel = await booking({ date: next() });
@@ -573,7 +583,7 @@ test("organizer reads and existing customer actions work in all four statuses", 
     const as = customerId;
 
     for (const path of [
-      "/v1/organizer-operations/overview",
+      "/v1/organizer-operations/schedule?month=2100-01-01",
       "/v1/organizer-operations/inquiries",
       `/v1/organizer-operations/inquiries/${accept.bookingId}`,
       `/v1/organizer-operations/conversations/${accept.conversationId}`,
@@ -599,15 +609,20 @@ test("organizer reads and existing customer actions work in all four statuses", 
       as,
       body: { action: "declined", message: "No" },
     });
-    await ok("PATCH", `/v1/booking-requests/${cancel.bookingId}/cancel`, { as });
+    await ok("PATCH", `/v1/booking-requests/${cancel.bookingId}/cancel`, {
+      as,
+      body: { reason: "Plans changed" },
+    });
     await ok(
       "POST",
       `/v1/booking-requests/${scheduled.bookingId}/days/${scheduled.dayId}/change-requests`,
       { as, body: { kind: "cancel", proposedDate: null } },
     );
+
     const detail = async () =>
       (await ok("GET", `/v1/booking-requests/${edit.bookingId}`, { as }))
         .bookingRequest;
+
     await ok(
       "POST",
       `/v1/booking-requests/${edit.bookingId}/days/${edit.dayId}/requested-change`,
@@ -620,9 +635,11 @@ test("organizer reads and existing customer actions work in all four statuses", 
         },
       },
     );
+
     const day = (await detail()).eventDays.find(
       (item: { id: string }) => item.id === edit.dayId,
     );
+
     await ok(
       "PATCH",
       `/v1/booking-requests/${edit.bookingId}/requested-days/${edit.dayId}/times`,

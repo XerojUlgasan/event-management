@@ -10,6 +10,7 @@ export {
   profileSchema,
 } from "@event-management/contracts/profile";
 import type { Profile } from "@event-management/contracts/profile";
+
 export type { Profile } from "@event-management/contracts/profile";
 
 export async function toProfile(

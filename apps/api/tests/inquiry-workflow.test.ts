@@ -27,6 +27,7 @@ import {
 import { confirmationStateSchema } from "@event-management/contracts/inquiry-confirmation";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_inquiry_workflow_${randomUUID().replaceAll("-", "")}`;
 
@@ -85,6 +86,7 @@ async function organizer(name: string) {
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await activateOrganizerSubscription(pool, id);
 
   return id;
 }
