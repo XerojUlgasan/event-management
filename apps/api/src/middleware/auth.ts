@@ -1,3 +1,8 @@
+import {
+  inactiveSubscription,
+  organizerAllows,
+  requiredSubscriptionAction,
+} from "./subscription.js";
 import { z } from "zod";
 import { listOrganizerInquiryMembershipsData } from "../data/auth/list-organizer-inquiry-memberships.js";
 import { sql } from "kysely";
@@ -123,6 +128,13 @@ export const requireSystemAdmin = createMiddleware<HonoEnv>(async (c, next) => {
   if (otherOrganizer)
     return c.json({ error: "Open your organizer workspace" }, 403);
 
+  const action = requiredSubscriptionAction(c.req.method, c.req.path);
+  if (
+    action &&
+    !(await organizerAllows(c.get("db"), initialOrganizerId, action))
+  )
+    return c.json(inactiveSubscription, 403);
+
   await next();
 });
 
@@ -154,6 +166,9 @@ export const requireOrganizerAdmin = createMiddleware<HonoEnv>(
       return c.json({ error: "Organizer admin access required" }, 403);
 
     c.set("organizer", organizer);
+    const action = requiredSubscriptionAction(c.req.method, c.req.path);
+    if (action && !(await organizerAllows(c.get("db"), organizer.id, action)))
+      return c.json(inactiveSubscription, 403);
     await next();
   },
 );
@@ -188,6 +203,10 @@ export const requireOrganizerInquiryMember = createMiddleware<HonoEnv>(
 
     if (!organizer)
       return c.json({ error: "Organizer membership required" }, 403);
+
+    const action = requiredSubscriptionAction(c.req.method, c.req.path);
+    if (action && !(await organizerAllows(c.get("db"), organizer.id, action)))
+      return c.json(inactiveSubscription, 403);
 
     c.set("organizer", {
       ...organizer,

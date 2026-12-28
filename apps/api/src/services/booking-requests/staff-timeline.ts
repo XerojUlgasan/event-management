@@ -1,3 +1,4 @@
+import { organizerAllows } from "../../middleware/subscription.js";
 import { randomBytes } from "node:crypto";
 import {
   staffTimelineActivitySchema,
@@ -130,6 +131,18 @@ export async function saveStaffTimelineCompletion(
       .executeTakeFirst();
 
     if (!candidate) return unavailable;
+
+    const booking = await trx
+      .selectFrom("booking_requests")
+      .select("organizer_id")
+      .where("id", "=", candidate.bookingId)
+      .executeTakeFirstOrThrow();
+    if (!(await organizerAllows(trx, booking.organizer_id, "manage")))
+      return {
+        message: "Your organizer subscription does not allow this action.",
+        status: 403 as const,
+        code: "subscription_inactive" as const,
+      };
 
     // Lock in booking-then-day order and recheck the token after any rotation.
     const day = await selectStaffLinkDay(trx, candidate.bookingId, candidate.id)
