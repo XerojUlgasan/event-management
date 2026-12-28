@@ -7,7 +7,7 @@ import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { planningDayTimes } from "./InquiryDaySchedule";
 import { canPlanDays } from "./planning-access";
 import type { DayCommand } from "./InquiryPlanning";
-import { useBlockedLineId, useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 export const isPastPlanningDay = ({ status }: BookingEventDay) =>
   status === "moved" || status === "cancelled" || status === "declined";

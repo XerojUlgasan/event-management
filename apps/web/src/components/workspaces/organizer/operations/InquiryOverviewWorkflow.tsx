@@ -30,7 +30,7 @@ import {
 import { InquiryConsultations } from "./InquiryConsultations";
 import { formatWorkflowValue } from "../../../../lib/utils/booking-requests/workflow-display";
 import type { WorkflowSection } from "./InquiryWorkflowPanel";
-import { useBlockedLineId, useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 type Editor = "follow-up" | "close";
 

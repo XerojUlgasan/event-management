@@ -29,9 +29,9 @@ import {
 import {
   SubscriptionProvider,
   SubscriptionNotice,
-} from "../SubscriptionContext";
+} from "../subscription/SubscriptionContext";
 import { MessagesWorkspace } from "../../../messages/MessagesWorkspace";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 function OrganizerThreads({
   organizer,

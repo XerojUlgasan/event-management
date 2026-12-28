@@ -15,7 +15,7 @@ import {
 import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
 import { StaffLinkControls } from "./StaffLinkControls";
 import type { PreparationEditor } from "./PreparationDialog";
-import { useBlockedLineId } from "../write-access";
+import { useBlockedLineId } from "../subscription/write-access";
 
 export type PreparationDay = EventPreparation["days"][number];
 

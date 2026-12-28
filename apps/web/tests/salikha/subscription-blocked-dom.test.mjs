@@ -74,8 +74,10 @@ before(async () => {
 
   const load = (path) => server.ssrLoadModule(`/src/components/${path}`);
 
-  context = await load("workspaces/organizer/SubscriptionContext.tsx");
-  access = await load("workspaces/organizer/write-access.tsx");
+  context = await load(
+    "workspaces/organizer/subscription/SubscriptionContext.tsx",
+  );
+  access = await load("workspaces/organizer/subscription/write-access.ts");
   studio = await load("catalog/CatalogStudioEditor.tsx");
 });
 

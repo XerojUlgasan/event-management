@@ -23,7 +23,7 @@ import {
   SubscriptionProvider,
   SubscriptionNotice,
   useSubscription,
-} from "./SubscriptionContext";
+} from "./subscription/SubscriptionContext";
 import { OrganizerSetup } from "./settings/OrganizerSetup";
 
 const sections = {

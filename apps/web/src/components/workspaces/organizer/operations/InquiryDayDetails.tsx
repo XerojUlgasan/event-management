@@ -10,7 +10,7 @@ import { InquiryDaySchedule } from "./InquiryDaySchedule";
 import { serviceChoiceSummary } from "./InquiryServiceRow";
 import type { DayCommand } from "./InquiryPlanning";
 import { canPlanDays } from "./planning-access";
-import { useBlockedLineId, useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 export function InquiryDayDetails({
   day,

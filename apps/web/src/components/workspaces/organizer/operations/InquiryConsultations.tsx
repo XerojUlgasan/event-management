@@ -23,7 +23,7 @@ import {
   formatEnPhDate,
 } from "../../../../lib/utils/formatting/dates";
 import "../../../../styles/workspaces/organizer/inquiry-consultations.css";
-import { useBlockedLineId, useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 type Save = (action: InquiryWorkflowAction) => Promise<boolean | undefined>;
 

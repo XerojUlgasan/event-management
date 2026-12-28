@@ -8,9 +8,9 @@ export async function subscriptionHarness(
 ) {
   const root = "/src/components/workspaces/organizer";
   const { SubscriptionProvider, SubscriptionNotice } =
-    await server.ssrLoadModule(`${root}/SubscriptionContext.tsx`);
+    await server.ssrLoadModule(`${root}/subscription/SubscriptionContext.tsx`);
   const { useWriteAccess } = await server.ssrLoadModule(
-    `${root}/write-access.tsx`,
+    `${root}/subscription/write-access.ts`,
   );
   let status = "active";
 
