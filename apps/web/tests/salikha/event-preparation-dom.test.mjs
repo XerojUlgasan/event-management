@@ -1052,6 +1052,7 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
   };
   let getStatus = 503;
   let saveStatus = 503;
+  let saveError = {};
   let item = pending;
 
   globalThis.fetch = async (url, options) => {
@@ -1078,7 +1079,7 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
       expectedUpdatedAt: updatedAt,
     });
 
-    return Response.json({}, { status: saveStatus });
+    return Response.json(saveError, { status: saveStatus });
   };
 
   window.history.replaceState(null, "", `/staff-timeline#${token}`);
@@ -1093,7 +1094,18 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
   assert.equal(button(activity).checked, false);
   assert.match(document.body.textContent, /Unable to save the change/);
 
+  saveStatus = 403;
+  saveError = {
+    error: "This checklist is view-only right now.",
+    code: "subscription_inactive",
+  };
+  await click(activity);
+  assert.equal(button(activity).checked, false);
+  assert.match(document.body.textContent, /This checklist is view-only/);
+  assert.doesNotMatch(document.body.textContent, /to try again/);
+
   saveStatus = 409;
+  saveError = {};
   await click(activity);
   assert.match(document.body.textContent, /This activity changed/);
   item = complete;

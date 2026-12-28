@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StaffTimeline } from "@event-management/contracts/event-preparation";
+import { subscriptionInactiveError } from "@event-management/contracts/subscription-status";
 import { Button, Icon, Input } from "@event-management/ui";
 import {
   getStaffTimeline,
@@ -131,6 +132,11 @@ function SharedTimeline({ token }: { token: string }) {
           message: "This activity changed. Reload the timeline to try again.",
           reload: true,
         });
+      } else if (
+        cause instanceof ApiError &&
+        cause.code === subscriptionInactiveError
+      ) {
+        setFeedback({ message: cause.message, reload: false });
       } else {
         setFeedback({
           message: "Unable to save the change. Tap the activity to try again.",
