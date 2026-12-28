@@ -27,6 +27,7 @@ export type WorkflowSection =
   | "history";
 
 type WorkflowProps = {
+  organizerSlug: string;
   organizerId: string;
   inquiryId: string;
   eventType: string;
@@ -94,6 +95,7 @@ export default function InquiryWorkflowPanel(props: WorkflowProps) {
 
 function WorkflowContent({
   organizerId,
+  organizerSlug,
   inquiryId,
   eventType,
   customerName,
@@ -443,6 +445,7 @@ function WorkflowContent({
       )}
       {editor ? (
         <InquiryDayEditor
+          organizerSlug={organizerSlug}
           organizerId={organizerId}
           inquiryId={inquiryId}
           state={state}

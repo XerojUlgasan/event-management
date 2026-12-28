@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { Kysely, Transaction } from "kysely";
 import {
   applyBookingDraftPatch,
@@ -99,7 +100,7 @@ export function updateBookingDraftData({
       );
     });
 
-    if (introducedInvalid) {
+    if (introducedInvalid || resolved.invalidChoices.length) {
       const output = {
         status: "unchanged" as const,
         revision: previous?.revision ?? null,
@@ -119,7 +120,10 @@ export function updateBookingDraftData({
       };
     }
 
-    const changed = JSON.stringify(fields) !== JSON.stringify(next);
+    const normalized = next.requestedDays
+      ? { ...next, requestedDays: resolved.normalizedDays }
+      : next;
+    const changed = !isDeepStrictEqual(fields, normalized);
     let revision = previous?.revision ?? null;
 
     if (changed) {
@@ -155,7 +159,8 @@ export function updateBookingDraftData({
       await writeBookingIntakeData(
         trx,
         draft,
-        next.requestedDays ?? [],
+        resolved.normalizedDays,
+        resolved.venues,
         !!previous,
         // The patch rejects unknown supplied IDs and assigns these IDs on the server.
         new Set(

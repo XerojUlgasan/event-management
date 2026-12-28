@@ -7,3 +7,6 @@ export const MAX_SPECIAL_REQUESTS_LENGTH = 4000;
 export const MAX_BOOKING_REASON_LENGTH = 1000;
 export const MAX_BOOKING_ADDON_HOURS = 2147483647;
 export const MAX_BOOKING_ADDON_SERVICES = 100;
+export const MAX_PACKAGE_ADDON_QUANTITY = 10_000;
+/** 366 days. Keeps calculated end times inside a valid date range. */
+export const MAX_VENUE_MINUTES = 527_040;

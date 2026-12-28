@@ -126,6 +126,11 @@
   display: contents;
 }
 
+.planning-service-quantity > .ui-field {
+  align-self: start;
+  min-width: 0;
+}
+
 .planning-editor-services .planning-service-row .ui-catalog-thumbnail,
 .planning-service-row .planning-service-remove {
   height: 44px;

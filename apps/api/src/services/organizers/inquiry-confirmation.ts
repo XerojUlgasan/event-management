@@ -1,3 +1,4 @@
+import { confirmedBookingDaySelections } from "../../data/booking-requests/list-booking-event-days.js";
 import {
   confirmationStateSchema,
   type ConfirmInquiryInput,
@@ -281,16 +282,7 @@ export function confirmInquiry(
           confirmed_by: viewer.actorId,
           confirmed_at: at,
           rule_snapshot: JSON.stringify({
-            selections: {
-              packageName: day.packageName,
-              packageMaxGuests: day.packageMaxGuests,
-              venueName: day.venueName,
-              services: day.services.map(({ serviceId, name, included }) => ({
-                serviceId,
-                name,
-                included,
-              })),
-            },
+            selections: confirmedBookingDaySelections(day),
           }),
           tasks: JSON.stringify(
             followUp

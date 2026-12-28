@@ -629,6 +629,7 @@ model EventDayChangeRequest {
 model EventDayVenue {
   eventDayId String @id @map("event_day_id") @db.Uuid
   venueId String @map("venue_id") @db.Uuid
+  excessMinutes Int @default(0) @map("excess_minutes")
   addedBy SelectionAddedBy @map("added_by")
   notes String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -643,6 +644,7 @@ model EventDayVenue {
 model EventDayPackage {
   eventDayId String @id @map("event_day_id") @db.Uuid
   packageId String @map("package_id") @db.Uuid
+  addonQuantities Json @default("[]") @map("addon_quantities") @db.JsonB
   addedBy SelectionAddedBy @map("added_by")
   notes String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -740,6 +742,10 @@ model EventDayQuotationItem {
   name String
   description String?
   fixedPriceMinor BigInt @map("fixed_price_minor")
+  part String?
+  addonId String? @map("addon_id") @db.Uuid
+  quantity Decimal @default(1) @db.Decimal(12, 4)
+  unitPriceMinor BigInt? @map("unit_price_minor")
   totalHours Decimal? @map("total_hours") @db.Decimal
   sortOrder Int @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

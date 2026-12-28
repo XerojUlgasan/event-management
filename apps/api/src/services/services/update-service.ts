@@ -5,7 +5,7 @@ import { lockServiceData } from "../../data/services/lock-service.js";
 import { updateServiceData } from "../../data/services/update-service.js";
 import { error, nextUpdate } from "../packages/package-rules.js";
 import { servicePricingTerms } from "../../data/services/service-columns.js";
-import { servicePricingTermsSchema } from "@event-management/contracts/catalog-service-terms";
+import { servicePricingTermsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { serviceDto } from "./service-response.js";
 import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
 import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
@@ -17,6 +17,7 @@ import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-med
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
 import { findCatalogTitleData } from "../../data/catalog/find-catalog-title.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
+import { listActiveServicePackageReferencesData } from "../../data/catalog/structured-catalog-references.js";
 
 export async function updateServiceService(
   db: Kysely<DB>,
@@ -49,7 +50,7 @@ export async function updateServiceService(
             ? (current.rate_unit as "pax" | "hour" | null)
             : data.rateUnit,
       };
-      const pricing = servicePricingTermsSchema.safeParse(
+      const pricing = servicePricingTermsInputSchema.safeParse(
         servicePricingTerms(content),
       );
 
@@ -58,6 +59,20 @@ export async function updateServiceService(
           pricing.error.issues.map((issue) => issue.message).join("; "),
           400,
         );
+
+      if (pricing.data.pricingMode === "rate") {
+        const packages = await listActiveServicePackageReferencesData(
+          trx,
+          current.organizer_id,
+          id,
+        );
+
+        if (packages.length)
+          return error(
+            `This service is included in: ${packages.map((pkg) => pkg.name).join(", ")}`,
+            409,
+          );
+      }
 
       const title = catalogTitle(data.name);
 
@@ -76,6 +91,27 @@ export async function updateServiceService(
         now,
         organizerId,
       );
+
+      if (
+        current.pricing_mode !== row.pricing_mode ||
+        current.included_pax !== row.included_pax ||
+        current.included_minutes !== row.included_minutes
+      ) {
+        const packages = await listActiveServicePackageReferencesData(
+          trx,
+          current.organizer_id,
+          id,
+        );
+
+        for (const pkg of packages)
+          if (pkg.package_type === "catalog")
+            await enqueueBackgroundJobService(
+              trx,
+              "embed_package",
+              { packageId: pkg.id },
+              current.organizer_id,
+            );
+      }
 
       if (current.thumbnail_media_id)
         previousMedia.push(current.thumbnail_media_id);

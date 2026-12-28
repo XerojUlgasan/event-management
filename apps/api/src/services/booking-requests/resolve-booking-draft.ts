@@ -9,6 +9,8 @@ import type { DB } from "../../db/types.js";
 import { createSchema } from "../../controllers/booking-requests/schemas.js";
 import { readBookingDraftCatalog } from "../../data/booking-requests/read-booking-draft-catalog.js";
 import { initialOrganizerId } from "../../constants/organizers.js";
+import { resolveCustomerDay } from "./resolve-customer-day.js";
+import { submittedDayTimesError } from "./requested-day-times.js";
 
 export type OrganizerDraft = { id: string; submissionKey: string };
 
@@ -23,6 +25,8 @@ export async function resolveBookingDraft(
   const warnings: string[] = [];
   const unavailableListingIds = new Set<string>();
   const days = [];
+  const normalizedDays = [];
+  const invalidChoices = new Set<string>();
   const catalog = await readBookingDraftCatalog(
     trx,
     organizerDraft?.id ?? initialOrganizerId,
@@ -31,23 +35,34 @@ export async function resolveBookingDraft(
   );
   const { organizer } = catalog;
 
-  for (const day of fields.requestedDays ?? []) {
-    const pkg = day.packageId ? catalog.packages.get(day.packageId) : undefined;
-    const venue = day.venueId ? catalog.venues.get(day.venueId) : undefined;
+  for (const requested of fields.requestedDays ?? []) {
+    const { day, pkg, addons, venue, unavailable, addonError } =
+      resolveCustomerDay(requested, catalog);
 
-    if (day.packageId && !pkg) unavailableListingIds.add(day.packageId);
+    for (const id of unavailable) unavailableListingIds.add(id);
 
-    if (day.venueId && !venue) unavailableListingIds.add(day.venueId);
+    if (addonError) {
+      missingFields.add("selections");
+      invalidChoices.add(addonError);
+    }
 
-    for (const service of day.services ?? [])
-      if (!catalog.services.has(service.serviceId))
-        unavailableListingIds.add(service.serviceId);
+    const invalidTime =
+      fields.timeZone &&
+      submittedDayTimesError(
+        [{ ...day, endsAt: day.startsAt ? day.endsAt : requested.endsAt }],
+        fields.timeZone,
+      );
+
+    if (invalidTime) {
+      missingFields.add("requestedDays");
+      invalidChoices.add(invalidTime);
+    }
+
+    normalizedDays.push(day);
 
     if (!hasAtLeastOneSelection(day)) {
       missingFields.add("selections");
-      warnings.push(
-        "Each event day needs a package, venue, or service.",
-      );
+      warnings.push("Each event day needs a package, venue, or service.");
     }
 
     for (const service of day.services ?? []) {
@@ -60,6 +75,7 @@ export async function resolveBookingDraft(
       }
     }
 
+    const effectiveVenueId = day.venueId ?? pkg?.venue_id;
     days.push({
       ...day,
       selectedPackage: pkg
@@ -68,10 +84,18 @@ export async function resolveBookingDraft(
             name: pkg.name,
             price: pkg.price,
             maxGuests: pkg.max_guests,
+            addons: day.packageAddons.flatMap(({ addonId, quantity }) => {
+              const addon = addons.find(({ id }) => id === addonId);
+
+              return addon ? [{ ...addon, quantity }] : [];
+            }),
             revision: pkg.revision,
           }
         : null,
       selectedVenue: venue ?? null,
+      venueCapacity: effectiveVenueId
+        ? (catalog.venues.get(effectiveVenueId)?.max_guests ?? null)
+        : null,
       selectedServices: (day.services ?? []).flatMap((selection) => {
         const service = catalog.services.get(selection.serviceId);
 
@@ -89,6 +113,8 @@ export async function resolveBookingDraft(
     });
   }
 
+  warnings.push(...invalidChoices);
+
   if (organizerDraft && !organizer) {
     missingFields.add("storefront");
     warnings.push("This organizer is unavailable for new inquiries.");
@@ -103,7 +129,7 @@ export async function resolveBookingDraft(
 
   const input = {
     eventType: fields.eventType,
-    requestedDays: fields.requestedDays ?? [],
+    requestedDays: normalizedDays,
     timeZone: fields.timeZone,
     contactName: fields.contactName,
     phoneNumber: fields.phoneNumber,
@@ -152,6 +178,9 @@ export async function resolveBookingDraft(
 
   return {
     days,
+    normalizedDays,
+    venues: catalog.venues,
+    invalidChoices: [...invalidChoices],
     organizer,
     catalogFingerprint,
     warnings,

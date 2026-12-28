@@ -137,6 +137,42 @@ export const servicePricingTermsSchema = z
       });
   });
 
+// Saving only. Services saved before this rule must stay readable.
+export const servicePricingTermsInputSchema =
+  servicePricingTermsSchema.superRefine((terms, ctx) => {
+    if (terms.pricingMode !== "base_excess") return;
+
+    if (terms.extraPaxRateMinor !== null && terms.includedPax === null)
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter the included guests for this rate",
+        path: ["includedPax"],
+      });
+
+    if (terms.extraHourRateMinor !== null && terms.includedMinutes === null)
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter the included hours for this rate",
+        path: ["includedMinutes"],
+      });
+
+    if (terms.includedPax === null || terms.includedMinutes === null) return;
+
+    if (terms.extraPaxRateMinor === null)
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter the extra guest rate",
+        path: ["extraPaxRateMinor"],
+      });
+
+    if (terms.extraHourRateMinor === null)
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter the extra hour rate",
+        path: ["extraHourRateMinor"],
+      });
+  });
+
 export type ServicePricingTerms = z.infer<typeof servicePricingTermsSchema>;
 
 /**
@@ -325,6 +361,24 @@ export const packageAddonsSchema = z
     "Add-on ids must be unique",
   );
 
+// Saving only. Packages saved before this rule must stay readable.
+export const packageAddonsInputSchema = packageAddonsSchema.superRefine(
+  (addons, ctx) => {
+    for (const unit of ["guest", "hour"] as const) {
+      const indexes = addons.flatMap((addon, index) =>
+        addon.unit === unit ? [index] : [],
+      );
+
+      for (const index of indexes.slice(1))
+        ctx.addIssue({
+          code: "custom",
+          path: [index, "unit"],
+          message: `Only one per-${unit} add-on is allowed`,
+        });
+    }
+  },
+);
+
 export type PackageAddon = z.infer<typeof packageAddonSchema>;
 
 export const PACKAGE_INCLUSION_UNITS = [
@@ -347,10 +401,14 @@ export const packageServiceInclusionSchema = z
   .object({
     type: z.literal("service"),
     service_id: z.string().uuid(),
-    pax: positiveWholeNumber.optional(),
-    minutes: positiveWholeNumber.optional(),
+    pax: z.unknown().optional(),
+    minutes: z.unknown().optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ type, service_id }) => ({
+    type,
+    service_id: service_id.toLowerCase(),
+  }));
 
 export const packageItemInclusionSchema = z
   .object({

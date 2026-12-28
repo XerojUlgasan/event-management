@@ -16,6 +16,7 @@ import {
   dailyBasis,
   draftRevision,
   hasActiveQuotationManager,
+  matchesLegacyQuotationRevisions,
   validateSendItems,
   validateQuotationSelection,
 } from "./daily-quotation.js";
@@ -149,9 +150,12 @@ export async function sendQuotationService(
             ? JSON.parse(basis.draft.day_snapshot)
             : basis.draft.day_snapshot;
 
+        const legacyDraft = matchesLegacyQuotationRevisions(basis, snapshot);
+
         if (
-          snapshot.scopeRevision !== basis.scopeRevision ||
-          snapshot.pricingRevision !== basis.pricingRevision
+          !legacyDraft &&
+          (snapshot.scopeRevision !== basis.scopeRevision ||
+            snapshot.pricingRevision !== basis.pricingRevision)
         )
           return serviceError(
             "The event day or pricing changed. Review the draft again",
@@ -193,9 +197,13 @@ export async function sendQuotationService(
 
         if (invalid) return serviceError(invalid, 400);
 
-        const selectionError = validateQuotationSelection(basis, items);
+        // The old API already reviewed these bundled prices. The legacy
+        // revisions prove their selections and catalog terms still match.
+        if (!legacyDraft) {
+          const selectionError = validateQuotationSelection(basis, items);
 
-        if (selectionError) return serviceError(selectionError.message, 409);
+          if (selectionError) return serviceError(selectionError.message, 409);
+        }
 
         const comparable = (i: (typeof basis.items)[number]) => [
           i.type,
@@ -205,6 +213,10 @@ export async function sendQuotationService(
           i.name,
           i.description,
           i.fixedPriceMinor,
+          i.part,
+          i.addonId,
+          i.quantity,
+          i.unitPriceMinor,
           i.totalHours,
           i.sortOrder,
         ];

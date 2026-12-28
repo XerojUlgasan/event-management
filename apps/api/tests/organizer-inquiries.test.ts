@@ -1778,9 +1778,19 @@ test("organizers can quote and revise package-free storefront inquiries within t
     (await call(preparePath, 200)).preparation,
   );
   assert.equal(preparation.eventDayId, day.id);
-  assert.equal(preparation.items.length, 1);
-  assert.equal(preparation.items[0]?.amountMinor, 450000);
-  assert.equal(preparation.items[0]?.item.serviceId, service.id);
+  // One included hour plus two additional hours at the service's own rate.
+  assert.deepEqual(
+    preparation.items.map(({ item, amountMinor }) => [
+      item.serviceId,
+      item.part,
+      item.quantity,
+      amountMinor,
+    ]),
+    [
+      [service.id, "base", 1, 150000],
+      [service.id, "hours", 2, 300000],
+    ],
+  );
 
   const fee = (name: string, amountMinor: number, sortOrder: number) => ({
     id: randomUUID(),
@@ -1795,8 +1805,16 @@ test("organizers can quote and revise package-free storefront inquiries within t
     totalHours: null,
   });
 
+  assert.equal(day.endsAt, null);
+  const timedDay = inquiryWorkflowSchema.parse(
+    await changeDayWorkflow(call, {
+      kind: "save_day",
+      eventDayId: day.id,
+      day: { ...eventDayPlan(day), endsAt: "2099-07-11T05:00:00Z" },
+    }),
+  ).days[0]!;
   const basis = await currentQuoteInput(call, day.id);
-  const venueFee = fee("Venue fee", 250000, 1);
+  const venueFee = fee("Venue fee", 250000, basis.items.length);
   const draftInput = {
     ...basis,
     reviewed: true,
@@ -1858,7 +1876,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   assert.equal(original.totalAmountMinor, 700000);
   assert.deepEqual(
     originalDay.items.map(({ type }) => type),
-    ["service", "fee"],
+    ["service", "service", "fee"],
   );
   const { app: edge } = await import("../src/edge/server.js");
   const replay = await expectDeskResponse(
@@ -1880,7 +1898,7 @@ test("organizers can quote and revise package-free storefront inquiries within t
   await changeDayWorkflow(call, {
     kind: "save_day",
     eventDayId: day.id,
-    day: { ...eventDayPlan(day), guestCount: 120 },
+    day: { ...eventDayPlan(timedDay), guestCount: 120 },
   });
   const next = await currentQuoteInput(
     call,
@@ -2057,7 +2075,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   );
   const serviceId = service.rows[0].id;
   const pkg = await pool.query(
-    "insert into packages (organizer_id, name, slug, max_guests, price, contents, thumbnail_media_id, published_at) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, $3::jsonb, $2, now()) returning id",
+    "insert into packages (organizer_id, name, slug, max_guests, price, duration_minutes, contents, thumbnail_media_id, published_at) values ($1, 'Coordination package', 'quote-coordination-package', 100, 10000, 180, $3::jsonb, $2, now()) returning id",
     [
       betaId,
       cover.id,
@@ -2907,6 +2925,8 @@ test("inbox attention follows the last observed customer message across staff ro
     eventDayId: day.id,
     day: {
       ...eventDayPlan(day),
+      // This package has no per-guest price, so keep to its included guests.
+      guestCount: day.packageMaxGuests,
       venueId: venue.id,
       startsAt: `${day.date}T02:00:00Z`,
       endsAt: `${day.date}T05:00:00Z`,
@@ -4404,9 +4424,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
   const invalidTimes = await request(path, buyer, {
     ...input,
     submissionKey: timeKey,
-    requestedDays: [
-      { ...input.requestedDays[0], endsAt: "2099-08-02T20:00:00+08:00" },
-    ],
+    requestedDays: [{ ...input.requestedDays[0], startsAt: null }],
   });
   assert.equal(invalidTimes.status, 400, await invalidTimes.clone().text());
   assert.equal(
@@ -4469,7 +4487,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
       },
       {
         date: "2099-08-02",
-        guest_count: 25,
+        guest_count: 50,
         package_id: alphaPackageId,
         service_id: alphaServiceId,
         hours: "3",
@@ -4481,7 +4499,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
     rows.rows[1].starts_at.toISOString(),
     "2099-08-02T12:30:00.000Z",
   );
-  assert.equal(rows.rows[1].ends_at.toISOString(), "2099-08-03T23:15:00.000Z");
+  assert.equal(rows.rows[1].ends_at, null);
 });
 
 test("submission evidence fixes source across retries and scopes inquiry-only access", async () => {

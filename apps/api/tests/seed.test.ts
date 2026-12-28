@@ -506,6 +506,13 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `)
     ).rows;
     assert.deepEqual(incomplete, []);
+    const invalidInclusions = await rolloutPool.query(`
+      SELECT p.id FROM packages p
+      CROSS JOIN LATERAL jsonb_array_elements(p.contents->'inclusions') i
+      JOIN services s ON s.id::text = i->>'service_id'
+      WHERE i->>'type' = 'service' AND s.pricing_mode = 'rate'
+    `);
+    assert.equal(invalidInclusions.rowCount, 0);
 
     const packageCounts = await rolloutPool.query(`
       SELECT count(*)::int AS packages,
@@ -692,7 +699,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       {
         bookings: 11,
         days: 13,
-        venues: 13,
+        venues: 0,
         packages: 13,
         services: 26,
         history: 17,
@@ -794,7 +801,8 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         sum(CASE WHEN i.item_type = 'discount' THEN -1 ELSE 1 END *
           i.fixed_price_minor)::text AS total_minor,
         json_agg(json_build_object('type', i.item_type, 'fixed', i.fixed_price_minor::text,
-          'hours', i.total_hours::text) ORDER BY i.sort_order) AS items
+          'hours', i.total_hours::text, 'part', i.part, 'quantity', i.quantity,
+          'unitPrice', i.unit_price_minor::text) ORDER BY i.sort_order) AS items
       FROM event_days_quotations q JOIN event_days_quotations_items i ON i.quotation_id = q.id
       JOIN booking_quotations h ON h.id = q.booking_quotation_id
       JOIN event_days d ON d.id = q.event_day_id
@@ -803,22 +811,24 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       WHERE h.status IN ('sent', 'outdated') GROUP BY q.id, o.slug, d.status
     `);
     const expectedTotals = new Map([
-      ["styled-by-amac:scheduled", 24_650_000n],
-      ["dapithapon-coastal-events:scheduled", 10_830_000n],
-      ["luntian-studio-events:scheduled", 13_320_000n],
+      ["styled-by-amac:scheduled", 21_150_000n],
+      ["dapithapon-coastal-events:scheduled", 9_050_000n],
+      ["luntian-studio-events:scheduled", 10_320_000n],
     ]);
     assert.equal(amounts.rowCount, 3);
 
     for (const quote of amounts.rows) {
-      assert.equal(quote.item_count, 3);
+      assert.equal(quote.item_count, 2);
       assert.deepEqual(
         quote.items.map(({ type }: { type: string }) => type),
-        ["package", "venue", "service"],
+        ["package", "service"],
       );
       let total = 0n;
 
       for (const item of quote.items) {
         const line = BigInt(item.fixed);
+        assert.equal(item.part, "base");
+        assert.equal(line, BigInt(item.quantity) * BigInt(item.unitPrice));
         total += item.type === "discount" ? -line : line;
       }
 
@@ -867,12 +877,13 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       SELECT b.event_day_id FROM inquiry_event_briefs b
       JOIN event_days_package p ON p.event_day_id = b.event_day_id
       JOIN packages pkg ON pkg.id = p.package_id
-      JOIN event_days_venue v ON v.event_day_id = b.event_day_id
-      JOIN venues venue ON venue.id = v.venue_id
+      JOIN venues venue ON venue.id = pkg.venue_id
       JOIN event_days_services s ON s.event_day_id = b.event_day_id
       JOIN services service ON service.id = s.service_id
       WHERE b.rule_snapshot->'selections' @> jsonb_build_object(
-        'packageName', pkg.name, 'packageMaxGuests', pkg.max_guests, 'venueName', venue.name)
+        'packageName', pkg.name, 'packageMaxGuests', pkg.max_guests,
+        'packageVenueName', venue.name, 'packageVenueId', venue.id, 'venueName', null,
+        'venueIsSeparate', false, 'venueExcessMinutes', 0, 'packageAddons', '[]'::jsonb)
       GROUP BY b.event_day_id, b.rule_snapshot
       HAVING jsonb_array_length(b.rule_snapshot->'selections'->'services') = count(*)
         AND b.rule_snapshot->'selections'->'services' @> jsonb_agg(jsonb_build_object(

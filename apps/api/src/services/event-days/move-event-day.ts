@@ -30,11 +30,11 @@ export async function moveEventDayService(
       from event_days as source
       where target.id = ${replacement}::uuid and source.id = ${id}::uuid
         and target.booking_request_id = source.booking_request_id`.execute(trx);
-    await sql`insert into event_days_venue (event_day_id, venue_id, notes, added_by)
-      select ${replacement}::uuid, venue_id, notes, added_by
+    await sql`insert into event_days_venue (event_day_id, venue_id, notes, added_by, excess_minutes)
+      select ${replacement}::uuid, venue_id, notes, added_by, excess_minutes
       from event_days_venue where event_day_id = ${id}::uuid`.execute(trx);
-    await sql`insert into event_days_package (event_day_id, package_id, notes, added_by)
-      select ${replacement}::uuid, package_id, notes, added_by
+    await sql`insert into event_days_package (event_day_id, package_id, notes, added_by, addon_quantities)
+      select ${replacement}::uuid, package_id, notes, added_by, addon_quantities
       from event_days_package where event_day_id = ${id}::uuid`.execute(trx);
     await sql`insert into event_days_services (event_day_id, service_id, requested_hours, requested_pax, notes, added_by)
       select ${replacement}::uuid, service_id, requested_hours, requested_pax, notes, added_by

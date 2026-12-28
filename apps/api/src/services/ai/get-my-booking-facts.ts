@@ -122,6 +122,12 @@ export async function getLatestQuotationService({
               type: item.type,
               name: item.name,
               description: item.description,
+              part: item.part,
+              quantity: item.quantity,
+              unitPricePesos:
+                item.unitPriceMinor === null
+                  ? null
+                  : centavosToPesos(item.unitPriceMinor),
               amountPesos: centavosToPesos(item.amountMinor),
             })),
           })),
@@ -177,7 +183,12 @@ export async function getBookingDetailsService({
                 endsAt,
                 setup,
                 venueName,
+                venueIsSeparate,
+                venueIncludedMinutes,
+                venueExcessMinutes,
+                packageVenueName,
                 packageName,
+                packageAddons,
                 services,
               }) => {
                 const agreed =
@@ -193,8 +204,17 @@ export async function getBookingDetailsService({
                   startsAt,
                   endsAt,
                   setup,
-                  venueName,
+                  venueName: venueIsSeparate ? venueName : packageVenueName,
+                  venueIncludedMinutes,
+                  venueExcessMinutes,
                   packageName,
+                  packageAddons: packageAddons.map(
+                    ({ label, unit, quantity }) => ({
+                      label,
+                      unit,
+                      quantity,
+                    }),
+                  ),
                   agreedQuotation: agreed
                     ? {
                         version: agreed.version,

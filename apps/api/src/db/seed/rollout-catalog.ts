@@ -3,7 +3,7 @@ import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import { sql } from "kysely";
 import {
-  packageAddonsSchema,
+  packageAddonsInputSchema,
   packageContentsSchema,
 } from "@event-management/contracts/catalog-service-terms";
 import type { JsonValue } from "../types.js";
@@ -194,11 +194,16 @@ export async function seedRolloutCatalog(
         venue_is_optional: true,
         contents: sql<JsonValue>`${JSON.stringify(
           packageContentsSchema.parse(
-            seedPackageContents(services[position].id),
+            seedPackageContents(
+              services[position].pricing_mode === "rate"
+                ? services.find((service) => service.pricing_mode !== "rate")!
+                    .id
+                : services[position].id,
+            ),
           ),
         )}::jsonb`,
         addons: sql<JsonValue>`${JSON.stringify(
-          packageAddonsSchema.parse(
+          packageAddonsInputSchema.parse(
             seedPackageAddons(
               (part) => scenarioId(`rollout:addon:${id}:${part}`),
               position,

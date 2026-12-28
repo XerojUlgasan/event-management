@@ -1,6 +1,7 @@
 import "../../styles/booking-requests/booking-flow-dialog.css";
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   useImperativeHandle,
@@ -18,6 +19,7 @@ import type {
 } from "@event-management/contracts/quotations";
 import {
   MAX_QUOTATION_ITEMS,
+  quotationExtraAmountMatches,
   MAX_QUOTATION_DESCRIPTION_LENGTH,
   MAX_QUOTATION_REASON_LENGTH,
 } from "@event-management/contracts/quotations";
@@ -36,6 +38,12 @@ import {
 } from "../../lib/data/quotations/quotations";
 import { formatQuotationMoney } from "../../lib/utils/formatting/money";
 import { QuoteLine } from "./QuoteLine";
+import {
+  groupedQuotationLines,
+  isQuotationExtra,
+  quotationExcessTime,
+  quotationLineKey,
+} from "./quotation-lines";
 import { quotationLineSignature, saveComposerDay } from "./quotation-draft";
 import {
   QuotationSendSummary,
@@ -85,6 +93,32 @@ type Adjustment = {
   name: string;
   amount: string;
 };
+
+function requiredBlockers(preparation: QuotationPreparation) {
+  const repairable = preparation.items.filter(
+    ({ item }) => isQuotationExtra(item) && item.fixedPriceMinor === null,
+  );
+
+  const priceMessage = (message: string) =>
+    message.startsWith("Set a fixed price for ") ||
+    message.endsWith(" is missing an excess rate");
+
+  const repairableMessages = new Set(
+    repairable.flatMap(({ blockers }) => blockers.filter(priceMessage)),
+  );
+
+  const hardMessages = new Set(
+    preparation.items.flatMap((entry) =>
+      repairable.includes(entry)
+        ? entry.blockers.filter((message) => !priceMessage(message))
+        : entry.blockers,
+    ),
+  );
+
+  return preparation.blockers.filter(
+    (message) => !repairableMessages.has(message) || hardMessages.has(message),
+  );
+}
 
 function minor(value: string): number | null {
   if (!/^\d+(?:\.\d{1,2})?$/.test(value.trim())) return null;
@@ -171,6 +205,13 @@ export function QuotationComposer({
   const adjustmentsField = useRef<HTMLDivElement>(null);
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const [adjustment, setAdjustment] = useState<Adjustment | null>(null);
+  const extraFormId = useId();
+  const [extraEditor, setExtraEditor] = useState<{
+    item: QuotationItemInput;
+    quantity: string;
+    rate: string;
+    error?: string;
+  }>();
   const [settings, setSettings] = useState<QuotationSettings>({
     requiredPayment: referenceOffer
       ? referenceOffer.downPaymentMinor !== null
@@ -197,6 +238,11 @@ export function QuotationComposer({
     item: QuotationItemInput;
     index: number;
   }>();
+  const undoButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (undo?.day === selected) undoButton.current?.focus();
+  }, [undo, selected]);
+
   function requestLeave(proceed: () => void) {
     if (flight.current) return;
 
@@ -247,15 +293,56 @@ export function QuotationComposer({
           preparation.agreedAmountMinor == null ||
           (referenceOffer?.status === "outdated" && !!previous);
 
-        const items = (
-          preparation.draft?.items ??
-          (usePreviousAdjustments && previousItems
-            ? [
-                ...prepared.filter((item) => !isAdjustment(item)),
-                ...previousItems.filter(isAdjustment),
-              ]
-            : prepared)
-        ).map((item, sortOrder) => ({ ...item, sortOrder }));
+        const unchangedExtras = new Set(preparation.unchangedExtraKeys);
+
+        const previousExtras = new Map(
+          previousItems
+            ?.filter(isQuotationExtra)
+            .map((item) => [quotationLineKey(item), item]),
+        );
+
+        let prefill = prepared;
+
+        if (
+          previousItems &&
+          (usePreviousAdjustments || unchangedExtras.size > 0)
+        ) {
+          prefill = prepared.flatMap((item) => {
+            if (isAdjustment(item)) return usePreviousAdjustments ? [] : [item];
+
+            const key = quotationLineKey(item);
+
+            if (!isQuotationExtra(item) || !unchangedExtras.has(key))
+              return [item];
+
+            const previousExtra = previousExtras.get(key);
+
+            return previousExtra ? [previousExtra] : [];
+          });
+
+          if (usePreviousAdjustments)
+            prefill.push(...previousItems.filter(isAdjustment));
+
+          // Restored extras can have a different order from the catalog.
+          const priorOrder = new Map(
+            previousItems.map((item, index) => [quotationLineKey(item), index]),
+          );
+
+          if (
+            unchangedExtras.size > 0 &&
+            prefill.length === previousItems.length &&
+            prefill.every((item) => priorOrder.has(quotationLineKey(item)))
+          )
+            prefill.sort(
+              (left, right) =>
+                priorOrder.get(quotationLineKey(left))! -
+                priorOrder.get(quotationLineKey(right))!,
+            );
+        }
+
+        const items = (preparation.draft?.items ?? prefill).map(
+          (item, sortOrder) => ({ ...item, sortOrder }),
+        );
 
         return [
           day.id,
@@ -321,7 +408,7 @@ export function QuotationComposer({
     const day = states[id];
 
     const reasons = [
-      ...(day?.preparation.blockers ?? []),
+      ...(day ? requiredBlockers(day.preparation) : []),
       ...(day && !day.items.length ? ["Add at least one item."] : []),
     ];
 
@@ -376,9 +463,12 @@ export function QuotationComposer({
           invalid.type === "fee" || invalid.type === "discount"
             ? "adjustments"
             : "arrangements",
-        message: invalid.name.trim()
-          ? `Set a price for ${invalid.name} before continuing.`
-          : "Enter a name and price for every charge.",
+        message:
+          isQuotationExtra(invalid) && invalid.unitPriceMinor == null
+            ? `Set a rate for ${invalid.name}, or remove it.`
+            : invalid.name.trim()
+              ? `Set a price for ${invalid.name} before continuing.`
+              : "Enter a name and price for every charge.",
       };
     }
 
@@ -544,6 +634,71 @@ export function QuotationComposer({
     }
   }
 
+  function editExtra(item: QuotationItemInput) {
+    setExtraEditor({
+      item,
+      quantity: String(item.quantity ?? 1),
+      rate: money(item.unitPriceMinor ?? null),
+    });
+  }
+
+  function saveExtra() {
+    if (!extraEditor || !state) return;
+
+    const quantity = Number(extraEditor.quantity);
+    const unitPriceMinor = minor(extraEditor.rate);
+    const fixedPriceMinor =
+      unitPriceMinor === null ? null : quantity * unitPriceMinor;
+
+    if (
+      !/^\d+$/.test(extraEditor.quantity.trim()) ||
+      fixedPriceMinor === null ||
+      !Number.isSafeInteger(fixedPriceMinor) ||
+      !quotationExtraAmountMatches(quantity, unitPriceMinor, fixedPriceMinor)
+    ) {
+      setExtraEditor({
+        ...extraEditor,
+        error:
+          "Enter a whole quantity above zero and a valid rate with up to two decimal places.",
+      });
+
+      return;
+    }
+
+    update({
+      items: state.items.map((item) =>
+        item.id === extraEditor.item.id
+          ? { ...item, quantity, unitPriceMinor, fixedPriceMinor }
+          : item,
+      ),
+    });
+    setExtraEditor(undefined);
+  }
+
+  function removeItem(item: QuotationItemInput) {
+    if (!state) return;
+
+    const index = state.items.findIndex(({ id }) => id === item.id);
+
+    setUndo({ day: selected, item, index });
+    update({ items: state.items.filter(({ id }) => id !== item.id) });
+  }
+
+  function restoreItem(item: QuotationItemInput, index: number) {
+    if (!state) return;
+
+    const key = quotationLineKey(item);
+
+    if (state.items.some((line) => quotationLineKey(line) === key)) return;
+
+    const items = [...state.items];
+    items.splice(index, 0, item);
+    update({ items });
+
+    if (undo?.day === selected && quotationLineKey(undo.item) === key)
+      setUndo(undefined);
+  }
+
   function saveAdjustment() {
     if (!adjustment || !state) return;
 
@@ -593,6 +748,25 @@ export function QuotationComposer({
 
   const fees =
     state?.items.filter((i) => i.type === "fee" || i.type === "discount") ?? [];
+
+  const visibleKeys = new Set(state?.items.map(quotationLineKey));
+
+  const availableExtras =
+    state?.preparation.items.filter(
+      ({ item }) =>
+        isQuotationExtra(item) && !visibleKeys.has(quotationLineKey(item)),
+    ) ?? [];
+
+  const unpricedMinutes = state?.preparation.unpricedVenueExcessMinutes ?? 0;
+  const unavailableAddons =
+    state?.preparation.unavailablePackageAddonCount ?? 0;
+
+  const venueName = state?.preparation.items.find(
+    ({ item }) => item.type === "venue",
+  )?.item.name;
+
+  const nonExtraCount =
+    state?.items.filter((item) => !isQuotationExtra(item)).length ?? 0;
 
   const value = minor(paymentValue) ?? 0;
   const due =
@@ -714,16 +888,82 @@ export function QuotationComposer({
                 {issue?.field === "arrangements" && (
                   <p role="alert">{issue.message}</p>
                 )}
-                {state.items
-                  .filter((i) => i.type !== "fee" && i.type !== "discount")
-                  .map((item) => (
-                    <QuoteLine
-                      key={item.id}
-                      item={item}
-                      amount={item.fixedPriceMinor}
-                    />
-                  ))}
-                {state.preparation.blockers.map((text) => (
+                {groupedQuotationLines(
+                  state.items.filter(
+                    (item) => item.type !== "fee" && item.type !== "discount",
+                  ),
+                ).map(({ item, indented }) => (
+                  <QuoteLine
+                    key={item.id}
+                    item={item}
+                    amount={item.fixedPriceMinor}
+                    indented={indented}
+                  >
+                    {isQuotationExtra(item) && (
+                      <div className="bq-tools">
+                        <Button
+                          variant={
+                            item.unitPriceMinor == null ? "secondary" : "plain"
+                          }
+                          size={item.unitPriceMinor == null ? "small" : "icon"}
+                          disabled={busy}
+                          icon={
+                            item.unitPriceMinor == null ? undefined : "edit"
+                          }
+                          aria-label={`Edit ${item.name}`}
+                          onClick={() => editExtra(item)}
+                        >
+                          {item.unitPriceMinor == null ? "Set rate" : undefined}
+                        </Button>
+                        <Button
+                          variant="plain"
+                          size="icon"
+                          disabled={busy}
+                          icon="trash"
+                          aria-label={`Remove ${item.name}`}
+                          onClick={() => removeItem(item)}
+                        />
+                      </div>
+                    )}
+                  </QuoteLine>
+                ))}
+                {unpricedMinutes > 0 && (
+                  <p className="quotation-time-notice">
+                    {quotationExcessTime(unpricedMinutes)} extra at{" "}
+                    {venueName ?? "the venue"}. This venue has no overtime rate,
+                    so nothing was added.
+                  </p>
+                )}
+                {unavailableAddons > 0 && (
+                  <p className="quotation-time-notice">
+                    {unavailableAddons === 1
+                      ? "1 selected add-on is no longer available in this package."
+                      : `${unavailableAddons} selected add-ons are no longer available in this package.`}
+                  </p>
+                )}
+                {availableExtras.length > 0 && (
+                  <div>
+                    <small>Available extras</small>
+                    {availableExtras.map(({ item }) => (
+                      <div className="bq-row" key={quotationLineKey(item)}>
+                        <span>{item.name}</span>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          disabled={busy}
+                          aria-label={`Add back ${item.name}`}
+                          onClick={() => {
+                            arrangementsField.current?.focus();
+                            restoreItem(item, state.items.length);
+                          }}
+                        >
+                          Add back
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {requiredBlockers(state.preparation).map((text) => (
                   <p key={text}>{text}</p>
                 ))}
                 {!state.preparation.items.length && (
@@ -744,9 +984,7 @@ export function QuotationComposer({
                   <div className="quotation-fee-actions">
                     <Button
                       variant="secondary"
-                      disabled={
-                        busy || state.items.length >= MAX_QUOTATION_ITEMS
-                      }
+                      disabled={busy || nonExtraCount >= MAX_QUOTATION_ITEMS}
                       icon="plus"
                       aria-label="Add fee"
                       title="Add fee"
@@ -756,9 +994,7 @@ export function QuotationComposer({
                     </Button>
                     <Button
                       variant="secondary"
-                      disabled={
-                        busy || state.items.length >= MAX_QUOTATION_ITEMS
-                      }
+                      disabled={busy || nonExtraCount >= MAX_QUOTATION_ITEMS}
                       icon="minus"
                       aria-label="Add discount"
                       title="Add discount"
@@ -802,35 +1038,32 @@ export function QuotationComposer({
                           disabled={busy}
                           icon="trash"
                           aria-label={"Delete " + item.name}
-                          onClick={() => {
-                            setUndo({ day: selected, item, index });
-                            update({
-                              items: state.items.filter((_, i) => i !== index),
-                            });
-                          }}
+                          onClick={() => removeItem(item)}
                         />
                       </div>
                     </QuoteLine>
                   ),
                 )}
-                {undo?.day === selected && (
-                  <div role="status" className="bq-row">
-                    {undo.item.name} removed
-                    <Button
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        const items = [...state.items];
-                        items.splice(undo.index, 0, undo.item);
-                        update({ items });
-                        setUndo(undefined);
-                      }}
-                    >
-                      Undo
-                    </Button>
-                  </div>
-                )}
               </div>
+              {undo?.day === selected && (
+                <div className="bq-row">
+                  <span role="status">{undo.item.name} removed</span>
+                  <Button
+                    ref={undoButton}
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      (isQuotationExtra(undo.item)
+                        ? arrangementsField
+                        : adjustmentsField
+                      ).current?.focus();
+                      restoreItem(undo.item, undo.index);
+                    }}
+                  >
+                    Undo
+                  </Button>
+                </div>
+              )}
               {changed && (
                 <FormField
                   label="Reason for this day’s revision"
@@ -949,6 +1182,69 @@ export function QuotationComposer({
           }
         >
           Saved pricing will stay in the draft.
+        </Dialog>
+      )}
+      {extraEditor && (
+        <Dialog
+          className="booking-flow-dialog"
+          title={`Edit ${extraEditor.item.name}`}
+          onClose={() => setExtraEditor(undefined)}
+          actions={
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => setExtraEditor(undefined)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" form={extraFormId}>
+                Save
+              </Button>
+            </>
+          }
+        >
+          <form
+            className="booking-quote-form"
+            id={extraFormId}
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveExtra();
+            }}
+          >
+            <FormField label="Quantity">
+              {(field) => (
+                <Input
+                  {...field}
+                  inputMode="numeric"
+                  value={extraEditor.quantity}
+                  onChange={(event) =>
+                    setExtraEditor({
+                      ...extraEditor,
+                      quantity: event.target.value,
+                      error: undefined,
+                    })
+                  }
+                />
+              )}
+            </FormField>
+            <FormField label="Rate (₱)">
+              {(field) => (
+                <Input
+                  {...field}
+                  inputMode="decimal"
+                  value={extraEditor.rate}
+                  onChange={(event) =>
+                    setExtraEditor({
+                      ...extraEditor,
+                      rate: event.target.value,
+                      error: undefined,
+                    })
+                  }
+                />
+              )}
+            </FormField>
+            {extraEditor.error && <p role="alert">{extraEditor.error}</p>}
+          </form>
         </Dialog>
       )}
       {adjustment && (

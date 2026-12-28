@@ -53,6 +53,10 @@ export type PrepareCatalogKnowledgeInput =
       kind: "package";
       record: PackageRecord;
       serviceNames?: ReadonlyMap<string, string>;
+      serviceBases?: ReadonlyMap<
+        string,
+        { pax: number | null; minutes: number | null }
+      >;
       venueNames?: ReadonlyMap<string, string>;
     }
   | {
@@ -83,11 +87,15 @@ function packageContents(record: PackageRecord): PackageContents {
 function inclusionLines(
   contents: PackageContents,
   serviceNames: ReadonlyMap<string, string> | undefined,
+  serviceBases:
+    | ReadonlyMap<string, { pax: number | null; minutes: number | null }>
+    | undefined,
 ) {
   const lines: string[] = [];
 
   for (const inclusion of contents.inclusions) {
     if (inclusion.type === "service") {
+      const base = serviceBases?.get(inclusion.service_id.toLowerCase());
       const name = serviceNames
         ?.get(inclusion.service_id.toLowerCase())
         ?.trim()
@@ -101,8 +109,8 @@ function inclusionLines(
                 "\\$&",
               )}`
             : `Included service ID: ${inclusion.service_id}`,
-          `pax: ${inclusion.pax ?? "not specified"}`,
-          `minutes: ${inclusion.minutes ?? "not specified"}`,
+          `pax: ${base?.pax ?? "not specified"}`,
+          `minutes: ${base?.minutes ?? "not specified"}`,
         ].join(" — "),
       );
     } else if (inclusion.type === "item") {
@@ -133,7 +141,7 @@ function packageOverview(
     ...nonemptyLine("Description", record.description),
     ...nonemptyLine("Event type", record.event_type),
     `Price: PHP ${record.price} per package.`,
-    `Capacity: up to ${record.max_guests} guests.`,
+    `Included guests: ${record.max_guests}.`,
     ...(record.duration_minutes !== null
       ? [`Duration: ${record.duration_minutes} minutes.`]
       : []),
@@ -149,7 +157,11 @@ function packageOverview(
       : []),
   ];
 
-  const inclusions = inclusionLines(contents, input.serviceNames);
+  const inclusions = inclusionLines(
+    contents,
+    input.serviceNames,
+    input.serviceBases,
+  );
 
   if (inclusions.length) lines.push("Included:", ...inclusions);
 

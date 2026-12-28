@@ -46,6 +46,7 @@
     "test:platform": "tsx --test tests/platform.test.ts",
     "test:messages": "tsx --test tests/messages.test.ts tests/chat-images.test.ts tests/image-message-jobs-migration.test.ts tests/conversation-activity-migration.test.ts",
     "test:notifications": "tsx --test tests/notifications.test.ts tests/notification-emails.test.ts",
+    "test:booking-day-price": "tsx --test tests/booking-day-price.test.ts",
     "test:booking-requests": "tsx --test tests/booking-requests.test.ts tests/booking-request-service-offers-migration.test.ts",
     "test:conversational-booking": "tsx --test tests/conversational-booking.test.ts tests/booking-request-drafts-migration.test.ts",
     "test:event-days": "tsx --test tests/event-days.test.ts",

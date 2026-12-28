@@ -1,4 +1,8 @@
-import type { InquiryDraft } from "../salikha/storefront-intent";
+import {
+  hasStoredInquiryFields,
+  readStoredInquiryDay,
+  type InquiryDraft,
+} from "../salikha/storefront-intent";
 import type { PublicPackage } from "../../data/catalog/packages";
 import type { PublicService } from "../../data/catalog/services";
 
@@ -37,6 +41,9 @@ export type BookingDraft = {
 };
 
 const KEY = "clemora-booking-draft-v2";
+
+const draftKey = (conversationId?: string) =>
+  conversationId ? `${KEY}:${conversationId}` : KEY;
 
 function validPackage(item: PublicPackage | null) {
   return (
@@ -111,43 +118,48 @@ function validFields(fields: BookingDraftFields | undefined) {
   });
 }
 
-export function readBookingDraft(): BookingDraft | null {
+export function readBookingDraft(conversationId?: string): BookingDraft | null {
   try {
     const draft = JSON.parse(
-      sessionStorage.getItem(KEY) || "null",
+      sessionStorage.getItem(draftKey(conversationId)) || "null",
     ) as BookingDraft | null;
 
     if (!draft || !validPackage(draft.item) || !validFields(draft.fields))
       return null;
 
+    if (!draft.wizard) return draft;
+
+    const { wizard } = draft;
+
     if (
-      draft.wizard &&
-      (!draft.wizard.fields ||
-        !Array.isArray(draft.wizard.days) ||
-        !draft.wizard.days.length ||
-        draft.wizard.days.length > 366 ||
-        !draft.wizard.days.every(
-          (day) =>
-            day &&
-            typeof day.id === "string" &&
-            typeof day.date === "string" &&
-            typeof day.guestCount === "string" &&
-            typeof day.notes === "string" &&
-            Array.isArray(day.selections?.services),
-        ))
+      !hasStoredInquiryFields(wizard.fields) ||
+      !Array.isArray(wizard.days) ||
+      !wizard.days.length ||
+      wizard.days.length > 366
     )
       return null;
 
-    return draft;
+    const days = [];
+    const frozen = Boolean(wizard.attempt || draft.fields.attemptCustomerId);
+
+    for (const savedDay of wizard.days) {
+      const day = readStoredInquiryDay(savedDay, frozen);
+
+      if (!day) return null;
+
+      days.push(day);
+    }
+
+    return { ...draft, wizard: { ...wizard, days } };
   } catch {
     return null;
   }
 }
 
-export function clearBookingDraft() {
-  sessionStorage.removeItem(KEY);
+export function clearBookingDraft(conversationId?: string) {
+  sessionStorage.removeItem(draftKey(conversationId));
 }
 
-export function saveBookingDraft(draft: BookingDraft) {
-  sessionStorage.setItem(KEY, JSON.stringify(draft));
+export function saveBookingDraft(draft: BookingDraft, conversationId?: string) {
+  sessionStorage.setItem(draftKey(conversationId), JSON.stringify(draft));
 }

@@ -6,7 +6,10 @@ import {
   findQuoteData,
   hasPendingQuotationReviews,
 } from "../../data/quotations/find-quotation.js";
-import { dailyBasis } from "./daily-quotation.js";
+import {
+  dailyBasis,
+  matchesLegacyQuotationRevisions,
+} from "./daily-quotation.js";
 import { quotationDto } from "./review-quotation.js";
 
 export async function bookingQuotationDto(db: Database, id: string) {
@@ -187,13 +190,15 @@ export async function matchesBookingPlan(
         ? JSON.parse(section.day_snapshot)
         : section.day_snapshot;
 
-    if (
-      !basis ||
-      basis.scopeRevision !== snapshot.scopeRevision ||
-      (!confirming && basis.pricingRevision !== snapshot.pricingRevision) ||
-      (await hasPendingQuotationReviews(db, section.id))
-    )
+    if (!basis || (await hasPendingQuotationReviews(db, section.id)))
       return false;
+
+    const current =
+      basis.scopeRevision === snapshot.scopeRevision &&
+      (confirming || basis.pricingRevision === snapshot.pricingRevision);
+    const legacy = matchesLegacyQuotationRevisions(basis, snapshot, confirming);
+
+    if (!current && !legacy) return false;
   }
 
   return true;

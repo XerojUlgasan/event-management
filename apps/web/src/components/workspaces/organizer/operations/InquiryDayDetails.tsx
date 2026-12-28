@@ -1,3 +1,4 @@
+import { additionalPackageHours } from "@event-management/contracts/booking-day-choices";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
 import { Button, Icon } from "@event-management/ui";
@@ -6,6 +7,7 @@ import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 import { InquiryDayDecision } from "./InquiryDayDecision";
 import { InquiryDaySchedule } from "./InquiryDaySchedule";
+import { serviceChoiceSummary } from "./InquiryServiceRow";
 import type { DayCommand } from "./InquiryPlanning";
 import { canPlanDays } from "./planning-access";
 
@@ -38,6 +40,11 @@ export function InquiryDayDetails({
 }) {
   const requested = day.status === "requested";
   const scheduled = day.status === "scheduled";
+  const missingEnd = day.endsAt
+    ? undefined
+    : day.startsAt
+      ? "End time is missing. Set an end time before confirming this day."
+      : "Enter the start time and end time before confirming this day.";
   const editable = requested && canPlanDays(state);
   const movable =
     (scheduled || day.status === "postponed") && canPlanDays(state);
@@ -52,6 +59,19 @@ export function InquiryDayDetails({
   );
 
   const thumbnail = { organizerId, inquiryId };
+  const venueName = day.venueIsSeparate
+    ? day.venueName
+    : (day.packageVenueName ?? day.venueName);
+  const venueId = day.venueIsSeparate
+    ? day.venueId
+    : (day.packageVenueId ?? day.venueId);
+  const addons = day.packageAddons ?? [];
+  const unavailableAddons = day.unavailablePackageAddonCount ?? 0;
+
+  const extraHours = additionalPackageHours(
+    addons.map(({ id, quantity }) => ({ addonId: id, quantity })),
+    addons,
+  );
 
   return (
     <section
@@ -165,6 +185,7 @@ export function InquiryDayDetails({
       )}
       <InquiryDayDecision
         day={day}
+        blockedReason={missingEnd}
         decision={state.dayDecisions.find(
           ({ eventDayId }) => eventDayId === day.id,
         )}
@@ -194,26 +215,60 @@ export function InquiryDayDetails({
               <div>
                 <strong>{day.packageName}</strong>
                 {day.packageMaxGuests && (
-                  <small>Up to {day.packageMaxGuests} guests</small>
+                  <small>{day.packageMaxGuests} guests included</small>
                 )}
+                {day.packageIncludedMinutes != null && (
+                  <small>
+                    {day.packageIncludedMinutes / 60} hr included + {extraHours}{" "}
+                    hr additional
+                  </small>
+                )}
+                {addons
+                  .filter(({ unit }) => unit !== "guest")
+                  .map(({ id, label, quantity }) => (
+                    <small key={id}>
+                      {label} × {quantity}
+                    </small>
+                  ))}
               </div>
             </div>
           ) : (
             <p className="planning-muted">No package</p>
           )}
+          {unavailableAddons > 0 && (
+            <p className="planning-decision planning-decision-warning">
+              {unavailableAddons === 1
+                ? "1 selected add-on is no longer available in this package."
+                : `${unavailableAddons} selected add-ons are no longer available in this package.`}
+            </p>
+          )}
         </section>
         <section>
           <h3>Venue</h3>
-          {day.venueName ? (
+          {venueName ? (
             <div className="planning-catalog-card">
               <InquiryCatalogThumbnail
                 {...thumbnail}
                 kind="venue"
-                id={day.venueId}
-                name={day.venueName}
+                id={venueId}
+                name={venueName}
               />
               <div>
-                <strong>{day.venueName}</strong>
+                <strong>{venueName}</strong>
+                <small>
+                  {day.venueIsSeparate || (!day.packageVenueName && day.venueId)
+                    ? "Chosen separately"
+                    : "Included in package"}
+                </small>
+                {day.venueIsSeparate && day.venueIncludedMinutes != null && (
+                  <small>
+                    {(day.venueIncludedMinutes + day.venueExcessMinutes) / 60}{" "}
+                    hr total ({day.venueIncludedMinutes / 60} hr included
+                    {day.venueExcessMinutes > 0 &&
+                      ` + ${day.venueExcessMinutes / 60} hr overtime`}
+                    )
+                  </small>
+                )}
                 {day.setup && <small>{day.setup}</small>}
               </div>
             </div>
@@ -231,31 +286,23 @@ export function InquiryDayDetails({
         </h3>
         {day.services.length ? (
           <ul className="planning-service-cards">
-            {day.services.map(
-              ({ serviceId, name, requestedHours, requestedPax, notes }) => (
-                <li className="planning-catalog-card" key={serviceId}>
-                  <InquiryCatalogThumbnail
-                    {...thumbnail}
-                    kind="service"
-                    id={serviceId}
-                    name={name}
-                  />
-                  <div>
-                    <strong>{name}</strong>
-                    <small>
-                      {[
-                        requestedHours &&
-                          `${requestedHours} ${requestedHours === 1 ? "hour" : "hours"}`,
-                        requestedPax && `${requestedPax} guests`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </small>
-                    {notes && <small className="planning-note">{notes}</small>}
-                  </div>
-                </li>
-              ),
-            )}
+            {day.services.map((service) => (
+              <li className="planning-catalog-card" key={service.serviceId}>
+                <InquiryCatalogThumbnail
+                  {...thumbnail}
+                  kind="service"
+                  id={service.serviceId}
+                  name={service.name}
+                />
+                <div>
+                  <strong>{service.name}</strong>
+                  <small>{serviceChoiceSummary(service)}</small>
+                  {service.notes && (
+                    <small className="planning-note">{service.notes}</small>
+                  )}
+                </div>
+              </li>
+            ))}
           </ul>
         ) : (
           <p className="planning-muted">No services</p>

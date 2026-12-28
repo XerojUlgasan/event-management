@@ -9,7 +9,7 @@ import {
 import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { BookingNoteField } from "./BookingNoteField";
-import { InquiryDatePicker, shiftInquiryDate } from "./InquiryDatePicker";
+import { InquiryDatePicker } from "./InquiryDatePicker";
 import {
   dateError,
   earliestSelectableEventDate,
@@ -25,7 +25,6 @@ export type Day = {
   endDate: string;
   startTime: string;
   endTime: string;
-  guestCount: string;
   notes: string;
 };
 
@@ -48,22 +47,6 @@ export function dayError(day: Day, days: Day[], index: number): string {
 
   if (!validTime(day.startTime)) return "Enter a valid start time.";
 
-  if (!validDate(day.endDate) || day.endDate < day.startDate)
-    return "Choose the start date or a later end date.";
-
-  if (!validTime(day.endTime)) return "Enter a valid end time.";
-
-  if (`${day.endDate}T${day.endTime}` <= `${day.startDate}T${day.startTime}`)
-    return "End must be after start.";
-
-  if (
-    day.guestCount &&
-    (!/^\d+$/.test(day.guestCount) ||
-      Number(day.guestCount) < 1 ||
-      Number(day.guestCount) > 2147483647)
-  )
-    return "Enter a valid guest count.";
-
   if (
     day.notes.trim().length > MAX_SPECIAL_REQUESTS_LENGTH ||
     day.notes.includes("\0")
@@ -77,59 +60,26 @@ const dateLabel = (date: string) =>
   formatEnPhDate(new Date(date + "T00:00:00Z"), "UTC");
 
 export function scheduleLabel(day: Day): string {
-  if (
-    !validDate(day.startDate) ||
-    !validDate(day.endDate) ||
-    !validTime(day.startTime) ||
-    !validTime(day.endTime)
-  )
+  if (!validDate(day.startDate) || !validTime(day.startTime))
     return "Schedule incomplete";
 
-  return `${dateLabel(day.startDate)}, ${formatClockTime(day.startTime)} – ${day.endDate !== day.startDate ? dateLabel(day.endDate) + ", " : ""}${formatClockTime(day.endTime)}`;
+  const start = `${dateLabel(day.startDate)}, ${formatClockTime(day.startTime)}`;
+
+  if (!validDate(day.endDate) || !validTime(day.endTime)) return start;
+
+  const endDate =
+    day.endDate !== day.startDate ? `${dateLabel(day.endDate)}, ` : "";
+
+  return `${start} – ${endDate}${formatClockTime(day.endTime)}`;
 }
-
-function durationLabel(day: Day): string {
-  if (
-    !validDate(day.startDate) ||
-    !validDate(day.endDate) ||
-    !validTime(day.startTime) ||
-    !validTime(day.endTime)
-  )
-    return "";
-
-  const minutes =
-    (Date.parse(`${day.endDate}T${day.endTime}+08:00`) -
-      Date.parse(`${day.startDate}T${day.startTime}+08:00`)) /
-    60000;
-
-  if (minutes <= 0) return "";
-
-  const days = Math.floor(minutes / 1440),
-    hours = Math.floor(minutes / 60) % 24,
-    rest = minutes % 60;
-
-  return (
-    [
-      days ? `${days} ${days === 1 ? "day" : "days"}` : "",
-      hours ? `${hours} hr` : "",
-      rest ? `${rest} min` : "",
-    ]
-      .filter(Boolean)
-      .join(" ") + " · PHT"
-  );
-}
-
-type Kind = "start" | "end";
 
 function Calendar({
-  kind,
   day,
   days,
   index,
   onSelect,
   onClose,
 }: {
-  kind: Kind;
   day: Day;
   days: Day[];
   index: number;
@@ -151,24 +101,12 @@ function Calendar({
     };
   }, []);
   function choose(value: string) {
-    const startError =
-      kind === "start"
-        ? dateError(
-            value,
-            index,
-            days.map((d, i) => (i === index ? value : d.startDate)),
-            earliestSelectableEventDate(),
-          )
-        : "";
-
-    if (
-      kind === "start" &&
-      days.some((d, i) => i !== index && d.startDate === value)
-    ) {
-      setError("Choose a different date for each day.");
-
-      return;
-    }
+    const startError = dateError(
+      value,
+      index,
+      days.map((d, i) => (i === index ? value : d.startDate)),
+      earliestSelectableEventDate(),
+    );
 
     if (startError) {
       setError(
@@ -180,12 +118,6 @@ function Calendar({
       return;
     }
 
-    if (kind === "end" && value < day.startDate) {
-      setError("Choose the start date or a later date.");
-
-      return;
-    }
-
     onSelect(value);
   }
 
@@ -193,7 +125,7 @@ function Calendar({
     <NativeDialog
       ref={ref}
       className="schedule-calendar-dialog"
-      aria-label={`Choose ${kind} date`}
+      aria-label="Choose start date"
       onCancel={(e) => {
         e.stopPropagation();
         e.preventDefault();
@@ -205,7 +137,7 @@ function Calendar({
     >
       <div className="schedule-calendar">
         <div className="schedule-calendar-title">
-          <strong>Choose {kind} date</strong>
+          <strong>Choose start date</strong>
           <Button
             variant="plain"
             size="icon"
@@ -214,35 +146,12 @@ function Calendar({
             onClick={onClose}
           />
         </div>
-        {kind === "end" && (
-          <div className="schedule-shortcuts">
-            <Button
-              variant="secondary"
-              size="small"
-              onClick={() => choose(day.startDate)}
-            >
-              Same day
-            </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              onClick={() => choose(shiftInquiryDate(day.startDate, 1))}
-            >
-              Next day
-            </Button>
-          </div>
-        )}
-        <div
-          className={`schedule-picker ${kind === "end" ? "schedule-picker-end" : ""}`}
-        >
+        <div className="schedule-picker">
           <InquiryDatePicker
-            name={`schedule-${kind}`}
-            label={`${kind} date`}
+            name="schedule-start"
+            label="start date"
             today={today}
-            date={
-              (kind === "start" ? day.startDate : day.endDate) ||
-              earliestSelectableEventDate()
-            }
+            date={day.startDate || earliestSelectableEventDate()}
             onChange={choose}
           />
         </div>
@@ -269,12 +178,10 @@ function Editor({
   onChange: (d: Day) => void;
   onDone: () => void;
 }) {
-  const [calendar, setCalendar] = useState<Kind | null>(null);
+  const [calendar, setCalendar] = useState(false);
   const [error, setError] = useState("");
   const startInput = useRef<HTMLInputElement>(null);
-  const endInput = useRef<HTMLInputElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
-  const endButton = useRef<HTMLButtonElement>(null);
 
   const focusAfterCalendar = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -288,36 +195,14 @@ function Editor({
     setError("");
   }
   function selectDate(value: string) {
-    if (calendar === "start")
-      update({
-        startDate: value,
-        endDate:
-          day.endDate > day.startDate && day.endDate >= value
-            ? day.endDate
-            : value,
-      });
-    else update({ endDate: value });
-
-    focusAfterCalendar.current =
-      calendar === "start" ? startInput.current : endInput.current;
-    setCalendar(null);
+    update({ startDate: value });
+    focusAfterCalendar.current = startInput.current;
+    setCalendar(false);
   }
-  function chooseTime(kind: Kind, time: string) {
-    update(kind === "start" ? { startTime: time } : { endTime: time });
-
-    if (kind === "start") {
-      (day.startDate ? endInput : startButton).current?.focus();
-
-      return;
-    }
+  function chooseTime(time: string) {
+    update({ startTime: time });
 
     if (!day.startDate) startButton.current?.focus();
-    else if (!day.startTime) startInput.current?.focus();
-    else if (
-      !day.endDate ||
-      `${day.endDate}T${time}` <= `${day.startDate}T${day.startTime}`
-    )
-      endButton.current?.focus();
     else document.getElementById("finish-day")?.focus();
   }
 
@@ -345,98 +230,57 @@ function Editor({
       }}
     >
       <div className="schedule-range">
-        {(["start", "end"] as const).map((kind) => {
-          const isStart = kind === "start";
-          const date = isStart ? day.startDate : day.endDate;
-          const time = isStart ? day.startTime : day.endTime;
-
-          return (
-            <section key={kind} className="schedule-part">
-              <span className="schedule-label">
-                {isStart ? "Start" : "End"} date
-              </span>
+        <div className="schedule-part">
+          <span className="schedule-label">Start date</span>
+          <Button
+            ref={startButton}
+            className="schedule-date-button"
+            variant="secondary"
+            icon="calendar"
+            aria-label={`Start date: ${day.startDate ? dateLabel(day.startDate) : "Choose date"}`}
+            aria-haspopup="dialog"
+            onClick={() => setCalendar(true)}
+          >
+            {day.startDate ? dateLabel(day.startDate) : "Choose date"}
+          </Button>
+        </div>
+        <div className="schedule-part">
+          <FormField label="Start time">
+            {(field) => (
+              <Input
+                {...field}
+                ref={startInput}
+                type="time"
+                value={day.startTime}
+                onChange={(e) => update({ startTime: e.currentTarget.value })}
+              />
+            )}
+          </FormField>
+          <div
+            className="schedule-presets"
+            role="group"
+            aria-label="Quick start time"
+          >
+            {["09:00", "15:00", "18:00", "22:00"].map((time) => (
               <Button
-                ref={isStart ? startButton : endButton}
-                className="schedule-date-button"
+                key={time}
                 variant="secondary"
-                icon="calendar"
-                aria-label={`${isStart ? "Start" : "End"} date: ${date ? dateLabel(date) : "Choose date"}`}
-                aria-haspopup="dialog"
-                disabled={!isStart && !day.startDate}
-                onClick={() => setCalendar(kind)}
+                size="small"
+                aria-pressed={day.startTime === time}
+                onClick={() => chooseTime(time)}
               >
-                {date ? dateLabel(date) : "Choose date"}
+                {formatClockTime(time)}
               </Button>
-              <FormField label={`${isStart ? "Start" : "End"} time`}>
-                {(field) => (
-                  <Input
-                    {...field}
-                    ref={isStart ? startInput : endInput}
-                    type="time"
-                    value={time}
-                    onChange={(e) =>
-                      update(
-                        isStart
-                          ? { startTime: e.currentTarget.value }
-                          : { endTime: e.currentTarget.value },
-                      )
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && e.currentTarget.value) {
-                        e.preventDefault();
-                        chooseTime(kind, e.currentTarget.value);
-                      }
-                    }}
-                  />
-                )}
-              </FormField>
-              <div
-                className="schedule-presets"
-                role="group"
-                aria-label={`Quick ${kind} time`}
-              >
-                {(isStart
-                  ? ["09:00", "15:00", "18:00", "22:00"]
-                  : ["21:00", "23:00", "00:00", "01:00"]
-                ).map((t) => (
-                  <Button
-                    key={t}
-                    variant="secondary"
-                    size="small"
-                    aria-pressed={time === t}
-                    onClick={() => chooseTime(kind, t)}
-                  >
-                    {formatClockTime(t)}
-                  </Button>
-                ))}
-              </div>
-            </section>
-          );
-        })}
+            ))}
+          </div>
+        </div>
       </div>
-      {!error &&
-        day.startDate &&
-        day.startTime &&
-        day.endTime &&
-        !durationLabel(day) && (
-          <p role="status" className="schedule-error">
-            Choose a later end time or change the end date.
-          </p>
-        )}
+      <p className="schedule-status" role="status">
+        {day.endTime
+          ? `Ends at ${formatClockTime(day.endTime)}${day.endDate !== day.startDate ? ` on ${dateLabel(day.endDate)}` : ""} (PHT).`
+          : "End time is set from your selections. The organizer will confirm it if there’s no duration."}
+      </p>
       <div className="schedule-extra">
-        <FormField label="Guests (optional)">
-          {(field) => (
-            <Input
-              {...field}
-              type="number"
-              min="1"
-              max="2147483647"
-              step="1"
-              value={day.guestCount}
-              onChange={(e) => update({ guestCount: e.currentTarget.value })}
-            />
-          )}
-        </FormField>
         <BookingNoteField
           label="Note (optional)"
           maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
@@ -450,20 +294,15 @@ function Editor({
           {error}
         </p>
       )}
-      <div className="schedule-done">
-        <span>{durationLabel(day) || "Philippine time (PHT)"}</span>
-      </div>
       {calendar && (
         <Calendar
-          kind={calendar}
           day={day}
           days={days}
           index={index}
           onSelect={selectDate}
           onClose={() => {
-            focusAfterCalendar.current =
-              calendar === "start" ? startButton.current : endButton.current;
-            setCalendar(null);
+            focusAfterCalendar.current = startButton.current;
+            setCalendar(false);
           }}
         />
       )}
@@ -516,12 +355,7 @@ export function BookingWizardSchedule({
           >
             <span>
               <strong>Day {index + 1}</strong>
-              <small>
-                {scheduleLabel(day)}
-                {active !== index && durationLabel(day)
-                  ? " · " + durationLabel(day)
-                  : ""}
-              </small>
+              <small>{scheduleLabel(day)}</small>
             </span>
             <Icon name="chevron" size={18} />
           </Button>

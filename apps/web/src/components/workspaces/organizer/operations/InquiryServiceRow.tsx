@@ -1,3 +1,4 @@
+import { additionalGuests } from "@event-management/contracts/booking-day-choices";
 import { useId } from "react";
 import { Button, FormField, Input, Textarea } from "@event-management/ui";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
@@ -9,6 +10,32 @@ import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-des
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 
 type Service = BookingEventDay["services"][number];
+
+export function serviceChoiceSummary(service: Service) {
+  const basePax = service.includedPax ?? 0;
+  const baseMinutes = service.includedMinutes ?? 0;
+  const pax =
+    service.requestedPax ?? (service.included ? service.includedPax : null);
+  const hours =
+    service.requestedHours ??
+    (service.included && service.includedMinutes !== null
+      ? baseMinutes / 60
+      : null);
+
+  const extras = (included: number | null, additional: number) =>
+    included == null
+      ? ""
+      : ` (${included} included + ${additional} additional)`;
+
+  return [
+    pax != null &&
+      `${pax} guests${extras(service.includedPax, additionalGuests(pax, basePax))}`,
+    hours != null &&
+      `${hours} ${hours === 1 ? "hour" : "hours"}${extras(service.includedMinutes == null ? null : baseMinutes / 60, Math.max(0, hours - baseMinutes / 60))}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function InquiryServiceRow({
   service,
@@ -26,6 +53,11 @@ export function InquiryServiceRow({
   onRemove: () => void;
 }) {
   const nameId = useId();
+  const maximumHours =
+    service.maximumMinutes == null
+      ? MAX_BOOKING_ADDON_HOURS
+      : Math.min(MAX_BOOKING_ADDON_HOURS, service.maximumMinutes / 60);
+  const maximumPax = service.maximumPax ?? 2147483647;
 
   return (
     <li className="planning-service-row">
@@ -41,15 +73,27 @@ export function InquiryServiceRow({
         <strong id={nameId}>{service.name}</strong>
       </div>
       <div className="planning-service-quantity">
-        <FormField label="Hours">
+        <FormField
+          label="Total hours"
+          description={
+            service.maximumMinutes != null
+              ? `Maximum ${service.maximumMinutes / 60} hr`
+              : undefined
+          }
+        >
           {(field) => (
             <Input
               {...field}
               type="number"
-              min="0"
+              min={Number.MIN_VALUE}
               step="any"
-              max={MAX_BOOKING_ADDON_HOURS}
+              max={maximumHours}
               value={service.requestedHours ?? ""}
+              placeholder={
+                service.included && service.includedMinutes != null
+                  ? String(service.includedMinutes / 60)
+                  : undefined
+              }
               onChange={(event) =>
                 onChange({
                   requestedHours: event.target.value
@@ -60,14 +104,24 @@ export function InquiryServiceRow({
             />
           )}
         </FormField>
-        <FormField label="Guests">
+        <FormField
+          label="Total guests"
+          description={
+            service.maximumPax != null
+              ? `Maximum ${maximumPax} guests`
+              : undefined
+          }
+        >
           {(field) => (
             <Input
               {...field}
               type="number"
               min="1"
-              max="2147483647"
+              max={maximumPax}
               value={service.requestedPax ?? ""}
+              placeholder={
+                service.included ? String(service.includedPax ?? "") : undefined
+              }
               onChange={(event) =>
                 onChange({
                   requestedPax: event.target.value

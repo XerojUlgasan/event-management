@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { priceBookingDay } from "@event-management/contracts/booking-day-price";
 import { chatMessageSchema } from "@event-management/contracts/messages";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -313,7 +314,9 @@ async function fridayEdit(bookingId: string, friday: string) {
 test("booking offer retains daily prices, sends once, and isolates customer and organizer", async () => {
   const { bookingId, friday, saturday } = await fixture();
   assert.equal(
-    (await prepare(bookingId, friday)).items[0]?.amountMinor,
+    (await prepare(bookingId, friday)).items
+      .map(({ amountMinor }) => amountMinor)
+      .reduce((sum, amount) => (sum ?? 0) + (amount ?? 0), 0),
     600000,
   );
   assert.equal(
@@ -1322,15 +1325,16 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
 
   const first = await prepare(bookingId, dayId);
 
-  const byService = new Map(
-    first.items.map((entry) => [entry.item.serviceId, entry]),
-  );
+  const amountsFor = (id: string) =>
+    first.items
+      .filter(({ item }) => item.serviceId === id)
+      .map(({ amountMinor }) => amountMinor);
 
   // The package contents inclusion suppresses the extra service line.
-  assert.equal(first.items.length, 3);
-  assert.equal(byService.has(includedServiceId), false);
-  assert.equal(byService.get(dualServiceId)?.amountMinor, 80000);
-  assert.equal(byService.get(shortServiceId)?.amountMinor, 30000);
+  assert.equal(first.items.length, 5);
+  assert.deepEqual(amountsFor(includedServiceId), []);
+  assert.deepEqual(amountsFor(dualServiceId), [50000, 10000, 20000]);
+  assert.deepEqual(amountsFor(shortServiceId), [30000]);
   assert.equal(
     first.items.find((entry) => entry.item.type === "package")?.amountMinor,
     200000,
@@ -1365,7 +1369,7 @@ test("structured catalog pricing dedupes inclusions, applies dual limits and inv
     afterContents.expectedPricingRevision,
     beforeContents.expectedPricingRevision,
   );
-  assert.equal(afterContents.items.length, 4);
+  assert.equal(afterContents.items.length, 6);
   await read(
     await call(`${prefix(bookingId)}/draft`, "POST", {
       ...draftInput(beforeContents),
@@ -1634,7 +1638,20 @@ test("rate services price per pax with a minimum and per hour half-up", async ()
   assert.equal(amounts.get(perPax), 1_200_000);
   assert.equal(amounts.get(perHour), 15002);
 
-  await saveDay(valid.bookingId, valid.dayId);
+  const draft = await saveDay(valid.bookingId, valid.dayId);
+
+  const fractional = draft.items.find((item) => item.serviceId === perHour);
+
+  assert.equal(fractional?.quantity, 1.5);
+  assert.equal(fractional?.unitPriceMinor, 10001);
+  assert.equal(fractional?.fixedPriceMinor, 15002);
+
+  const nonTerminating = await book([[perHour, 1.6667, 50]]);
+  const precise = (
+    await saveDay(nonTerminating.bookingId, nonTerminating.dayId)
+  ).items[0];
+  assert.equal(precise.quantity, 1.6667);
+  assert.equal(precise.fixedPriceMinor, 16668);
   const snapshot = (
     await pool.query(
       "select q.day_snapshot from event_days_quotations q join booking_quotations h on h.id=q.booking_quotation_id where h.booking_request_id=$1",
@@ -1655,4 +1672,373 @@ test("rate services price per pax with a minimum and per hour half-up", async ()
 
   assert.match(blockers, /maximum of 40 pax/);
   assert.match(blockers, /maximum of 60 minutes/);
+});
+
+test("ticket 212 prepares independent day extras from the shared estimate and freezes edited lines", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const sunday = randomUUID();
+  const packageId = randomUUID();
+  const boothId = randomUUID();
+  const hallId = randomUUID();
+  const roofId = randomUUID();
+  const hourId = "legacy-hour";
+  const addons = [
+    { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65_000 },
+    { id: hourId, label: "Extra hour", unit: "hour", priceMinor: 300_000 },
+  ] as const;
+  const choices = [{ addonId: hourId, quantity: 2 }];
+  await pool.query(
+    "insert into venues (id,organizer_id,slug,name,fixed_price_pesos,overtime_rate_minor) values ($1,$3,$1::uuid::text,'Hall',30000,100000),($2,$3,$2::uuid::text,'Rooftop',40000,200000)",
+    [hallId, roofId, testOrganizerId],
+  );
+  await pool.query(
+    "insert into services (id,organizer_id,slug,name,description,pricing_mode,base_price_minor,included_pax,extra_pax_rate_minor) values ($1,$2,$1::uuid::text,'Photo booth','Photographs','base_excess',1500000,50,10000)",
+    [boothId, testOrganizerId],
+  );
+  await pool.query(
+    "insert into packages (id,organizer_id,name,slug,max_guests,price,venue_id,addons,contents) values ($1,$2,'Garden package',$1::uuid::text,50,148000,$3,$4,$5)",
+    [
+      packageId,
+      testOrganizerId,
+      hallId,
+      JSON.stringify(addons),
+      JSON.stringify({
+        inclusions: [{ type: "service", service_id: boothId }],
+        exclusions: [],
+      }),
+    ],
+  );
+  await pool.query(
+    "insert into event_days (id,booking_request_id,event_date,guest_count) values ($1,$2,'2099-01-03',65)",
+    [sunday, bookingId],
+  );
+
+  const dayIds = [friday, saturday, sunday];
+  await pool.query(
+    "update event_days set guest_count=65 where id=any($1::uuid[])",
+    [dayIds],
+  );
+  await pool.query(
+    "delete from event_days_services where event_day_id=any($1::uuid[])",
+    [dayIds],
+  );
+
+  for (const day of dayIds) {
+    await pool.query(
+      "insert into event_days_package (event_day_id,package_id,added_by,addon_quantities) values ($1,$2,'customer',$3)",
+      [day, packageId, JSON.stringify(choices)],
+    );
+    await pool.query(
+      "insert into event_days_services (event_day_id,service_id,requested_pax,added_by) values ($1,$2,$3,'customer')",
+      [day, boothId, day === friday ? 60 : 50],
+    );
+    await pool.query(
+      "insert into event_days_venue (event_day_id,venue_id,added_by,excess_minutes) values ($1,$2,'customer',$3)",
+      [day, day === friday ? hallId : roofId, day === sunday ? 90 : 120],
+    );
+  }
+
+  const prepared = await Promise.all(
+    dayIds.map((day) => prepare(bookingId, day)),
+  );
+
+  const total = (basis: QuotationPreparation) =>
+    basis.items.reduce((sum, { amountMinor }) => sum + (amountMinor ?? 0), 0);
+
+  assert.deepEqual(prepared.map(total), [16_475_000, 20_775_000, 20_775_000]); // AC-01, 02
+  assert.ok(!prepared[0].items.some(({ item }) => item.type === "venue")); // AC-04
+  assert.ok(!prepared[1].items.some(({ item }) => item.type === "service")); // AC-05
+  assert.equal(
+    prepared[2].items.find(({ item }) => item.part === "overtime")?.item
+      .quantity,
+    2,
+  ); // AC-03
+
+  const comparable = (item: {
+    part?: string | null;
+    quantity?: number;
+    unitPriceMinor?: number | null;
+    fixedPriceMinor: number | null;
+  }) => [item.part, item.quantity, item.unitPriceMinor, item.fixedPriceMinor];
+
+  for (const [index, basis] of prepared.entries()) {
+    const estimate = priceBookingDay({
+      guestCount: 65,
+      package: {
+        id: packageId,
+        name: "Garden package",
+        priceMinor: 14_800_000,
+        includedGuests: 50,
+        addons,
+        venueId: hallId,
+        includedServiceIds: [boothId],
+      },
+      packageAddons: choices,
+      venue: {
+        id: index ? roofId : hallId,
+        name: "Venue",
+        priceMinor: 4_000_000,
+        overtimeRateMinor: 200_000,
+        excessMinutes: index === 2 ? 90 : 120,
+      },
+      services: [
+        {
+          id: boothId,
+          name: "Photo booth",
+          pricingMode: "base_excess",
+          basePriceMinor: 1_500_000,
+          includedPax: 50,
+          includedMinutes: null,
+          extraPaxRateMinor: 10_000,
+          extraHourRateMinor: null,
+          maximumPax: null,
+          maximumMinutes: null,
+          requestedPax: index ? 50 : 60,
+        },
+      ],
+    });
+    assert.equal(total(basis), estimate.totalMinor);
+    assert.deepEqual(
+      basis.items.map(({ item }) => comparable(item)),
+      estimate.lines
+        .filter(({ included }) => !included)
+        .map((line) => [
+          line.part,
+          line.quantity,
+          line.unitRateMinor,
+          line.amountMinor,
+        ]),
+    ); // AC-06
+  }
+
+  const second = draftInput(prepared[1]);
+
+  const extra = second.items.find(({ part }) => part === "hours");
+
+  assert.ok(extra?.addonId);
+  assert.equal(
+    extra.addonId,
+    prepared[0].items.find(({ item }) => item.part === "hours")?.item.addonId,
+  );
+
+  await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", {
+      ...second,
+      items: second.items.map((item) =>
+        item === extra ? { ...item, fixedPriceMinor: 1 } : item,
+      ),
+    }),
+    400,
+  );
+  await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", {
+      ...second,
+      items: [
+        ...second.items,
+        { ...extra, id: randomUUID(), addonId: randomUUID() },
+      ],
+    }),
+    400,
+  );
+  await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", {
+      ...second,
+      items: [...second.items, { ...extra, id: randomUUID() }],
+    }),
+    400,
+  );
+
+  await pool.query("update packages set addons=$2 where id=$1", [
+    packageId,
+    JSON.stringify(
+      addons.map((addon) => ({ ...addon, priceMinor: addon.priceMinor + 1 })),
+    ),
+  ]);
+  assert.notEqual(
+    (await prepare(bookingId, saturday)).expectedPricingRevision,
+    second.expectedPricingRevision,
+  );
+  await read(await call(`${prefix(bookingId)}/draft`, "POST", second), 409);
+  await pool.query("update packages set addons=$2 where id=$1", [
+    packageId,
+    JSON.stringify(addons),
+  ]);
+
+  await pool.query("update venues set overtime_rate_minor=null where id=$1", [
+    roofId,
+  ]);
+  const unpriced = await prepare(bookingId, saturday);
+  assert.equal(unpriced.unpricedVenueExcessMinutes, 120);
+  assert.ok(!unpriced.items.some(({ item }) => item.part === "overtime"));
+  assert.notEqual(
+    unpriced.expectedPricingRevision,
+    second.expectedPricingRevision,
+  );
+  await read(await call(`${prefix(bookingId)}/draft`, "POST", second), 409);
+  await pool.query("update venues set overtime_rate_minor=200000 where id=$1", [
+    roofId,
+  ]);
+  await pool.query(
+    "update event_days_venue set excess_minutes=119 where event_day_id=$1",
+    [saturday],
+  );
+  assert.notEqual(
+    (await prepare(bookingId, saturday)).expectedScopeRevision,
+    second.expectedScopeRevision,
+  );
+  await pool.query(
+    "update event_days_package set addon_quantities=$2 where event_day_id=$1",
+    [saturday, JSON.stringify([{ addonId: hourId, quantity: 3 }])],
+  );
+  const changedAddons = await prepare(bookingId, saturday);
+  await pool.query(
+    "update event_days_package set addon_quantities=$2 where event_day_id=$1",
+    [saturday, JSON.stringify(choices)],
+  );
+  assert.notEqual(
+    changedAddons.expectedScopeRevision,
+    (await prepare(bookingId, saturday)).expectedScopeRevision,
+  );
+
+  await saveDay(bookingId, friday);
+  await saveDay(bookingId, sunday);
+  const fresh = draftInput(await prepare(bookingId, saturday));
+
+  const adjusted = fresh.items
+    .filter(({ part }) => part !== "hours")
+    .map((item) =>
+      item.part === "overtime"
+        ? {
+            ...item,
+            quantity: 3,
+            unitPriceMinor: 150_000,
+            fixedPriceMinor: 450_000,
+          }
+        : item,
+    );
+
+  await read(
+    await call(`${prefix(bookingId)}/draft`, "POST", {
+      ...fresh,
+      items: adjusted,
+    }),
+    200,
+  );
+
+  await assert.rejects(
+    pool.query(
+      `update event_days_quotations_items i set quantity=2.5
+       from event_days_quotations q where q.id=i.quotation_id
+       and q.event_day_id=$1 and i.part='overtime'`,
+      [saturday],
+    ),
+    /quotation_item_extra_amount_check/,
+  );
+
+  const sent = (
+    await read(
+      await call(
+        `${prefix(bookingId)}/send`,
+        "POST",
+        await sendInput(bookingId, dayIds),
+      ),
+      200,
+    )
+  ).quotation;
+  assert.deepEqual(
+    sent.days.map((day: { totalAmountMinor: number }) => day.totalAmountMinor),
+    [16_475_000, 20_225_000, 20_775_000],
+  ); // AC-07
+  assert.deepEqual(
+    sent.days[1].items.map(comparable),
+    adjusted.map(comparable),
+  );
+
+  await pool.query("update packages set addons=$2 where id=$1", [
+    packageId,
+    JSON.stringify(addons.map((addon) => ({ ...addon, priceMinor: 1 }))),
+  ]);
+  await pool.query("update venues set overtime_rate_minor=1 where id=$1", [
+    roofId,
+  ]);
+  await pool.query("update services set extra_pax_rate_minor=1 where id=$1", [
+    boothId,
+  ]);
+  const customer = (
+    await read(
+      await call(`/quotations/${sent.id}`, "GET", undefined, customerCookie),
+      200,
+    )
+  ).quotation;
+  const organizer = await read(
+    await call(`/organizer-operations/quotations/${sent.id}`),
+    200,
+  );
+  assert.deepEqual(customer.days, sent.days); // AC-08
+  assert.deepEqual(organizer.days, customer.days); // AC-09
+  assert.equal(customer.totalAmountMinor, sent.totalAmountMinor);
+  assert.equal(organizer.amountMinor, customer.totalAmountMinor);
+});
+
+test("a missing extra rate explains how to save the draft", async () => {
+  const { bookingId, friday } = await fixture();
+  const pkg = randomUUID();
+  await pool.query(
+    "insert into packages (id,organizer_id,name,slug,max_guests,price) values ($1,$2,'Missing guest rate',$1::uuid::text,50,148000)",
+    [pkg, testOrganizerId],
+  );
+  await pool.query("update event_days set guest_count=65 where id=$1", [
+    friday,
+  ]);
+  await pool.query(
+    "insert into event_days_package (event_day_id,package_id,added_by) values ($1,$2,'customer')",
+    [friday, pkg],
+  );
+
+  const input = draftInput(await prepare(bookingId, friday));
+  const path = `${prefix(bookingId)}/draft`;
+  const missing = await read(await call(path, "POST", input), 400);
+  assert.equal(
+    missing.error,
+    "Set a rate for Additional guests, or remove it.",
+  );
+
+  const priced = input.items.map((item) =>
+    item.part === "guests"
+      ? { ...item, unitPriceMinor: 65000, fixedPriceMinor: 975000 }
+      : item,
+  );
+
+  const invalid = priced.map((item) =>
+    item.part === "guests" ? { ...item, fixedPriceMinor: 1 } : item,
+  );
+
+  const mismatch = await read(
+    await call(path, "POST", { ...input, items: invalid }),
+    400,
+  );
+  assert.equal(
+    mismatch.error,
+    "Extra amounts must equal a whole quantity times the unit price",
+  );
+
+  const { draft } = await read(
+    await call(path, "POST", { ...input, items: priced }),
+    200,
+  );
+  assert.equal(
+    draft.items.find(({ part }: { part: string }) => part === "guests")
+      ?.fixedPriceMinor,
+    975000,
+  );
+  await read(
+    await call(path, "POST", {
+      ...input,
+      expectedDraftRevision: draft.revision,
+      items: draft.items.filter(
+        ({ part }: { part: string }) => part !== "guests",
+      ),
+    }),
+    200,
+  );
 });

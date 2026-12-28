@@ -223,6 +223,9 @@ async function fixture(
       name: "Package",
       price: 1000,
       max_guests: 50,
+      addons: JSON.stringify([
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 100000 },
+      ]),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -232,6 +235,7 @@ async function fixture(
       organizer_id: tenant.id,
       slug: randomUUID(),
       name: "Venue",
+      included_minutes: 300,
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -253,6 +257,7 @@ async function fixture(
       package_id: pkg.id,
       added_by: "customer",
       notes: "Package note",
+      addon_quantities: JSON.stringify([{ addonId: "hour", quantity: 2 }]),
     })
     .execute();
   await db
@@ -262,6 +267,7 @@ async function fixture(
       venue_id: venue.id,
       added_by: "organizer",
       notes: "Venue note",
+      excess_minutes: 120,
     })
     .execute();
   await db
@@ -341,7 +347,7 @@ async function calendarCounts(organizerId: string, status?: Status) {
 async function selections(bookingId: string) {
   const result = await sql`
     SELECT d.id, v.venue_id, v.added_by AS venue_added_by, v.notes AS venue_notes, p.package_id, p.added_by AS package_added_by,
-           p.notes AS package_notes, s.service_id, s.added_by AS service_added_by, s.requested_hours::int, s.requested_pax, s.notes AS service_notes
+           p.notes AS package_notes, p.addon_quantities, v.excess_minutes, s.service_id, s.added_by AS service_added_by, s.requested_hours::int, s.requested_pax, s.notes AS service_notes
     FROM event_days d
     JOIN event_days_venue v ON v.event_day_id = d.id
     JOIN event_days_package p ON p.event_day_id = d.id

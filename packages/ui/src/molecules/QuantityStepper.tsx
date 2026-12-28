@@ -10,6 +10,7 @@ export type QuantityStepperProps = {
   label: string;
   min?: number;
   max?: number;
+  /** Buttons and arrow keys move by this. A fractional step also accepts typed decimals. */
   step?: number;
   disabled?: boolean;
   className?: string;
@@ -28,7 +29,10 @@ export function QuantityStepper({
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
 
-  const clamp = (next: number) => Math.min(max, Math.max(min, next));
+  const fractional = !Number.isInteger(step);
+
+  const clamp = (next: number) =>
+    Math.min(max, Math.max(min, fractional ? Number(next.toFixed(2)) : next));
 
   const set = (next: number) => {
     setDraft(null);
@@ -47,7 +51,12 @@ export function QuantityStepper({
   };
 
   const commit = () => {
-    if (draft !== null) set(draft === "" ? value : Number(draft));
+    if (draft === null) return;
+
+    const quantity = Number(draft);
+    const next = draft === "" || !Number.isFinite(quantity) ? value : quantity;
+
+    set(next);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -92,14 +101,23 @@ export function QuantityStepper({
         variant="plain"
         className="ui-stepper-value"
         role="spinbutton"
-        inputMode="numeric"
+        inputMode={fractional ? "decimal" : "numeric"}
         aria-label={label}
         aria-valuenow={value}
         aria-valuemin={min}
         aria-valuemax={max < Number.MAX_SAFE_INTEGER ? max : undefined}
         disabled={disabled}
         value={draft ?? String(value)}
-        onChange={(event) => setDraft(event.target.value.replace(/\D/g, ""))}
+        onChange={(event) => {
+          const text = event.target.value;
+
+          if (fractional) {
+            if (/^\d*(?:[.,]\d*)?$/.test(text))
+              setDraft(text.replace(",", "."));
+          } else {
+            setDraft(text.replace(/\D/g, ""));
+          }
+        }}
         onBlur={commit}
         onKeyDown={onKeyDown}
       />

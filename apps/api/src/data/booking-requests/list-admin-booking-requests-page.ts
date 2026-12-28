@@ -5,6 +5,10 @@ import type {
 import { managedBookingScope } from "../organizers/admin-organizer-access.js";
 import { selectSubmittedBookings } from "./select-submitted-bookings.js";
 import { hasBookingSubmissionSource } from "./submission-source.js";
+import {
+  effectiveVenueId,
+  effectiveVenueJoins,
+} from "./effective-day-venue.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { keysetPredicate, utcTimestampSql } from "../../utils/sql-page.js";
@@ -24,7 +28,9 @@ export async function customerBookingOptions(db: Database, customerId: string) {
     cross join lateral (
       select 'organizers' as kind, o.id::text as id, o.name
       union select 'packages', p.id::text, p.name from event_days d join event_days_package dp on dp.event_day_id=d.id join packages p on p.id=dp.package_id where d.booking_request_id=b.id
-      union select 'venues', v.id::text, v.name from event_days d join event_days_venue dv on dv.event_day_id=d.id join venues v on v.id=dv.venue_id where d.booking_request_id=b.id
+      union select 'venues', v.id::text, v.name from event_days d
+      ${effectiveVenueJoins} join venues v on v.id = ${effectiveVenueId}
+      where d.booking_request_id=b.id
       union select 'services', s.id::text, s.name from event_days d join event_days_services ds on ds.event_day_id=d.id join services s on s.id=ds.service_id where d.booking_request_id=b.id
     ) choice where b.customer_id=${customerId} and b.submitted_at is not null
   `.execute(db);
@@ -103,8 +109,8 @@ export const listAdminBookingRequestsPageData = (
 
   if (filters?.venueId)
     query = query.where(sql<boolean>`exists (
-    select 1 from event_days d join event_days_venue v on v.event_day_id=d.id
-    where d.booking_request_id=booking_requests.id and v.venue_id=${filters.venueId}::uuid)`);
+    select 1 from event_days d ${effectiveVenueJoins}
+    where d.booking_request_id=booking_requests.id and ${effectiveVenueId}=${filters.venueId}::uuid)`);
 
   if (filters?.serviceId)
     query = query.where(sql<boolean>`exists (

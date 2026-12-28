@@ -109,7 +109,7 @@
 .bq-tools {
   gap: 0;
 }
-.bq-tools button {
+.bq-tools .ui-button-plain {
   display: grid;
   place-items: center;
   width: 2.65rem;
@@ -165,6 +165,15 @@
   outline-offset: 2px;
 }
 @container (max-width:420px) {
+  .bq-tabs {
+    gap: 0.5rem;
+  }
+
+  .bq-tabs button {
+    flex: 1 0 calc((100% - 1rem) / 3);
+    min-width: 0;
+  }
+
   .bq-row {
     gap: 0.45rem;
   }
@@ -174,12 +183,17 @@
   }
   .bq-line:has(.bq-tools) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 0.65rem;
+  }
+  .bq-line .bq-tools {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
   .bq-line:has(.bq-tools) .bq-tile {
     display: none;
   }
-  .bq-tools button {
+  .bq-tools .ui-button-plain {
     width: 2.45rem;
   }
 }
@@ -217,4 +231,21 @@
 .bq .bq-row .button-secondary {
   color: var(--text-primary);
   background: var(--surface-base);
+}
+
+.bq-line-rate {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.bq-line-extra {
+  padding-inline-start: clamp(0.75rem, 5cqi, 3.3rem);
+}
+
+.bq .quotation-time-notice {
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
 }

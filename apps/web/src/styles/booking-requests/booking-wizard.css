@@ -219,13 +219,9 @@
   padding: 8px 16px 16px;
 }
 .wizard-review article p {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
   margin-bottom: 6px;
-}
-.wizard-review article p svg {
-  flex: none;
 }
 .wizard-review h3 {
   font-size: 17px;
@@ -287,5 +283,90 @@
   .booking-wizard * {
     animation: none !important;
     transition: none !important;
+  }
+}
+.wizard-estimate {
+  margin-inline-start: auto;
+  text-align: end;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.wizard-estimate small {
+  display: block;
+  color: var(--text-muted);
+}
+.wizard-actions .wizard-estimate + button {
+  margin-inline-start: 0;
+}
+.wizard-share small {
+  display: block;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.wizard-price-lines {
+  display: grid;
+  gap: 8px;
+  margin-block: 8px;
+}
+.wizard-price-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wizard-price-line span:last-child,
+.wizard-price-line strong:last-child {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.wizard-price-line small {
+  display: block;
+  color: var(--text-muted);
+}
+.wizard-price-line[data-extra] {
+  padding-inline-start: 12px;
+  color: var(--text-secondary);
+}
+.wizard-day-estimate {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+}
+.wizard-grand-estimate {
+  padding: 14px 16px;
+  border-radius: var(--radius-panel);
+  color: var(--accent);
+  background: var(--surface-subtle);
+}
+.wizard-review-unpriced {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.wizard-kept-estimate {
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-subtle);
+}
+.wizard-kept-estimate p {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+@media (max-width: 600px) {
+  .wizard-actions {
+    flex-wrap: wrap;
+  }
+  .wizard-estimate {
+    order: -1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    width: 100%;
+    margin: 0;
+    text-align: start;
+  }
+  .wizard-actions .wizard-estimate + button {
+    margin-inline-start: auto;
   }
 }

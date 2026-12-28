@@ -85,8 +85,14 @@ test("reviews show each dated day's own guest count", () => {
     eventDayId: randomUUID(),
     date: "2099-07-11",
     guestCount: 25,
+    endsAt: null,
+    venueId: null,
+    venueMinutes: null,
+    packageAddons: [],
+    services: [],
     selectedPackage: null,
     selectedVenue: null,
+    venueCapacity: null,
     selectedServices: [],
   };
   const second = {
@@ -98,6 +104,9 @@ test("reviews show each dated day's own guest count", () => {
   const resolved: Awaited<ReturnType<typeof resolveBookingDraft>> = {
     days: [first, second],
     organizer: undefined,
+    normalizedDays: [],
+    venues: new Map(),
+    invalidChoices: [],
     catalogFingerprint: "fixture",
     warnings: [],
     missingFields: [],

@@ -42,6 +42,19 @@ export function serviceTerms(item: {
   };
 }
 
+/** Drop rates that belong to the unused unit of a single-unit service. */
+export function serviceContentForSave(content: ServiceContent): ServiceContent {
+  if (content.pricingMode !== "base_excess") return content;
+
+  if (content.includedPax != null && content.includedMinutes == null)
+    return { ...content, extraHourRateMinor: null };
+
+  if (content.includedMinutes != null && content.includedPax == null)
+    return { ...content, extraPaxRateMinor: null };
+
+  return content;
+}
+
 const pesos = (amountMinor: number) =>
   new Intl.NumberFormat("en-PH", {
     style: "currency",
@@ -86,7 +99,7 @@ export function serviceTermsExcessLabel(
   if (terms.includedMinutes != null)
     included.push(`${Math.round(terms.includedMinutes / 60)} hours`);
 
-  if (included.length) parts.push(`Includes ${included.join(" or ")}`);
+  if (included.length) parts.push(`Includes ${included.join(" and ")}`);
 
   if (terms.extraPaxRateMinor != null)
     parts.push(`${pesos(terms.extraPaxRateMinor)} / extra guest`);
@@ -126,6 +139,7 @@ const nonNegativeInt = (value: number | null | undefined) =>
 
 /** Per-field problems keyed by form field name, for inline editor errors. */
 export function serviceTermsFieldErrors(item: {
+  pricingChoice?: "fixed" | "pax" | "hour" | "both";
   pricingMode?: ServiceContent["pricingMode"];
   rateUnit?: ServiceContent["rateUnit"];
   minimumPax?: number | null;
@@ -171,6 +185,20 @@ export function serviceTermsFieldErrors(item: {
     errors.maximumPax = "Must be at least the minimum pax.";
 
   if (terms.pricingMode === "base_excess") {
+    if (item.pricingChoice === "both") {
+      if (terms.includedPax == null)
+        errors.includedPax = "Enter included guests.";
+
+      if (terms.includedMinutes == null)
+        errors.includedMinutes = "Enter included time.";
+
+      if (terms.extraPaxRateMinor == null)
+        errors.extraPaxRateMinor = "Enter the extra guest rate.";
+
+      if (terms.extraHourRateMinor == null)
+        errors.extraHourRateMinor = "Enter the extra hour rate.";
+    }
+
     if (
       terms.maximumPax != null &&
       terms.includedPax != null &&
@@ -184,6 +212,14 @@ export function serviceTermsFieldErrors(item: {
       terms.maximumMinutes < terms.includedMinutes
     )
       errors.maximumMinutes = "Must be at least the included time.";
+
+    if (terms.includedPax == null && terms.includedMinutes == null) {
+      if (terms.extraPaxRateMinor != null)
+        errors.includedPax = "Enter included guests for this rate.";
+
+      if (terms.extraHourRateMinor != null)
+        errors.includedMinutes = "Enter included time for this rate.";
+    }
 
     const excessPaxPossible =
       terms.includedPax != null &&
@@ -210,10 +246,11 @@ export function serviceTermsFieldErrors(item: {
 }
 
 /**
- * Client-side mirror of `servicePricingTermsSchema` superRefine rules plus the
+ * Client-side mirror of `servicePricingTermsInputSchema` superRefine rules plus the
  * write-schema availability rule. Returns the first problem found.
  */
 export function validateServiceTerms(item: {
+  pricingChoice?: "fixed" | "pax" | "hour" | "both";
   pricingMode?: ServiceContent["pricingMode"];
   rateUnit?: ServiceContent["rateUnit"];
   minimumPax?: number | null;

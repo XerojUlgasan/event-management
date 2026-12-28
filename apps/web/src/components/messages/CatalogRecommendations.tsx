@@ -1,9 +1,7 @@
 import { ListingCard } from "@event-management/ui";
 import type { CatalogRecommendation } from "@event-management/contracts/messages";
 import { packageImageSrc } from "../../lib/data/catalog/packages";
-import {
-  priceLabel,
-} from "../../lib/utils/formatting/money";
+import { priceLabel } from "../../lib/utils/formatting/money";
 import { serviceListingLabels } from "../../lib/utils/catalog/organizer-catalog";
 import "../../styles/messages/catalog-recommendations.css";
 
@@ -61,7 +59,7 @@ export function CatalogRecommendations({
               <RecommendationLink
                 recommendation={recommendation}
                 price={priceLabel(recommendation.price)}
-                detail={`Up to ${recommendation.maxGuests} guests`}
+                detail={`${recommendation.maxGuests} guests included`}
               />
             </li>
           );

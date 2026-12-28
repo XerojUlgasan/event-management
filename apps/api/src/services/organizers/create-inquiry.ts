@@ -5,7 +5,6 @@ import {
   createBookingRequestInTransaction,
   lockBookingConversation,
 } from "../booking-requests/create-booking-request.js";
-import { submittedDayTimesError } from "../booking-requests/requested-day-times.js";
 import { error } from "../booking-requests/booking-request-rules.js";
 import { publishConversationMessageData } from "../../data/messages/publish-conversation-message.js";
 import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
@@ -105,10 +104,6 @@ export async function createOrganizerInquiryInTransaction(
   }
 
   if (!assistantDraft) {
-    const invalid = submittedDayTimesError(input.requestedDays, input.timeZone);
-
-    if (invalid) return error(invalid, 400);
-
     const pending = await trx
       .selectFrom("booking_requests")
       .select("id")

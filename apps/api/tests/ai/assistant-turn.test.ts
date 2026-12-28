@@ -1005,7 +1005,7 @@ test("native tools collect, review and submit the same draft once", async () => 
     .executeTakeFirstOrThrow();
   assert.equal(row.event_type, "Birthday");
   assert.equal(row.id, initial.id);
-  assert.equal((await bookingDay(db, row.id)).guest_count, 90);
+  assert.equal((await bookingDay(db, row.id)).guest_count, 100);
   assert.equal(row.submitted_at, null);
   assert.match(review.assistantMessage?.body ?? "", /Private package marker/u);
   assert.match(review.assistantMessage?.body ?? "", /Acoustic duo · 3 hours/u);
@@ -2555,12 +2555,18 @@ test("quotation follow-up gets the latest delivered version only and audits the 
               type: "package",
               name: "Private package marker",
               description: latest.items[0].description,
+              part: "base",
+              quantity: 1,
+              unitPricePesos: 1000,
               amountPesos: 1000,
             },
             {
               type: "fee",
               name: "Garden lighting",
               description: null,
+              part: null,
+              quantity: 1,
+              unitPricePesos: 875.42,
               amountPesos: 875.42,
             },
           ],
@@ -2608,6 +2614,9 @@ test("status follow-up gets only the latest change and audits it without the rea
       guestCount: i ? 40 : 75,
       setup: null,
       venueName: null,
+      venueIncludedMinutes: null,
+      venueExcessMinutes: 0,
+      packageAddons: [],
       packageName: i ? null : "Private package marker",
       services: [],
     })),
@@ -3189,6 +3198,9 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       setup: null,
       packageName: "Private package marker",
       venueName: null,
+      venueIncludedMinutes: null,
+      venueExcessMinutes: 0,
+      packageAddons: [],
       services: [],
     },
     {
@@ -3202,6 +3214,9 @@ test("linked booking context is projected, scoped, and refreshed for each turn",
       setup: null,
       packageName: null,
       venueName: null,
+      venueIncludedMinutes: null,
+      venueExcessMinutes: 0,
+      packageAddons: [],
       services: [],
     },
   ];
@@ -4295,6 +4310,15 @@ async function detailPackage() {
       name: `Detail fixture ${marker}`,
       slug: `detail-${marker}`,
       description: "detail-source-marker",
+      addons: JSON.stringify([
+        {
+          id: "extra-hour",
+          label: "Extra hour",
+          unit: "hour",
+          priceMinor: 10000,
+        },
+        { id: "album", label: "Photo album", unit: "item", priceMinor: 15000 },
+      ]),
       price: 1250,
       max_guests: 80,
     })
@@ -4304,7 +4328,7 @@ async function detailPackage() {
   return row.id;
 }
 
-test("catalog tool identifies package guest capacity as a maximum", async () => {
+test("catalog tool identifies the guests included in a package", async () => {
   const marker = randomUUID();
   await db
     .insertInto("packages")
@@ -4330,9 +4354,9 @@ test("catalog tool identifies package guest capacity as a maximum", async () => 
   );
   assert.equal(result.assistantError, null);
   const toolOutput = JSON.stringify(model.doGenerateCalls[1].prompt);
-  assert.match(toolOutput, /maximumGuestCapacity/);
+  assert.match(toolOutput, /includedGuests/);
   assert.match(toolOutput, /123/);
-  assert.doesNotMatch(toolOutput, /minimumGuestCapacity/);
+  assert.doesNotMatch(toolOutput, /maximumGuestCapacity/);
 });
 
 test("catalog detail reaches the model as Markdown and links its audit record to the reply", async () => {
@@ -4364,7 +4388,15 @@ test("catalog detail reaches the model as Markdown and links its audit record to
   assert.match(part.output.value, /^# Detail fixture/);
   assert.match(part.output.value, /detail-source-marker/);
   assert.match(part.output.value, /PHP 1250 per package/);
-  assert.match(part.output.value, /Maximum guest capacity: 80 guests/);
+  assert.match(part.output.value, /Included guests: 80/);
+  assert.match(
+    part.output.value,
+    /Extra hour — ID: "extra-hour" — PHP 100 per hour/,
+  );
+  assert.match(
+    part.output.value,
+    /Photo album — ID: "album" — PHP 150 per item/,
+  );
   const record = await db
     .selectFrom("ai_tool_calls")
     .selectAll()
@@ -4374,10 +4406,7 @@ test("catalog detail reaches the model as Markdown and links its audit record to
   assert.equal(record.status, "succeeded");
   assert.equal(record.assistant_message_id, result.assistantMessage.id);
   assert.deepEqual(record.output, {
-    markdown: part.output.value.replace(
-      "Maximum guest capacity: 80 guests",
-      "Capacity: 80 guests",
-    ),
+    markdown: part.output.value,
     nextCursor: null,
   });
 });
@@ -4588,6 +4617,11 @@ test("mixed recommendations save in the displayed order and ground ordinal follo
       slug: `sound-${randomUUID()}`,
       description: "Sound setup and operation",
       base_price_minor: "123700",
+      pricing_mode: "base_excess",
+      included_pax: 30,
+      included_minutes: 180,
+      extra_pax_rate_minor: "100",
+      extra_hour_rate_minor: "200",
     })
     .returning(["id", "name"])
     .executeTakeFirstOrThrow();
@@ -4616,7 +4650,7 @@ test("mixed recommendations save in the displayed order and ground ordinal follo
             catalogType: "service",
             minPricePesos: 1237,
             maxPricePesos: 1237,
-            pricingType: "fixed",
+            pricingType: "base_excess",
           },
         },
       ],
@@ -4646,9 +4680,9 @@ test("mixed recommendations save in the displayed order and ground ordinal follo
   assert.equal(serviceCard.basePriceMinor, 123700);
   assert.equal(packageCard.id, packageId);
   assert.deepEqual(packageCard.inclusions, [
-    { name: service.name, serviceId: service.id, pax: 40, minutes: 120 },
+    { name: service.name, serviceId: service.id, pax: 30, minutes: 180 },
   ]);
-  assert.match(JSON.stringify(model.doGenerateCalls[2].prompt), /minutes: 120/);
+  assert.match(JSON.stringify(model.doGenerateCalls[2].prompt), /minutes: 180/);
   assert.match(
     JSON.stringify(model.doGenerateCalls[3].prompt),
     /already_attached/,

@@ -50,6 +50,9 @@ test("day correction retains identity and distinct selections for review", () =>
 
   const resolved = {
     organizer: undefined,
+    normalizedDays: [],
+    venues: new Map(),
+    invalidChoices: [],
     catalogFingerprint: "fixture",
     warnings: [],
     missingFields: [],
@@ -58,8 +61,15 @@ test("day correction retains identity and distinct selections for review", () =>
     inquiryInput: null,
     days: edited.requestedDays!.map((entry) => ({
       ...entry,
+      guestCount: entry.guestCount ?? null,
+      endsAt: null,
+      venueId: null,
+      venueMinutes: null,
+      packageAddons: [],
+      services: [],
       selectedPackage: null,
       selectedVenue: null,
+      venueCapacity: null,
       selectedServices: (entry.services ?? []).map((service) => ({
         ...service,
         name: "DJ",

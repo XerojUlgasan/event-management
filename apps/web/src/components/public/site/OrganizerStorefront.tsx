@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import {
   ActionLink,
   Brand,
@@ -21,6 +22,7 @@ import { storefrontCustomerPath } from "../../../lib/navigation/workspace-naviga
 import {
   capacityLabel,
   organizerListingPrice,
+  serviceListingLabels,
 } from "../../../lib/utils/catalog/organizer-catalog";
 import { type StorefrontIntent } from "../../../lib/services/salikha/storefront-intent";
 import { AccountLink } from "../../auth/PublicAccountLink";
@@ -135,7 +137,23 @@ function OrganizerStorefrontContent({
       </section>
     );
   } else if (listing && listing.collection !== "showcases") {
-    const detail = { organizerName: organizer.name, bookingAction: inquiry };
+    const detail: Pick<
+      ComponentProps<typeof PackageDetail>,
+      "organizerName" | "bookingAction"
+    > = {
+      organizerName: organizer.name,
+      bookingAction: (estimateChoices, renderActions) => (
+        <StorefrontInquiry
+          organizer={organizer}
+          listing={listing}
+          items={items}
+          resume={resume}
+          estimateChoices={estimateChoices}
+          renderActions={renderActions}
+        />
+      ),
+    };
+
     content = (
       <div className="catalog-detail-storefront">
         <CatalogReferenceBase.Provider value={base}>
@@ -315,6 +333,7 @@ function OrganizerStorefrontContent({
 }
 
 const venueContent = (listing: OrganizerCatalogDetail) => ({
+  id: listing.id,
   name: listing.name,
   description: listing.description,
   location: listing.location,
@@ -388,7 +407,11 @@ function StorefrontCollection({
                 price={
                   organizerListingPrice(item) ?? item.location ?? undefined
                 }
-                secondary={capacityLabel(item.maxGuests)}
+                secondary={
+                  item.collection === "services"
+                    ? (serviceListingLabels(item).excess ?? undefined)
+                    : capacityLabel(item.maxGuests, item.collection)
+                }
                 action={{ href }}
               />
             );

@@ -66,7 +66,7 @@ const englishBookingReviewCopy: BookingReviewCopy = {
   guestCount: "Guest count",
   location: "Preferred location",
   package: "Package",
-  packageCapacity: "up to [[capacity]] guests",
+  packageCapacity: "[[capacity]] guests included",
   noPackage: "No package selected",
   budget: "Budget",
   specialRequests: "Special requests",
@@ -76,7 +76,7 @@ const englishBookingReviewCopy: BookingReviewCopy = {
   servicePax: "[[pax]] pax",
   included: "Included in package",
   capacityWarning:
-    "Your guest count exceeds this package’s listed capacity of [[capacity]]. SALIKHA will review the fit.",
+    "Your guest count exceeds the venue’s listed capacity of [[capacity]]. SALIKHA will review the fit.",
   signIn: "Sign in to continue and review the request again before submitting.",
   confirmation: "Should I send this request to SALIKHA for review?",
   corrections: "If anything needs changing, tell me what to update.",
@@ -93,11 +93,11 @@ export const bookingReviewPresets = {
     phone: "Phone number",
     guestCount: "Guests",
     location: "Preferred venue",
-    packageCapacity: "hanggang [[capacity]] guests",
+    packageCapacity: "kasama ang [[capacity]] guests",
     noPackage: "Walang napiling package",
     included: "Kasama sa package",
     capacityWarning:
-      "Mas marami ang guests mo kaysa sa capacity na [[capacity]]. Iche-check ng SALIKHA team kung fit yung package.",
+      "Mas marami ang guests mo kaysa sa venue capacity na [[capacity]]. Iche-check ng SALIKHA team kung kasya.",
     signIn: "Mag-sign in muna para ma-check mo ulit ang details bago i-send.",
     confirmation: "I-send ko na sa SALIKHA team para ma-review?",
     corrections: "Sabihin mo lang kung may papalitan.",
@@ -116,7 +116,7 @@ export const bookingReviewPresets = {
     guestCount: "Dami ng bisita",
     location: "Lugar na gusto mo",
     package: "Package",
-    packageCapacity: "hanggang [[capacity]] bisita",
+    packageCapacity: "apil ang [[capacity]] bisita",
     noPackage: "Walang napiling package",
     budget: "Badyet",
     specialRequests: "Iba pang gusto mo",
@@ -126,7 +126,7 @@ export const bookingReviewPresets = {
     servicePax: "[[pax]] katao",
     included: "Kasama sa package",
     capacityWarning:
-      "Lampas sa [[capacity]] ang dami ng bisita mo. Titingnan ng SALIKHA team kung kasya sa package.",
+      "Lampas sa kapasidad na [[capacity]] ng lugar ang dami ng bisita mo. Susuriin ito ng SALIKHA team.",
     signIn:
       "Mag-sign in muna para matingnan mo ulit ang mga detalye bago ipadala.",
     confirmation: "Ipadala ko na ba ito sa SALIKHA para matingnan nila?",
@@ -279,7 +279,7 @@ export function bookingReviewBody(
       lines.push(
         line(
           copy.location,
-          `${day.selectedVenue.name} · ${day.selectedVenue.location}`,
+          `${[day.selectedVenue.name, day.selectedVenue.location, day.venueMinutes == null ? null : `${day.venueMinutes} min`].filter(Boolean).join(" · ")}`,
         ),
       );
 
@@ -292,6 +292,9 @@ export function bookingReviewBody(
           : copy.noPackage,
       ),
     );
+
+    for (const addon of pkg?.addons ?? [])
+      lines.push(`- ${quote(addon.label)} × ${addon.quantity}`);
 
     if (day.selectedServices.length) {
       lines.push(`**${quote(copy.services)}**`);
@@ -319,15 +322,15 @@ export function bookingReviewBody(
     }
 
     if (
-      day.selectedPackage &&
-      day.guestCount &&
-      day.guestCount > day.selectedPackage.maxGuests
+      day.venueCapacity != null &&
+      day.guestCount != null &&
+      day.guestCount > day.venueCapacity
     )
       lines.push(
         quote(
           withOrganizer(copy.capacityWarning).replace(
             "[[capacity]]",
-            String(day.selectedPackage.maxGuests),
+            String(day.venueCapacity),
           ),
         ),
       );

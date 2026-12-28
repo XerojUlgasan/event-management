@@ -1,3 +1,4 @@
+import { additionalGuests } from "@event-management/contracts/booking-day-choices";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import { localInput } from "../../../../lib/utils/event-days/event-day-time";
 import { formatClockTime } from "../../../../lib/utils/formatting/dates";
@@ -72,7 +73,19 @@ export function InquiryDaySchedule({
       </div>
       <div>
         <dt>Guests</dt>
-        <dd>{day.guestCount?.toLocaleString("en-PH") ?? "Not set"}</dd>
+        <dd>
+          {day.guestCount === null
+            ? "Not set"
+            : `${day.guestCount.toLocaleString("en-PH")} guests`}
+          {day.guestCount !== null && day.packageMaxGuests != null && (
+            <>
+              {" "}
+              <span className="planning-guest-split planning-muted">
+                {`(${day.packageMaxGuests} included + ${additionalGuests(day.guestCount, day.packageMaxGuests)} additional)`}
+              </span>
+            </>
+          )}
+        </dd>
       </div>
     </dl>
   );

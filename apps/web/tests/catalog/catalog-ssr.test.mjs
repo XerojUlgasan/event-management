@@ -193,7 +193,7 @@ test("public package renders the structured detail with the booking action", () 
   for (const value of [
     "Celebration",
     "Package summary",
-    "Up to 120 guests",
+    "120 guests included",
     "Book now",
   ])
     assert.ok(actual.includes(value), value);
@@ -238,7 +238,7 @@ test("private package detail retains description without a booking action", () =
     html,
     /Package services|Catering · Included|Music · Optional|Book now/,
   );
-  assert.match(html, /Up to 120 guests/);
+  assert.match(html, /120 guests included/);
 });
 
 test("fixed service renders its price, included hours and excess billing terms", () => {
@@ -353,7 +353,10 @@ test("published storefront cards open their listing under the selected organizer
       if (collection === "packages" || collection === "services")
         assert.match(html, /₱1,500/);
 
-      if (collection !== "showcases") assert.match(html, /Up to 45 guests/);
+      if (collection === "packages") assert.match(html, /45 guests included/);
+
+      if (collection === "venues" || collection === "services")
+        assert.match(html, /Up to 45 guests/);
 
       if (collection === "venues") assert.match(html, /Davao City/);
     }
@@ -472,7 +475,7 @@ test("service listing prices read structured terms", async () => {
   );
   assert.equal(
     price({ ...base, includedPax: 50, includedMinutes: 240 }),
-    "₱6,000 for 50 guests or 4 hours",
+    "₱6,000 for 50 guests and 4 hours",
   );
   assert.equal(
     price({ pricingMode: "rate", rateUnit: "hour", basePriceMinor: 600000 }),
@@ -654,6 +657,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
         {
           type: "service",
           serviceId: "s",
+          pax: 100,
           name: "Dinner catering",
           slug: "dinner",
         },
@@ -696,7 +700,14 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
   assert.match(
     render(content.PackageDetail, {
       item,
-      bookingAction: createElement("a", { href: "/book" }, "Book now"),
+      bookingAction: (choices, renderActions) => {
+        assert.equal(choices.collection, "packages");
+
+        return renderActions(
+          createElement("a", { href: "/book" }, "Book now"),
+          createElement("button", null, "Inquire with this estimate"),
+        );
+      },
     }),
     /Inquire with this estimate/,
   );

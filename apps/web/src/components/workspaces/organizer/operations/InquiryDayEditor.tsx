@@ -1,3 +1,17 @@
+import {
+  additionalGuests,
+  deriveDayEndsAt,
+  isSeparateVenue,
+  packageEventMinutes,
+  separateVenueMinutes,
+  venueExcessMinutes,
+} from "@event-management/contracts/booking-day-choices";
+import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
+import {
+  getAdminOrganizerPackage,
+  getAdminOrganizerService,
+  getAdminVenue,
+} from "../../../../lib/data/catalog/organizer-catalog";
 import "../../../../styles/booking-requests/booking-flow-dialog.css";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
@@ -29,7 +43,11 @@ import {
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
-import { MAX_SPECIAL_REQUESTS_LENGTH } from "@event-management/contracts/limits/booking-requests";
+import {
+  MAX_PACKAGE_ADDON_QUANTITY,
+  MAX_SPECIAL_REQUESTS_LENGTH,
+  MAX_VENUE_MINUTES,
+} from "@event-management/contracts/limits/booking-requests";
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
 import type { CatalogPackage } from "@event-management/contracts/catalog";
 import { getBookingPackage } from "../../../../lib/data/booking-requests/packages";
@@ -50,8 +68,19 @@ type Day = InquiryWorkflow["days"][number];
 
 type Service = Day["services"][number];
 
-const fieldText = (form: FormData, field: string) =>
-  String(form.get(field) ?? "").trim() || null;
+function savedAddonQuantities(day?: Day) {
+  return Object.fromEntries(
+    (day?.packageAddons ?? []).map(({ id, quantity }) => [id, quantity]),
+  );
+}
+
+function formatVenueHours(minutes: number) {
+  return Number((minutes / 60).toFixed(4));
+}
+
+function venueMinutesFromHours(hours: string) {
+  return hours === "" ? null : Math.round(Number(hours) * 60);
+}
 
 function readTime(
   date: string,
@@ -70,6 +99,7 @@ function readTime(
 
 export function InquiryDayEditor({
   organizerId,
+  organizerSlug,
   inquiryId,
   day,
   move,
@@ -81,6 +111,7 @@ export function InquiryDayEditor({
   navigationRef,
 }: {
   organizerId: string;
+  organizerSlug?: string;
   inquiryId: string;
   day?: Day;
   move: boolean;
@@ -96,11 +127,27 @@ export function InquiryDayEditor({
   const [venue, setVenue] = useState({
     id: day?.venueId ?? null,
     name: day?.venueName ?? "",
+    includedMinutes: day?.venueIncludedMinutes ?? null,
+    maxGuests: day?.venueMaxGuests ?? null,
   });
   const [selectedPackage, setSelectedPackage] = useState({
     id: day?.packageId ?? null,
     name: day?.packageName ?? "",
   });
+  const [loadedPackage, setLoadedPackage] = useState<CatalogPackage | null>(
+    null,
+  );
+  const [packageVenue, setPackageVenue] = useState<Awaited<
+    ReturnType<typeof getAdminVenue>
+  > | null>(null);
+
+  const [addonQuantities, setAddonQuantities] = useState(() =>
+    savedAddonQuantities(day),
+  );
+
+  const [addonsEdited, setAddonsEdited] = useState(false);
+  const [venueHoursInput, setVenueHoursInput] = useState<string>();
+  const [loadingSelection, setLoadingSelection] = useState(false);
   const [services, setServices] = useState<Service[]>(day?.services ?? []);
   const [privatePackage, setPrivatePackage] = useState<CatalogPackage | null>(
     null,
@@ -173,7 +220,13 @@ export function InquiryDayEditor({
     setPackageError("");
     getBookingPackage(inquiryId, day.id, true, organizerId).then(
       (result) => {
-        if (current) setPrivatePackage(result.customPackage ?? null);
+        if (current) {
+          setPrivatePackage(result.customPackage ?? null);
+          setLoadedPackage(
+            (loaded) =>
+              loaded ?? result.package ?? result.customPackage ?? null,
+          );
+        }
       },
       (cause: unknown) => {
         if (current)
@@ -189,6 +242,107 @@ export function InquiryDayEditor({
       current = false;
     };
   }, [day?.id, inquiryId, organizerId, packageAttempt]);
+
+  const pkg = loadedPackage?.id === selectedPackage.id ? loadedPackage : null;
+  const originalPackage =
+    selectedPackage.id != null && selectedPackage.id === day?.packageId;
+  const includedGuests =
+    (originalPackage ? day?.packageMaxGuests : pkg?.maxGuests) ?? null;
+  const packageVenueId =
+    (originalPackage ? day?.packageVenueId : pkg?.venueId) ?? null;
+  const packageVenueName = originalPackage
+    ? day?.packageVenueName
+    : (packageVenue?.name ?? pkg?.details?.venue?.name);
+  const separateVenue = isSeparateVenue(venue.id, { venueId: packageVenueId });
+  const venueCapacity = separateVenue
+    ? venue.maxGuests
+    : originalPackage
+      ? day?.packageVenueMaxGuests
+      : packageVenue?.maxGuests;
+
+  const addons = (
+    pkg?.addons ??
+    (originalPackage ? day?.packageAddons : []) ??
+    []
+  ).filter(({ unit }) => unit !== "guest");
+
+  const packageAddons = addons.flatMap(({ id }) =>
+    addonQuantities[id] > 0
+      ? [{ addonId: id, quantity: addonQuantities[id] }]
+      : [],
+  );
+
+  const durationMinutes =
+    (originalPackage ? day?.packageIncludedMinutes : pkg?.durationMinutes) ??
+    null;
+  const packageMinutes = packageEventMinutes(
+    { durationMinutes, addons },
+    packageAddons,
+  );
+  const savedVenueMinutes =
+    venue.id === day?.venueId && day?.venueIncludedMinutes != null
+      ? day.venueIncludedMinutes + (day.venueExcessMinutes ?? 0)
+      : null;
+  const venueMinutes = separateVenue
+    ? separateVenueMinutes(
+        venue,
+        venueHoursInput === undefined
+          ? savedVenueMinutes
+          : venueMinutesFromHours(venueHoursInput),
+        null,
+      )
+    : null;
+
+  const plannedMinutes = selectedPackage.id ? packageMinutes : venueMinutes;
+
+  const serviceError = (service: Service) =>
+    requestedServiceLimitError(
+      {
+        maximumPax: service.maximumPax ?? null,
+        maximumMinutes: service.maximumMinutes ?? null,
+      },
+      service,
+    );
+
+  function setDerivedEnd(nextStart: string, nextMinutes: number | null) {
+    if (!date || !nextStart || nextMinutes === null) return;
+
+    try {
+      const derived = deriveDayEndsAt(
+        readTime(date, nextStart, zone, day?.startsAt ?? null),
+        nextMinutes,
+      );
+      const local = localInput(derived, zone);
+      setEnd(local.slice(11));
+      setEndDate(local.slice(0, 10));
+    } catch {
+      // The schedule fields report invalid wall-clock times.
+    }
+  }
+
+  function changeAddon(id: string, unit: string, value: string) {
+    const quantity = Number(value);
+    const next = { ...addonQuantities, [id]: quantity };
+    setAddonQuantities(next);
+    setAddonsEdited(true);
+
+    if (
+      unit === "hour" &&
+      Number.isInteger(quantity) &&
+      quantity >= 0 &&
+      quantity <= MAX_PACKAGE_ADDON_QUANTITY
+    ) {
+      setDerivedEnd(
+        start,
+        packageEventMinutes(
+          { durationMinutes, addons },
+          addons.flatMap(({ id: addonId }) =>
+            next[addonId] > 0 ? [{ addonId, quantity: next[addonId] }] : [],
+          ),
+        ),
+      );
+    }
+  }
 
   const range = date !== endDate;
 
@@ -249,7 +403,7 @@ export function InquiryDayEditor({
     const trigger = pickerOpener.current;
     setPickKind(undefined);
 
-    requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
       if (!focusPlanningControl(trigger)) heading.current?.focus();
     });
   }
@@ -260,12 +414,11 @@ export function InquiryDayEditor({
       ...Object.fromEntries(items.map((item) => [item.id, item])),
     }));
     setDirty(true);
-    closePicker();
   }
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending) return;
+    if (pending || loadingSelection) return;
 
     setError("");
 
@@ -281,15 +434,25 @@ export function InquiryDayEditor({
       return;
     }
 
-    const form = new FormData(event.currentTarget);
-    const count = fieldText(form, "guestCount");
+    const invalidService = services.find((service) => serviceError(service));
+
+    if (invalidService) {
+      setError(`${invalidService.name}: ${serviceError(invalidService)}`);
+
+      return;
+    }
 
     const parsed = eventDayPlanSchema.safeParse({
       date,
       startsAt,
       endsAt,
-      guestCount: count ? Number(count) : null,
-      venueId: venue.id,
+      guestCount: guests ? Number(guests) : null,
+      venueId: separateVenue ? venue.id : null,
+      ...(addonsEdited && { packageAddons }),
+      ...(separateVenue &&
+        (venueHoursInput !== undefined || venue.id !== day?.venueId) && {
+          venueMinutes,
+        }),
       packageId: selectedPackage.id,
       setup: day?.setup ?? null,
       notes: note.trim() || null,
@@ -340,9 +503,68 @@ export function InquiryDayEditor({
       ({ eventDayId, confirmedAt }) => eventDayId === day.id && confirmedAt,
     );
 
+  function choosePackage(
+    next: CatalogPackage,
+    linkedVenue: typeof packageVenue = null,
+  ) {
+    if (next.id !== selectedPackage.id) {
+      const quantities =
+        next.id === day?.packageId ? savedAddonQuantities(day) : {};
+
+      setAddonQuantities(quantities);
+      setAddonsEdited(false);
+      setDerivedEnd(
+        start,
+        packageEventMinutes(
+          {
+            durationMinutes: next.durationMinutes ?? null,
+            addons: next.addons ?? [],
+          },
+          Object.entries(quantities).map(([addonId, quantity]) => ({
+            addonId,
+            quantity,
+          })),
+        ),
+      );
+    }
+
+    setLoadedPackage(next);
+    setSelectedPackage({ id: next.id, name: next.name });
+    setPackageVenue(linkedVenue);
+  }
+
+  async function loadSelection(
+    items: InquiryCatalogItem[],
+    apply: () => Promise<void>,
+  ) {
+    closePicker();
+    setError("");
+    setLoadingSelection(true);
+
+    try {
+      await apply();
+      remember(items);
+      window.requestAnimationFrame(() =>
+        focusPlanningControl(pickerOpener.current),
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to load the selected catalog item.",
+      );
+    } finally {
+      setLoadingSelection(false);
+    }
+  }
+
   function selection(kind: "package" | "venue") {
-    const selected = kind === "package" ? selectedPackage : venue;
-    const change = kind === "package" ? setSelectedPackage : setVenue;
+    const selected =
+      kind === "package"
+        ? selectedPackage
+        : separateVenue
+          ? venue
+          : { id: null, name: "" };
 
     return (
       <section className="planning-editor-selection">
@@ -373,7 +595,28 @@ export function InquiryDayEditor({
               aria-label={`Remove ${kind} ${selected.name}`}
               onClick={() => {
                 setDirty(true);
-                change({ id: null, name: "" });
+
+                if (kind === "package") {
+                  setSelectedPackage({ id: null, name: "" });
+                  setAddonQuantities({});
+                  setAddonsEdited(false);
+                  setDerivedEnd(
+                    start,
+                    separateVenueMinutes(
+                      venue,
+                      venueMinutes ?? savedVenueMinutes,
+                      null,
+                    ),
+                  );
+                } else {
+                  setVenue({
+                    id: null,
+                    name: "",
+                    includedMinutes: null,
+                    maxGuests: null,
+                  });
+                  setVenueHoursInput(undefined);
+                }
               }}
             />
           </div>
@@ -396,14 +639,141 @@ export function InquiryDayEditor({
               size="small"
               onClick={() => {
                 setDirty(true);
-                setSelectedPackage({
-                  id: privatePackage.id,
-                  name: privatePackage.name,
+
+                if (
+                  !organizerSlug ||
+                  !privatePackage.venueId ||
+                  privatePackage.id === day?.packageId
+                ) {
+                  choosePackage(privatePackage);
+
+                  return;
+                }
+
+                void loadSelection([], async () => {
+                  const linkedVenue = await getAdminVenue(
+                    organizerSlug,
+                    privatePackage.venueId!,
+                  );
+                  choosePackage(privatePackage, linkedVenue);
                 });
               }}
             >
               Use private package
             </Button>
+          )}
+        {kind === "venue" && (
+          <>
+            {separateVenue ? (
+              <p>Chosen separately</p>
+            ) : (
+              packageVenueId && (
+                <p>
+                  Included in package
+                  {packageVenueName && ` · ${packageVenueName}`}
+                </p>
+              )
+            )}
+            {separateVenue && venue.includedMinutes !== null && (
+              <FormField
+                label="Total venue time (hours)"
+                description={`${formatVenueHours(venue.includedMinutes)} hr included + ${formatVenueHours(venueExcessMinutes(venueMinutes, venue.includedMinutes))} hr overtime`}
+              >
+                {(field) => (
+                  <Input
+                    {...field}
+                    type="number"
+                    min={1 / 60}
+                    max={MAX_VENUE_MINUTES / 60}
+                    step="any"
+                    name="venueHours"
+                    value={
+                      venueHoursInput ??
+                      (venueMinutes === null
+                        ? ""
+                        : formatVenueHours(venueMinutes))
+                    }
+                    onChange={(event) => {
+                      const input = event.currentTarget;
+                      setVenueHoursInput(input.value);
+
+                      if (!selectedPackage.id && input.validity.valid) {
+                        setDerivedEnd(
+                          start,
+                          separateVenueMinutes(
+                            venue,
+                            venueMinutesFromHours(input.value),
+                            null,
+                          ),
+                        );
+                      }
+                    }}
+                  />
+                )}
+              </FormField>
+            )}
+            {venueCapacity != null && Number(guests) > venueCapacity && (
+              <p
+                role="status"
+                className="planning-decision planning-decision-warning"
+              >
+                Venue capacity is {venueCapacity} guests. You can still save
+                this day.
+              </p>
+            )}
+          </>
+        )}
+        {kind === "package" &&
+          addons.map(({ id, label, unit }) => (
+            <FormField
+              key={id}
+              label={
+                unit === "hour"
+                  ? `${label} (additional package hours)`
+                  : `${label} (quantity)`
+              }
+            >
+              {(field) => (
+                <Input
+                  {...field}
+                  name={`addon-${id}`}
+                  type="number"
+                  min="0"
+                  step="1"
+                  max={MAX_PACKAGE_ADDON_QUANTITY}
+                  value={addonQuantities[id] ?? 0}
+                  onChange={(event) =>
+                    changeAddon(id, unit, event.target.value)
+                  }
+                />
+              )}
+            </FormField>
+          ))}
+        {kind === "package" &&
+          originalPackage &&
+          !addonsEdited &&
+          (day?.unavailablePackageAddonCount ?? 0) > 0 && (
+            <div
+              className="planning-decision planning-decision-warning"
+              role="status"
+            >
+              <p>
+                {day?.unavailablePackageAddonCount === 1
+                  ? "1 selected add-on is no longer available in this package."
+                  : `${day?.unavailablePackageAddonCount} selected add-ons are no longer available in this package.`}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                onClick={() => {
+                  setAddonsEdited(true);
+                  setDirty(true);
+                }}
+              >
+                Clear unavailable add-ons
+              </Button>
+            </div>
           )}
         {kind === "package" && packageError && (
           <div role="alert">
@@ -448,7 +818,10 @@ export function InquiryDayEditor({
             )
           )}
         </header>
-        <fieldset disabled={pending} className="planning-editor-fields">
+        <fieldset
+          disabled={pending || loadingSelection}
+          className="planning-editor-fields"
+        >
           <div className="planning-editor-schedule">
             <div className="planning-editor-calendar">
               <InquiryDatePicker
@@ -494,7 +867,10 @@ export function InquiryDayEditor({
                       type="time"
                       name="start"
                       value={start}
-                      onChange={(event) => setStart(event.target.value)}
+                      onChange={(event) => {
+                        setStart(event.target.value);
+                        setDerivedEnd(event.target.value, plannedMinutes);
+                      }}
                     />
                   )}
                 </FormField>
@@ -558,19 +934,50 @@ export function InquiryDayEditor({
                 </div>
               </div>
               <div className="planning-editor-pair">
-                <FormField label="Guests">
-                  {(field) => (
-                    <Input
-                      {...field}
-                      type="number"
-                      name="guestCount"
-                      min="1"
-                      max="2147483647"
-                      value={guests}
-                      onChange={(event) => setGuests(event.target.value)}
-                    />
-                  )}
-                </FormField>
+                {includedGuests === null ? (
+                  <FormField label="Guests">
+                    {(field) => (
+                      <Input
+                        {...field}
+                        type="number"
+                        name="guestCount"
+                        min="1"
+                        max="2147483647"
+                        value={guests}
+                        onChange={(event) => setGuests(event.target.value)}
+                      />
+                    )}
+                  </FormField>
+                ) : (
+                  <FormField
+                    label="Additional guests"
+                    description={`${guests ? `${guests} guests` : "Not set"} · ${includedGuests} included`}
+                  >
+                    {(field) => (
+                      <Input
+                        {...field}
+                        type="number"
+                        name="additionalGuests"
+                        min="0"
+                        max={2147483647 - includedGuests}
+                        value={
+                          guests
+                            ? additionalGuests(Number(guests), includedGuests)
+                            : ""
+                        }
+                        onChange={(event) =>
+                          setGuests(
+                            event.target.value === ""
+                              ? ""
+                              : String(
+                                  includedGuests + event.target.valueAsNumber,
+                                ),
+                          )
+                        }
+                      />
+                    )}
+                  </FormField>
+                )}
                 <div className="ui-field planning-editor-zone">
                   <span>Time zone</span>
                   <span className="planning-editor-zone-value">
@@ -638,6 +1045,7 @@ export function InquiryDayEditor({
             </Button>
           </section>
         </fieldset>
+        {loadingSelection && <p role="status">Loading catalog details…</p>}
         {error && <p role="alert">{error}</p>}
         {feedback}
         <div className="planning-editor-footer">
@@ -648,7 +1056,7 @@ export function InquiryDayEditor({
           >
             Cancel
           </Button>
-          <Button type="submit" pending={pending}>
+          <Button type="submit" pending={pending} disabled={loadingSelection}>
             {move ? "Move day" : day ? "Save changes" : "Add day"}
           </Button>
         </div>
@@ -665,23 +1073,49 @@ export function InquiryDayEditor({
                   selectedIds: services.map(({ serviceId }) => serviceId),
                   customCount: 0,
                   apply: (removed, added) => {
-                    if (removed.length || added.length) {
+                    void loadSelection(added, async () => {
+                      const details = organizerSlug
+                        ? await Promise.all(
+                            added.map(({ id }) =>
+                              getAdminOrganizerService(organizerSlug, id),
+                            ),
+                          )
+                        : [];
+
                       setServices((current) => [
                         ...current.filter(
                           ({ serviceId }) => !removed.includes(serviceId),
                         ),
-                        ...added.map(({ id, name }) => ({
-                          serviceId: id,
-                          name,
-                          requestedHours: null,
-                          requestedPax: null,
-                          notes: null,
-                          included: false,
-                        })),
-                      ]);
-                    }
+                        ...added.map(({ id, name }, index): Service => {
+                          const record = details[index];
 
-                    remember(added);
+                          return {
+                            serviceId: id,
+                            name,
+                            requestedHours: null,
+                            requestedPax: null,
+                            notes: null,
+                            included: false,
+                            includedPax:
+                              record?.pricing?.includedPax ??
+                              record?.includedPax ??
+                              null,
+                            includedMinutes:
+                              record?.pricing?.includedMinutes ??
+                              record?.includedMinutes ??
+                              null,
+                            maximumPax:
+                              record?.pricing?.maximumPax ??
+                              record?.maximumPax ??
+                              null,
+                            maximumMinutes:
+                              record?.pricing?.maximumMinutes ??
+                              record?.maximumMinutes ??
+                              null,
+                          };
+                        }),
+                      ]);
+                    });
                   },
                 }
               : {
@@ -689,10 +1123,50 @@ export function InquiryDayEditor({
                   selectedId: (pickKind === "package" ? selectedPackage : venue)
                     .id,
                   select: (item) => {
-                    const change =
-                      pickKind === "package" ? setSelectedPackage : setVenue;
-                    change({ id: item.id, name: item.name });
-                    remember([item]);
+                    void loadSelection([item], async () => {
+                      if (!organizerSlug) {
+                        if (item.kind === "package") {
+                          setSelectedPackage({ id: item.id, name: item.name });
+                          setAddonQuantities({});
+                          setAddonsEdited(false);
+                        } else {
+                          setVenue({
+                            id: item.id,
+                            name: item.name,
+                            includedMinutes: null,
+                            maxGuests: null,
+                          });
+                          setVenueHoursInput(undefined);
+                        }
+
+                        return;
+                      }
+
+                      if (item.kind === "package") {
+                        const next = await getAdminOrganizerPackage(
+                          organizerSlug,
+                          item.id,
+                        );
+                        const linkedVenue = next.venueId
+                          ? await getAdminVenue(organizerSlug, next.venueId)
+                          : null;
+                        choosePackage(next, linkedVenue);
+                      } else {
+                        const next = await getAdminVenue(
+                          organizerSlug,
+                          item.id,
+                        );
+                        setVenue({
+                          ...next,
+                          includedMinutes: next.includedMinutes ?? null,
+                        });
+                        setVenueHoursInput(undefined);
+
+                        if (!selectedPackage.id) {
+                          setDerivedEnd(start, next.includedMinutes ?? null);
+                        }
+                      }
+                    });
                   },
                 }
           }

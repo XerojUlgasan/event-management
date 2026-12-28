@@ -569,7 +569,7 @@ test("booking quotation notifications correlate historical versions and exclude 
         ],
       );
       await pool.query(
-        "insert into event_days_quotations_items (quotation_id, item_type, package_id, name, fixed_price_minor, sort_order) values ($1, 'package', $2, 'Original package', $3, 0)",
+        "insert into event_days_quotations_items (quotation_id, item_type, package_id, name, fixed_price_minor, sort_order, part) values ($1, 'package', $2, 'Original package', $3, 0, 'base')",
         [section, pkg.id, quote.price],
       );
     }

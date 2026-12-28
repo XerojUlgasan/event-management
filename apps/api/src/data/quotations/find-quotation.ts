@@ -30,6 +30,26 @@ export function quotationItemAmount(item: QuotationItemInput): number | null {
   return fixed;
 }
 
+export function mapQuotationLineFields(
+  row: Selectable<EventDaysQuotationsItems>,
+) {
+  const legacyBase =
+    row.part === null &&
+    row.item_type !== "fee" &&
+    row.item_type !== "discount";
+
+  return {
+    part: legacyBase ? "base" : row.part,
+    addonId: row.addon_id,
+    quantity: Number(row.quantity),
+    unitPriceMinor: safeInteger(
+      legacyBase
+        ? (row.unit_price_minor ?? row.fixed_price_minor)
+        : row.unit_price_minor,
+    ),
+  };
+}
+
 export function mapQuotationItem(
   row: Selectable<EventDaysQuotationsItems>,
 ): QuotationItem {
@@ -41,6 +61,7 @@ export function mapQuotationItem(
     serviceId: row.service_id,
     name: row.name,
     description: row.description,
+    ...mapQuotationLineFields(row),
     fixedPriceMinor: safeInteger(row.fixed_price_minor)!,
     totalHours: safeInteger(row.total_hours),
     sortOrder: row.sort_order,
@@ -161,20 +182,45 @@ export async function findRetainedQuotationSelections(
     package_id: string | null;
     venue_id: string | null;
     service_ids: string[];
+    package_choices_unchanged: boolean;
+    venue_choices_unchanged: boolean;
+    legacy_package_id: string | null;
+    legacy_venue_id: string | null;
   }>`
     select (
       select package_id from event_days_package where event_day_id = any(${dayIds}::uuid[])
-      group by package_id, notes having count(*) = ${dayIds.length}
+      group by package_id having count(*) = ${dayIds.length}
     ) as package_id, (
       select venue_id from event_days_venue where event_day_id = any(${dayIds}::uuid[])
-      group by venue_id, notes having count(*) = ${dayIds.length}
+      group by venue_id having count(*) = ${dayIds.length}
     ) as venue_id, array(
       select service.service_id
       from event_days_services service
       where service.event_day_id = any(${dayIds}::uuid[])
       group by service.service_id, service.requested_hours, service.requested_pax, service.notes
       having count(*) = ${dayIds.length}
-    ) as service_ids
+    ) as service_ids,
+    exists (
+      select 1 from event_days_package p join event_days d on d.id = p.event_day_id
+      where p.event_day_id = any(${dayIds}::uuid[])
+      group by p.package_id, d.guest_count, (
+        select jsonb_agg(choice order by choice->>'addonId')
+        from jsonb_array_elements(p.addon_quantities) as choice
+      )
+      having count(*) = ${dayIds.length}
+    ) as package_choices_unchanged,
+    exists (
+      select 1 from event_days_venue v
+      where v.event_day_id = any(${dayIds}::uuid[])
+      group by v.venue_id, v.excess_minutes
+      having count(*) = ${dayIds.length}
+    ) as venue_choices_unchanged, (
+      select package_id from event_days_package where event_day_id = any(${dayIds}::uuid[])
+      group by package_id, notes having count(*) = ${dayIds.length}
+    ) as legacy_package_id, (
+      select venue_id from event_days_venue where event_day_id = any(${dayIds}::uuid[])
+      group by venue_id, notes having count(*) = ${dayIds.length}
+    ) as legacy_venue_id
   `.execute(db);
 
   return selections!;

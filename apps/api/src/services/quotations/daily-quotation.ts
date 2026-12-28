@@ -1,20 +1,35 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pesosToCentavos } from "@event-management/contracts/money";
-import type {
-  QuotationItemInput,
-  SaveQuotationDraftInput,
+import {
+  quotationExtraAmountMatches,
+  type QuotationItemInput,
+  type SaveQuotationDraftInput,
 } from "@event-management/contracts/quotations";
 import {
-  calculateServiceTotalMinor,
+  packageAddonsSchema,
   packageContentsSchema,
   type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
+import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
+import {
+  countUnavailablePackageAddons,
+  defaultServicePax,
+  includesService,
+  isSeparateVenue,
+} from "@event-management/contracts/booking-day-choices";
+import {
+  priceBookingDay,
+  type BookingDayPriceLine,
+  type PricedService,
+} from "@event-management/contracts/booking-day-price";
 import { sql, type Transaction } from "kysely";
+import { z } from "zod";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import {
   findAgreedQuotation,
   findLatestDeliveredQuotation,
   findRetainedQuotationSelections,
+  mapQuotationItem,
   quotationItemAmount,
 } from "../../data/quotations/find-quotation.js";
 import type { Database } from "../../data/quotations/quotation-revision.js";
@@ -25,169 +40,82 @@ import { serviceError } from "../../utils/service-result.js";
 const hash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-export function draftRevision(id: string, updatedAt: string) {
-  const digest = hash([id, updatedAt]);
+function identityUuid(parts: string[]) {
+  const digest = hash(parts);
 
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+}
+
+export function draftRevision(id: string, updatedAt: string) {
+  return identityUuid([id, updatedAt]);
 }
 
 const money = (value: number | null) =>
   value === null ? null : pesosToCentavos(value);
 
-const minor = (value: string | null) => (value === null ? null : BigInt(value));
+const minor = (value: string | null) => {
+  if (value === null) return null;
 
-type ServiceBreakdown = {
-  pricingMode: string;
-  basePriceMinor: number;
-  pax: number | null;
-  minutes: number | null;
-  includedPax: number | null;
-  includedMinutes: number | null;
-  extraPax: number;
-  extraHours: number;
-  extraPaxRateMinor: number | null;
-  extraHourRateMinor: number | null;
-  amountMinor: number;
-  /** Present for `rate` lines, where `basePriceMinor` is the rate. */
-  rateUnit?: ServiceRateUnit;
-  billedPax?: number | null;
+  const amount = Number(value);
+
+  return Number.isSafeInteger(amount) ? amount : null;
 };
 
-type ServiceLinePricing =
-  | { ok: true; amountMinor: number; breakdown: ServiceBreakdown }
-  | { ok: false; message: string };
+const catalogItem = (item: QuotationItemInput) =>
+  item.type !== "fee" && item.type !== "discount";
 
-function serviceLinePricing(
-  service: {
-    name: string;
-    pricing_mode: string;
-    base_price_minor: string;
-    included_pax: number | null;
-    included_minutes: number | null;
-    extra_pax_rate_minor: string | null;
-    extra_hour_rate_minor: string | null;
-    maximum_pax: number | null;
-    maximum_minutes: number | null;
-    minimum_pax: number | null;
-    rate_unit: string | null;
-  },
-  pax: number | null,
-  minutes: number | null,
-): ServiceLinePricing {
-  const basePriceMinor = BigInt(service.base_price_minor);
-  const extraPaxRateMinor = minor(service.extra_pax_rate_minor);
-  const extraHourRateMinor = minor(service.extra_hour_rate_minor);
+const listingKey = (item: QuotationItemInput) =>
+  `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId ?? ""}`;
 
-  if (service.pricing_mode === "fixed") {
-    if (
-      service.maximum_pax !== null &&
-      pax !== null &&
-      pax > service.maximum_pax
-    )
-      return {
-        ok: false,
-        message: `${service.name} exceeds the maximum of ${service.maximum_pax} pax`,
-      };
+const addonUuid = z.uuid().toLowerCase();
 
-    if (
-      service.maximum_minutes !== null &&
-      minutes !== null &&
-      minutes > service.maximum_minutes
-    )
-      return {
-        ok: false,
-        message: `${service.name} exceeds the maximum of ${service.maximum_minutes} minutes`,
-      };
+const isExtra = (item: QuotationItemInput) =>
+  item.part != null && item.part !== "base";
 
-    if (basePriceMinor > BigInt(Number.MAX_SAFE_INTEGER))
-      return {
-        ok: false,
-        message: `${service.name} is priced outside the supported range`,
-      };
+type ServiceBreakdown = ReturnType<typeof serviceBreakdown>;
 
-    return {
-      ok: true,
-      amountMinor: Number(basePriceMinor),
-      breakdown: {
-        pricingMode: "fixed",
-        basePriceMinor: Number(basePriceMinor),
-        pax,
-        minutes,
-        includedPax: null,
-        includedMinutes: null,
-        extraPax: 0,
-        extraHours: 0,
-        extraPaxRateMinor: null,
-        extraHourRateMinor: null,
-        amountMinor: Number(basePriceMinor),
-      },
-    };
-  }
+function serviceBreakdown(
+  service: PricedService,
+  lines: QuotationItemInput[],
+  guestCount: number | null,
+  included: boolean,
+) {
+  const guests = lines.find((item) => item.part === "guests");
 
-  const rateUnit = service.rate_unit as ServiceRateUnit | null;
-  const result = calculateServiceTotalMinor({
-    pricingMode: service.pricing_mode as "base_excess" | "rate",
-    rateUnit,
-    minimumPax: service.minimum_pax,
-    basePriceMinor,
-    pax,
-    minutes,
-    includedPax: service.included_pax,
-    includedMinutes: service.included_minutes,
-    extraPaxRateMinor,
-    extraHourRateMinor,
-    maximumPax: service.maximum_pax,
-    maximumMinutes: service.maximum_minutes,
-  });
+  const hours = lines.find((item) => item.part === "hours");
 
-  if (!result.ok) {
-    const messages = {
-      missing_rate: `${service.name} is missing an excess rate`,
-      missing_rate_unit: `${service.name} is missing a rate unit`,
-      missing_pax: `${service.name} is priced per pax. Set the guest count first`,
-      missing_minutes: `${service.name} is priced per hour. Set the requested hours first`,
-      max_pax_exceeded: `${service.name} exceeds the maximum of ${service.maximum_pax} pax`,
-      max_minutes_exceeded: `${service.name} exceeds the maximum of ${service.maximum_minutes} minutes`,
-    };
+  const base = lines.find((item) => !isExtra(item));
 
-    return { ok: false, message: messages[result.reason] };
-  }
-
-  if (result.totalMinor > BigInt(Number.MAX_SAFE_INTEGER))
-    return {
-      ok: false,
-      message: `${service.name} is priced outside the supported range`,
-    };
-
-  const amountMinor = Number(result.totalMinor);
+  const isRate = service.pricingMode === "rate";
 
   return {
-    ok: true,
-    amountMinor,
-    breakdown: {
-      pricingMode: service.pricing_mode,
-      ...(service.pricing_mode === "rate" && rateUnit
-        ? { rateUnit, billedPax: result.billedPax }
-        : {}),
-      basePriceMinor: Number(basePriceMinor),
-      pax,
-      minutes,
-      includedPax:
-        service.pricing_mode === "rate" ? null : service.included_pax,
-      includedMinutes:
-        service.pricing_mode === "rate" ? null : service.included_minutes,
-      extraPax: result.extraPax,
-      extraHours: result.extraHours,
-      extraPaxRateMinor:
-        service.pricing_mode === "rate" || extraPaxRateMinor === null
-          ? null
-          : Number(extraPaxRateMinor),
-      extraHourRateMinor:
-        service.pricing_mode === "rate" || extraHourRateMinor === null
-          ? null
-          : Number(extraHourRateMinor),
-      amountMinor,
-    },
+    pricingMode: service.pricingMode,
+    basePriceMinor: base?.unitPriceMinor ?? service.basePriceMinor,
+    pax:
+      service.requestedPax ??
+      (included
+        ? null
+        : (defaultServicePax(guestCount, service.maximumPax) ?? null)),
+    minutes:
+      service.requestedHours == null
+        ? null
+        : Math.round(service.requestedHours * 60),
+    includedPax:
+      service.pricingMode === "base_excess" ? service.includedPax : null,
+    includedMinutes:
+      service.pricingMode === "base_excess" ? service.includedMinutes : null,
+    extraPax: guests?.quantity ?? 0,
+    extraHours: hours?.quantity ?? 0,
+    extraPaxRateMinor: guests?.unitPriceMinor ?? service.extraPaxRateMinor,
+    extraHourRateMinor: hours?.unitPriceMinor ?? service.extraHourRateMinor,
+    amountMinor: lines.reduce(
+      (sum, item) => sum + (item.fixedPriceMinor ?? 0),
+      0,
+    ),
+    ...(isRate && {
+      rateUnit: service.rateUnit,
+      billedPax: service.rateUnit === "pax" ? (base?.quantity ?? null) : null,
+    }),
   };
 }
 
@@ -209,49 +137,86 @@ export async function hasActiveQuotationManager(
 }
 
 export function quotationItemKey(item: QuotationItemInput) {
-  return `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId ?? ""}`;
+  return `${listingKey(item)}:${item.part ?? "base"}:${item.addonId ?? ""}`;
 }
 
 function inheritedQuotationItems(
   agreed: QuotationItemInput[],
   catalog: QuotationItemInput[],
   retained: Awaited<ReturnType<typeof findRetainedQuotationSelections>>,
+  agreedQuantities: Record<string, number>,
 ) {
-  const catalogKeys = new Set(catalog.map(quotationItemKey));
-  const originalKeys = new Set(agreed.map(quotationItemKey));
-  const retainedServices = new Set(retained.service_ids);
+  const current = new Map(
+    catalog.map((item) => [quotationItemKey(item), item]),
+  );
+
+  const stableListings = new Set<string>();
+  const retainedBases = new Set<string>();
+
+  if (retained.package_id) {
+    retainedBases.add(`package:${retained.package_id}`);
+
+    if (retained.package_choices_unchanged)
+      stableListings.add(`package:${retained.package_id}`);
+  }
+
+  if (retained.venue_id) {
+    retainedBases.add(`venue:${retained.venue_id}`);
+
+    if (retained.venue_choices_unchanged)
+      stableListings.add(`venue:${retained.venue_id}`);
+  }
+
+  const catalogBases = new Set(
+    catalog.filter((item) => !isExtra(item)).map(listingKey),
+  );
+
+  const agreedBases = new Set(
+    agreed.filter((item) => !isExtra(item)).map(listingKey),
+  );
+
+  for (const serviceId of retained.service_ids) {
+    const key = `service:${serviceId}`;
+
+    if (retained.package_id || (catalogBases.has(key) && agreedBases.has(key)))
+      stableListings.add(key);
+    else retainedBases.add(key);
+  }
 
   const carried = agreed.filter((item) => {
-    switch (item.type) {
-      case "package":
-        return item.packageId === retained.package_id;
-      case "venue":
-        return item.venueId === retained.venue_id;
-      case "service":
-        return (
-          retainedServices.has(item.serviceId) &&
-          (retained.package_id !== null ||
-            catalogKeys.has(quotationItemKey(item)))
-        );
-      case "fee":
-      case "discount":
-        return true;
-    }
+    const listing = listingKey(item);
+
+    if (!catalogItem(item) || stableListings.has(listing)) return true;
+
+    if (!retainedBases.has(listing)) return false;
+
+    const key = quotationItemKey(item);
+    const suggested = current.get(key);
+
+    if (!isExtra(item)) return Boolean(suggested);
+
+    return (
+      suggested !== undefined &&
+      suggested.quantity === (agreedQuantities[key] ?? item.quantity)
+    );
   });
 
   const carriedKeys = new Set(carried.map(quotationItemKey));
 
-  if (retained.package_id)
-    for (const serviceId of retainedServices) {
-      const key = `service:${serviceId}`;
+  const added = catalog.filter((item) => {
+    const listing = listingKey(item);
+    const key = quotationItemKey(item);
 
-      // An unchanged service with no agreed line was covered by the package.
-      if (!originalKeys.has(key)) carriedKeys.add(key);
-    }
-
-  const added = catalog.filter(
-    (item) => !carriedKeys.has(quotationItemKey(item)),
-  );
+    return (
+      !stableListings.has(listing) &&
+      !carriedKeys.has(key) &&
+      !(
+        retainedBases.has(listing) &&
+        isExtra(item) &&
+        agreedQuantities[key] === item.quantity
+      )
+    );
+  });
 
   return {
     items: [...carried, ...added].map((item, sortOrder) => ({
@@ -259,6 +224,7 @@ function inheritedQuotationItems(
       sortOrder,
     })),
     carriedKeys,
+    stableListings,
     addedKeys: added.map(quotationItemKey),
   };
 }
@@ -298,14 +264,22 @@ export async function dailyBasis(
     .selectFrom("event_days_package as sel")
     .innerJoin("packages as p", "p.id", "sel.package_id")
     .selectAll("p")
-    .select(["sel.notes as selection_notes", "sel.added_by"])
+    .select([
+      "sel.notes as selection_notes",
+      "sel.added_by",
+      "sel.addon_quantities",
+    ])
     .where("sel.event_day_id", "=", dayId)
     .where("p.organizer_id", "=", day.organizer_id);
   let venueQuery = db
     .selectFrom("event_days_venue as sel")
     .innerJoin("venues as v", "v.id", "sel.venue_id")
     .selectAll("v")
-    .select(["sel.notes as selection_notes", "sel.added_by"])
+    .select([
+      "sel.notes as selection_notes",
+      "sel.added_by",
+      "sel.excess_minutes",
+    ])
     .where("sel.event_day_id", "=", dayId)
     .where("v.organizer_id", "=", day.organizer_id);
   let serviceQuery = db
@@ -333,69 +307,217 @@ export async function dailyBasis(
   const services = await serviceQuery.execute();
   const contents = pkg ? packageContentsSchema.safeParse(pkg.contents) : null;
 
-  const included = new Set(
-    (contents?.success ? contents.data.inclusions : []).flatMap((item) =>
-      item.type === "service" ? [item.service_id.toLowerCase()] : [],
-    ),
+  const packageAddons = packageAddonChoicesSchema
+    .parse(pkg?.addon_quantities ?? [])
+    .sort((a, b) => a.addonId.localeCompare(b.addonId));
+
+  const pricedPackage = pkg
+    ? {
+        id: pkg.id,
+        name: pkg.name,
+        priceMinor: money(pkg.price),
+        includedGuests: pkg.max_guests,
+        addons: packageAddonsSchema.safeParse(pkg.addons).data ?? [],
+        venueId: pkg.venue_id,
+        includedServiceIds: (contents?.success
+          ? contents.data.inclusions
+          : []
+        ).flatMap((item) => (item.type === "service" ? [item.service_id] : [])),
+      }
+    : null;
+
+  const pricedVenue = venue
+    ? {
+        id: venue.id,
+        name: venue.name,
+        priceMinor: money(venue.fixed_price_pesos),
+        overtimeRateMinor: minor(venue.overtime_rate_minor),
+        excessMinutes: venue.excess_minutes,
+      }
+    : null;
+
+  const pricedServices = services.map((service): PricedService => ({
+    id: service.id,
+    name: service.name,
+    pricingMode: service.pricing_mode,
+    basePriceMinor: minor(service.base_price_minor),
+    rateUnit: service.rate_unit as ServiceRateUnit | null,
+    includedPax: service.included_pax,
+    includedMinutes: service.included_minutes,
+    extraPaxRateMinor: minor(service.extra_pax_rate_minor),
+    extraHourRateMinor: minor(service.extra_hour_rate_minor),
+    minimumPax: service.minimum_pax,
+    maximumPax: service.maximum_pax,
+    maximumMinutes: service.maximum_minutes,
+    requestedPax: service.requested_pax,
+    requestedHours:
+      service.requested_hours === null ? null : Number(service.requested_hours),
+  }));
+
+  const price = priceBookingDay(
+    {
+      guestCount: day.guest_count,
+      package: pricedPackage,
+      packageAddons,
+      venue: pricedVenue,
+      services: pricedServices,
+    },
+    { linesOnly: true },
+  );
+  const unpricedVenueExcessMinutes =
+    venue?.overtime_rate_minor === null &&
+    isSeparateVenue(venue.id, pricedPackage)
+      ? venue.excess_minutes
+      : 0;
+
+  const catalog = new Map<
+    string,
+    { description: string | null; archived_at: Date | null }
+  >([
+    ...(pkg ? [[`package:${pkg.id}`, pkg] as const] : []),
+    ...(venue ? [[`venue:${venue.id}`, venue] as const] : []),
+    ...services.map((service) => [`service:${service.id}`, service] as const),
+  ]);
+
+  const selectedServices = new Map(
+    pricedServices.map((service) => [service.id, service]),
   );
 
-  const serviceLines = new Map<string, ServiceLinePricing>();
-  const items: QuotationItemInput[] = [];
-  const empty = {
-    packageId: null,
-    venueId: null,
-    serviceId: null,
-    totalHours: null,
+  const toItem = (
+    line: BookingDayPriceLine,
+    sortOrder: number,
+  ): QuotationItemInput => {
+    const {
+      source,
+      sourceId,
+      part,
+      addonId,
+      name,
+      quantity,
+      unitRateMinor,
+      amountMinor,
+    } = line;
+    const listing = catalog.get(`${source}:${sourceId}`);
+    const hours =
+      part === "base" ? selectedServices.get(sourceId)?.requestedHours : null;
+    const fields = {
+      id: randomUUID(),
+      name,
+      description: part === "base" ? listing?.description || null : null,
+      part,
+      addonId:
+        addonId === null
+          ? null
+          : (addonUuid.safeParse(addonId).data ??
+            identityUuid(["quotation-addon", sourceId, addonId])),
+      // An unresolved per-unit service can have no input quantity yet.
+      quantity: Number(quantity.toFixed(4)) || 1,
+      unitPriceMinor: unitRateMinor,
+      fixedPriceMinor: amountMinor,
+      totalHours: hours && Number.isInteger(hours) && hours > 0 ? hours : null,
+      sortOrder,
+    };
+
+    switch (source) {
+      case "package":
+        return {
+          ...fields,
+          type: source,
+          packageId: sourceId,
+          venueId: null,
+          serviceId: null,
+        };
+      case "venue":
+        return {
+          ...fields,
+          type: source,
+          packageId: null,
+          venueId: sourceId,
+          serviceId: null,
+        };
+      case "service":
+        return {
+          ...fields,
+          type: source,
+          packageId: null,
+          venueId: null,
+          serviceId: sourceId,
+        };
+    }
   };
 
-  if (pkg)
-    items.push({
-      ...empty,
-      id: randomUUID(),
-      type: "package",
-      packageId: pkg.id,
-      name: pkg.name,
-      description: pkg.description || null,
-      fixedPriceMinor: money(pkg.price),
-      sortOrder: items.length,
-    });
+  const items = price.lines
+    .filter(
+      (line) =>
+        !line.included &&
+        !(line.part === "overtime" && unpricedVenueExcessMinutes),
+    )
+    .map(toItem);
 
-  if (venue)
-    items.push({
-      ...empty,
-      id: randomUUID(),
-      type: "venue",
-      venueId: venue.id,
-      name: venue.name,
-      description: venue.description || null,
-      fixedPriceMinor: money(venue.fixed_price_pesos),
-      sortOrder: items.length,
-    });
+  const extraChoices = Object.fromEntries(
+    items.filter(isExtra).map((item) => {
+      const service =
+        item.type === "service"
+          ? selectedServices.get(item.serviceId)
+          : undefined;
+      const choice =
+        item.part === "overtime"
+          ? pricedVenue?.excessMinutes
+          : item.part === "guests"
+            ? service
+              ? (service.requestedPax ??
+                defaultServicePax(day.guest_count, service.maximumPax))
+              : day.guest_count
+            : item.part === "hours" && service
+              ? service.requestedHours
+              : item.quantity;
 
-  for (const service of services) {
-    if (included.has(service.id)) continue;
+      return [quotationItemKey(item), choice ?? null];
+    }),
+  );
 
-    const pax = service.requested_pax ?? day.guest_count;
-    const minutes =
-      service.requested_hours === null
-        ? null
-        : Math.round(Number(service.requested_hours) * 60);
-    const line = serviceLinePricing(service, pax, minutes);
-    serviceLines.set(service.id, line);
-    const hours =
-      service.requested_hours === null ? null : Number(service.requested_hours);
-    items.push({
-      ...empty,
-      id: randomUUID(),
-      type: "service",
-      serviceId: service.id,
-      name: service.name,
-      description: service.description || null,
-      fixedPriceMinor: line.ok ? line.amountMinor : null,
-      totalHours:
-        hours !== null && Number.isInteger(hours) && hours > 0 ? hours : null,
-      sortOrder: items.length,
-    });
+  const serviceBlockers = new Map<string, string>();
+
+  for (const problem of price.problems)
+    if (problem.source === "service")
+      serviceBlockers.set(
+        problem.sourceId,
+        problem.message
+          .replace(
+            /^Requested (pax|duration) exceeds/,
+            `${selectedServices.get(problem.sourceId)?.name} exceeds`,
+          )
+          .replace(/maximum of (\d+)\.$/, "maximum of $1 pax."),
+      );
+
+  for (const service of pricedServices) {
+    const base = items.find(
+      (item) => item.serviceId === service.id && !isExtra(item),
+    );
+
+    if (
+      !base ||
+      base.fixedPriceMinor !== null ||
+      service.pricingMode !== "rate" ||
+      serviceBlockers.has(service.id)
+    )
+      continue;
+
+    const messages = {
+      pax:
+        service.requestedPax == null && day.guest_count == null
+          ? "is priced per pax. Set the guest count first"
+          : "is priced outside the supported range",
+      hour: !service.requestedHours
+        ? "is priced per hour. Set the requested hours first"
+        : "is priced outside the supported range",
+    };
+    serviceBlockers.set(
+      service.id,
+      `${service.name} ${
+        service.rateUnit ? messages[service.rateUnit] : "is missing a rate unit"
+      }`,
+    );
   }
 
   const scope = {
@@ -423,6 +545,24 @@ export async function dailyBasis(
   };
 
   const latestDelivered = await findLatestDeliveredQuotation(db, dayId);
+  const deliveredSnapshot = readQuotationSnapshot(
+    latestDelivered?.day_snapshot,
+  );
+
+  const unchangedExtraKeys = items
+    .filter((item) => {
+      if (!isExtra(item)) return false;
+
+      const key = quotationItemKey(item);
+
+      return (
+        deliveredSnapshot.extraQuantities?.[key] === item.quantity &&
+        (!deliveredSnapshot.extraChoices ||
+          deliveredSnapshot.extraChoices[key] === extraChoices[key])
+      );
+    })
+    .map(quotationItemKey);
+
   const agreed =
     day.status === "scheduled"
       ? await findAgreedQuotation(db, dayId)
@@ -431,28 +571,40 @@ export async function dailyBasis(
   const agreedItems =
     agreed?.items.map(({ amountMinor: _amountMinor, ...item }) => item) ?? [];
 
-  const inherited =
+  const agreedSnapshot = agreed?.day_snapshot as
+    | {
+        extraQuantities?: Record<string, number>;
+        servicePricing?: Record<string, ServiceBreakdown>;
+      }
+    | undefined;
+  const retained =
     agreed && agreed.event_day_id !== dayId
-      ? inheritedQuotationItems(
-          agreedItems,
-          items,
-          await findRetainedQuotationSelections(db, agreed.dayIds),
-        )
+      ? await findRetainedQuotationSelections(db, agreed.dayIds)
       : undefined;
+  const inherited = retained
+    ? inheritedQuotationItems(
+        agreedItems,
+        items,
+        retained,
+        agreedSnapshot?.extraQuantities ?? {},
+      )
+    : undefined;
   const carriedKeys =
     inherited?.carriedKeys ?? new Set(agreedItems.map(quotationItemKey));
 
-  const archivedKeys = new Set([
-    ...(pkg?.archived_at ? [`package:${pkg.id}`] : []),
-    ...(venue?.archived_at ? [`venue:${venue.id}`] : []),
-    ...services
-      .filter((service) => service.archived_at)
-      .map((service) => `service:${service.id}`),
-  ]);
+  const quoteItems = inherited?.items ?? (agreed ? agreedItems : items);
 
-  const pricing = {
+  const archivedKeys = new Set(
+    quoteItems
+      .filter((item) => catalog.get(listingKey(item))?.archived_at)
+      .map(quotationItemKey),
+  );
+
+  const stable = inherited?.stableListings ?? new Set<string>();
+
+  const catalogRevision = (frozen: ReadonlySet<string>) => ({
     package: pkg &&
-      !carriedKeys.has(`package:${pkg.id}`) && [
+      !frozen.has(`package:${pkg.id}`) && [
         pkg.id,
         pkg.updated_at,
         pkg.price,
@@ -464,14 +616,14 @@ export async function dailyBasis(
         pkg.archived_at,
       ],
     venue: venue &&
-      !carriedKeys.has(`venue:${venue.id}`) && [
+      !frozen.has(`venue:${venue.id}`) && [
         venue.id,
         venue.updated_at,
         venue.fixed_price_pesos,
         venue.archived_at,
       ],
     services: services
-      .filter((s) => !carriedKeys.has(`service:${s.id}`))
+      .filter((s) => !frozen.has(`service:${s.id}`))
       .map((s) => [
         s.id,
         s.updated_at,
@@ -487,8 +639,14 @@ export async function dailyBasis(
         s.minimum_pax,
         s.archived_at,
       ]),
-  };
+  });
 
+  const catalogPricing = catalogRevision(stable);
+  const pricing = {
+    ...catalogPricing,
+    packageAddons: catalogPricing.package && [pkg?.max_guests, pkg?.addons],
+    venueOvertimeRate: catalogPricing.venue && venue?.overtime_rate_minor,
+  };
   const draft = await db
     .selectFrom("event_days_quotations as q")
     .innerJoin("booking_quotations as bq", "bq.id", "q.booking_quotation_id")
@@ -502,18 +660,121 @@ export async function dailyBasis(
     .where("bq.status", "=", "draft")
     .executeTakeFirst();
 
+  const legacySelection = packageAddons.length === 0 && !venue?.excess_minutes;
+
+  const isLegacy = (section: { day_snapshot: unknown } | undefined) =>
+    section &&
+    readQuotationSnapshot(section.day_snapshot).linePricingVersion ===
+      undefined;
+
+  let legacyPricingRevision: string | undefined;
+
+  if (legacySelection && (isLegacy(latestDelivered) || isLegacy(draft))) {
+    const legacyFrozen = new Set<string>();
+
+    const legacyCatalog = [
+      ...(pkg ? [`package:${pkg.id}`] : []),
+      ...(venue ? [`venue:${venue.id}`] : []),
+      ...services
+        .filter((service) => !includesService(pricedPackage, service.id))
+        .map((service) => `service:${service.id}`),
+    ];
+
+    if (retained) {
+      for (const item of agreedItems) {
+        const key = listingKey(item);
+
+        if (
+          (item.type === "package" &&
+            item.packageId === retained.legacy_package_id) ||
+          (item.type === "venue" &&
+            item.venueId === retained.legacy_venue_id) ||
+          (item.type === "service" &&
+            retained.service_ids.includes(item.serviceId) &&
+            (retained.legacy_package_id !== null ||
+              legacyCatalog.includes(key)))
+        )
+          legacyFrozen.add(key);
+      }
+
+      if (retained.legacy_package_id)
+        for (const id of retained.service_ids)
+          legacyFrozen.add(`service:${id}`);
+    }
+
+    const legacyPricing = catalogRevision(legacyFrozen);
+    legacyPricingRevision = hash(
+      agreed
+        ? {
+            agreed: agreed.id,
+            ...(retained && {
+              pricing: legacyPricing,
+              added: legacyCatalog.filter((key) => !legacyFrozen.has(key)),
+            }),
+          }
+        : legacyPricing,
+    );
+  }
+
+  const legacyScopeRevision = legacySelection ? hash(scope) : undefined;
+  const legacyDraftSnapshot =
+    draft &&
+    matchesLegacyQuotationRevisions(
+      { legacyScopeRevision, legacyPricingRevision },
+      draft.day_snapshot,
+    )
+      ? readQuotationSnapshot(draft.day_snapshot)
+      : undefined;
+
+  // A matching pre-itemization draft can be reviewed with its original
+  // bundled prices. Its saved lines remain the server's pricing authority.
+  const legacyDraftItems =
+    legacyDraftSnapshot && draft
+      ? (
+          await db
+            .selectFrom("event_days_quotations_items")
+            .selectAll()
+            .where("quotation_id", "=", draft.id)
+            .where("item_type", "not in", ["fee", "discount"])
+            .orderBy("sort_order")
+            .orderBy("id")
+            .execute()
+        )
+          .map(mapQuotationItem)
+          .map(({ amountMinor: _amountMinor, ...item }) => item)
+      : undefined;
+
   return {
     day,
-    items: inherited?.items ?? (agreed ? agreedItems : items),
-    carriedKeys,
+    items: legacyDraftItems ?? quoteItems,
+    carriedKeys: legacyDraftItems
+      ? new Set(legacyDraftItems.map(quotationItemKey))
+      : carriedKeys,
+    legacyDraftSnapshot,
     archivedKeys,
     catalogItems: items,
-    serviceLines,
+    extraChoices,
+    unchangedExtraKeys,
+    serviceBlockers,
+    pricedPackage,
+    pricedServices,
+    agreedSnapshot,
+    unpricedVenueExcessMinutes,
+    unavailablePackageAddonCount: countUnavailablePackageAddons(
+      packageAddons,
+      pricedPackage?.addons ?? [],
+    ),
     agreed,
     offer: latestDelivered?.status === "sent" ? latestDelivered : undefined,
     latestDelivered,
     draft,
-    scopeRevision: hash(scope),
+    scopeRevision: hash({
+      ...scope,
+      packageAddons,
+      venueExcessMinutes: venue?.excess_minutes,
+    }),
+    legacyScopeRevision,
+    legacyPricingRevision,
     pricingRevision: hash(
       agreed
         ? {
@@ -526,6 +787,35 @@ export async function dailyBasis(
 }
 
 export type DailyBasis = NonNullable<Awaited<ReturnType<typeof dailyBasis>>>;
+
+type QuotationSnapshot = {
+  extraChoices?: Record<string, number | null>;
+  linePricingVersion?: number;
+  scopeRevision?: string;
+  pricingRevision?: string;
+  extraQuantities?: Record<string, number>;
+};
+
+function readQuotationSnapshot(value: unknown): QuotationSnapshot {
+  return (typeof value === "string" ? JSON.parse(value) : value) ?? {};
+}
+
+export function matchesLegacyQuotationRevisions(
+  basis: { legacyScopeRevision?: string; legacyPricingRevision?: string },
+  value: unknown,
+  ignorePricing = false,
+) {
+  const snapshot = readQuotationSnapshot(value);
+
+  return (
+    snapshot.linePricingVersion === undefined &&
+    basis.legacyScopeRevision !== undefined &&
+    basis.legacyScopeRevision === snapshot.scopeRevision &&
+    (ignorePricing ||
+      (basis.legacyPricingRevision !== undefined &&
+        basis.legacyPricingRevision === snapshot.pricingRevision))
+  );
+}
 
 export function validateBasis(
   basis: DailyBasis,
@@ -567,50 +857,92 @@ export function validateQuotationSelection(
   )
     return serviceError("A selected catalog item is unavailable", 409);
 
-  const key = quotationItemKey;
+  const selected = new Map(
+    basis.items
+      .filter(catalogItem)
+      .map((item) => [quotationItemKey(item), item]),
+  );
 
-  const catalogLine = (item: QuotationItemInput) =>
-    item.type === "package" || item.type === "venue" || item.type === "service";
+  const supplied = items.filter(catalogItem).map(quotationItemKey);
+  const suppliedKeys = new Set(supplied);
 
-  const selected = basis.items.filter(catalogLine).map(key).sort();
-  const supplied = items.filter(catalogLine).map(key).sort();
-
-  if (JSON.stringify(selected) !== JSON.stringify(supplied))
+  if (
+    suppliedKeys.size !== supplied.length ||
+    supplied.some((key) => !selected.has(key)) ||
+    [...selected].some(
+      ([key, item]) => !isExtra(item) && !suppliedKeys.has(key),
+    )
+  )
     return serviceError(
       "Quotation items must match the selected event day",
       400,
     );
 
   for (const item of items) {
+    const key = quotationItemKey(item);
+    const original = selected.get(key);
+    const carried = basis.carriedKeys.has(key);
+
+    if (item.type === "service" && !carried) {
+      const blocker = basis.serviceBlockers.get(item.serviceId);
+
+      if (blocker) return serviceError(blocker, 400);
+    }
+
     if (item.fixedPriceMinor === null)
       return serviceError(
         `Set a fixed price for ${item.name} before saving`,
         400,
       );
 
-    if (!catalogLine(item)) continue;
+    if (!catalogItem(item)) {
+      if (
+        item.part != null ||
+        item.addonId != null ||
+        (item.quantity ?? 1) !== 1 ||
+        item.totalHours !== null
+      )
+        return serviceError(
+          "Fees and discounts must have a single fixed price",
+          400,
+        );
 
-    const original = basis.items.find(
-      (selected) => key(selected) === key(item),
-    );
+      continue;
+    }
+
+    if (isExtra(item)) {
+      if (
+        item.totalHours !== null ||
+        !quotationExtraAmountMatches(
+          item.quantity,
+          item.unitPriceMinor,
+          item.fixedPriceMinor,
+        )
+      )
+        return serviceError(
+          "Extra amounts must equal a whole quantity times the unit price",
+          400,
+        );
+
+      continue;
+    }
 
     const matches = (line: QuotationItemInput | undefined) =>
       line?.fixedPriceMinor === item.fixedPriceMinor &&
-      line?.totalHours === item.totalHours;
+      line?.totalHours === item.totalHours &&
+      (item.quantity === undefined || line.quantity === item.quantity) &&
+      (item.unitPriceMinor === undefined ||
+        line.unitPriceMinor === item.unitPriceMinor);
 
     if (matches(original)) continue;
 
-    if (basis.carriedKeys.has(key(item))) {
-      const current = basis.catalogItems.find(
-        (selected) => key(selected) === key(item),
-      );
-
-      if (!basis.archivedKeys.has(key(item)) && matches(current)) continue;
-    } else if (item.type === "service") {
-      const line = basis.serviceLines.get(item.serviceId);
-
-      if (line && !line.ok) return serviceError(line.message, 400);
-    }
+    if (
+      carried &&
+      !basis.legacyDraftSnapshot &&
+      !basis.archivedKeys.has(key) &&
+      matches(basis.catalogItems.find((line) => quotationItemKey(line) === key))
+    )
+      continue;
 
     return serviceError(
       `Pricing for ${item.name} must match the selected event day`,
@@ -672,42 +1004,61 @@ export async function writeDraft(
         .execute()
     : [];
 
-  const snapshot = {
+  const snapshot = basis.legacyDraftSnapshot ?? {
     eventDate: basis.day.event_date_text,
     guestCount: basis.day.guest_count,
     setup: basis.day.setup,
     startsAt: basis.day.starts_at?.toISOString() ?? null,
     endsAt: basis.day.ends_at?.toISOString() ?? null,
+    linePricingVersion: 1,
     scopeRevision: basis.scopeRevision,
     pricingRevision: basis.pricingRevision,
+    extraChoices: basis.extraChoices,
+    extraQuantities: Object.fromEntries(
+      basis.catalogItems
+        .filter(isExtra)
+        .map((item) => [quotationItemKey(item), item.quantity]),
+    ),
     servicePricing: Object.fromEntries(
-      input.items.flatMap((item) => {
-        if (item.type !== "service") return [];
+      basis.pricedServices.flatMap((service) => {
+        const lines = input.items.filter(
+          (item) => item.serviceId === service.id,
+        );
 
-        const key = quotationItemKey(item);
+        if (!lines.length) return [];
+
+        const key = `service:${service.id}`;
+        const previous = basis.agreedSnapshot?.servicePricing?.[key];
+
+        const agreedLines = basis.agreed?.items.filter(
+          (item) => item.serviceId === service.id,
+        );
 
         const retainsAgreedPrice =
-          basis.carriedKeys.has(key) &&
-          basis.agreed?.items.some(
-            (line) =>
-              line.serviceId === item.serviceId &&
-              line.fixedPriceMinor === item.fixedPriceMinor &&
-              line.totalHours === item.totalHours,
+          agreedLines?.length === lines.length &&
+          lines.every((item) =>
+            agreedLines.some(
+              (line) =>
+                quotationItemKey(line) === quotationItemKey(item) &&
+                line.fixedPriceMinor === item.fixedPriceMinor &&
+                line.quantity === item.quantity &&
+                line.unitPriceMinor === item.unitPriceMinor,
+            ),
           );
 
-        if (retainsAgreedPrice) {
-          const pricing = basis.agreed?.day_snapshot as {
-            servicePricing?: Record<string, ServiceBreakdown>;
-          };
-
-          return pricing.servicePricing?.[key]
-            ? [[key, pricing.servicePricing[key]]]
-            : [];
-        }
-
-        const line = basis.serviceLines.get(item.serviceId);
-
-        return line?.ok ? [[key, line.breakdown]] : [];
+        return [
+          [
+            key,
+            previous && retainsAgreedPrice
+              ? previous
+              : serviceBreakdown(
+                  service,
+                  lines,
+                  basis.day.guest_count,
+                  includesService(basis.pricedPackage, service.id),
+                ),
+          ],
+        ];
       }),
     ),
   };
@@ -750,11 +1101,8 @@ export async function writeDraft(
 
   const canonical = new Map(
     basis.items
-      .filter((item) => item.type !== "fee" && item.type !== "discount")
-      .map((item) => [
-        `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId}`,
-        item,
-      ]),
+      .filter(catalogItem)
+      .map((item) => [quotationItemKey(item), item]),
   );
 
   if (input.items.length)
@@ -762,9 +1110,17 @@ export async function writeDraft(
       .insertInto("event_days_quotations_items")
       .values(
         input.items.map((item) => {
-          const original = canonical.get(
-            `${item.type}:${item.packageId ?? item.venueId ?? item.serviceId}`,
-          );
+          const key = quotationItemKey(item);
+          const original = canonical.get(key);
+
+          // A retained base can explicitly be changed to the current catalog price.
+          const priced =
+            original?.fixedPriceMinor === item.fixedPriceMinor &&
+            original?.totalHours === item.totalHours
+              ? original
+              : basis.catalogItems.find(
+                  (line) => quotationItemKey(line) === key,
+                );
 
           const existing = oldItems.find(
             (row) =>
@@ -772,22 +1128,25 @@ export async function writeDraft(
               row.item_type === item.type &&
               row.package_id === item.packageId &&
               row.venue_id === item.venueId &&
-              row.service_id === item.serviceId,
+              row.service_id === item.serviceId &&
+              row.part === (catalogItem(item) ? (item.part ?? "base") : null) &&
+              row.addon_id === (item.addonId ?? null),
           );
 
           return {
+            ...quotationItemValues({
+              ...item,
+              name: original?.name ?? item.name,
+              description: original ? original.description : item.description,
+              quantity: item.quantity ?? priced?.quantity ?? 1,
+              unitPriceMinor: catalogItem(item)
+                ? (item.unitPriceMinor ??
+                  priced?.unitPriceMinor ??
+                  item.fixedPriceMinor)
+                : item.fixedPriceMinor,
+            }),
             id: existing?.id ?? randomUUID(),
             quotation_id: id,
-            item_type: item.type,
-            package_id: item.packageId,
-            venue_id: item.venueId,
-            service_id: item.serviceId,
-            name: original?.name ?? item.name,
-            description: original ? original.description : item.description,
-            fixed_price_minor: String(item.fixedPriceMinor!),
-            total_hours:
-              item.totalHours === null ? null : String(item.totalHours),
-            sort_order: item.sortOrder,
           };
         }),
       )
@@ -803,6 +1162,27 @@ export async function writeDraft(
     id,
     version: header.version,
     revision: draftRevision(id, saved.revision_timestamp),
+  };
+}
+
+export function quotationItemValues(item: QuotationItemInput) {
+  if (item.fixedPriceMinor === null)
+    throw new Error("Cannot persist an unpriced quotation line");
+
+  return {
+    item_type: item.type,
+    package_id: item.packageId,
+    venue_id: item.venueId,
+    service_id: item.serviceId,
+    name: item.name,
+    description: item.description,
+    part: catalogItem(item) ? (item.part ?? "base") : null,
+    addon_id: item.addonId ?? null,
+    quantity: String(item.quantity ?? 1),
+    unit_price_minor: String(item.unitPriceMinor ?? item.fixedPriceMinor),
+    fixed_price_minor: String(item.fixedPriceMinor),
+    total_hours: item.totalHours === null ? null : String(item.totalHours),
+    sort_order: item.sortOrder,
   };
 }
 

@@ -1,4 +1,9 @@
-import { isValidPhoneNumber } from "@event-management/contracts/booking-draft";
+import type { PackageAddonChoice } from "@event-management/contracts/booking-day-choices";
+import {
+  isValidPhoneNumber,
+  packageAddonChoiceSchema,
+  packageAddonChoicesSchema,
+} from "@event-management/contracts/booking-draft";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
@@ -6,7 +11,9 @@ import {
   MAX_EVENT_TYPE_LENGTH,
   MAX_PHONE_NUMBER_LENGTH,
   MAX_SPECIAL_REQUESTS_LENGTH,
+  MAX_VENUE_MINUTES,
 } from "@event-management/contracts/limits/booking-requests";
+import { MAX_PACKAGE_ADDONS } from "@event-management/contracts/limits/catalog";
 import {
   catalogCollections,
   type OrganizerCatalogCollection as StorefrontCollection,
@@ -20,11 +27,19 @@ import {
   maxInquiryDates,
 } from "../../utils/booking-requests/booking-dates";
 
+/** All quantities are totals except the explicitly selected package add-ons. */
+export type StorefrontEstimateChoices = { guestCount?: number } & (
+  | { collection: "packages"; packageAddons?: PackageAddonChoice[] }
+  | { collection: "services"; requestedPax?: number; requestedHours?: number }
+  | { collection: "venues"; venueMinutes?: number }
+);
+
 type ListingIntent = { collection: StorefrontCollection; slug: string };
 
 export type StorefrontIntent = {
   organizerSlug: string;
   listing?: ListingIntent;
+  estimateChoices?: StorefrontEstimateChoices;
 };
 
 export type StorefrontInquiryContext = StorefrontIntent & {
@@ -49,6 +64,9 @@ export type InquirySelection = { id: string; name: string };
 
 export type InquirySelections = {
   package?: InquirySelection;
+  packageAddons?: PackageAddonChoice[];
+  chooseVenue?: boolean;
+  venueHours?: string;
   venue?: InquirySelection;
   services: (InquirySelection & {
     requestedHours?: string;
@@ -68,8 +86,6 @@ export type InquiryDay = {
   schedule?: {
     startDate: string;
     startTime: string;
-    endDate: string;
-    endTime: string;
   };
 };
 
@@ -77,6 +93,10 @@ export type InquiryDraft = {
   fields: InquiryFields;
   days: InquiryDay[];
   applyToAll?: boolean;
+  /** Keeps retries of older frozen requests on their original payload format. */
+  dayChoiceVersion?: 2;
+  fromEstimate?: true;
+  replacedChoices?: true;
   attempt?: { submissionKey: string; customerId: string };
   rejection?: string;
 };
@@ -127,6 +147,152 @@ export function selectInquiryListing(
     return selections;
 
   return { ...selections, services: [...selections.services, item] };
+}
+
+function validEstimateChoices(
+  value: unknown,
+): value is StorefrontEstimateChoices {
+  if (!value || typeof value !== "object" || !("collection" in value))
+    return false;
+
+  const validQuantity = (quantity: unknown, maximum: number, whole = true) =>
+    quantity === undefined ||
+    (typeof quantity === "number" &&
+      Number.isFinite(quantity) &&
+      quantity > 0 &&
+      quantity <= maximum &&
+      (!whole || Number.isInteger(quantity)));
+
+  if (
+    "guestCount" in value &&
+    !validQuantity(value.guestCount, maxInquiryGuests)
+  )
+    return false;
+
+  switch (value.collection) {
+    case "packages":
+      return (
+        !("packageAddons" in value) ||
+        value.packageAddons === undefined ||
+        packageAddonChoicesSchema.safeParse(value.packageAddons).success
+      );
+    case "services":
+      return (
+        (!("requestedPax" in value) ||
+          validQuantity(value.requestedPax, maxInquiryGuests)) &&
+        (!("requestedHours" in value) ||
+          validQuantity(value.requestedHours, MAX_BOOKING_ADDON_HOURS, false))
+      );
+    case "venues":
+      return (
+        !("venueMinutes" in value) ||
+        validQuantity(value.venueMinutes, MAX_VENUE_MINUTES)
+      );
+    default:
+      return false;
+  }
+}
+
+export function readCatalogEstimate(
+  raw: string | null,
+  listing: Pick<StorefrontListing, "collection" | "id">,
+): StorefrontEstimateChoices | undefined {
+  if (!raw || raw.length > 10_000) return;
+
+  try {
+    const data = JSON.parse(raw);
+
+    if (
+      data?.listingId === listing.id &&
+      validEstimateChoices(data.choices) &&
+      data.choices.collection === listing.collection
+    )
+      return data.choices;
+  } catch {
+    // Invalid or stale handoffs open the ordinary inquiry.
+  }
+}
+
+export function catalogInquiryHref(
+  listing: { id: string; slug: string },
+  choices?: StorefrontEstimateChoices,
+) {
+  const params = new URLSearchParams({
+    catalogId: listing.id,
+    inquiry: "start",
+  });
+
+  if (choices)
+    params.set("estimate", JSON.stringify({ listingId: listing.id, choices }));
+
+  return `/packages/${encodeURIComponent(listing.slug)}?${params}`;
+}
+
+export function applyStorefrontEstimate(
+  day: InquiryDay,
+  listing: StorefrontListing,
+  estimate: StorefrontEstimateChoices,
+): InquiryDay {
+  if (
+    !validEstimateChoices(estimate) ||
+    listing.collection !== estimate.collection
+  )
+    return day;
+
+  const guestCount =
+    estimate.guestCount ??
+    (estimate.collection === "services" ? estimate.requestedPax : undefined);
+  const next: InquiryDay = {
+    ...day,
+    guestCount:
+      estimate.collection === "packages"
+        ? ((guestCount ?? listing.maxGuests)?.toString() ?? "")
+        : guestCount === undefined
+          ? day.guestCount
+          : String(guestCount),
+    endsAt: undefined,
+    selections: selectInquiryListing(day.selections, listing),
+  };
+
+  switch (estimate.collection) {
+    case "packages":
+      next.selections = {
+        package: { id: listing.id, name: listing.name },
+        services: [],
+        packageAddons: (estimate.packageAddons ?? []).filter(
+          ({ addonId }) =>
+            !listing.packageAddons ||
+            listing.packageAddons.some(
+              ({ id, unit }) => id === addonId && unit !== "guest",
+            ),
+        ),
+      };
+      break;
+    case "venues":
+      next.selections = {
+        ...next.selections,
+        venueHours:
+          estimate.venueMinutes === undefined
+            ? undefined
+            : String(estimate.venueMinutes / 60),
+      };
+      break;
+    case "services":
+      next.selections = {
+        ...next.selections,
+        services: next.selections.services.map((entry) =>
+          entry.id === listing.id
+            ? {
+                ...entry,
+                requestedPax: estimate.requestedPax?.toString(),
+                requestedHours: estimate.requestedHours?.toString(),
+              }
+            : entry,
+        ),
+      };
+  }
+
+  return next;
 }
 
 function validSlug(value: string | null): value is string {
@@ -273,6 +439,23 @@ export function inquirySelectionErrors(selections: InquirySelections) {
   if (!selections.package && !selections.venue && !services.length)
     errors.selections = "Choose a package, venue, or service.";
 
+  if (
+    selections.packageAddons &&
+    !packageAddonChoicesSchema.safeParse(selections.packageAddons).success
+  )
+    errors.packageAddons = "Enter valid whole package add-on quantities.";
+
+  if (selections.venue && selections.venueHours !== undefined) {
+    const minutes = Math.round(Number(selections.venueHours) * 60);
+
+    if (
+      !Number.isInteger(minutes) ||
+      minutes < 1 ||
+      minutes > MAX_VENUE_MINUTES
+    )
+      errors.venueHours = "Enter valid hours at this venue.";
+  }
+
   if (services.length > MAX_BOOKING_ADDON_SERVICES)
     errors.services = `Choose at most ${MAX_BOOKING_ADDON_SERVICES} services.`;
 
@@ -311,7 +494,7 @@ export function inquirySelectionErrors(selections: InquirySelections) {
 }
 
 export function inquiryPayload(
-  { fields, days }: InquiryDraft,
+  { fields, days, dayChoiceVersion }: InquiryDraft,
   attempt: NonNullable<InquiryDraft["attempt"]>,
 ): OrganizerInquiryInput {
   return {
@@ -327,14 +510,22 @@ export function inquiryPayload(
     requestedDays: days.map(
       ({ date, startsAt, endsAt, guestCount, notes, selections }) => ({
         date,
-        ...(startsAt && endsAt ? { startsAt, endsAt } : {}),
+        ...(startsAt ? { startsAt } : {}),
+        ...(startsAt && endsAt ? { endsAt } : {}),
         guestCount: guestCount ? Number(guestCount) : null,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         packageId: selections.package?.id ?? null,
         venueId: selections.venue?.id ?? null,
+        ...(selections.packageAddons
+          ? { packageAddons: selections.packageAddons }
+          : {}),
+        ...(selections.venueHours && selections.venue
+          ? { venueMinutes: Math.round(Number(selections.venueHours) * 60) }
+          : {}),
         services: selections.services.map(
           ({ id: serviceId, requestedHours, requestedPax, notes }) => {
-            const pax = requestedPax || guestCount;
+            const pax =
+              requestedPax || (dayChoiceVersion === 2 ? "" : guestCount);
 
             return {
               serviceId,
@@ -349,6 +540,115 @@ export function inquiryPayload(
       }),
     ),
   };
+}
+
+function validStoredSelection(
+  item?: InquirySelection & {
+    requestedHours?: unknown;
+    requestedPax?: unknown;
+    notes?: unknown;
+    custom?: unknown;
+  },
+) {
+  return (
+    typeof item?.id === "string" &&
+    item.id.trim().length > 0 &&
+    typeof item.name === "string" &&
+    item.custom === undefined &&
+    [item.requestedHours, item.requestedPax, item.notes].every(
+      (value) => value === undefined || typeof value === "string",
+    )
+  );
+}
+
+function readStoredDayChoices(value: InquirySelections) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+
+  const choices = { ...value };
+  const serviceIds = new Set<string>();
+  choices.services = (Array.isArray(value.services) ? value.services : [])
+    .filter((item) => {
+      if (!validStoredSelection(item) || serviceIds.has(item.id)) return false;
+
+      serviceIds.add(item.id);
+
+      return true;
+    })
+    .slice(0, MAX_BOOKING_ADDON_SERVICES);
+
+  if (!validStoredSelection(choices.package)) delete choices.package;
+
+  if (choices.venue !== undefined && !validStoredSelection(choices.venue)) {
+    delete choices.venue;
+    delete choices.venueHours;
+    delete choices.chooseVenue;
+  }
+
+  if (typeof choices.venueHours !== "string") delete choices.venueHours;
+
+  if (typeof choices.chooseVenue !== "boolean") delete choices.chooseVenue;
+
+  if (Array.isArray(choices.packageAddons)) {
+    const addonIds = new Set<string>();
+    choices.packageAddons = choices.packageAddons
+      .filter((item) => {
+        if (
+          !packageAddonChoiceSchema.safeParse(item).success ||
+          addonIds.has(item.addonId)
+        )
+          return false;
+
+        addonIds.add(item.addonId);
+
+        return true;
+      })
+      .slice(0, MAX_PACKAGE_ADDONS);
+  } else {
+    delete choices.packageAddons;
+  }
+
+  return choices;
+}
+
+export function hasStoredInquiryFields(fields?: InquiryFields) {
+  return (
+    fields &&
+    Object.keys(inquiryFieldLimits).every(
+      (field) => typeof fields[field as keyof InquiryFields] === "string",
+    ) &&
+    typeof fields.timeZone === "string"
+  );
+}
+
+export function readStoredInquiryDay(
+  day: InquiryDay,
+  frozen: boolean,
+): InquiryDay | null {
+  if (
+    !day ||
+    typeof day.id !== "string" ||
+    !day.id ||
+    typeof day.date !== "string" ||
+    typeof day.guestCount !== "string" ||
+    typeof day.notes !== "string" ||
+    (day.startsAt !== undefined && typeof day.startsAt !== "string") ||
+    (day.endsAt !== undefined && typeof day.endsAt !== "string") ||
+    (day.schedule &&
+      (typeof day.schedule.startDate !== "string" ||
+        typeof day.schedule.startTime !== "string"))
+  )
+    return null;
+
+  const selections = readStoredDayChoices(day.selections);
+
+  // A retried submission must keep the original payload for its submission key.
+  if (
+    !selections ||
+    (frozen && JSON.stringify(selections) !== JSON.stringify(day.selections))
+  )
+    return null;
+
+  return { ...day, selections };
 }
 
 export function saveStorefrontInquiryDraft(
@@ -382,11 +682,9 @@ function readStoredDraft(
     typeof context.organizerName !== "string" ||
     !validSlug(context.organizerSlug) ||
     key !== storageKey(context) ||
-    !draft?.fields ||
-    !Object.keys(inquiryFieldLimits).every(
-      (field) => typeof draft.fields[field] === "string",
-    ) ||
-    typeof draft.fields.timeZone !== "string" ||
+    (context.estimateChoices !== undefined &&
+      !validEstimateChoices(context.estimateChoices)) ||
+    !hasStoredInquiryFields(draft?.fields) ||
     !Array.isArray(draft.days) ||
     !draft.days.length ||
     draft.days.length > maxInquiryDates
@@ -394,56 +692,22 @@ function readStoredDraft(
     return null;
 
   const ids = new Set<string>();
+  const days: InquiryDay[] = [];
 
-  for (const day of draft.days) {
+  for (const rawDay of draft.days as InquiryDay[]) {
+    const day = readStoredInquiryDay(rawDay, Boolean(draft.attempt));
+
     if (
       !day ||
-      typeof day.id !== "string" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
         day.id,
       ) ||
-      ids.has(day.id) ||
-      typeof day.date !== "string" ||
-      typeof day.guestCount !== "string" ||
-      typeof day.notes !== "string" ||
-      (day.startsAt !== undefined && typeof day.startsAt !== "string") ||
-      (day.endsAt !== undefined && typeof day.endsAt !== "string") ||
-      (day.schedule &&
-        !["startDate", "startTime", "endDate", "endTime"].every(
-          (key) => typeof day.schedule[key] === "string",
-        )) ||
-      !day.selections ||
-      !Array.isArray(day.selections.services) ||
-      day.selections.services.length > MAX_BOOKING_ADDON_SERVICES
+      ids.has(day.id)
     )
       return null;
 
     ids.add(day.id);
-
-    if (
-      day.selections.services.some(
-        (item: unknown) => !item || typeof item !== "object",
-      )
-    )
-      return null;
-
-    for (const item of [
-      day.selections.package,
-      day.selections.venue,
-      ...day.selections.services,
-    ])
-      if (
-        item &&
-        (typeof item.id !== "string" ||
-          typeof item.name !== "string" ||
-          item.custom !== undefined ||
-          (item.requestedHours !== undefined &&
-            typeof item.requestedHours !== "string") ||
-          (item.requestedPax !== undefined &&
-            typeof item.requestedPax !== "string") ||
-          (item.notes !== undefined && typeof item.notes !== "string"))
-      )
-        return null;
+    days.push(day);
   }
 
   if (
@@ -453,7 +717,7 @@ function readStoredDraft(
   )
     return null;
 
-  return saved;
+  return { context, draft: { ...draft, days } };
 }
 
 export function readStorefrontInquiryDraft(

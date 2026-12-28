@@ -1,14 +1,16 @@
+import {
+  confirmedBookingDaySelections,
+  listBookingEventDaysData,
+} from "../../data/booking-requests/list-booking-event-days.js";
 import { sql } from "kysely";
-import { dailyBasis } from "../../services/quotations/daily-quotation.js";
+import {
+  dailyBasis,
+  quotationItemValues,
+} from "../../services/quotations/daily-quotation.js";
 import {
   notificationContentSchema,
   type NotificationContent,
 } from "@event-management/contracts/notifications";
-import { pesosToCentavos } from "@event-management/contracts/money";
-import {
-  calculateServiceTotalMinor,
-  type ServiceRateUnit,
-} from "@event-management/contracts/catalog-service-terms";
 import {
   addUtcDays,
   insertIfNew,
@@ -115,7 +117,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
 
   const requestedHours = days.map((_, position) => (position === 0 ? 4 : 8));
 
-  const guestCount = Math.min(pkg.max_guests, 22 + index * 3);
+  const guestCount = Math.max(pkg.max_guests, 22 + index * 3);
 
   async function seedDay(position: number, at: Date) {
     const eventDay = days[position];
@@ -141,16 +143,18 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         updated_at: at,
       })
       .execute();
-    await db
-      .insertInto("event_days_venue")
-      .values({
-        event_day_id: eventDayId,
-        venue_id: catalog.venue.id,
-        added_by: "customer",
-        created_at: at,
-        updated_at: at,
-      })
-      .execute();
+
+    if (catalog.venue.id !== pkg.venue_id)
+      await db
+        .insertInto("event_days_venue")
+        .values({
+          event_day_id: eventDayId,
+          venue_id: catalog.venue.id,
+          added_by: "customer",
+          created_at: at,
+          updated_at: at,
+        })
+        .execute();
 
     for (const [serviceIndex, service] of catalog.services.entries()) {
       await insertIfNew(db, "event_days_services", {
@@ -262,18 +266,6 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
 
   if (status !== "accepted") return;
 
-  function minor(pesos: number | null, label: string) {
-    if (pesos === null || !Number.isFinite(pesos) || pesos < 0)
-      throw new Error(`Invalid price for seeded ${label}`);
-
-    const amount = pesosToCentavos(pesos);
-
-    if (!Number.isSafeInteger(amount))
-      throw new Error(`Invalid price for seeded ${label}`);
-
-    return amount;
-  }
-
   const quotationId = idFor("quotation");
   const sentAt = firstQuoteSentAt;
 
@@ -306,68 +298,10 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
 
   const event = days[position];
 
-  const quoteItems = [
-    {
-      item_type: "package" as const,
-      package_id: pkg.id,
-      venue_id: null,
-      service_id: null,
-      name: pkg.name,
-      description: pkg.description,
-      fixed_price_minor: minor(pkg.price, "package"),
-      total_hours: null,
-    },
-    {
-      item_type: "venue" as const,
-      package_id: null,
-      venue_id: catalog.venue.id,
-      service_id: null,
-      name: catalog.venue.name,
-      description: catalog.venue.description,
-      fixed_price_minor: minor(catalog.venue.fixed_price_pesos, "venue"),
-      total_hours: null,
-    },
-    ...catalog.services
-      .filter((service) => !catalog.includedServiceIds.has(service.id))
-      .map((service) => {
-        const hours = requestedHours[position];
-        const price = calculateServiceTotalMinor({
-          pricingMode: service.pricing_mode,
-          rateUnit: service.rate_unit as ServiceRateUnit | null,
-          basePriceMinor: BigInt(service.base_price_minor),
-          pax: null,
-          minutes: hours * 60,
-          includedPax: null,
-          includedMinutes: service.included_minutes,
-          extraPaxRateMinor: null,
-          extraHourRateMinor:
-            service.extra_hour_rate_minor === null
-              ? null
-              : BigInt(service.extra_hour_rate_minor),
-          maximumPax: service.maximum_pax,
-          maximumMinutes: service.maximum_minutes,
-        });
-
-        if (!price.ok)
-          throw new Error(
-            `Invalid price for seeded service ${service.id}: ${price.reason}`,
-          );
-
-        return {
-          item_type: "service" as const,
-          package_id: null,
-          venue_id: null,
-          service_id: service.id,
-          name: service.name,
-          description: service.description,
-          fixed_price_minor: Number(price.totalMinor),
-          total_hours: hours,
-        };
-      }),
-  ];
+  const quoteItems = basis.items.map(quotationItemValues);
 
   const total = quoteItems.reduce(
-    (sum, item) => sum + item.fixed_price_minor,
+    (sum, item) => sum + Number(item.fixed_price_minor),
     0,
   );
 
@@ -379,6 +313,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     booking_quotation_id: quotationId,
     event_day_id: eventDayId,
     day_snapshot: JSON.stringify({
+      linePricingVersion: 1,
       scopeRevision: basis.scopeRevision,
       pricingRevision: basis.pricingRevision,
       eventDate: event.day,
@@ -468,6 +403,13 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     .set({ status: "scheduled", updated_at: confirmedAt })
     .where("id", "=", eventDayId)
     .execute();
+
+  const confirmedDay = (await listBookingEventDaysData(db, [id]))
+    .get(id)
+    ?.find(({ id }) => id === eventDayId);
+
+  if (!confirmedDay) throw new Error("Seeded event day is missing");
+
   await db
     .insertInto("inquiry_event_briefs")
     .values({
@@ -479,16 +421,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       confirmed_at: confirmedAt,
       evidence: "Customer agreed to the quotation in Messages.",
       rule_snapshot: JSON.stringify({
-        selections: {
-          packageName: pkg.name,
-          packageMaxGuests: pkg.max_guests,
-          venueName: catalog.venue.name,
-          services: catalog.services.map(({ id, name }) => ({
-            serviceId: id,
-            name,
-            included: catalog.includedServiceIds.has(id),
-          })),
-        },
+        selections: confirmedBookingDaySelections(confirmedDay),
       }),
     })
     .execute();

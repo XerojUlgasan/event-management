@@ -10,6 +10,18 @@ import { activeVenues } from "../venues/venue-queries.js";
 export async function readBookingDraftCatalog(
   trx: Transaction<DB>,
   organizerId: string,
+  days: Parameters<typeof readBookingDayCatalog>[2],
+  lock: boolean,
+) {
+  const organizer = await readPublishedDraftOrganizer(trx, organizerId, lock);
+  const catalog = await readBookingDayCatalog(trx, organizerId, days, lock);
+
+  return { organizer, ...catalog };
+}
+
+export async function readBookingDayCatalog(
+  trx: Transaction<DB>,
+  organizerId: string,
   days: Array<{
     packageId?: string | null;
     venueId?: string | null;
@@ -17,14 +29,8 @@ export async function readBookingDraftCatalog(
   }>,
   lock: boolean,
 ) {
-  const organizer = await readPublishedDraftOrganizer(trx, organizerId, lock);
-
   const packageIds = [
     ...new Set(days.flatMap((day) => (day.packageId ? [day.packageId] : []))),
-  ].sort();
-
-  const venueIds = [
-    ...new Set(days.flatMap((day) => (day.venueId ? [day.venueId] : []))),
   ].sort();
 
   const serviceIds = [
@@ -36,19 +42,36 @@ export async function readBookingDraftCatalog(
   ].sort();
 
   const packageQuery = publishedPackages(trx, organizerId)
-    .select(["id", "name", "price", "max_guests", "updated_at"])
+    .select([
+      "id",
+      "name",
+      "price",
+      "max_guests",
+      "duration_minutes",
+      "addons",
+      "venue_id",
+      "contents",
+    ])
     .select(utcTimestampSql("updated_at").as("revision"))
     .where("id", "in", packageIds)
-    .orderBy("id");
-  const venueQuery = activeVenues(trx, organizerId)
-    .select(["id", "name", "location"])
-    .select(utcTimestampSql("updated_at").as("revision"))
-    .where("published_at", "is not", null)
-    .where("id", "in", venueIds)
     .orderBy("id");
   const packages = packageIds.length
     ? await (lock ? packageQuery.forUpdate() : packageQuery).execute()
     : [];
+
+  const venueIds = [
+    ...new Set([
+      ...days.flatMap((day) => (day.venueId ? [day.venueId] : [])),
+      ...packages.flatMap((pkg) => (pkg.venue_id ? [pkg.venue_id] : [])),
+    ]),
+  ].sort();
+
+  const venueQuery = activeVenues(trx, organizerId)
+    .select(["id", "name", "location", "included_minutes", "max_guests"])
+    .select(utcTimestampSql("updated_at").as("revision"))
+    .where("published_at", "is not", null)
+    .where("id", "in", venueIds)
+    .orderBy("id");
   const venues = venueIds.length
     ? await (lock ? venueQuery.forUpdate() : venueQuery).execute()
     : [];
@@ -60,7 +83,6 @@ export async function readBookingDraftCatalog(
   );
 
   return {
-    organizer,
     packages: new Map(packages.map((row) => [row.id, row])),
     venues: new Map(venues.map((row) => [row.id, row])),
     services,

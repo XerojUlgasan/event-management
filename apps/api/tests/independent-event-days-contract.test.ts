@@ -347,6 +347,15 @@ const item = {
   sortOrder: 0,
 };
 
+const sentItem = {
+  ...item,
+  part: "base",
+  addonId: null,
+  quantity: 1,
+  unitPriceMinor: 500000,
+  amountMinor: 600000,
+};
+
 const quoteDraft = {
   eventDayId: ids.first,
   expectedScopeRevision: "a".repeat(64),
@@ -362,10 +371,7 @@ const quoteDraft = {
 
 test("daily quotation items validate references and whole centavo amounts", () => {
   assert.equal(quotationItemInputSchema.safeParse(item).success, true);
-  assert.equal(
-    quotationItemSchema.safeParse({ ...item, amountMinor: 600000 }).success,
-    true,
-  );
+  assert.equal(quotationItemSchema.safeParse(sentItem).success, true);
   assert.equal(
     quotationItemInputSchema.safeParse({ ...item, packageId: ids.package })
       .success,
@@ -473,7 +479,7 @@ test("public quotation excludes private review snapshots and organizer compariso
     updatedAt: at,
     sentAt: at,
     supersededAt: null,
-    items: [{ ...item, amountMinor: 600000 }],
+    items: [sentItem],
     totalAmountMinor: 600000,
   };
   const review = {

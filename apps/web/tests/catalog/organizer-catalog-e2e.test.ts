@@ -185,7 +185,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
       .getByLabel("Description")
       .fill("Reception package with venue coordination.");
     await editor.getByLabel("Event type").selectOption("Wedding");
-    await editor.getByLabel("Guest limit").fill("80");
+    await editor.getByLabel("Guests included").fill("80");
     await editor.getByLabel("Duration").fill("4");
     await editor.getByLabel("Required down payment").fill("5000");
 
@@ -265,7 +265,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
 
       for (const text of [
         price,
-        `Up to ${guests} guests`,
+        `${guests} guests included`,
         "4 hours",
         "₱5,000 down payment",
         "Reception package with venue coordination.",
@@ -301,7 +301,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     const loaded = written(page, "GET", packagePath);
     await edit.click();
     expect((await loaded).ok()).toBe(true);
-    await expect(editor.getByLabel("Guest limit")).toHaveValue("80");
+    await expect(editor.getByLabel("Guests included")).toHaveValue("80");
     await expect(editor.getByLabel("Base price")).toHaveValue("20000");
     await expect(
       editor.getByRole("button", { name: /^Photo \d: / }),
@@ -309,7 +309,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     await expect(tab("Inclusions")).toContainText("3");
     await expect(tab("Exclusions")).toContainText("1");
     await expect(tab("Add-ons")).toContainText("1");
-    await editor.getByLabel("Guest limit").fill("90");
+    await editor.getByLabel("Guests included").fill("90");
     await editor.getByLabel("Base price").fill("21000");
 
     const failingPut = "**/admin/organizer-catalog/packages/**";
@@ -359,7 +359,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     await expect(editor).toBeHidden();
     await edit.click();
     await expect(editor.getByLabel("Base price")).toHaveValue("21000");
-    await expect(editor.getByLabel("Guest limit")).toHaveValue("90");
+    await expect(editor.getByLabel("Guests included")).toHaveValue("90");
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
 
     await page.goto(listingPath);
@@ -446,8 +446,10 @@ test("organizer creates and edits an hourly service from Organizer Catalog", asy
       const increase = estimate.getByRole("button", {
         name: "Increase Hours",
       });
-      await increase.click();
-      await increase.click();
+
+      // Each press adds half an hour, from 1 hour to 3.
+      for (let press = 0; press < 4; press += 1) await increase.click();
+
       await expect(estimate).toContainText(`3 hours × ${rate}`);
       await expect(estimate.locator(".ui-price-card-total dd")).toHaveText(
         threeHours,

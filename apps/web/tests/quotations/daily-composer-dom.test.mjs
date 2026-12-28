@@ -802,3 +802,157 @@ test("an existing discount above charges is focused before either draft is writt
   assert.equal(posts("/draft").length, 0);
   assert.equal(posts("/send").length, 0);
 });
+
+test("an unpriced extra can be edited, removed and restored on its own day", async () => {
+  const extra = {
+    ...item,
+    id: "hours-day-2",
+    part: "hours",
+    name: "DJ: additional hours",
+    quantity: 2,
+    unitPriceMinor: null,
+    fixedPriceMinor: null,
+    totalHours: null,
+    sortOrder: 1,
+  };
+  const first = preparation("day-1");
+  first.items[0].item = {
+    ...first.items[0].item,
+    part: "base",
+    quantity: 1.5,
+    totalHours: null,
+    unitPriceMinor: 50000,
+    fixedPriceMinor: 75000,
+  };
+  first.items[0].amountMinor = 75000;
+  const second = preparation("day-2");
+  const message = "DJ: additional hours is missing an excess rate";
+  second.items.push({ item: extra, amountMinor: null, blockers: [message] });
+  second.blockers = [message];
+  second.unpricedVenueExcessMinutes = 90;
+  await render({ preparations: { "day-1": first, "day-2": second } });
+  assert.match(container.textContent, /1\.5 hr × ₱500/);
+
+  const tabs = container.querySelector(".bq-tabs");
+  const dayButtons = [...tabs.querySelectorAll("button")];
+  await act(async () => dayButtons[1].click());
+  assert.match(container.textContent, /1 hr 30 min extra/);
+  assert.match(container.textContent, /2 hr × Rate needed/);
+  assert.equal(button("Send quotation").disabled, false);
+
+  await click("Remove DJ: additional hours");
+  assert.ok(
+    !container.querySelector('[aria-label="Remove DJ: additional hours"]'),
+  );
+  assert.equal(document.activeElement?.textContent.trim(), "Undo");
+  await click("Undo");
+  await click("Remove DJ: additional hours");
+  await click("Add back DJ: additional hours");
+  await click("Edit DJ: additional hours");
+  const dialog = document.querySelector("dialog");
+  await change("Quantity", "3", dialog);
+  await change("Rate (₱)", "650", dialog);
+  await act(async () =>
+    dialog.querySelector("form").dispatchEvent(
+      new window.Event("submit", {
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  assert.match(container.textContent, /3 hr × ₱650/);
+  assert.match(container.textContent, /₱1,950/);
+  await click("Save draft");
+
+  const saved = posts("/draft").map(({ body }) => JSON.parse(body));
+
+  assert.ok(!saved[0].items.some(({ part }) => part === "hours"));
+
+  const line = saved[1].items.find(({ part }) => part === "hours");
+
+  assert.equal(line.quantity, 3);
+  assert.equal(line.unitPriceMinor, 65000);
+  assert.equal(line.fixedPriceMinor, 195000);
+});
+
+for (const status of ["requested", "scheduled"]) {
+  test(`a revision keeps an untouched ${status} day's edited extras and leaves removed extras available`, async () => {
+    const second = preparation("day-2");
+    const extra = {
+      ...item,
+      id: "extra",
+      part: "hours",
+      name: "Additional DJ hours",
+      quantity: 2,
+      unitPriceMinor: 10000,
+      fixedPriceMinor: 20000,
+      totalHours: null,
+      sortOrder: 1,
+    };
+    const removed = {
+      ...extra,
+      id: "removed",
+      part: "guests",
+      name: "Additional guests",
+      sortOrder: 2,
+    };
+    const edited = {
+      ...extra,
+      quantity: 3,
+      unitPriceMinor: 15000,
+      fixedPriceMinor: 45000,
+      amountMinor: 45000,
+    };
+    second.items.push(
+      { item: extra, amountMinor: 20000, blockers: [] },
+      { item: removed, amountMinor: 20000, blockers: [] },
+    );
+    second.unchangedExtraKeys = [
+      "service:service-1:hours:",
+      "service:service-1:guests:",
+    ];
+    second.unavailablePackageAddonCount = 1;
+
+    if (status === "scheduled") second.agreedAmountMinor = 160000;
+
+    await render(
+      { preparations: { "day-2": second } },
+      {
+        days: [days[0], { ...days[1], status }],
+        referenceOffer: {
+          id: "sent",
+          status: "sent",
+          terms: null,
+          downPaymentMinor: null,
+          expiryDays: 7,
+          days: [
+            {
+              eventDayId: "day-2",
+              items: [{ ...second.items[0].item, amountMinor: 120000 }, edited],
+            },
+          ],
+        },
+      },
+    );
+    const tabs = container.querySelector(".bq-tabs");
+    await act(async () => tabs.querySelectorAll("button")[1].click());
+    assert.match(container.textContent, /3 hr × ₱150/);
+    assert.ok(button("Add back Additional guests"));
+    assert.match(
+      container.textContent,
+      /1 selected add-on is no longer available in this package/,
+    );
+    await click("Save draft");
+    const saved = JSON.parse(posts("/draft")[1].body);
+    assert.deepEqual(
+      saved.items.map(({ part, fixedPriceMinor }) => [
+        part ?? null,
+        fixedPriceMinor,
+      ]),
+      [
+        [null, 120000],
+        ["hours", 45000],
+      ],
+    );
+  });
+}

@@ -95,6 +95,10 @@ test("inquiry Overview and Planning workflows", async (t) => {
       requestedHours: 4,
       notes: null,
       included: false,
+      includedPax: null,
+      includedMinutes: null,
+      maximumPax: null,
+      maximumMinutes: null,
       updatedAt: null,
     };
     const plannedDay = {
@@ -108,10 +112,20 @@ test("inquiry Overview and Planning workflows", async (t) => {
       declineReason: null,
       venueId: "502e6d55-9d7e-41c5-adb2-c40783b92839",
       venueName: "Garden Hall",
+      venueIsSeparate: true,
+      venueMaxGuests: null,
+      venueIncludedMinutes: null,
+      venueExcessMinutes: 0,
+      venueOvertimeRateMinor: null,
       guestCount: 22,
       packageId: null,
       packageName: null,
       packageMaxGuests: null,
+      packageIncludedMinutes: null,
+      packageAddons: [],
+      packageVenueId: null,
+      packageVenueName: null,
+      packageVenueMaxGuests: null,
       notes: null,
       updatedAt: bookingRevision,
       setup: "Indoor",
@@ -223,6 +237,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
         replacementEventDayId: null,
         declineReason: null,
         venueName: day.venueId === venueId ? "Lakeside Hall" : null,
+        venueIsSeparate: Boolean(day.venueId),
         packageName: null,
         packageMaxGuests: null,
         updatedAt: bookingRevision,
@@ -235,6 +250,10 @@ test("inquiry Overview and Planning workflows", async (t) => {
           requestedHours: service.requestedHours ?? null,
           notes: service.notes ?? null,
           included: false,
+          includedPax: null,
+          includedMinutes: null,
+          maximumPax: null,
+          maximumMinutes: null,
         })),
       };
     }
@@ -686,6 +705,39 @@ test("inquiry Overview and Planning workflows", async (t) => {
     );
 
     await t.test(
+      "Planning shows and can clear an unavailable package add-on",
+      async () => {
+        await reset({
+          days: [
+            {
+              ...plannedDay,
+              packageId: "61b89bc0-5365-464c-96d0-42f731bd2afd",
+              packageName: "Celebration package",
+              unavailablePackageAddonCount: 1,
+            },
+            ...initialState.days.slice(1),
+          ],
+        });
+        assert.match(
+          planning().textContent,
+          /1 selected add-on is no longer available in this package/,
+        );
+        await click("Edit", planning());
+        const editor = find(".planning-day-editor");
+        assert.match(
+          editor.textContent,
+          /1 selected add-on is no longer available in this package/,
+        );
+        await click("Clear unavailable add-ons", editor);
+        assert.equal(requests.length, 0);
+        assert.doesNotMatch(
+          editor.textContent,
+          /1 selected add-on is no longer available in this package/,
+        );
+      },
+    );
+
+    await t.test(
       "confirmation keeps pending state and retries failed writes",
       async () => {
         await reset();
@@ -825,7 +877,21 @@ test("inquiry Overview and Planning workflows", async (t) => {
         assert.equal(requests.at(-1).action.eventDayId, null);
 
         await click("Edit", planning());
-        await submit(find(".planning-day-editor"));
+        const editor = find(".planning-day-editor");
+        await act(async () => {
+          for (const [name, value] of [
+            ["start", "10:00"],
+            ["end", "14:00"],
+          ]) {
+            const input = find(`input[name="${name}"]`, editor);
+            Object.getOwnPropertyDescriptor(
+              browser.HTMLInputElement.prototype,
+              "value",
+            ).set.call(input, value);
+            input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+          }
+        });
+        await submit(editor);
         assert.equal(requests.at(-1).action.eventDayId, addedDayId);
 
         await click("Confirm day", planning());

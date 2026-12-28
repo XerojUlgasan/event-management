@@ -164,6 +164,11 @@ test("proposal is scoped to the authenticated conversation and reads current pri
       name: "Linked service",
       description: "",
       base_price_minor: "5000",
+      pricing_mode: "base_excess",
+      included_pax: 30,
+      included_minutes: 180,
+      extra_pax_rate_minor: "100",
+      extra_hour_rate_minor: "100",
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -250,7 +255,13 @@ test("proposal is scoped to the authenticated conversation and reads current pri
     updatedAt.toISOString(),
   );
   assert.equal("addonServices" in result.proposals[0]!.proposal, false);
-  assert.deepEqual(result.proposals[0]!.proposal.contents, contents);
+  assert.deepEqual(result.proposals[0]!.proposal.contents, {
+    ...contents,
+    inclusions: [
+      { type: "service", service_id: service.id, pax: 30, minutes: 180 },
+      { type: "note", text: note },
+    ],
+  });
   assert.equal("sections" in result.proposals[0]!.proposal, false);
   assert.deepEqual(
     await getMyPackageService({
@@ -410,6 +421,7 @@ test("booking facts omit private service notes and read each day's saved quotati
       .insertInto("event_days_quotations_items")
       .values({
         quotation_id: quote.id,
+        part: "base",
         item_type: "service",
         service_id: service.id,
         name: "Original music",
