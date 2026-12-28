@@ -1136,11 +1136,13 @@ test("subscription: preparation actions and an open task dialog stop saving", as
   assert.equal(access.off(button("Save task")), false);
   assert.equal(field("Task").value, "Kept task");
   await click("Cancel");
+
   const timeline = [...document.querySelectorAll('[role="tab"]')].find((tab) =>
     tab.textContent.includes("Timeline"),
   );
 
   await act(async () => timeline.click());
+
   const link = () =>
     [...document.querySelectorAll("button")].find((item) =>
       item.textContent.includes("staff link"),

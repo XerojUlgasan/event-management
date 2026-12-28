@@ -13,6 +13,7 @@ export async function subscriptionHarness(
     `${root}/write-access.tsx`,
   );
   let status = "active";
+
   const member = () => ({
     id,
     name: "Synthetic Organizer",
@@ -21,14 +22,14 @@ export async function subscriptionHarness(
     expiresAt: "2099-01-01T00:00:00Z",
     graceEndsAt: "2099-01-08T00:00:00Z",
   });
+
   const initial = member();
+
   const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+
   const wrap = (element) =>
-    createElement(
-      SubscriptionProvider,
-      { organizerId: id, initial },
-      element,
-    );
+    createElement(SubscriptionProvider, { organizerId: id, initial }, element);
+
   const off = (control) =>
     control.matches(":disabled") ||
     control.getAttribute("aria-disabled") === "true";

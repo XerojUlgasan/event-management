@@ -279,9 +279,8 @@ test("subscription: a booking cannot be confirmed while blocked", async () => {
     blockers: [],
     readOnly: false,
   };
-  await act(async () =>
-    root.render(access.wrap(React.createElement(Screen))),
-  );
+  await act(async () => root.render(access.wrap(React.createElement(Screen))));
+
   const confirm = () =>
     [...host.querySelectorAll("button")].find(
       (button) => button.textContent === "Confirm booking",

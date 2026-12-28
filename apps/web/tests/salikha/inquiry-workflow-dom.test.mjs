@@ -1001,33 +1001,41 @@ test("inquiry Overview and Planning workflows", async (t) => {
       },
     );
 
-  await t.test("subscription: an open day decision cannot be saved", async () => {
-    await reset();
-    await click("Decline", planning());
-    const modal = find("dialog[open]");
-    const reason = find("textarea", modal);
-    const submitButton = () => find('button[type="submit"]', modal);
-    const setter = Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(reason),
-      "value",
-    ).set;
+    await t.test(
+      "subscription: an open day decision cannot be saved",
+      async () => {
+        await reset();
+        await click("Decline", planning());
+        const modal = find("dialog[open]");
+        const reason = find("textarea", modal);
 
-    await act(async () => {
-      setter.call(reason, "Kept reason");
-      reason.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await access.set("grace");
-    access.blocked(submitButton());
-    assert.ok(modal.contains(document.getElementById(
-      submitButton().getAttribute("aria-describedby"),
-    )));
-    await access.noWrite(submitButton());
-    access.blocked(button("Decline", planning()));
-    await access.set("active");
-    assert.equal(access.off(submitButton()), false);
-    assert.equal(reason.value, "Kept reason");
-  });
+        const submitButton = () => find('button[type="submit"]', modal);
 
+        const setter = Object.getOwnPropertyDescriptor(
+          Object.getPrototypeOf(reason),
+          "value",
+        ).set;
+
+        await act(async () => {
+          setter.call(reason, "Kept reason");
+          reason.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await access.set("grace");
+        access.blocked(submitButton());
+        assert.ok(
+          modal.contains(
+            document.getElementById(
+              submitButton().getAttribute("aria-describedby"),
+            ),
+          ),
+        );
+        await access.noWrite(submitButton());
+        access.blocked(button("Decline", planning()));
+        await access.set("active");
+        assert.equal(access.off(submitButton()), false);
+        assert.equal(reason.value, "Kept reason");
+      },
+    );
   } finally {
     await unmount?.();
     globalThis.fetch = originalFetch;

@@ -1430,6 +1430,7 @@ for (const screen of ["shell", "inbox"])
     if (screen === "inbox") await mount(conversationId, "legacy");
     else {
       if (root) await act(async () => root.unmount());
+
       container = document.createElement("div");
       document.body.append(container);
       root = createRoot(container);
@@ -1454,6 +1455,7 @@ for (const screen of ["shell", "inbox"])
     }
 
     const box = await typeReply("Kept reply");
+
     const send = () =>
       container.querySelector(".ui-message-composer button[type=submit]") ??
       box.closest("form").querySelector("button[type=submit]");

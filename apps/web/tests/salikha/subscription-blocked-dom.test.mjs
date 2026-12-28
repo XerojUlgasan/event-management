@@ -228,6 +228,7 @@ const settle = () =>
 
 async function watch(initial) {
   let value;
+
   const view = await render(
     provide(
       initial,
@@ -263,19 +264,23 @@ test("boundary timers, 30 s retry, stale responses and focus", async () => {
     });
 
   const soon = (ms) => new Date(Date.now() + ms).toISOString();
+
   const start = {
     ...active,
     expiresAt: soon(60_000),
     graceEndsAt: soon(120_000),
   };
   const view = await watch(start);
+
   const only = () => {
     assert.equal(timers.size, 1);
 
     return [...timers.values()][0];
   };
+
   const near = (delay, expected) =>
     assert.ok(Math.abs(delay - expected) < 2000, `${delay} != ${expected}`);
+
   const answer = async (membership) => {
     replies.shift()(profileOf(membership));
     await settle();
@@ -329,6 +334,7 @@ test("a refused write refreshes the status and keeps typed text", async () => {
           { status: 403 },
         );
   let value;
+
   const view = await render(
     provide(
       active,
@@ -378,7 +384,10 @@ test("billing refreshes the status after reading the subscription", async () => 
   );
 
   await settle();
-  assert.ok(seen.some((url) => url.endsWith("/me")), seen.join(" "));
+  assert.ok(
+    seen.some((url) => url.endsWith("/me")),
+    seen.join(" "),
+  );
   await view.close();
   globalThis.fetch = originalFetch;
 });
@@ -430,11 +439,14 @@ test("change requests turn off decisions, in the list and an open dialog", async
       }),
     ),
   );
+
   const approve = view.container.querySelector(".change-approve");
+
   const confirm = () =>
     [...document.querySelectorAll("dialog button")].find(
       (button) => button.textContent === "Cancel",
     )?.parentElement;
+
   const submit = () => [...confirm().querySelectorAll("button")].at(-1);
 
   await React.act(async () => approve.click());
@@ -462,4 +474,38 @@ test("change requests turn off decisions, in the list and an open dialog", async
   assert.deepEqual(writes, []);
   await view.close();
   globalThis.fetch = originalFetch;
+});
+
+test("storefront names a closed storefront and a missing listing apart", async () => {
+  const { OrganizerStorefront } = await server.ssrLoadModule(
+    "/src/components/public/site/OrganizerStorefront.tsx",
+  );
+  const { renderToString } = await import("react-dom/server");
+
+  const page = (props) =>
+    renderToString(
+      React.createElement(OrganizerStorefront, {
+        collection: undefined,
+        listing: null,
+        resume: null,
+        unavailable: true,
+        ...props,
+      }),
+    );
+
+  // An organizer who is not active has no public catalog.
+  const closed = page({ catalog: undefined });
+
+  assert.match(closed, /Storefront unavailable/);
+  assert.doesNotMatch(closed, /Page unavailable/);
+
+  const missing = page({
+    catalog: {
+      organizer: { slug: "org", name: "Synthetic Organizer", profile: null },
+      items: [],
+    },
+  });
+
+  assert.match(missing, /Page unavailable/);
+  assert.doesNotMatch(missing, /Storefront unavailable/);
 });

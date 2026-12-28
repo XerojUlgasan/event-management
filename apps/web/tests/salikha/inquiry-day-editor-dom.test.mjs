@@ -568,40 +568,40 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     assert.equal(saved.day.guestCount, 50);
 
     {
-    const access = await subscriptionHarness(server, { createElement, act });
-    let saves = 0;
-    const host = document.createElement("div");
-    document.body.append(host);
-    root = createRoot(host);
-    await act(async () =>
-      root.render(
-        access.wrap(
-          createElement(InquiryDayEditor, {
-            organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
-            organizerSlug: "test-organizer",
-            inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
-            move: false,
-            state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
-            pending: false,
-            feedback: null,
-            onUseLatestVersion() {},
-            onSave: () => {
-              saves++;
-            },
-            onCancel() {},
-          }),
+      const access = await subscriptionHarness(server, { createElement, act });
+      let saves = 0;
+      const host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      await act(async () =>
+        root.render(
+          access.wrap(
+            createElement(InquiryDayEditor, {
+              organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+              organizerSlug: "test-organizer",
+              inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
+              move: false,
+              state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
+              pending: false,
+              feedback: null,
+              onUseLatestVersion() {},
+              onSave: () => {
+                saves++;
+              },
+              onCancel() {},
+            }),
+          ),
         ),
-      ),
-    );
-    const submit = () => host.querySelector('form button[type="submit"]');
-  
-    assert.equal(access.off(submit()), false);
-    await access.set("expired");
-    access.blocked(submit());
-    await access.noWrite(submit());
-    assert.equal(saves, 0);
-    }
+      );
 
+      const submit = () => host.querySelector('form button[type="submit"]');
+
+      assert.equal(access.off(submit()), false);
+      await access.set("expired");
+      access.blocked(submit());
+      await access.noWrite(submit());
+      assert.equal(saves, 0);
+    }
   } finally {
     if (root) await act(async () => root.unmount());
 
@@ -612,4 +612,3 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     await rm(cache, { recursive: true, force: true });
   }
 });
-

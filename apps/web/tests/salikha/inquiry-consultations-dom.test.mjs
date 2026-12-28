@@ -107,15 +107,15 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
             onClose: () => assert.fail("Outer dialog dismissed"),
           },
           access.wrap(
-          createElement(InquiryConsultations, {
-            state: { ...state },
-            pending,
-            save,
-            feedback: (id) =>
-              error && id === error.id
-                ? createElement("p", { role: "alert" }, error.message)
-                : null,
-          }),
+            createElement(InquiryConsultations, {
+              state: { ...state },
+              pending,
+              save,
+              feedback: (id) =>
+                error && id === error.id
+                  ? createElement("p", { role: "alert" }, error.message)
+                  : null,
+            }),
           ),
         ),
       );
@@ -375,21 +375,23 @@ test("nested consultation editor preserves actions, drafts and permissions", asy
     assert.ok(document.activeElement === section().querySelector("h2"));
     assert.equal(container.querySelector("dialog").open, true);
 
-  // An appointment form opened before the subscription ended.
-  pending = false;
-  state.terminalState = null;
-  state.consultations = [];
-  await act(async () => render());
-  await act(async () =>
-    section().querySelector('button[aria-haspopup="dialog"]').click(),
-  );
-  const submitForm = () => dialog().querySelector('button[type="submit"]');
-  const sent = actions.length;
+    // An appointment form opened before the subscription ended.
+    pending = false;
+    state.terminalState = null;
+    state.consultations = [];
+    await act(async () => render());
+    await act(async () =>
+      section().querySelector('button[aria-haspopup="dialog"]').click(),
+    );
 
-  await access.set("expired");
-  access.blocked(submitForm());
-  await access.noWrite(submitForm());
-  assert.equal(actions.length, sent);
+    const submitForm = () => dialog().querySelector('button[type="submit"]');
+
+    const sent = actions.length;
+
+    await access.set("expired");
+    access.blocked(submitForm());
+    await access.noWrite(submitForm());
+    assert.equal(actions.length, sent);
   } finally {
     await unmount?.();
     await server.close();
