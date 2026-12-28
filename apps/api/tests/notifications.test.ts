@@ -23,6 +23,7 @@ import {
   provisionTestOrganizer,
   testOrganizerId,
 } from "./helpers/test-organizer.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_notification_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -60,6 +61,7 @@ before(async () => {
     );
 
   await provisionTestOrganizer(pool);
+  await activateOrganizerSubscription(pool, testOrganizerId);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
   ({ app: edge } = await import("../src/edge/server.js"));

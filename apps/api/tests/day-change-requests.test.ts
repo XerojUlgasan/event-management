@@ -19,6 +19,7 @@ import { hashSessionToken } from "../src/utils/session.js";
 import type { Status } from "../src/controllers/booking-requests/schemas.js";
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_day_changes_${randomUUID().replaceAll("-", "")}`;
 
@@ -162,6 +163,7 @@ async function organizer() {
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+  await activateOrganizerSubscription(pool, id);
   const manager = await account("admin");
   await db
     .insertInto("organizer_memberships")
