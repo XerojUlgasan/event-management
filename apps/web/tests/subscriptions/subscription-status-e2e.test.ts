@@ -1,34 +1,39 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
 // Needs a ready `pnpm room`. The test changes subscription dates and adds a
-// few rows in that room's own database, never in another one.
+// few rows in that room's own database, never in another one. Signed-in
+// sessions are kept in the ignored .scratch folder, because the app allows only
+// ten sign-ins per account in 15 minutes.
 
 type Status = "none" | "active" | "grace" | "expired";
-type State = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
 const statuses: Status[] = ["none", "active", "grace", "expired"];
+
 const sizes = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
 };
+
 const slug = "dapithapon-coastal-events";
+
 const staffToken = "qa-staff-token-".padEnd(43, "a");
+
 const checkout = resolve(
   fileURLToPath(new URL("../../../../", import.meta.url)),
 );
+
+const sessionDirectory = join(checkout, ".scratch/e2e-sessions");
+
+const refusal = "This organizer isn't accepting new inquiries right now.";
+const viewOnly = "This checklist is view-only right now.";
 const shots = process.env.QA_SCREENSHOT_DIR ?? "test-results/subscriptions";
+
 const users = {
   owner: "admin2@gmail.com",
   customer: "customer2@gmail.com",
@@ -36,6 +41,7 @@ const users = {
   member: "customer9@gmail.com",
   setup: "customer10@gmail.com",
 };
+
 const noticeText: Record<Exclude<Status, "active">, RegExp> = {
   none: /Subscribe to open your storefront and manage bookings\./,
   grace:
@@ -45,6 +51,8 @@ const noticeText: Record<Exclude<Status, "active">, RegExp> = {
 };
 
 let database = "";
+let project = "";
+
 const ids = {
   organizer: "",
   setupOrganizer: "00000000-0000-4000-8000-00000000a160",
@@ -54,7 +62,6 @@ const ids = {
   draftBooking: "",
   eventDay: "",
 };
-const sessions: Partial<Record<keyof typeof users, State>> = {};
 
 function sql(query: string) {
   return execFileSync(
@@ -102,6 +109,7 @@ function findRoom(origin: string) {
   ) as {
     rooms: { state: string; web: string; path: string; project: string }[];
   };
+
   const room = inventory.rooms.find(
     (item) =>
       item.state === "ready" &&
@@ -115,20 +123,58 @@ function findRoom(origin: string) {
   return room;
 }
 
-async function signIn(browser: Browser, origin: string, email: string) {
+// Returns a file with a signed-in session, signing in only when there is none
+// or the saved one has ended.
+async function session(
+  browser: Browser,
+  origin: string,
+  who: keyof typeof users,
+) {
+  const file = join(sessionDirectory, `${project}-${who}.json`);
+
+  if (existsSync(file)) {
+    const saved = await browser.newContext({
+      baseURL: origin,
+      storageState: file,
+    });
+    const me = await saved.request.get("/v1/me");
+
+    if (me.ok()) await saved.storageState({ path: file });
+
+    await saved.close();
+
+    if (me.ok()) return file;
+
+    if (me.status() >= 500)
+      throw new Error(`Session check failed with ${me.status()}`);
+  }
+
   const context = await browser.newContext({ baseURL: origin });
   const page = await context.newPage();
 
   await page.goto("/login");
-  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Email address").fill(users[who]);
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => url.pathname.startsWith("/app"));
-  const state = await context.storageState();
 
+  const posted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/v1/auth/login",
+  );
+
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const response = await posted;
+
+  if (!response.ok())
+    throw new Error(`Sign-in for ${who} failed with ${response.status()}`);
+
+  await page.waitForURL((url) => url.pathname.startsWith("/app"));
+  mkdirSync(sessionDirectory, { recursive: true, mode: 0o700 });
+  await context.storageState({ path: file });
+  chmodSync(file, 0o600);
   await context.close();
 
-  return state;
+  return file;
 }
 
 async function open(
@@ -138,11 +184,10 @@ async function open(
 ) {
   const origin = new URL(process.env.PLAYWRIGHT_TEST_BASE_URL!).origin;
 
-  if (who) sessions[who] ??= await signIn(browser, origin, users[who]);
   const context = await browser.newContext({
     baseURL: origin,
     viewport: sizes[size],
-    storageState: who ? sessions[who] : undefined,
+    storageState: who ? await session(browser, origin, who) : undefined,
   });
   const page = await context.newPage();
   const writes: string[] = [];
@@ -174,9 +219,23 @@ async function visit(page: Page, path: string) {
 }
 
 const workspace = (path = "") => `/app/organizers/${ids.organizer}${path}`;
+
 const composer = (page: Page) =>
   page.getByRole("textbox", { name: "Write a message" });
+
 const send = (page: Page) => page.getByRole("button", { name: "Send message" });
+
+async function listingPath(page: Page) {
+  await visit(page, `/o/${slug}/packages`);
+  const href = await page
+    .locator(`a[href^="/o/${slug}/packages/"]`)
+    .first()
+    .getAttribute("href");
+
+  expect(href).toBeTruthy();
+
+  return href!;
+}
 
 function shot(page: Page, name: string) {
   return page.screenshot({ path: join(shots, `${name}.png`) });
@@ -191,10 +250,11 @@ async function say(page: Page, text: string) {
 
 test.use({ actionTimeout: 15_000 });
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(() => {
   const origin = new URL(process.env.PLAYWRIGHT_TEST_BASE_URL!).origin;
 
-  database = `supabase_db_${findRoom(origin).project}`;
+  project = findRoom(origin).project;
+  database = `supabase_db_${project}`;
   mkdirSync(shots, { recursive: true });
   ids.organizer = sql(`select id from organizers where slug='${slug}'`);
   [ids.booking, ids.conversation, ids.quotation, ids.eventDay] = sql(
@@ -208,6 +268,7 @@ test.beforeAll(async ({ browser }) => {
   ids.draftBooking = sql(
     `select b.id from booking_requests b join users u on u.id=b.customer_id and u.email='${users.draftCustomer}' where b.organizer_id='${ids.organizer}' limit 1`,
   );
+
   const userId = (email: string) =>
     `(select id from users where email='${email}')`;
 
@@ -216,7 +277,9 @@ test.beforeAll(async ({ browser }) => {
      insert into organizers(id,slug,name) values('${ids.setupOrganizer}','qa-setup-studio','QA Setup Studio') on conflict do nothing;
      insert into organizer_memberships(organizer_id,user_id,role,activated_at) values
        ('${ids.organizer}',${userId(users.member)},'customer',null),
-       ('${ids.setupOrganizer}',${userId(users.setup)},'owner',now()) on conflict do nothing;
+       ('${ids.setupOrganizer}',${userId(users.setup)},'owner',now())
+       on conflict (organizer_id,user_id) do update
+       set role=excluded.role,activated_at=excluded.activated_at;
      update event_days set staff_link_token='${staffToken}' where id='${ids.eventDay}';
      insert into event_timeline_items(event_day_id,activity,scheduled_at)
        select '${ids.eventDay}','QA crew task',now() where not exists
@@ -225,14 +288,15 @@ test.beforeAll(async ({ browser }) => {
   setStatus("active");
 });
 
-test.afterAll(() => {
-  if (database) setStatus("active");
-});
+// Every case starts and ends from a known date, so it can run alone and an
+// interrupted run cannot leave a wrong status behind.
+test.beforeEach(() => setStatus("active"));
+test.afterEach(() => setStatus("active"));
 
 for (const size of ["desktop", "mobile"] as const)
   for (const status of statuses)
-    test(`owner workspace: ${status}, ${size}`, async ({ browser }) => {
-      test.setTimeout(150_000);
+    test(`case 1: owner workspace: ${status}, ${size}`, async ({ browser }) => {
+      test.setTimeout(180_000);
       setStatus(status);
       const { context, page, writes } = await open(browser, "owner", size);
       const inventory: Record<string, unknown> = {};
@@ -242,6 +306,7 @@ for (const size of ["desktop", "mobile"] as const)
         messages: `/messages?conversation=${ids.conversation}`,
         inquiry: `/messages?inquiry=${ids.booking}&panel=booking`,
         planning: `/messages?inquiry=${ids.booking}&panel=planning`,
+        preparation: `/preparation/${ids.booking}`,
         quotations: "/quotations",
         changes: "/change-requests",
         calendar: "/calendar",
@@ -252,6 +317,7 @@ for (const size of ["desktop", "mobile"] as const)
       for (const [name, path] of Object.entries(screens)) {
         await visit(page, workspace(path));
         await expect.soft(page.getByRole("main").first()).toBeVisible();
+
         if (status === "active")
           for (const text of Object.values(noticeText))
             await expect.soft(page.getByText(text)).toHaveCount(0);
@@ -259,6 +325,7 @@ for (const size of ["desktop", "mobile"] as const)
           await expect
             .soft(page.getByText(noticeText[status]).first(), `${name} notice`)
             .toBeVisible({ timeout: 1_500 });
+
         inventory[name] = await page
           .locator("button:visible, input[type=submit]:visible")
           .evaluateAll((buttons) =>
@@ -308,10 +375,12 @@ for (const size of ["desktop", "mobile"] as const)
           page,
           workspace(`/messages?conversation=${ids.conversation}`),
         );
+
         if (await composer(page).isEditable()) {
           await composer(page).fill("must not be sent");
           await composer(page).press("Enter");
         }
+
         await expect.soft(send(page)).toBeDisabled();
         await expect
           .soft(page.locator("#message-send-blocked"))
@@ -324,7 +393,9 @@ for (const size of ["desktop", "mobile"] as const)
     });
 
 for (const status of statuses)
-  test(`customer keeps chat and quotation: ${status}`, async ({ browser }) => {
+  test(`case 3: customer keeps chat and quotation: ${status}`, async ({
+    browser,
+  }) => {
     setStatus(status);
     const { context, page } = await open(browser, "customer");
 
@@ -341,7 +412,9 @@ for (const status of statuses)
     await context.close();
   });
 
-test("grace owner message reaches the customer", async ({ browser }) => {
+test("case 2: grace owner message reaches the customer", async ({
+  browser,
+}) => {
   setStatus("grace");
   const owner = await open(browser, "owner");
   const customer = await open(browser, "customer");
@@ -359,7 +432,7 @@ test("grace owner message reaches the customer", async ({ browser }) => {
   await customer.context.close();
 });
 
-test("public pages follow the status", async ({ browser }) => {
+test("case 4a: public pages follow the status", async ({ browser }) => {
   test.setTimeout(120_000);
   setStatus("active");
   const { context, page } = await open(browser, null);
@@ -367,13 +440,8 @@ test("public pages follow the status", async ({ browser }) => {
     name: "Storefront unavailable",
   });
 
-  await visit(page, `/o/${slug}/packages`);
-  const listing = await page
-    .locator(`a[href^="/o/${slug}/packages/"]`)
-    .first()
-    .getAttribute("href");
+  const listing = await listingPath(page);
 
-  expect(listing).toBeTruthy();
   await visit(page, `/o/${slug}/packages/missing-listing`);
   await expect
     .soft(page.getByRole("heading", { name: "Page unavailable" }))
@@ -388,18 +456,92 @@ test("public pages follow the status", async ({ browser }) => {
     if (status === "active") await expect.soft(link.first()).toBeVisible();
     else await expect.soft(link, `${status} directory`).toHaveCount(0);
 
-    for (const path of [`/o/${slug}`, listing!]) {
+    for (const path of [`/o/${slug}`, listing]) {
       await visit(page, path);
       await expect
         .soft(unavailable, `${status} ${path}`)
         .toHaveCount(status === "active" ? 0 : 1);
     }
+
     await shot(page, `${status}-listing`);
   }
+
   await context.close();
 });
 
-test("separate inbox page follows the status", async ({ browser }) => {
+test("case 4c: a closed organizer refuses a new inquiry", async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const { context, page } = await open(browser, "customer");
+
+  const saved = () =>
+    sql(
+      `select count(*) from booking_requests where organizer_id='${ids.organizer}'`,
+    );
+
+  const before = saved();
+
+  // A closed storefront has no form, so fill it in while the organizer is open.
+  await visit(page, await listingPath(page));
+  const trigger = page.getByRole("button", { name: /^Inquire / }).first();
+
+  await expect(
+    trigger.locator("xpath=ancestor::astro-island"),
+  ).not.toHaveAttribute("ssr", "");
+  await trigger.click();
+  const details = page.getByRole("dialog", {
+    name: "Tell us about your event",
+  });
+
+  await details.getByRole("radio", { name: "Wedding" }).check();
+  await details.getByLabel("Contact name").fill("QA Closed Inquiry");
+  await details.getByLabel("Phone number").fill("09171234567");
+  await details.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /^Start date:/ }).click();
+  await page
+    .getByRole("dialog", { name: "Choose start date" })
+    .getByRole("button", { name: "In a week", exact: true })
+    .click();
+  await page.getByLabel("Start time", { exact: true }).fill("14:00");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const next = page.getByRole("button", {
+    name: /^(Continue|Next day|Review request)/,
+  });
+
+  for (let step = 0; step < 4 && (await next.isVisible()); step++)
+    await next.click();
+
+  const submit = page.getByRole("button", { name: "Submit Booking Request" });
+
+  for (const status of ["none", "grace", "expired"] as const) {
+    setStatus(status);
+
+    const posted = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        /\/v1\/organizers\/[^/]+\/inquiries$/.test(
+          new URL(response.url()).pathname,
+        ),
+    );
+
+    await submit.click();
+    const response = await posted;
+
+    expect(response.status(), status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: refusal,
+      code: "subscription_inactive",
+    });
+    await expect(page.getByText(refusal).first(), status).toBeVisible();
+  }
+
+  expect(saved(), "no inquiry saved").toBe(before);
+  await context.close();
+});
+
+test("case 6: separate inbox page follows the status", async ({ browser }) => {
   test.setTimeout(90_000);
   const { context, page, writes } = await open(browser, "owner");
 
@@ -411,22 +553,25 @@ test("separate inbox page follows the status", async ({ browser }) => {
     );
     await shot(page, `${status}-inbox`);
     await expect(composer(page)).toBeVisible();
+
     if (status === "none" || status === "expired") {
       if (await composer(page).isEditable()) {
         await composer(page).fill("must not be sent");
         await composer(page).press("Enter");
       }
+
       await expect.soft(send(page), `${status} send`).toBeDisabled();
     } else {
       await composer(page).fill("draft");
       await expect.soft(send(page), `${status} send`).toBeEnabled();
     }
   }
+
   expect.soft(writes).toEqual([]);
   await context.close();
 });
 
-test("inquiry-only member sees the notice without a button", async ({
+test("case 6: inquiry-only member sees the notice without a button", async ({
   browser,
 }) => {
   const { context, page } = await open(browser, "member", "mobile");
@@ -438,6 +583,7 @@ test("inquiry-only member sees the notice without a button", async ({
     await expect(
       composer(page).or(page.getByRole("main")).first(),
     ).toBeVisible();
+
     if (status !== "active") {
       await expect
         .soft(page.getByText(noticeText[status]).first(), `${status} notice`)
@@ -446,14 +592,16 @@ test("inquiry-only member sees the notice without a button", async ({
         .soft(page.getByText("Ask an owner or admin to renew.").first())
         .toBeVisible({ timeout: 1_000 });
     }
+
     await expect
       .soft(page.getByRole("link", { name: /^(Renew|Subscribe)$/ }))
       .toHaveCount(0);
   }
+
   await context.close();
 });
 
-test("setup organizer sees no notice", async ({ browser }) => {
+test("case 6: setup organizer sees no notice", async ({ browser }) => {
   const { context, page } = await open(browser, "setup");
 
   await visit(page, `/app/organizers/${ids.setupOrganizer}/setup`);
@@ -463,7 +611,9 @@ test("setup organizer sees no notice", async ({ browser }) => {
   await context.close();
 });
 
-test("staff link: view always, tick only while active", async ({ browser }) => {
+test("case 7: staff link: view always, tick only while active", async ({
+  browser,
+}) => {
   test.setTimeout(90_000);
   const { context, page } = await open(browser, null, "mobile");
 
@@ -480,10 +630,8 @@ test("staff link: view always, tick only while active", async ({ browser }) => {
       .or(page.getByRole("button", { name: /mark|complete|done|finish/i }))
       .first();
 
-    if (await tick.isEnabled()) {
-      await tick.click();
-      await settle(page);
-    }
+    await tick.click();
+    await settle(page);
     await shot(page, `${status}-staff`);
     expect
       .soft(
@@ -493,56 +641,61 @@ test("staff link: view always, tick only while active", async ({ browser }) => {
         `${status} saved task`,
       )
       .toBe(status === "active" ? "completed" : "pending");
-    if (status !== "active")
-      await expect
-        .soft(
-          page.getByText(/subscription|unavailable|can.t be|renew/i).first(),
-        )
-        .toBeVisible({ timeout: 2_000 });
+    const message = page.getByText(viewOnly, { exact: true });
+
+    if (status === "active") await expect.soft(message).toHaveCount(0);
+    else await expect.soft(message, `${status} message`).toBeVisible();
   }
+
   await context.close();
 });
 
 // Sets a date a few seconds ahead and checks the open page follows it, first
 // past expiry and then past the end of grace, without a reload.
-async function crossBothDates(page: Page, unsaved: () => Promise<void>) {
-  const grace = page.getByText(/You can still send messages/).first();
+async function crossBothDates(
+  page: Page,
+  writes: string[],
+  unsaved: () => Promise<void>,
+) {
+  const grace = page.getByText(noticeText.grace).first();
 
   await expect(grace).toBeVisible({ timeout: 60_000 });
+  // Saves made while the organizer was still active are allowed.
+  writes.length = 0;
   await unsaved();
   setExpiry("now()-interval '7 days'+interval '20 seconds'");
   // Returning to the tab is how the page learns about the changed date.
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(grace).toBeVisible();
-  await expect(grace).toBeHidden({ timeout: 60_000 });
+  await expect(page.getByText(noticeText.expired).first()).toBeVisible({
+    timeout: 60_000,
+  });
   await unsaved();
+  expect.soft(writes, "no automatic save").toEqual([]);
 }
 
-test("open message page crosses both dates", async ({ browser }) => {
+test("case 5: open message page crosses both dates", async ({ browser }) => {
   test.setTimeout(150_000);
-  setExpiry("now()+interval '20 seconds'");
-  const { context, page } = await open(browser, "owner");
+  const { context, page, writes } = await open(browser, "owner");
 
+  setExpiry("now()+interval '20 seconds'");
   await visit(page, workspace(`/messages?conversation=${ids.conversation}`));
   await composer(page).fill("unsaved words");
-  await crossBothDates(page, () =>
+  await crossBothDates(page, writes, () =>
     expect(composer(page)).toHaveValue("unsaved words"),
   );
   await context.close();
 });
 
-test("open quotation draft crosses both dates", async ({ browser }) => {
+test("case 5: open quotation draft crosses both dates", async ({ browser }) => {
   test.setTimeout(180_000);
-  setStatus("active");
   const { context, page, writes } = await open(browser, "owner");
 
+  setExpiry("now()+interval '40 seconds'");
   await visit(
     page,
     workspace(`/messages?inquiry=${ids.draftBooking}&panel=booking`),
   );
-  setExpiry("now()+interval '40 seconds'");
-  await page.reload();
-  await settle(page);
   await page.getByRole("tab", { name: "Quotes", exact: true }).click();
   await page
     .getByRole("button", { name: "Prepare quotation", exact: true })
@@ -551,8 +704,7 @@ test("open quotation draft crosses both dates", async ({ browser }) => {
   const field = page.getByRole("textbox", { name: "Percentage (%)" });
 
   await field.fill("35");
-  await crossBothDates(page, () => expect(field).toHaveValue("35"));
+  await crossBothDates(page, writes, () => expect(field).toHaveValue("35"));
   await shot(page, "expired-open-draft");
-  expect.soft(writes, "no automatic save").toEqual([]);
   await context.close();
 });
