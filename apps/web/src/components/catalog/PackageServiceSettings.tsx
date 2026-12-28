@@ -3,7 +3,7 @@ import type {
   PackageServiceVersion,
   ServicePricingTerms,
 } from "@event-management/contracts/catalog-service-terms";
-import { Button } from "@event-management/ui";
+import { Button, Input } from "@event-management/ui";
 import {
   applyPricing,
   chargesUnit,
@@ -77,8 +77,9 @@ export function PackageServiceSettings({
   return (
     <>
       <label>
-        <input
+        <Input
           type="checkbox"
+          variant="plain"
           checked={row.useStandaloneConfig}
           disabled={!pinned || (own && rateOnly)}
           onChange={(event) =>
@@ -127,8 +128,9 @@ export function PackageServiceSettings({
       )}
       {guests && (
         <label>
-          <input
+          <Input
             type="checkbox"
+            variant="plain"
             checked={row.allowExtraGuests}
             onChange={(event) =>
               onChange({
@@ -143,8 +145,9 @@ export function PackageServiceSettings({
       )}
       {hours && (
         <label>
-          <input
+          <Input
             type="checkbox"
+            variant="plain"
             checked={row.allowExtraHours}
             onChange={(event) =>
               onChange({
