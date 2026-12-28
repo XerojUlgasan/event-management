@@ -59,9 +59,6 @@ export async function validateIncludedServices(
       basePriceMinor: Number(service.base_price_minor),
       includedPax: service.included_pax,
       includedMinutes: service.included_minutes,
-      maximumPax: service.maximum_pax,
-      maximumMinutes: service.maximum_minutes,
-      minimumPax: service.minimum_pax,
       extraPaxRateMinor:
         service.extra_pax_rate_minor === null
           ? null

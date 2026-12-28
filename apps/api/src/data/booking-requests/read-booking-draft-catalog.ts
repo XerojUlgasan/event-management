@@ -186,13 +186,10 @@ export async function readPublishedBookingServices(
       "pricing_mode",
       "base_price_minor",
       "rate_unit",
-      "minimum_pax",
       "included_pax",
       "included_minutes",
       "extra_pax_rate_minor",
       "extra_hour_rate_minor",
-      "maximum_pax",
-      "maximum_minutes",
     ])
     .select(utcTimestampSql("updated_at").as("revision"))
     .orderBy("id");
@@ -213,15 +210,10 @@ export async function readPublishedBookingServices(
           pricingMode: row.pricing_mode,
           basePriceMinor: row.base_price_minor,
           rateUnit: row.rate_unit,
-          minimumPax: row.minimum_pax,
           includedPax: row.included_pax,
           includedMinutes: row.included_minutes,
           extraPaxRateMinor: row.extra_pax_rate_minor,
           extraHourRateMinor: row.extra_hour_rate_minor,
-        },
-        serviceTerms: {
-          maximumPax: row.maximum_pax,
-          maximumMinutes: row.maximum_minutes,
         },
       },
     ]),

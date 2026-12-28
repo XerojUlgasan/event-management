@@ -79,7 +79,6 @@ export type ServiceContent = {
   pricing?: ServicePricingTerms;
   pricingMode?: "fixed" | "base_excess" | "rate";
   rateUnit?: ServiceRateUnit | null;
-  minimumPax?: number | null;
   galleryMediaIds?: string[];
   gallery?: CatalogGalleryImage[];
   basePriceMinor?: number | null;
@@ -87,8 +86,6 @@ export type ServiceContent = {
   includedMinutes?: number | null;
   extraPaxRateMinor?: number | null;
   extraHourRateMinor?: number | null;
-  maximumPax?: number | null;
-  maximumMinutes?: number | null;
 };
 
 export type PackagePrice = {

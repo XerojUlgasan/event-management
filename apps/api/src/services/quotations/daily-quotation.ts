@@ -96,7 +96,7 @@ function serviceBreakdown(
       service.requestedPax ??
       (included
         ? null
-        : (defaultServicePax(guestCount, service.maximumPax) ?? null)),
+        : (defaultServicePax(guestCount) ?? null)),
     minutes:
       service.requestedHours == null
         ? null
@@ -314,9 +314,6 @@ export async function dailyBasis(
       "sv.included_minutes",
       "sv.extra_pax_rate_minor",
       "sv.extra_hour_rate_minor",
-      "sv.minimum_pax",
-      "sv.maximum_pax",
-      "sv.maximum_minutes",
     ])
     .select([
       "sel.requested_hours",
@@ -364,9 +361,6 @@ export async function dailyBasis(
       included_minutes: included.service_included_minutes,
       extra_pax_rate_minor: included.service_extra_pax_rate_minor,
       extra_hour_rate_minor: included.service_extra_hour_rate_minor,
-      minimum_pax: included.minimum_pax,
-      maximum_pax: included.maximum_pax,
-      maximum_minutes: included.maximum_minutes,
     };
   });
 
@@ -408,9 +402,6 @@ export async function dailyBasis(
             includedMinutes: service.included_minutes,
             extraPaxRateMinor: minor(service.extra_pax_rate_minor),
             extraHourRateMinor: minor(service.extra_hour_rate_minor),
-            minimumPax: service.minimum_pax,
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
           },
           {
             serviceId: row.service_id,
@@ -439,9 +430,6 @@ export async function dailyBasis(
       extraHourRateMinor: terms
         ? terms.extraHourRateMinor
         : minor(service.extra_hour_rate_minor),
-      minimumPax: service.minimum_pax,
-      maximumPax: service.maximum_pax,
-      maximumMinutes: service.maximum_minutes,
       ...(terms ? { packageTerms: terms } : {}),
       requestedPax: service.requested_pax,
       requestedHours:
@@ -563,7 +551,7 @@ export async function dailyBasis(
           : item.part === "guests"
             ? service
               ? (service.requestedPax ??
-                defaultServicePax(day.guest_count, service.maximumPax))
+                defaultServicePax(day.guest_count))
               : day.guest_count
             : item.part === "hours" && service
               ? service.requestedHours
@@ -792,10 +780,7 @@ export async function dailyBasis(
         s.included_minutes,
         s.extra_pax_rate_minor,
         s.extra_hour_rate_minor,
-        s.maximum_pax,
-        s.maximum_minutes,
         s.rate_unit,
-        s.minimum_pax,
         s.archived_at,
       ]),
   });

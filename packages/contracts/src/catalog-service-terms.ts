@@ -60,25 +60,11 @@ export const servicePricingTermsSchema = z
     includedMinutes: optionalPositiveInt,
     extraPaxRateMinor: optionalMinor,
     extraHourRateMinor: optionalMinor,
-    maximumPax: optionalPositiveInt,
-    maximumMinutes: optionalPositiveInt,
-    minimumPax: optionalPositiveInt.optional(),
     /** Required in `rate` mode and ignored otherwise. */
     rateUnit: serviceRateUnitSchema.nullable().optional(),
   })
   .strict()
   .superRefine((terms, ctx) => {
-    if (
-      terms.maximumPax !== null &&
-      terms.minimumPax != null &&
-      terms.maximumPax < terms.minimumPax
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: "Maximum pax must be at least the minimum pax",
-        path: ["maximumPax"],
-      });
-
     if (terms.pricingMode === "rate" && !terms.rateUnit)
       ctx.addIssue({
         code: "custom",
@@ -89,33 +75,7 @@ export const servicePricingTermsSchema = z
     // Included amounts and excess rates only apply to base-plus-excess pricing.
     if (terms.pricingMode !== "base_excess") return;
 
-    if (
-      terms.maximumPax !== null &&
-      terms.includedPax !== null &&
-      terms.maximumPax < terms.includedPax
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: "Maximum pax must be at least the included pax",
-        path: ["maximumPax"],
-      });
-
-    if (
-      terms.maximumMinutes !== null &&
-      terms.includedMinutes !== null &&
-      terms.maximumMinutes < terms.includedMinutes
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: "Maximum minutes must be at least the included minutes",
-        path: ["maximumMinutes"],
-      });
-
-    const excessPaxPossible =
-      terms.includedPax !== null &&
-      (terms.maximumPax === null || terms.maximumPax > terms.includedPax);
-
-    if (excessPaxPossible && terms.extraPaxRateMinor === null)
+    if (terms.includedPax !== null && terms.extraPaxRateMinor === null)
       ctx.addIssue({
         code: "custom",
         message:
@@ -123,12 +83,7 @@ export const servicePricingTermsSchema = z
         path: ["extraPaxRateMinor"],
       });
 
-    const excessMinutesPossible =
-      terms.includedMinutes !== null &&
-      (terms.maximumMinutes === null ||
-        terms.maximumMinutes > terms.includedMinutes);
-
-    if (excessMinutesPossible && terms.extraHourRateMinor === null)
+    if (terms.includedMinutes !== null && terms.extraHourRateMinor === null)
       ctx.addIssue({
         code: "custom",
         message:
@@ -175,38 +130,11 @@ export const servicePricingTermsInputSchema =
 
 export type ServicePricingTerms = z.infer<typeof servicePricingTermsSchema>;
 
-/**
- * Hard intake caps for one requested service. `requestedHours` is decimal
- * hours; `maximumMinutes` compares against `requestedHours * 60`.
- */
-export function requestedServiceLimitError(
-  terms: Pick<ServicePricingTerms, "maximumPax" | "maximumMinutes"> | null,
-  request: { requestedPax?: number | null; requestedHours?: number | null },
-): string | null {
-  if (!terms) return null;
-
-  if (
-    terms.maximumPax !== null &&
-    request.requestedPax != null &&
-    request.requestedPax > terms.maximumPax
-  )
-    return `Requested pax exceeds the maximum of ${terms.maximumPax}.`;
-
-  if (
-    terms.maximumMinutes !== null &&
-    request.requestedHours != null &&
-    request.requestedHours * 60 > terms.maximumMinutes
-  )
-    return `Requested duration exceeds the maximum of ${terms.maximumMinutes} minutes.`;
-
-  return null;
-}
-
 export type BaseExcessResult =
   | { ok: true; totalMinor: bigint; extraPax: number; extraHours: number }
   | {
       ok: false;
-      reason: "max_pax_exceeded" | "max_minutes_exceeded" | "missing_rate";
+      reason: "missing_rate";
     };
 
 export function calculateBaseExcessTotalMinor(input: {
@@ -217,23 +145,7 @@ export function calculateBaseExcessTotalMinor(input: {
   includedMinutes: number | null;
   extraPaxRateMinor: bigint | null;
   extraHourRateMinor: bigint | null;
-  maximumPax: number | null;
-  maximumMinutes: number | null;
 }): BaseExcessResult {
-  if (
-    input.maximumPax !== null &&
-    input.pax !== null &&
-    input.pax > input.maximumPax
-  )
-    return { ok: false, reason: "max_pax_exceeded" };
-
-  if (
-    input.maximumMinutes !== null &&
-    input.minutes !== null &&
-    input.minutes > input.maximumMinutes
-  )
-    return { ok: false, reason: "max_minutes_exceeded" };
-
   const extraPax =
     input.includedPax !== null && input.pax !== null
       ? Math.max(0, input.pax - input.includedPax)
@@ -259,12 +171,7 @@ export function calculateBaseExcessTotalMinor(input: {
 }
 
 export type ServiceTotalFailure =
-  | "max_pax_exceeded"
-  | "max_minutes_exceeded"
-  | "missing_rate"
-  | "missing_rate_unit"
-  | "missing_pax"
-  | "missing_minutes";
+  "missing_rate" | "missing_rate_unit" | "missing_pax" | "missing_minutes";
 
 export type ServiceTotalResult =
   | {
@@ -272,21 +179,20 @@ export type ServiceTotalResult =
       totalMinor: bigint;
       extraPax: number;
       extraHours: number;
-      /** Pax charged by a per-pax rate, after the minimum applies. */
+      /** Pax charged by a per-pax rate. */
       billedPax: number | null;
     }
   | { ok: false; reason: ServiceTotalFailure };
 
 /**
- * Totals one service line. `rate` charges `basePriceMinor` per pax (at least
- * `minimumPax`) or per hour (pro-rated by minute, half-up to whole centavos).
+ * Totals one service line. `rate` charges `basePriceMinor` per pax or per hour
+ * (pro-rated by minute, half-up to whole centavos).
  * Other modes follow `calculateBaseExcessTotalMinor`.
  */
 export function calculateServiceTotalMinor(
   input: Parameters<typeof calculateBaseExcessTotalMinor>[0] & {
     pricingMode: ServicePricingMode;
     rateUnit?: ServiceRateUnit | null;
-    minimumPax?: number | null;
   },
 ): ServiceTotalResult {
   if (input.pricingMode !== "rate") {
@@ -299,31 +205,15 @@ export function calculateServiceTotalMinor(
     return result.ok ? { ...result, billedPax: null } : result;
   }
 
-  if (
-    input.maximumPax !== null &&
-    input.pax !== null &&
-    input.pax > input.maximumPax
-  )
-    return { ok: false, reason: "max_pax_exceeded" };
-
-  if (
-    input.maximumMinutes !== null &&
-    input.minutes !== null &&
-    input.minutes > input.maximumMinutes
-  )
-    return { ok: false, reason: "max_minutes_exceeded" };
-
   const total = { ok: true as const, extraPax: 0, extraHours: 0 };
 
   if (input.rateUnit === "pax") {
     if (input.pax === null) return { ok: false, reason: "missing_pax" };
 
-    const billedPax = Math.max(input.pax, input.minimumPax ?? 1);
-
     return {
       ...total,
-      billedPax,
-      totalMinor: input.basePriceMinor * BigInt(billedPax),
+      billedPax: input.pax,
+      totalMinor: input.basePriceMinor * BigInt(input.pax),
     };
   }
 
@@ -510,7 +400,7 @@ export type ResolvedPackageServiceTerms = ReturnType<
   typeof resolvePackageServiceTerms
 >;
 
-/** Validate package-specific units against the service's chargeable units and limits. */
+/** Validate package-specific units against the service's chargeable units. */
 export function validatePackageServiceTerms(
   service: ServicePricingTerms,
   row: PackageServiceRow,
@@ -544,33 +434,15 @@ export function validatePackageServiceTerms(
   if (!row.allowExtraHours && row.extraHourRateMinor !== null)
     errors.push("An extra hour rate requires extra hours to be enabled.");
 
-  if (
-    row.includedPax !== null &&
-    service.maximumPax !== null &&
-    row.includedPax > service.maximumPax
-  )
-    errors.push("Included guests exceed the service maximum.");
-
-  if (
-    row.includedMinutes !== null &&
-    service.maximumMinutes !== null &&
-    row.includedMinutes > service.maximumMinutes
-  )
-    errors.push("Included minutes exceed the service maximum.");
-
   return errors;
 }
 
-/** Report prohibited or over-limit requests without pricing them. */
+/** Report prohibited extras without pricing them. */
 export function packageServiceRequestProblems(
   terms: ResolvedPackageServiceTerms,
-  limits: Pick<ServicePricingTerms, "maximumPax" | "maximumMinutes">,
   request: { requestedPax?: number | null; requestedHours?: number | null },
 ): string[] {
   const errors: string[] = [];
-  const limit = requestedServiceLimitError(limits, request);
-
-  if (limit) errors.push(limit);
 
   if (
     request.requestedPax != null &&

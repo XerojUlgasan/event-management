@@ -118,11 +118,6 @@ export async function seedRolloutCatalog(
 
   const services = [];
 
-  const largestParty = Math.max(
-    150,
-    ...selection.packages.map(({ guests }) => guests),
-  );
-
   for (const [position, copy] of selection.services.entries()) {
     const id = scenarioId(`rollout:service:${organizer.id}:${position}`);
     const versionId = scenarioId(`catalog:v1:${id}`);
@@ -157,9 +152,6 @@ export async function seedRolloutCatalog(
             copy.extraHourRateMinor === null
               ? null
               : BigInt(copy.extraHourRateMinor),
-          minimum_pax: copy.rateUnit ? null : 10,
-          // Above every seeded guest count, so sample quotations stay valid.
-          maximum_pax: largestParty,
         })
         .execute();
       await addPhotos(db, "service", id, organizer.id, adminId, copy);

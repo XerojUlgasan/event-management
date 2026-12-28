@@ -36,8 +36,5 @@ export const packageServiceCard = (
       service.service_extra_hour_rate_minor === null
         ? null
         : Number(service.service_extra_hour_rate_minor),
-    maximumPax: service.maximum_pax,
-    maximumMinutes: service.maximum_minutes,
-    minimumPax: service.minimum_pax,
   },
 });

@@ -48,7 +48,6 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
         pricingMode: terms.pricing_mode,
         rateUnit: serviceRateUnitSchema.safeParse(terms.rate_unit).data,
         includedPax: terms.included_pax,
-        maximumPax: terms.maximum_pax,
       });
   }
 
@@ -76,8 +75,6 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
           row.service_extra_hour_rate_minor === null
             ? null
             : Number(row.service_extra_hour_rate_minor),
-        maximumPax: row.maximum_pax,
-        maximumMinutes: row.maximum_minutes,
       },
       {
         serviceId: row.service_id,
@@ -97,11 +94,7 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
       },
     );
 
-    return packageServiceRequestProblems(
-      terms,
-      { maximumPax: row.maximum_pax, maximumMinutes: row.maximum_minutes },
-      choice,
-    ).map((problem) => `${row.name}: ${problem}`);
+    return packageServiceRequestProblems(terms, choice).map((problem) => `${row.name}: ${problem}`);
   })[0];
 
   const addonError =

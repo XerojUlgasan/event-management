@@ -8,7 +8,6 @@ import {
 import {
   calculateBaseExcessTotalMinor,
   calculateServiceTotalMinor,
-  requestedServiceLimitError,
   type PackageAddon,
   type ServicePricingMode,
   type ServiceRateUnit,
@@ -43,9 +42,6 @@ export type PricedService = {
   includedMinutes: number | null;
   extraPaxRateMinor: number | null;
   extraHourRateMinor: number | null;
-  minimumPax?: number | null;
-  maximumPax: number | null;
-  maximumMinutes: number | null;
   /** Totals for the day. Extras are the part above the service's own base. */
   requestedPax?: number | null;
   requestedHours?: number | null;
@@ -214,9 +210,7 @@ export function priceBookingDay(
     // An included service without its own numbers stays at its base.
     const pax =
       service.requestedPax ??
-      (included
-        ? null
-        : (defaultServicePax(input.guestCount, service.maximumPax) ?? null));
+      (included ? null : (defaultServicePax(input.guestCount) ?? null));
     const minutes =
       service.requestedHours == null
         ? null
@@ -227,18 +221,6 @@ export function priceBookingDay(
       addonId: null,
     } as const;
     const base = { ...item, part: "base", name: service.name } as const;
-
-    const limit = requestedServiceLimitError(service, {
-      requestedPax: pax,
-      requestedHours: service.requestedHours,
-    });
-
-    if (limit)
-      problems.push({
-        source: "service",
-        sourceId: service.id,
-        message: limit,
-      });
 
     if (included && service.packageTerms) {
       const terms = service.packageTerms;
@@ -282,7 +264,6 @@ export function priceBookingDay(
       const result = calculateServiceTotalMinor({
         pricingMode: "rate",
         rateUnit: service.rateUnit,
-        minimumPax: service.minimumPax,
         basePriceMinor: BigInt(service.basePriceMinor ?? 0),
         pax,
         minutes,
@@ -290,8 +271,6 @@ export function priceBookingDay(
         includedMinutes: null,
         extraPaxRateMinor: null,
         extraHourRateMinor: null,
-        maximumPax: null,
-        maximumMinutes: null,
       });
 
       add({
@@ -317,7 +296,7 @@ export function priceBookingDay(
 
     if (service.pricingMode !== "base_excess") continue;
 
-    // Only the extra counts are needed here. Limits and missing rates are
+    // Only the extra counts are needed here. Missing rates are
     // reported per line, so one unpriced extra doesn't hide the others.
     const extras = calculateBaseExcessTotalMinor({
       basePriceMinor: 0n,
@@ -327,8 +306,6 @@ export function priceBookingDay(
       includedMinutes: service.includedMinutes,
       extraPaxRateMinor: 0n,
       extraHourRateMinor: 0n,
-      maximumPax: null,
-      maximumMinutes: null,
     });
 
     if (!extras.ok) continue;

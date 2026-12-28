@@ -370,10 +370,7 @@ model ServiceVersion {
   includedMinutes Int? @map("included_minutes")
   extraPaxRateMinor BigInt? @map("extra_pax_rate_minor")
   extraHourRateMinor BigInt? @map("extra_hour_rate_minor")
-  maximumPax Int? @map("maximum_pax")
-  maximumMinutes Int? @map("maximum_minutes")
   publishedAt DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
-  minimumPax Int? @map("minimum_pax")
   rateUnit String? @map("rate_unit")
   eventType CatalogEventType? @map("event_type")
   packages PackageVersionService[]

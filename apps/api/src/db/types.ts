@@ -543,10 +543,7 @@ export interface ServiceVersions {
   id: Generated<string>;
   included_minutes: number | null;
   included_pax: number | null;
-  maximum_minutes: number | null;
-  maximum_pax: number | null;
   minimum_lead_days: Generated<number>;
-  minimum_pax: number | null;
   name: string;
   organizer_id: string;
   pricing_mode: Generated<ServicePricingMode>;

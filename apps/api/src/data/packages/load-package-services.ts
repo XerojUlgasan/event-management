@@ -27,9 +27,6 @@ export function loadPackageServices(
       "v.included_minutes as service_included_minutes",
       "v.extra_pax_rate_minor as service_extra_pax_rate_minor",
       "v.extra_hour_rate_minor as service_extra_hour_rate_minor",
-      "v.maximum_pax",
-      "v.maximum_minutes",
-      "v.minimum_pax",
       "v.rate_unit",
     ])
     .where("ps.package_version_id", "in", [...packageVersionIds])

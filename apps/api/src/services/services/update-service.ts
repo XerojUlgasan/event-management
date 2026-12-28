@@ -41,11 +41,9 @@ export async function updateServiceService(
       if (current.updated_at.toISOString() !== data.expectedUpdatedAt)
         return error("Service changed. Refresh and try again", 409);
 
-      // Clients that omit these fields keep the stored values.
+      // Clients that omit the rate unit keep the stored value.
       const content = {
         ...data,
-        minimumPax:
-          data.minimumPax === undefined ? current.minimum_pax : data.minimumPax,
         rateUnit:
           data.rateUnit === undefined
             ? (current.rate_unit as "pax" | "hour" | null)

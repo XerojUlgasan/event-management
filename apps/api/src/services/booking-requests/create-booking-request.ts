@@ -1,6 +1,5 @@
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { hasAtLeastOneSelection } from "@event-management/contracts/booking-draft";
-import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { initialOrganizerId } from "../../constants/organizers.js";
 import type { DB } from "../../db/types.js";
@@ -253,20 +252,6 @@ export async function createBookingRequestInTransaction(
     );
 
     if (invalid) return error(invalid, 400);
-
-    for (const service of day.services) {
-      const inclusion = catalog.packageServices.find((row) =>
-        row.package_version_id === pkg?.version_id && row.service_id === service.serviceId);
-
-      const limit = requestedServiceLimitError(
-        inclusion
-          ? { maximumPax: inclusion.maximum_pax, maximumMinutes: inclusion.maximum_minutes }
-          : catalog.services.get(service.serviceId)?.serviceTerms ?? null,
-        service,
-      );
-
-      if (limit) return error(limit, 400);
-    }
 
     const venue = day.venueId ? catalog.venues.get(day.venueId) : undefined;
     days.push({

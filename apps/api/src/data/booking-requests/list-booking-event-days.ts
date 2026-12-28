@@ -111,11 +111,8 @@ export async function listBookingEventDaysData(
           "s.pricing_mode",
           "s.base_price_minor",
           "s.rate_unit",
-          "s.minimum_pax",
           "s.extra_pax_rate_minor",
           "s.extra_hour_rate_minor",
-          "s.maximum_pax",
-          "s.maximum_minutes",
         ])
         .where(
           "ds.event_day_id",
@@ -214,9 +211,6 @@ export async function listBookingEventDaysData(
             includedMinutes: service.included_minutes,
             extraPaxRateMinor: rate(service.extra_pax_rate_minor),
             extraHourRateMinor: rate(service.extra_hour_rate_minor),
-            minimumPax: service.minimum_pax,
-            maximumPax: service.maximum_pax,
-            maximumMinutes: service.maximum_minutes,
           };
           const terms = packageRow
             ? resolvePackageServiceTerms(
@@ -232,8 +226,6 @@ export async function listBookingEventDaysData(
                   extraHourRateMinor: rate(
                     packageRow.service_extra_hour_rate_minor,
                   ),
-                  maximumPax: packageRow.maximum_pax,
-                  maximumMinutes: packageRow.maximum_minutes,
                 },
                 {
                   serviceId: packageRow.service_id,
@@ -282,12 +274,6 @@ export async function listBookingEventDaysData(
             notes: service.notes,
             included: Boolean(packageRow),
             ...terms,
-            maximumPax: packageRow
-              ? packageRow.maximum_pax
-              : service.maximum_pax,
-            maximumMinutes: packageRow
-              ? packageRow.maximum_minutes
-              : service.maximum_minutes,
           };
         }),
     });

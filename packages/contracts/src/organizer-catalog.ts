@@ -63,9 +63,6 @@ export const organizerCatalogItemSchema = z.object({
     .optional(),
   pricingMode: z.enum(["fixed", "base_excess", "rate"]).nullable().optional(),
   rateUnit: serviceRateUnitSchema.nullable().optional(),
-  minimumPax: z.number().int().positive().nullable().optional(),
-  maximumPax: z.number().int().positive().nullable().optional(),
-  maximumMinutes: z.number().int().positive().nullable().optional(),
   pricing: servicePricingTermsSchema.optional(),
 });
 
@@ -105,9 +102,6 @@ export const serviceDetailsSchema = z.object({
   includedMinutes: optionalStructuredInt,
   extraPaxRateMinor: structuredMinor,
   extraHourRateMinor: structuredMinor,
-  maximumPax: optionalStructuredInt,
-  maximumMinutes: optionalStructuredInt,
-  minimumPax: optionalStructuredInt,
   rateUnit: serviceRateUnitSchema.nullable(),
 });
 

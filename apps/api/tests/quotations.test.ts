@@ -1343,8 +1343,6 @@ test("AC-14 sent quotation remains immutable after package terms change; structu
     included_minutes: 120,
     extra_pax_rate_minor: 1000,
     extra_hour_rate_minor: 20000,
-    maximum_pax: 200,
-    maximum_minutes: 600,
   });
   await insertServiceFixture(db, {
     id: shortServiceId,
@@ -1532,10 +1530,10 @@ test("AC-14 sent quotation remains immutable after package terms change; structu
   assert.equal(afterEdit.currentOffer.canRespond, true);
 });
 
-test("rate pricing and hard caps block quotation drafts with clear errors", async () => {
+test("rate pricing errors block quotation drafts while large requests are priced", async () => {
   const rateServiceId = randomUUID();
-  const cappedPaxServiceId = randomUUID();
-  const cappedMinutesServiceId = randomUUID();
+  const extraPaxServiceId = randomUUID();
+  const extraTimeServiceId = randomUUID();
 
   await insertServiceFixture(db, {
     id: rateServiceId,
@@ -1547,28 +1545,26 @@ test("rate pricing and hard caps block quotation drafts with clear errors", asyn
     base_price_minor: 0,
   });
   await insertServiceFixture(db, {
-    id: cappedPaxServiceId,
+    id: extraPaxServiceId,
     organizer_id: testOrganizerId,
-    slug: `capx-${cappedPaxServiceId}`,
-    name: "Capped pax",
+    slug: `extrax-${extraPaxServiceId}`,
+    name: "Extra pax",
     description: "Crew",
     pricing_mode: "base_excess",
     base_price_minor: 10000,
     included_pax: 50,
     extra_pax_rate_minor: 500,
-    maximum_pax: 150,
   });
   await insertServiceFixture(db, {
-    id: cappedMinutesServiceId,
+    id: extraTimeServiceId,
     organizer_id: testOrganizerId,
-    slug: `capm-${cappedMinutesServiceId}`,
-    name: "Capped time",
+    slug: `extram-${extraTimeServiceId}`,
+    name: "Extra time",
     description: "Rental",
     pricing_mode: "base_excess",
     base_price_minor: 10000,
     included_minutes: 60,
     extra_hour_rate_minor: 10000,
-    maximum_minutes: 90,
   });
 
   const bookingId = randomUUID();
@@ -1588,14 +1584,14 @@ test("rate pricing and hard caps block quotation drafts with clear errors", asyn
   await Promise.all([
     insertDayServiceFixture(db, {
       event_day_id: dayId,
-      service_id: cappedPaxServiceId,
+      service_id: extraPaxServiceId,
       requested_hours: 2,
       requested_pax: 160,
       added_by: "customer",
     }),
     insertDayServiceFixture(db, {
       event_day_id: dayId,
-      service_id: cappedMinutesServiceId,
+      service_id: extraTimeServiceId,
       requested_hours: 2,
       requested_pax: 50,
       added_by: "customer",
@@ -1618,13 +1614,18 @@ test("rate pricing and hard caps block quotation drafts with clear errors", asyn
     JSON.stringify(blockers),
   );
   assert.ok(
-    blockers.some((text) => text.includes("maximum of 150 pax")),
+    !blockers.some((text) => text.includes("maximum")),
     JSON.stringify(blockers),
   );
-  assert.ok(
-    blockers.some((text) => text.includes("maximum of 90 minutes")),
-    JSON.stringify(blockers),
-  );
+
+  const extra = (serviceId: string, part: string) =>
+    preparation.items.find(
+      ({ item }) => item.serviceId === serviceId && item.part === part,
+    )?.amountMinor;
+
+  // 110 extra guests x 500, and one extra hour.
+  assert.equal(extra(extraPaxServiceId, "guests"), 55000);
+  assert.equal(extra(extraTimeServiceId, "hours"), 10000);
 
   const response = await call(`${prefix(bookingId)}/draft`, "POST", {
     ...draftInput(preparation),
@@ -1678,17 +1679,17 @@ test("concurrent day edit and revision never lose a pending review", async () =>
   assert.deepEqual(reviews.rows, [{ change_type: "setup", status: "pending" }]);
 });
 
-test("rate services price per pax with a minimum and per hour half-up", async () => {
+test("rate services price per pax without a minimum and per hour half-up", async () => {
   const perPax = randomUUID();
   const perHour = randomUUID();
-  const overPax = randomUUID();
-  const overHour = randomUUID();
+  const manyPax = randomUUID();
+  const longHour = randomUUID();
 
-  for (const [id, unit, rate, minimumPax, maximumPax, maximumMinutes] of [
-    [perPax, "pax", 15000, 80, 200, null],
-    [perHour, "hour", 10001, null, null, 120],
-    [overPax, "pax", 100, null, 40, null],
-    [overHour, "hour", 100, null, null, 60],
+  for (const [id, unit, rate] of [
+    [perPax, "pax", 15000],
+    [perHour, "hour", 10001],
+    [manyPax, "pax", 100],
+    [longHour, "hour", 100],
   ] as const)
     await insertServiceFixture(db, {
       id: id,
@@ -1699,9 +1700,6 @@ test("rate services price per pax with a minimum and per hour half-up", async ()
       pricing_mode: "rate",
       base_price_minor: rate,
       rate_unit: unit,
-      minimum_pax: minimumPax,
-      maximum_pax: maximumPax,
-      maximum_minutes: maximumMinutes,
     });
 
   async function book(rows: [string, number, number][]) {
@@ -1743,8 +1741,8 @@ test("rate services price per pax with a minimum and per hour half-up", async ()
   );
 
   assert.deepEqual(preparation.blockers, []);
-  // 80 pax minimum x 15000, and 10001 x 90 / 60 = 15001.5 rounded up.
-  assert.equal(amounts.get(perPax), 1_200_000);
+  // 50 pax x 15000, and 10001 x 90 / 60 = 15001.5 rounded up.
+  assert.equal(amounts.get(perPax), 750_000);
   assert.equal(amounts.get(perHour), 15002);
 
   const draft = await saveDay(valid.bookingId, valid.dayId);
@@ -1768,19 +1766,25 @@ test("rate services price per pax with a minimum and per hour half-up", async ()
     )
   ).rows[0].day_snapshot;
   const parsed = typeof snapshot === "string" ? JSON.parse(snapshot) : snapshot;
-  assert.equal(parsed.servicePricing[`service:${perPax}`].billedPax, 80);
+  assert.equal(parsed.servicePricing[`service:${perPax}`].billedPax, 50);
   assert.equal(parsed.servicePricing[`service:${perHour}`].rateUnit, "hour");
 
-  const over = await book([
-    [overPax, 1, 41],
-    [overHour, 1.25, 10],
+  const large = await book([
+    [manyPax, 1, 4100],
+    [longHour, 30, 10],
   ]);
-  const blocked = await prepare(over.bookingId, over.dayId);
+  const priced = await prepare(large.bookingId, large.dayId);
 
-  const blockers = blocked.items.flatMap((entry) => entry.blockers).join(" | ");
-
-  assert.match(blockers, /maximum of 40 pax/);
-  assert.match(blockers, /maximum of 60 minutes/);
+  assert.deepEqual(priced.blockers, []);
+  assert.deepEqual(
+    new Map(
+      priced.items.map((entry) => [entry.item.serviceId, entry.amountMinor]),
+    ),
+    new Map([
+      [manyPax, 410_000],
+      [longHour, 3000],
+    ]),
+  );
 });
 
 test("ticket 212 prepares independent day extras from the shared estimate and freezes edited lines", async () => {
@@ -1936,8 +1940,6 @@ test("ticket 212 prepares independent day extras from the shared estimate and fr
           includedMinutes: null,
           extraPaxRateMinor: 10_000,
           extraHourRateMinor: null,
-          maximumPax: null,
-          maximumMinutes: null,
           packageTerms: {
             includedPax: 50,
             includedMinutes: null,
@@ -2318,8 +2320,6 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
         includedMinutes: 120,
         extraPaxRateMinor: 5_000,
         extraHourRateMinor: 150_000,
-        maximumPax: null,
-        maximumMinutes: null,
         requestedPax: 60,
         requestedHours: 4,
         packageTerms: {
@@ -2340,8 +2340,6 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
         includedMinutes: null,
         extraPaxRateMinor: 50_000,
         extraHourRateMinor: null,
-        maximumPax: null,
-        maximumMinutes: null,
         requestedPax: 50,
         packageTerms: {
           includedPax: 50,

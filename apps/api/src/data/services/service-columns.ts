@@ -10,9 +10,6 @@ export function servicePricingTerms(v: ServiceContent): ServicePricingTerms {
     includedMinutes: v.includedMinutes ?? null,
     extraPaxRateMinor: v.extraPaxRateMinor ?? null,
     extraHourRateMinor: v.extraHourRateMinor ?? null,
-    maximumPax: v.maximumPax ?? null,
-    maximumMinutes: v.maximumMinutes ?? null,
-    minimumPax: v.minimumPax ?? null,
     rateUnit: v.pricingMode === "rate" ? (v.rateUnit ?? null) : null,
   };
 }
@@ -48,9 +45,6 @@ export const columns = (v: ServiceContent, slug: string) => {
     included_minutes: terms.includedMinutes,
     extra_pax_rate_minor: terms.extraPaxRateMinor,
     extra_hour_rate_minor: terms.extraHourRateMinor,
-    maximum_pax: terms.maximumPax,
-    maximum_minutes: terms.maximumMinutes,
-    ...(v.minimumPax !== undefined ? { minimum_pax: v.minimumPax } : {}),
     rate_unit: terms.rateUnit,
   };
 };

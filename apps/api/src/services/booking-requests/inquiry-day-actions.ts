@@ -5,7 +5,6 @@ import {
   packageAddonsSchema,
   packageServiceRequestProblems,
   resolvePackageServiceTerms,
-  requestedServiceLimitError,
   type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
@@ -243,13 +242,10 @@ async function savePlan(
             "pricing_mode",
             "base_price_minor",
             "rate_unit",
-            "minimum_pax",
             "included_pax",
             "included_minutes",
             "extra_pax_rate_minor",
             "extra_hour_rate_minor",
-            "maximum_pax",
-            "maximum_minutes",
             "archived_at",
             "deleted_at",
             "published_at",
@@ -295,13 +291,10 @@ async function savePlan(
         pricingMode: item.pricing_mode,
         basePriceMinor: amount(item.base_price_minor) ?? 0,
         rateUnit: item.rate_unit as ServiceRateUnit | null,
-        minimumPax: item.minimum_pax,
         includedPax: item.service_included_pax,
         includedMinutes: item.service_included_minutes,
         extraPaxRateMinor: amount(item.service_extra_pax_rate_minor),
         extraHourRateMinor: amount(item.service_extra_hour_rate_minor),
-        maximumPax: item.maximum_pax,
-        maximumMinutes: item.maximum_minutes,
       },
       {
         serviceId: item.service_id,
@@ -448,17 +441,14 @@ async function savePlan(
   for (const selected of selectedServices) {
     const included = packageServiceById.get(selected.serviceId);
 
-    const service = included ?? services.find(({ id }) => id === selected.serviceId)!;
+    if (!included) continue;
 
-    const limits = {
-      maximumPax: service.maximum_pax,
-      maximumMinutes: service.maximum_minutes,
-    };
-    const problem = included
-      ? packageServiceRequestProblems(packageTerms(included), limits, selected)[0]
-      : requestedServiceLimitError(limits, selected);
+    const problem = packageServiceRequestProblems(
+      packageTerms(included),
+      selected,
+    )[0];
 
-    if (problem) return dayError(`${service.name}: ${problem}`, 400);
+    if (problem) return dayError(`${included.name}: ${problem}`, 400);
   }
 
   if (moving) {
@@ -671,7 +661,6 @@ async function savePlan(
             pricingMode: s.pricing_mode,
             basePriceMinor: Number(s.base_price_minor),
             rateUnit: s.rate_unit,
-            minimumPax: s.minimum_pax,
             includedPax: terms ? terms.includedPax : s.included_pax,
             includedMinutes: terms ? terms.includedMinutes : s.included_minutes,
             allowExtraGuests: terms?.allowExtraGuests ?? null,

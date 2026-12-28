@@ -504,7 +504,6 @@ test("package and service saves can run concurrently without deadlocking", async
     basePriceMinor: 50000,
     includedPax: 30,
     extraPaxRateMinor: 5000,
-    maximumPax: 100,
   };
   const service = await createService(input);
   const terms = {
@@ -560,7 +559,6 @@ test("service pricing mode changes protect existing package terms", async () => 
     basePriceMinor: 50000,
     includedPax: 30,
     extraPaxRateMinor: 5000,
-    maximumPax: 100,
   };
   const service = await createService(input);
   const terms = {
@@ -621,7 +619,6 @@ test("AC-04: changing a service rate preserves package-specific terms", async ()
     basePriceMinor: 50000,
     includedPax: 30,
     extraPaxRateMinor: 5000,
-    maximumPax: 100,
   };
   const service = await createService(serviceInput);
   const row = {
@@ -683,7 +680,6 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
     pricingMode: "rate",
     rateUnit: "pax",
     basePriceMinor: 30000,
-    maximumPax: 100,
   });
   const terms = {
     serviceId: service.id,
@@ -723,25 +719,27 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
     assert.equal(reopened.services[0].extraPaxRateMinor, rate);
   }
 
-  for (const includedPax of [null, 101]) {
-    const rejected = await read(
-      await call(
-        "/admin/packages",
-        "POST",
-        {
-          ...data,
-          name: `Invalid terms ${randomUUID()}`,
-          services: [{ ...terms, includedPax }],
-        },
-        adminCookie,
-      ),
-      400,
-    );
-    assert.ok(rejected.fieldErrors[`services.${service.id}.includedPax`]);
-  }
+  const rejected = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      {
+        ...data,
+        name: `Invalid terms ${randomUUID()}`,
+        services: [{ ...terms, includedPax: null }],
+      },
+      adminCookie,
+    ),
+    400,
+  );
+  assert.ok(rejected.fieldErrors[`services.${service.id}.includedPax`]);
+
+  // The service sets no maximum for a package's included guests.
+  const large = await create({ ...terms, includedPax: 101 });
+  assert.equal(large.services[0].includedPax, 101);
 });
 
-test("AC-03 AC-09: service edits preserve package terms and cannot lower a maximum below them", async () => {
+test("AC-03 AC-09: service edits preserve package terms and cannot drop units packages use", async () => {
   const input = {
     name: `Limit ${randomUUID()}`,
     description: "Coverage",
@@ -751,8 +749,6 @@ test("AC-03 AC-09: service edits preserve package terms and cannot lower a maxim
     includedMinutes: null,
     extraPaxRateMinor: 1000,
     extraHourRateMinor: null,
-    maximumPax: 100,
-    maximumMinutes: null,
   };
   const service = await createService(input);
   const terms = {
@@ -791,8 +787,7 @@ test("AC-03 AC-09: service edits preserve package terms and cannot lower a maxim
       "PATCH",
       {
         ...input,
-        includedPax: 20,
-        maximumPax: 40,
+        pricingMode: "fixed",
         expectedUpdatedAt: edited.updatedAt,
       },
       adminCookie,
@@ -1794,8 +1789,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
       "included_minutes",
       "extra_pax_rate_minor",
       "extra_hour_rate_minor",
-      "maximum_pax",
-      "maximum_minutes",
     ],
     venue_versions: [
       "included_minutes",
@@ -1821,6 +1814,13 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     );
   }
 
+  const removed = await pool.query(
+    `select column_name from information_schema.columns
+     where table_schema = 'public' and table_name = 'service_versions'
+       and column_name in ('minimum_pax', 'maximum_pax', 'maximum_minutes')`,
+  );
+  assert.deepEqual(removed.rows, []);
+
   const base = {
     name: `Structured ${randomUUID()}`,
     description: "Structured pricing",
@@ -1834,9 +1834,11 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     { availableQuantity: 2 },
     { basePriceMinor: -1 },
     { includedPax: 1.5 },
-    { maximumPax: 50, includedPax: 100, extraPaxRateMinor: 100 },
-    { includedPax: 100, maximumPax: null, extraPaxRateMinor: null },
-    { includedMinutes: 120, maximumMinutes: 60, extraHourRateMinor: 100 },
+    { minimumPax: 10 },
+    { maximumPax: 200 },
+    { maximumMinutes: 480 },
+    { includedPax: 100, extraPaxRateMinor: null },
+    { includedMinutes: 120, extraHourRateMinor: null },
   ])
     await read(
       await call(
@@ -1869,8 +1871,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
         includedMinutes: 240,
         extraPaxRateMinor: 15000,
         extraHourRateMinor: 20000,
-        maximumPax: 200,
-        maximumMinutes: 480,
       },
       adminCookie,
     ),
@@ -1880,14 +1880,13 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   assert.equal(service.pricingMode, "base_excess");
   assert.equal(service.basePriceMinor, 250000);
   assert.equal(service.includedPax, 100);
-  assert.equal(service.maximumMinutes, 480);
+  assert.equal("maximumMinutes" in service, false);
   assert.equal(service.category, "catering");
 
   const serviceRow = (
     await pool.query(
       `select pricing_mode, base_price_minor, included_pax, included_minutes,
-              extra_pax_rate_minor, extra_hour_rate_minor, maximum_pax,
-              maximum_minutes, category, provider_type, available_quantity,
+              extra_pax_rate_minor, extra_hour_rate_minor, category, provider_type, available_quantity,
               available_unit, minimum_lead_days
        from services s join service_versions v on v.id = s.current_version_id where s.id = $1`,
       [service.id],
@@ -1899,8 +1898,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   assert.equal(Number(serviceRow.extra_hour_rate_minor), 20000);
   assert.equal(serviceRow.included_pax, 100);
   assert.equal(serviceRow.included_minutes, 240);
-  assert.equal(serviceRow.maximum_pax, 200);
-  assert.equal(serviceRow.maximum_minutes, 480);
   assert.equal(serviceRow.category, "catering");
   assert.equal(serviceRow.provider_type, "supplier");
   assert.equal(serviceRow.available_quantity, 2);
@@ -1917,19 +1914,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   assert.equal(reopenedService.includedMinutes, 240);
   assert.equal(reopenedService.extraPaxRateMinor, 15000);
   assert.equal(reopenedService.extraHourRateMinor, 20000);
-
-  await assert.rejects(
-    insertServiceFixture(db, {
-      name: "Check",
-      slug: `check-${randomUUID()}`,
-      description: "d",
-      pricing_mode: "base_excess",
-      base_price_minor: 100,
-      maximum_pax: 5,
-      included_pax: 10,
-    }),
-    /maximum_pax/,
-  );
 
   const thumbnail = await read(
     await uploadCatalogMedia(
@@ -2083,8 +2067,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
         includedMinutes: 300,
         extraPaxRateMinor: 15000,
         extraHourRateMinor: 20000,
-        maximumPax: 200,
-        maximumMinutes: 480,
         expectedUpdatedAt: service.updatedAt,
       },
       adminCookie,
@@ -2178,8 +2160,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     includedMinutes: 240,
     extraPaxRateMinor: 5000n,
     extraHourRateMinor: 8000n,
-    maximumPax: 200,
-    maximumMinutes: 480,
   };
 
   const under = calculateBaseExcessTotalMinor({
@@ -2200,8 +2180,6 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     minutes: 600,
     includedPax: null,
     includedMinutes: null,
-    maximumPax: null,
-    maximumMinutes: null,
   });
   assert.equal(noIncluded.ok, true);
   assert.equal(noIncluded.ok && noIncluded.totalMinor, 100000n);
@@ -2232,13 +2210,14 @@ test("catalog structured fields persist, validate, and price with dual limits", 
   });
   assert.equal(halfHour.ok && halfHour.totalMinor, 1_600_000n);
 
+  // 150 extra guests x 5000 and one extra hour; then 10 guests and 6 hours.
   assert.deepEqual(
     calculateBaseExcessTotalMinor({ ...pricingInput, pax: 250 }),
-    { ok: false, reason: "max_pax_exceeded" },
+    { ok: true, totalMinor: 858000n, extraPax: 150, extraHours: 1 },
   );
   assert.deepEqual(
     calculateBaseExcessTotalMinor({ ...pricingInput, minutes: 600 }),
-    { ok: false, reason: "max_minutes_exceeded" },
+    { ok: true, totalMinor: 198000n, extraPax: 10, extraHours: 6 },
   );
   assert.deepEqual(
     calculateBaseExcessTotalMinor({
@@ -2259,7 +2238,7 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     [venue.id, foreignVenue],
   ]);
 });
-test("gallery, add-ons, minimum pax and rate pricing round-trip", async () => {
+test("gallery, add-ons and rate pricing round-trip", async () => {
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
 
   const upload = async () =>
@@ -2288,23 +2267,21 @@ test("gallery, add-ons, minimum pax and rate pricing round-trip", async () => {
     pricingMode: "rate",
     rateUnit: "pax",
     basePriceMinor: 25000,
-    minimumPax: 20,
-    maximumPax: 100,
     galleryMediaIds: [first.id, servicePhoto.id, first.id],
   };
 
   for (const invalid of [
     { rateUnit: null },
     { rateUnit: "day" },
-    { minimumPax: 0 },
-    { maximumPax: 10 },
+    { minimumPax: 20 },
+    { maximumPax: 100 },
+    { maximumMinutes: 60 },
   ])
     await post("/admin/services", { ...serviceInput, ...invalid }, 400);
 
   const service = await post("/admin/services", serviceInput);
   assert.equal(service.pricingMode, "rate");
   assert.equal(service.rateUnit, "pax");
-  assert.equal(service.minimumPax, 20);
   assert.equal(service.eventType, "Christening");
   assert.deepEqual(service.gallery, [
     { id: first.id, url: `/v1/catalog-media/${first.id}` },
@@ -2327,24 +2304,22 @@ test("gallery, add-ons, minimum pax and rate pricing round-trip", async () => {
   assert.equal((await app.request(service.gallery[0].url)).status, 200);
 
   // Omitted new fields keep their stored values on update.
-  const { minimumPax, rateUnit, galleryMediaIds, ...olderClient } =
+  const { rateUnit, galleryMediaIds, ...olderClient } =
     serviceInput;
   const kept = await update(`/admin/services/${service.id}`, {
     ...olderClient,
     expectedUpdatedAt: service.updatedAt,
   });
   assert.equal(kept.rateUnit, rateUnit);
-  assert.equal(kept.minimumPax, minimumPax);
   assert.equal(kept.gallery.length, new Set(galleryMediaIds).size);
 
-  // Fixed pricing ignores hidden included amounts above the maximums.
+  // Fixed pricing ignores hidden included amounts.
   const fixed = await update(`/admin/services/${service.id}`, {
     ...olderClient,
     pricingMode: "fixed",
     basePriceMinor: 500000,
     includedPax: 500,
     includedMinutes: 600,
-    maximumMinutes: 60,
     expectedUpdatedAt: kept.updatedAt,
   });
   assert.equal(fixed.pricingMode, "fixed");
@@ -2472,7 +2447,7 @@ test("gallery, add-ons, minimum pax and rate pricing round-trip", async () => {
   assert.deepEqual(renamed.gallery, venue.gallery);
 });
 
-test("service totals cover rate units, rounding and hard caps", async () => {
+test("service totals cover rate units and rounding without limits", async () => {
   const { calculateServiceTotalMinor } =
     await import("@event-management/contracts/catalog-service-terms");
   const base = {
@@ -2484,8 +2459,6 @@ test("service totals cover rate units, rounding and hard caps", async () => {
     includedMinutes: null,
     extraPaxRateMinor: null,
     extraHourRateMinor: null,
-    maximumPax: 10,
-    maximumMinutes: 120,
   };
 
   const total = (override: object) => {
@@ -2495,14 +2468,10 @@ test("service totals cover rate units, rounding and hard caps", async () => {
   };
 
   assert.equal(total({ rateUnit: "pax" }), 505n);
-  assert.equal(total({ rateUnit: "pax", minimumPax: 8 }), 808n);
-  assert.equal(total({ rateUnit: "pax", pax: 11 }), "max_pax_exceeded");
+  assert.equal(total({ rateUnit: "pax", pax: 11 }), 1111n);
   assert.equal(total({ rateUnit: "pax", pax: null }), "missing_pax");
   assert.equal(total({ rateUnit: "hour" }), 51n);
-  assert.equal(
-    total({ rateUnit: "hour", minutes: 121 }),
-    "max_minutes_exceeded",
-  );
+  assert.equal(total({ rateUnit: "hour", minutes: 121 }), 204n);
   assert.equal(total({ rateUnit: "hour", minutes: null }), "missing_minutes");
   assert.equal(total({ rateUnit: null }), "missing_rate_unit");
 });

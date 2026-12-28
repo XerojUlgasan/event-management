@@ -533,7 +533,6 @@ test("included service drafts and day edits use the complete package-pinned serv
     pricing_mode: "rate",
     rate_unit: "hour",
     base_price_minor: 14000,
-    maximum_minutes: 240,
   });
   const pkg = await insertPackageFixture(db, {
     slug: `included-sound-package-${randomUUID()}`,
@@ -556,7 +555,6 @@ test("included service drafts and day edits use the complete package-pinned serv
     base_price_minor: 90000,
     included_minutes: 60,
     extra_hour_rate_minor: 33000,
-    maximum_minutes: 120,
   });
 
   await db.deleteFrom("event_days_services").where("event_day_id", "=", friday).execute();
@@ -575,7 +573,7 @@ test("included service drafts and day edits use the complete package-pinned serv
   const day = (await workflow(bookingId)).days.find(({ id }) => id === friday)!;
 
   assert.equal(day.services[0]?.serviceVersionId, newerVersionId);
-  assert.equal(day.services[0]?.maximumMinutes, 240);
+  assert.equal(day.services[0]?.includedMinutes, 120);
   const basis = await preparation(bookingId, friday);
 
   const items = basis.items.map(({ item }) => item);
@@ -623,12 +621,13 @@ test("included service drafts and day edits use the complete package-pinned serv
     services: [{ serviceId: service.id, requestedHours: 3 }],
   };
   await changeDay(bookingId, { kind: "save_day", eventDayId: friday, day: plan });
-  const error = await changeDay(bookingId, {
+  // Longer requests are accepted; the service sets no maximum.
+  await changeDay(bookingId, {
     kind: "save_day",
     eventDayId: friday,
     day: { ...plan, services: [{ serviceId: service.id, requestedHours: 5 }] },
-  }, 400);
-  assert.match(error.error, /maximum of 240 minutes/);
+  });
+  await changeDay(bookingId, { kind: "save_day", eventDayId: friday, day: plan });
 
   const sent = await deliver(bookingId);
   await changeDay(bookingId, {
@@ -2217,18 +2216,17 @@ for (const scenario of [
   });
 }
 
-test("the first quote prices a fixed service when the day exceeds its capacity", async () => {
+test("the first quote prices a fixed service for any number of guests", async () => {
   const { bookingId, friday } = await fixture();
-  const cappedService = randomUUID();
+  const fixedService = randomUUID();
   await insertServiceFixture(db, {
-    id: cappedService,
+    id: fixedService,
     organizer_id: testOrganizerId,
-    slug: cappedService,
-    name: "Capped fixed service",
+    slug: fixedService,
+    name: "Large fixed service",
     description: "A fixed service",
     pricing_mode: "fixed",
     base_price_minor: 100000,
-    maximum_pax: 120,
   });
   await pool.query("update event_days set guest_count=150 where id=$1", [
     friday,
@@ -2238,7 +2236,7 @@ test("the first quote prices a fixed service when the day exceeds its capacity",
   ]);
   await insertDayServiceFixture(db, {
     event_day_id: friday,
-    service_id: cappedService,
+    service_id: fixedService,
     added_by: "customer",
   });
   const prepared = await preparation(bookingId, friday);
@@ -2249,12 +2247,10 @@ test("the first quote prices a fixed service when the day exceeds its capacity",
     venue: null,
     services: [
       {
-        id: cappedService,
-        name: "Capped fixed service",
+        id: fixedService,
+        name: "Large fixed service",
         pricingMode: "fixed",
         basePriceMinor: 100000,
-        maximumPax: 120,
-        maximumMinutes: null,
         includedPax: null,
         includedMinutes: null,
         extraPaxRateMinor: null,
@@ -2471,20 +2467,19 @@ test("an add-on changed to per guest remains pinned until the day uses the lates
   assert.deepEqual(updated.days.find(({ id }) => id === friday)?.packageAddons, []);
 });
 
-test("a guest change above a service's limit keeps its extras unchanged", async () => {
+test("a guest change updates the extras of a separate service", async () => {
   const { bookingId, saturday } = await fixture();
   const service = randomUUID();
   await insertServiceFixture(db, {
     id: service,
     organizer_id: testOrganizerId,
     slug: service,
-    name: "Capped buffet",
-    description: "A capped buffet",
+    name: "Buffet",
+    description: "A buffet",
     pricing_mode: "base_excess",
     base_price_minor: 100000,
     included_pax: 50,
     extra_pax_rate_minor: 1000,
-    maximum_pax: 120,
   });
   await pool.query("update event_days set guest_count=150 where id=$1", [
     saturday,
@@ -2507,7 +2502,8 @@ test("a guest change above a service's limit keeps its extras unchanged", async 
     return (await preparation(bookingId, saturday)).unchangedExtraKeys ?? [];
   };
 
-  assert.ok((await unchangedKeys(160)).includes(key));
+  assert.ok((await unchangedKeys(150)).includes(key));
+  assert.ok(!(await unchangedKeys(160)).includes(key));
   assert.ok(!(await unchangedKeys(110)).includes(key));
 });
 
@@ -2723,9 +2719,6 @@ test("package loader and organizer catalog read included service rows", async ()
         service.service_extra_hour_rate_minor === null
           ? null
           : Number(service.service_extra_hour_rate_minor),
-      maximumPax: service.maximum_pax,
-      maximumMinutes: service.maximum_minutes,
-      minimumPax: service.minimum_pax,
     });
     assert.deepEqual(
       (await listOrganizerCatalog(db, testOrganizerId, true)).find(
