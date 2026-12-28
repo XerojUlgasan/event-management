@@ -690,14 +690,26 @@ test("each notification rebuilds its approved email with the right sender and li
   }
 
   // Only the two "please respond" emails ask a blocked organizer to renew.
-  const responds = cases
-    .map(([content]) => content)
-    .filter(
-      ({ type }) =>
-        type === "quotation_responded" || type === "day_change_requested",
-    );
+  // The sent quotation that the cases above already build an email for.
+  const quotationId = cases.flatMap(([content]) =>
+    content.type.startsWith("quotation") && "quotationId" in content.payload
+      ? [content.payload.quotationId]
+      : [],
+  )[0];
 
-  assert.equal(new Set(responds.map(({ type }) => type)).size, 2);
+  assert.ok(quotationId);
+
+  const responds: NotificationContent[] = [
+    ...cases
+      .map(([content]) => content)
+      .filter(({ type }) => type === "day_change_requested"),
+    {
+      type: "quotation_responded",
+      payload: { ...owned, quotationId, response: "accepted" },
+    },
+  ];
+
+  assert.equal(responds.length, 2);
 
   const asksToRenew = async (content: NotificationContent) => {
     const built = await buildNotificationEmail(db, {

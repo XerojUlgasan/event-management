@@ -509,3 +509,75 @@ test("storefront names a closed storefront and a missing listing apart", async (
   assert.match(missing, /Page unavailable/);
   assert.doesNotMatch(missing, /Storefront unavailable/);
 });
+
+test("organizer details keep typed text and cannot be saved while blocked", async () => {
+  const { OrganizerDetailsPage } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/settings/OrganizerDetailsPage.tsx",
+  );
+  const { organizerDetailsSchema } = await server.ssrLoadModule(
+    "@event-management/contracts/organizer-details",
+  );
+  const originalFetch = globalThis.fetch;
+  const writes = [];
+  let status = "active";
+
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/me")) return profileOf(member(status));
+
+    if ((init?.method ?? "GET") !== "GET") writes.push(init.method);
+
+    return Response.json({
+      details: organizerDetailsSchema.parse({ name: "Synthetic Organizer" }),
+      version: "1",
+    });
+  };
+
+  const view = await render(
+    provide(
+      active,
+      React.createElement(OrganizerDetailsPage, {
+        slug: "org-1",
+        onSaved: () => {},
+      }),
+    ),
+  );
+
+  await settle();
+  const form = view.container.querySelector("form");
+  const name = form.querySelector("input");
+  const save = form.querySelector('button[type="submit"]');
+
+  const change = async (next) => {
+    status = next;
+    await React.act(async () =>
+      window.dispatchEvent(new window.Event("clemora:subscription-inactive")),
+    );
+    await settle();
+  };
+
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set.call(name, "Kept name");
+    name.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await change("grace");
+  assert.equal(save.disabled, true);
+  assert.equal(
+    document.getElementById(save.getAttribute("aria-describedby")).textContent,
+    "Renew to continue.",
+  );
+  await React.act(async () => {
+    save.click();
+    form.dispatchEvent(
+      new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  assert.deepEqual(writes, []);
+  await change("active");
+  assert.equal(save.disabled, false);
+  assert.equal(name.value, "Kept name");
+  await view.close();
+  globalThis.fetch = originalFetch;
+});
