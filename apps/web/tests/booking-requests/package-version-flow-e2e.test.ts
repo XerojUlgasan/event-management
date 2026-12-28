@@ -107,6 +107,11 @@ async function submitInquiry(page: Page, api: URL) {
 }
 
 let service: { id: string; slug: string };
+let organizerState: Awaited<
+  ReturnType<import("@playwright/test").BrowserContext["storageState"]>
+>;
+let apiBase: string;
+let organizerId: string;
 
 test.beforeAll(async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -115,6 +120,12 @@ test.beforeAll(async ({ browser, baseURL }) => {
   try {
     await page.goto("/login");
     const api = await login(page, fixtures.organizerAdminEmails.luntian);
+    apiBase = api.href;
+    organizerState = await context.storageState();
+    const me = await (await page.request.get(new URL("me", api).href)).json();
+    organizerId = me.organizerMemberships.find(
+      (item: { slug: string }) => item.slug === "luntian-studio-events",
+    ).id;
     const headers = { "X-Organizer-Slug": "luntian-studio-events" };
     const file = await readFile(
       new URL("../../public/images/wedding.jpg", import.meta.url),
@@ -192,3 +203,138 @@ for (const [name, guests, total, customerIndex] of [
     );
   });
 }
+
+test("A9 confirmation refreshes when another package begins following", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90000);
+  const uiContext = await browser.newContext({
+    baseURL,
+    storageState: organizerState,
+  });
+  const apiContext = await browser.newContext({
+    baseURL,
+    storageState: organizerState,
+  });
+  const page = await uiContext.newPage();
+  const second = await apiContext.newPage();
+  const headers = { "X-Organizer-Slug": "luntian-studio-events" };
+  const suffix = crypto.randomUUID().slice(0, 8);
+
+  try {
+    const upload = async () => {
+      const file = await readFile(
+        new URL("../../public/images/wedding.jpg", import.meta.url),
+      );
+      const result = await second.request.post(
+        new URL("admin/catalog-media", apiBase).href,
+        {
+          headers,
+          multipart: {
+            file: { name: "wedding.jpg", mimeType: "image/jpeg", buffer: file },
+          },
+        },
+      );
+      expect(result.status()).toBe(201);
+
+      return (await result.json()).id as string;
+    };
+
+    const servicePhoto = await upload();
+    const created = await second.request.post(
+      new URL("admin/organizer-catalog/services", apiBase).href,
+      {
+        headers,
+        data: {
+          name: `Race service ${suffix}`,
+          description: "Race test",
+          pricingMode: "base_excess",
+          basePriceMinor: 100000,
+          includedPax: 50,
+          extraPaxRateMinor: 10000,
+          thumbnailMediaId: servicePhoto,
+          galleryMediaIds: [servicePhoto],
+        },
+      },
+    );
+    expect(created.status(), await created.text()).toBe(201);
+    const svc = await created.json();
+
+    const makePackage = async (name: string) => {
+      const photo = await upload();
+      const response = await second.request.post(
+        new URL("admin/organizer-catalog/packages", apiBase).href,
+        {
+          headers,
+          data: {
+            name,
+            description: "Race package",
+            maxGuests: 50,
+            price: { kind: "fixed", currency: "PHP", amountMinor: 1000000 },
+            contents: { inclusions: [], exclusions: [] },
+            thumbnailMediaId: photo,
+            galleryMediaIds: [photo],
+            services: [
+              {
+                serviceId: svc.id,
+                serviceVersionId: svc.serviceVersionId,
+                useStandaloneConfig: true,
+                pricingMode: null,
+                rateUnit: null,
+                basePriceMinor: null,
+                includedPax: null,
+                includedMinutes: null,
+                allowExtraGuests: false,
+                extraPaxRateMinor: null,
+                allowExtraHours: false,
+                extraHourRateMinor: null,
+                sortOrder: 0,
+              },
+            ],
+          },
+        },
+      );
+      expect(response.status(), await response.text()).toBe(201);
+
+      return response.json();
+    };
+
+    const first = await makePackage(`Race first ${suffix}`);
+    await page.goto(`/app/organizers/${organizerId}/catalog`);
+    await page
+      .getByRole("group", { name: "Catalog categories" })
+      .getByRole("button", { name: "Services" })
+      .click();
+    await page.getByRole("button", { name: `Edit ${svc.name}` }).click();
+    const editor = page.getByRole("dialog", { name: "Service editor" });
+    await editor.getByLabel("Excess rate per guest").fill("120");
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    const dialog = page.getByRole("dialog", {
+      name: "Packages use this service",
+    });
+    await expect(dialog).toContainText(first.name);
+    const other = await makePackage(`Race second ${suffix}`);
+    await dialog.getByRole("button", { name: "Save service" }).click();
+    await expect(dialog).toContainText(other.name);
+    await expect(dialog).toContainText(first.name);
+    const readback = await second.request.get(
+      new URL(`admin/organizer-catalog/services/${svc.id}`, apiBase).href,
+      { headers },
+    );
+    expect(readback.ok()).toBe(true);
+    expect((await readback.json()).serviceVersionId).toBe(svc.serviceVersionId);
+    await dialog.getByRole("button", { name: "Save service" }).click();
+    await expect(editor).toBeHidden();
+    const after = await second.request.get(
+      new URL(`admin/organizer-catalog/services/${svc.id}`, apiBase).href,
+      { headers },
+    );
+    expect((await after.json()).serviceVersionId).not.toBe(
+      svc.serviceVersionId,
+    );
+  } finally {
+    await uiContext.close();
+    await apiContext.close();
+  }
+});
