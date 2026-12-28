@@ -29,6 +29,7 @@ import { Pool } from "pg";
 import { hashSessionToken } from "../src/utils/session.js";
 import { r2Fixture } from "./helpers/r2-fixture.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_organizers_test_${randomUUID().replaceAll("-", "")}`;
 
@@ -132,6 +133,8 @@ before(async () => {
     "insert into organizers (id, slug, name, published_at) values ($1, 'alpha', 'Alpha Events', now()), ($2, 'beta', 'Beta Events', now())",
     [alphaId, betaId],
   );
+  await activateOrganizerSubscription(pool, alphaId);
+  await activateOrganizerSubscription(pool, betaId);
   await pool.query(
     "insert into business_information (organizer_id, information) values ($1, $2::jsonb)",
     [
@@ -754,6 +757,9 @@ test("inquiries persist once per customer and organizer, and workspace roles sco
       role: "admin",
       isPublic: true,
       setupRequired: false,
+      status: "none",
+      expiresAt: null,
+      graceEndsAt: null,
     },
   ]);
 
@@ -2498,6 +2504,7 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     "insert into organizers(id,name,slug,published_at) values($1,'Confirmation Events','confirmation-events',now())",
     [organizer],
   );
+  await activateOrganizerSubscription(pool, organizer);
   await insertPackageFixture(db, {
     id: offerPackage,
     organizer_id: organizer,

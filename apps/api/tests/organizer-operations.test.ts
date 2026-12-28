@@ -27,6 +27,7 @@ import { after, before, test } from "node:test";
 import { Pool } from "pg";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 
 const database = `em_organizer_operations_${randomUUID().replaceAll("-", "")}`;
 
@@ -264,6 +265,10 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     ])
     .returningAll()
     .execute();
+
+  for (const { id } of [first, second])
+    await activateOrganizerSubscription(pool, id);
+
   const [firstAdmin, secondAdmin, customer, otherCustomer, platformAdmin] =
     await Promise.all([
       account("admin", first.id),
@@ -776,6 +781,7 @@ test("one inbox pages through linked events, standalone chats and events without
     })
     .returningAll()
     .executeTakeFirstOrThrow();
+  await activateOrganizerSubscription(pool, organizer.id);
   const admin = await account("admin", organizer.id);
   const customer = await account("customer");
   const restricted = await account("customer");
@@ -922,6 +928,10 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
     ])
     .returning("id")
     .execute();
+
+  for (const { id } of [studio, other])
+    await activateOrganizerSubscription(pool, id);
+
   const [admin, otherAdmin, customer] = await Promise.all([
     account("admin", studio.id),
     account("admin", other.id),
@@ -1224,6 +1234,10 @@ test("confirmed organizers can manage private booking lists and per-day preparat
     ])
     .returning(["id", "slug"])
     .execute();
+
+  for (const { id } of [organizer, other])
+    await activateOrganizerSubscription(pool, id);
+
   const [owner, admin, otherAdmin, customer, pendingOwner, platform] =
     await Promise.all([
       account("admin", organizer.id),
@@ -2323,6 +2337,10 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
     })
     .returning("id")
     .executeTakeFirstOrThrow();
+
+  for (const { id } of [organizer, other])
+    await activateOrganizerSubscription(pool, id);
+
   const [manager, outsider, customer] = await Promise.all([
     account("admin", organizer.id),
     account("admin", other.id),
