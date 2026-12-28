@@ -1,3 +1,4 @@
+import { sendSubscriptionRemindersService } from "../src/services/subscriptions/send-subscription-reminders.js";
 import {
   insertQuoteItemFixture,
   revisePackageFixture,
@@ -776,4 +777,34 @@ test("rolled-back writes leave no notification and replay preserves its read sta
       AND (grants.grantee = 0 OR grantee.rolname IN ('anon', 'authenticated'))
   `.execute(db);
   assert.deepEqual(clientPermissions.rows, []);
+});
+
+test("managers see subscription reminders in the app", async () => {
+  const admin = await account("admin");
+  const customer = await account("customer");
+  const expiresAt = new Date(Date.now() + 12 * 60 * 60 * 1000);
+  await db
+    .insertInto("organizer_subscriptions")
+    .values({
+      organizer_id: testOrganizerId,
+      plan_code: "starter",
+      expires_at: expiresAt,
+    })
+    .onConflict((conflict) =>
+      conflict.column("organizer_id").doUpdateSet({ expires_at: expiresAt }),
+    )
+    .execute();
+  await sendSubscriptionRemindersService(db);
+
+  const reminder = (await notifications(admin)).notifications[0];
+  assert.equal(reminder?.type, "subscription_reminder");
+  assert.equal(
+    (await organizerNotifications(admin))[0]?.type,
+    "subscription_reminder",
+  );
+  assert.ok(
+    !(await notifications(customer)).notifications.some(
+      (item) => item.type === "subscription_reminder",
+    ),
+  );
 });

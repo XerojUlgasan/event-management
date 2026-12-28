@@ -370,3 +370,31 @@ test("message details and audience footers appear in both formats", () => {
     }
   });
 });
+
+test("subscription reminders say what changes, when and where to renew", () => {
+  const expected = {
+    week: "Your subscription ends on February 13, 2027",
+    day: "Your subscription ends within 24 hours",
+    expired: "Your subscription ended",
+    grace_ending: "Your workspace becomes read only on February 20, 2027",
+  } as const;
+
+  for (const kind of ["week", "day", "expired", "grace_ending"] as const) {
+    const result = mail.subscriptionReminder({
+      organizerName: "Lumina Events",
+      url: "https://example.com/billing",
+      kind,
+      expiresOn: "February 13, 2027",
+      graceEndsOn: "February 20, 2027",
+    });
+    assert.equal(result.subject, expected[kind]);
+
+    for (const value of [
+      "February 20, 2027",
+      "Open Billing",
+      "https://example.com/billing",
+    ])
+      for (const output of [result.html, result.text])
+        assert.ok(output.includes(value), `${kind}: ${value}`);
+  }
+});

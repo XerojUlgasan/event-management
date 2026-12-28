@@ -167,3 +167,53 @@ export function bookingCancelledByCustomer(
     button: booking,
   });
 }
+
+export function subscriptionReminder(
+  i: OrganizerFields<"expiresOn" | "graceEndsOn"> & {
+    kind: "week" | "day" | "expired" | "grace_ending";
+  },
+) {
+  const ending = [
+    `Your ${i.organizerName} subscription ends on ${i.expiresOn}. From then your storefront is hidden, new inquiries stop and you can only send messages.`,
+    `On ${i.graceEndsOn} your workspace becomes read only. Renew to keep everything.`,
+  ];
+  const copy = {
+    week: {
+      subject: `Your subscription ends on ${i.expiresOn}`,
+      heading: "Your subscription ends soon",
+      paragraphs: ending,
+    },
+    day: {
+      subject: "Your subscription ends within 24 hours",
+      heading: "Your subscription ends within 24 hours",
+      paragraphs: ending,
+    },
+    expired: {
+      subject: "Your subscription ended",
+      heading: "Your subscription ended",
+      paragraphs: [
+        `Your ${i.organizerName} subscription ended on ${i.expiresOn}. Your storefront is hidden and you can only send messages.`,
+        `On ${i.graceEndsOn} your workspace becomes read only. Renew to restore everything.`,
+      ],
+    },
+    grace_ending: {
+      subject: `Your workspace becomes read only on ${i.graceEndsOn}`,
+      heading: "Your workspace becomes read only soon",
+      paragraphs: [
+        `On ${i.graceEndsOn} you can no longer send messages for ${i.organizerName}. You can still read your workspace.`,
+        "Renew to restore everything.",
+      ],
+    },
+  }[i.kind];
+
+  return organizer(i, {
+    ...copy,
+    previewText: "Renew from Billing.",
+    status: { label: "Subscription", tone: "warning" },
+    details: [
+      row("Subscription end date", i.expiresOn),
+      row("Read only from", i.graceEndsOn),
+    ],
+    button: "Open Billing",
+  });
+}

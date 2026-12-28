@@ -49,7 +49,7 @@ export type MediaSource = "sample" | "upload";
 
 export type MessageSenderRole = "admin" | "customer";
 
-export type NotificationType = "booking_cancelled_by_customer" | "booking_confirmed" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_decided" | "day_change_declined" | "day_change_requested" | "event_day_declined" | "event_day_updated" | "quotation_responded" | "quotation_sent";
+export type NotificationType = "booking_cancelled_by_customer" | "booking_confirmed" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_decided" | "day_change_declined" | "day_change_requested" | "event_day_declined" | "event_day_updated" | "quotation_responded" | "quotation_sent" | "subscription_reminder";
 
 export type Numeric = ColumnType<string, number | string, number | string>;
 

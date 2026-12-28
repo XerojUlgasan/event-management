@@ -6,6 +6,7 @@ import {
 } from "../constants/edge-job-workers.js";
 import { db } from "../db/client.js";
 import { startOneBackgroundJob } from "../services/background-jobs/run-one-background-job.js";
+import { sendSubscriptionRemindersService } from "../services/subscriptions/send-subscription-reminders.js";
 
 // Hosted Supabase and its local Edge runtime supply the background task API.
 declare const EdgeRuntime: { waitUntil(work: Promise<void>): void };
@@ -46,6 +47,10 @@ export async function runEdgeJobRequest(
       return unauthorized();
 
     request.signal.throwIfAborted();
+    // Reminders share this schedule. A failed sweep must not stop emails.
+    await sendSubscriptionRemindersService(db).catch(() => {
+      console.error("Subscription reminder sweep failed.");
+    });
     const background =
       typeof EdgeRuntime !== "undefined" &&
       typeof EdgeRuntime.waitUntil === "function";

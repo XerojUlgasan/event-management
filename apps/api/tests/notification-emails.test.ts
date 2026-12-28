@@ -19,6 +19,8 @@ import { Pool } from "pg";
 import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
+import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
+import { sendSubscriptionRemindersService } from "../src/services/subscriptions/send-subscription-reminders.js";
 import { buildNotificationEmail } from "../src/services/notifications/build-notification-email.js";
 import { timeRange } from "../src/services/notifications/email-format.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
@@ -711,4 +713,126 @@ test("email records are closed to browser database roles", async () => {
     );
     assert.equal(grants.rows[0]?.granted, false, role);
   }
+});
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+const fromNow = (ms: number) => new Date(Date.now() + ms);
+
+async function subscribed(expiresAt: Date) {
+  const { id } = await db
+    .insertInto("organizers")
+    .values({ slug: randomUUID(), name: "Lumina Events" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const admin = await user("admin");
+  const owner = await user();
+  const inquiryOnly = await user();
+  await user();
+  await db
+    .insertInto("organizer_memberships")
+    .values([
+      { organizer_id: id, user_id: admin.id, role: "admin" },
+      {
+        organizer_id: id,
+        user_id: owner.id,
+        role: "owner",
+        activated_at: new Date(),
+      },
+      { organizer_id: id, user_id: inquiryOnly.id, role: "customer" },
+    ])
+    .execute();
+  await activateOrganizerSubscription(pool, id, { expiresAt });
+
+  return { id, managers: [admin, owner] };
+}
+
+const reminded = async (organizerId: string) =>
+  (
+    await pool.query<{ recipient_user_id: string; kind: string }>(
+      `select recipient_user_id, payload->>'kind' as kind from notifications
+       where organizer_id = $1 and type = 'subscription_reminder'`,
+      [organizerId],
+    )
+  ).rows;
+
+async function drain() {
+  while (await work());
+}
+
+test("each reminder reaches owners and admins once at its moment", async () => {
+  const expiresAt = fromNow(30 * dayMs);
+  const { id, managers } = await subscribed(expiresAt);
+
+  const sweep = (offset: number) =>
+    sendSubscriptionRemindersService(
+      db,
+      new Date(expiresAt.getTime() + offset),
+    );
+
+  await sweep(-7 * dayMs - 1000);
+  assert.equal((await reminded(id)).length, 0);
+
+  const moments = [
+    [-7 * dayMs, "week"],
+    [-dayMs, "day"],
+    [0, "expired"],
+    [6 * dayMs, "grace_ending"],
+  ] as const;
+
+  for (const [index, [offset, kind]] of moments.entries()) {
+    await sweep(offset);
+    await sweep(offset + 1000);
+    const rows = await reminded(id);
+    assert.equal(rows.length, (index + 1) * 2, kind);
+    assert.deepEqual(
+      rows
+        .filter((row) => row.kind === kind)
+        .map((row) => row.recipient_user_id)
+        .sort(),
+      managers.map((manager) => manager.id).sort(),
+    );
+  }
+
+  await sweep(7 * dayMs);
+  assert.equal((await reminded(id)).length, 8);
+});
+
+test("reminder emails are dropped after renewal or once their moment passed", async () => {
+  const { id, managers } = await subscribed(fromNow(5 * dayMs));
+  await sendSubscriptionRemindersService(db);
+  assert.equal((await reminded(id)).length, 2);
+
+  await activateOrganizerSubscription(pool, id, {
+    expiresAt: fromNow(35 * dayMs),
+  });
+  await drain();
+  await sendSubscriptionRemindersService(db);
+  assert.equal(sent.length, 0);
+  assert.equal((await reminded(id)).length, 2);
+
+  const passed = fromNow(-8 * dayMs);
+  await activateOrganizerSubscription(pool, id, { expiresAt: passed });
+  await sendSubscriptionRemindersService(
+    db,
+    new Date(passed.getTime() - 7 * dayMs),
+  );
+  await drain();
+  assert.equal(sent.length, 0);
+
+  await activateOrganizerSubscription(pool, id, {
+    expiresAt: fromNow(dayMs / 2),
+  });
+  await sendSubscriptionRemindersService(db);
+  await drain();
+  assert.deepEqual(
+    sent.map((message) => message.to).sort(),
+    managers.map((manager) => manager.email).sort(),
+  );
+  assert.equal(sent[0]!.subject, "Your subscription ends within 24 hours");
+  assert.ok(
+    sent[0]!.text.includes(
+      `https://app.example.test/app/organizers/${id}/billing`,
+    ),
+  );
 });

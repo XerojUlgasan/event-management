@@ -124,6 +124,19 @@ const cases = [
   [answer("changes_requested"), "Quotation changes requested", inquiry],
   [answer("declined"), "Quotation declined", inquiry],
   [answer("withdrawn"), "Quotation acceptance withdrawn", inquiry],
+  [
+    {
+      type: "subscription_reminder",
+      payload: {
+        organizerId,
+        kind: "expired",
+        expiresAt: "2027-02-13T00:00:00.000Z",
+        graceEndsAt: "2027-02-20T00:00:00.000Z",
+      },
+    },
+    "Your subscription ended",
+    `${workspace}/billing`,
+  ],
 ];
 
 test("the bell names each change and opens the page that handles it", async () => {
