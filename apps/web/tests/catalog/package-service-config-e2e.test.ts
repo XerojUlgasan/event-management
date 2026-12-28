@@ -97,6 +97,9 @@ test("followed service confirmation preserves and updates the package pin", asyn
       .getByRole("button", { name: "Add service", exact: true })
       .click();
     await editor.getByLabel("Service name").fill(serviceName);
+    await expect(
+      editor.getByText(/minimum guests|maximum guests|maximum hours/i),
+    ).toHaveCount(0);
     await editor.getByLabel("Description").fill("Pinned pricing test");
     await editor.getByLabel("Pricing type").selectOption("pax");
     await editor.getByLabel("How to charge").selectOption("base_excess");
@@ -173,6 +176,15 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await row.getByRole("button", { name: "Update to v2" }).click();
     await packageEditor.getByRole("button", { name: "Save changes" }).click();
     await expect(packageEditor).toBeHidden();
+    await categories.getByRole("button", { name: "Services" }).click();
+    await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
+    await editor.getByLabel("How to charge").selectOption("rate");
+    await editor.getByLabel("Rate per pax").fill("130");
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect(confirm).toContainText(packageName);
+    await confirm.getByRole("button", { name: "Save service" }).click();
+    await expect(editor).toBeHidden();
+    await categories.getByRole("button", { name: "Packages" }).click();
     await page.getByRole("button", { name: `Edit ${packageName}` }).click();
     await packageEditor.getByRole("tab", { name: /^Inclusions/ }).click();
     await row.getByLabel("Use service’s standalone configuration").uncheck();
@@ -189,10 +201,35 @@ test("followed service confirmation preserves and updates the package pin", asyn
       .click();
     await categories.getByRole("button", { name: "Services" }).click();
     await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
-    await editor.getByLabel("Excess rate per guest").fill("130");
+    await editor.getByLabel("Rate per pax").fill("140");
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor).toBeHidden();
     await expect(confirm).toBeHidden();
+    await categories.getByRole("button", { name: "Packages" }).click();
+    const second = await page.context().newPage();
+
+    try {
+      await second.goto(`/app/organizers/${organizer.id}/catalog`);
+      await second
+        .getByRole("group", { name: "Catalog categories" })
+        .getByRole("button", { name: "Packages" })
+        .click();
+      await page.getByRole("button", { name: `Edit ${packageName}` }).click();
+      await second.getByRole("button", { name: `Edit ${packageName}` }).click();
+      const otherEditor = second.getByRole("dialog", {
+        name: "Package editor",
+      });
+      await packageEditor.getByLabel("Base price").fill("22000");
+      await otherEditor.getByLabel("Base price").fill("23000");
+      await packageEditor.getByRole("button", { name: "Save changes" }).click();
+      await expect(packageEditor).toBeHidden();
+      await otherEditor.getByRole("button", { name: "Save changes" }).click();
+      await expect(otherEditor.getByRole("alert")).toContainText(
+        "Package changed. Refresh and try again",
+      );
+    } finally {
+      await second.close();
+    }
   } finally {
     await logout(page, api);
   }
