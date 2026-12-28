@@ -23,7 +23,7 @@ let window,
   CustomerCatalogPage,
   PublicCatalog,
   Provider;
-let root, container, requests;
+let root, container, requests, methods;
 let uploadThumbnail;
 
 const service = {
@@ -97,8 +97,9 @@ before(async () => {
   globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
   globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, options) => {
     requests.push(String(url));
+    methods.push(options?.method ?? "GET");
     const { pathname } = new URL(url);
 
     if (pathname.endsWith("/admin/catalog-media") && uploadThumbnail)
@@ -195,6 +196,7 @@ async function flush() {
 
 async function render(component, props) {
   requests = [];
+  methods = [];
   uploadThumbnail = undefined;
   container = document.createElement("div");
   document.body.append(container);
@@ -257,37 +259,86 @@ async function change(label, value) {
   });
 }
 
-
 async function apiError(packages) {
   const { ApiError } = await server.ssrLoadModule("/src/lib/http/request.ts");
-  return new ApiError("Confirm", 409, "PACKAGES_AFFECTED", undefined, undefined, packages);
+  return new ApiError(
+    "Confirm",
+    409,
+    "PACKAGES_AFFECTED",
+    undefined,
+    undefined,
+    packages,
+  );
 }
 
 test("confirmation cancellation preserves the service draft", async () => {
-  let calls = 0, saved = false;
-  await render(ServiceEditor, { initial: service, onClose() {}, onSaved() { saved = true; }, onSave: async () => { calls++; throw await apiError([{ id: "1", name: "Wedding" }]); } });
+  let calls = 0,
+    saved = false;
+  await render(ServiceEditor, {
+    initial: service,
+    onClose() {},
+    onSaved() {
+      saved = true;
+    },
+    onSave: async () => {
+      calls++;
+      throw await apiError([{ id: "1", name: "Wedding" }]);
+    },
+  });
   await change("Service name", "Updated photography");
-  const image = { id: crypto.randomUUID(), kind: "image", source: "upload", url: "/v1/catalog-media/" + crypto.randomUUID() };
+  const image = {
+    id: crypto.randomUUID(),
+    kind: "image",
+    source: "upload",
+    url: "/v1/catalog-media/" + crypto.randomUUID(),
+  };
   uploadThumbnail = () => json(image);
   const picker = document.querySelector('input[aria-label="Choose photos"]');
-  Object.defineProperty(picker, "files", { configurable: true, value: [new File(["photo"], "card.png", { type: "image/png" })] });
-  await act(async () => picker.dispatchEvent(new window.Event("change", { bubbles: true })));
+  Object.defineProperty(picker, "files", {
+    configurable: true,
+    value: [new File(["photo"], "card.png", { type: "image/png" })],
+  });
+  await act(async () =>
+    picker.dispatchEvent(new window.Event("change", { bubbles: true })),
+  );
   await flush();
   await click("Save changes");
   assert.match(document.body.textContent, /Wedding/);
-  await act(async () => [...document.querySelectorAll("dialog")].at(-1).querySelectorAll("button")[1].click());
+  await act(async () =>
+    [...document.querySelectorAll("dialog")]
+      .at(-1)
+      .querySelectorAll("button")[1]
+      .click(),
+  );
   await flush();
   assert.equal(calls, 1);
   assert.equal(saved, false);
   assert.equal(input("Service name").value, "Updated photography");
   assert.ok(document.querySelector(`img[src*="${image.url}"]`));
-  assert.equal(requests.filter((url) => url.endsWith(image.id)).length, 0);
-  assert.match(document.body.textContent, /Not saved. Your changes are still here/);
+  assert.equal(methods.filter((method) => method === "DELETE").length, 0);
+  assert.match(
+    document.body.textContent,
+    /Not saved. Your changes are still here/,
+  );
 });
 
 test("confirmation sends displayed ids and handles a changed list", async () => {
-  const calls = []; let saved = false;
-  await render(ServiceEditor, { initial: service, onClose() {}, onSaved() { saved = true; }, onSave: async (...args) => { calls.push(args); if (calls.length === 1) throw await apiError([{ id: "1", name: "Wedding" }]); if (calls.length === 2) throw await apiError([{ id: "2", name: "Birthday" }]); } });
+  const calls = [];
+  let saved = false;
+  await render(ServiceEditor, {
+    initial: service,
+    onClose() {},
+    onSaved() {
+      saved = true;
+    },
+    onSave: async (...args) => {
+      calls.push(args);
+      if (calls.length === 1)
+        throw await apiError([{ id: "1", name: "Wedding" }]);
+      if (calls.length === 2)
+        throw await apiError([{ id: "2", name: "Birthday" }]);
+    },
+  });
   await click("Save changes");
   await click("Save service");
   assert.deepEqual(calls[1][2], ["1"]);
@@ -299,7 +350,14 @@ test("confirmation sends displayed ids and handles a changed list", async () => 
 
 test("unaffected service saves without an alert", async () => {
   let saved = false;
-  await render(ServiceEditor, { initial: service, onClose() {}, onSaved() { saved = true; }, onSave: async () => {} });
+  await render(ServiceEditor, {
+    initial: service,
+    onClose() {},
+    onSaved() {
+      saved = true;
+    },
+    onSave: async () => {},
+  });
   await click("Save changes");
   assert.equal(saved, true);
   assert.doesNotMatch(document.body.textContent, /Packages use this service/);
@@ -307,19 +365,126 @@ test("unaffected service saves without an alert", async () => {
 
 test("other conflict displays the refresh message", async () => {
   const { ApiError } = await server.ssrLoadModule("/src/lib/http/request.ts");
-  await render(ServiceEditor, { initial: service, onClose() {}, onSaved() {}, onSave: async () => { throw new ApiError("Service changed. Refresh and try again", 409); } });
+  await render(ServiceEditor, {
+    initial: service,
+    onClose() {},
+    onSaved() {},
+    onSave: async () => {
+      throw new ApiError("Service changed. Refresh and try again", 409);
+    },
+  });
   await click("Save changes");
-  assert.match(document.body.textContent, /Service changed. Refresh and try again/);
+  assert.match(
+    document.body.textContent,
+    /Service changed. Refresh and try again/,
+  );
 });
 
 test("both update clients send confirmed package ids", async () => {
-  const { updateService } = await server.ssrLoadModule("/src/lib/data/catalog/services.ts");
-  const { updateAdminOrganizerService } = await server.ssrLoadModule("/src/lib/data/catalog/organizer-catalog.ts");
-  const original = globalThis.fetch; const sent = [];
-  globalThis.fetch = async (url, options) => { sent.push({ url: String(url), method: options.method, body: JSON.parse(options.body) }); return json(service); };
+  const { updateService } = await server.ssrLoadModule(
+    "/src/lib/data/catalog/services.ts",
+  );
+  const { updateAdminOrganizerService } = await server.ssrLoadModule(
+    "/src/lib/data/catalog/organizer-catalog.ts",
+  );
+  const original = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push({
+      url: String(url),
+      method: options.method,
+      body: JSON.parse(options.body),
+    });
+    return json(service);
+  };
   try {
     await updateService(service.id, service, "date", null, ["package-id"]);
-    await updateAdminOrganizerService("organizer", service.id, service, "date", null, ["package-id"]);
-    assert.deepEqual(sent.map(({ method, body }) => [method, body.confirmedPackageIds]), [["PATCH", ["package-id"]], ["PUT", ["package-id"]]]);
-  } finally { globalThis.fetch = original; }
+    await updateAdminOrganizerService(
+      "organizer",
+      service.id,
+      service,
+      "date",
+      null,
+      ["package-id"],
+    );
+    assert.deepEqual(
+      sent.map(({ method, body }) => [method, body.confirmedPackageIds]),
+      [
+        ["PATCH", ["package-id"]],
+        ["PUT", ["package-id"]],
+      ],
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("confirmation ignores a second click while saving", async () => {
+  let calls = 0,
+    release;
+  await render(ServiceEditor, {
+    initial: service,
+    onClose() {},
+    onSaved() {},
+    onSave: async () => {
+      calls++;
+      if (calls === 1) throw await apiError([{ id: "1", name: "Wedding" }]);
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+  await click("Save changes");
+  await act(async () => {
+    button("Save service").click();
+    button("Save service").click();
+  });
+  assert.equal(calls, 2);
+  await act(async () => release());
+});
+
+test("Escape cancels confirmation and keeps the editor usable", async () => {
+  await render(ServiceEditor, {
+    initial: service,
+    onClose() {},
+    onSaved() {},
+    onSave: async () => {
+      throw await apiError([{ id: "1", name: "Wedding" }]);
+    },
+  });
+  await click("Save changes");
+  await act(async () =>
+    [...document.querySelectorAll("dialog")]
+      .at(-1)
+      .dispatchEvent(new window.Event("cancel", { cancelable: true })),
+  );
+  await flush();
+  assert.match(
+    document.body.textContent,
+    /Not saved. Your changes are still here/,
+  );
+  assert.doesNotMatch(document.body.textContent, /Packages use this service/);
+});
+
+test("unmount settles a pending confirmation without an unhandled rejection", async () => {
+  const errors = [];
+  const handle = (error) => errors.push(error);
+  process.on("unhandledRejection", handle);
+  try {
+    await render(ServiceEditor, {
+      initial: service,
+      onClose() {},
+      onSaved() {},
+      onSave: async () => {
+        throw await apiError([{ id: "1", name: "Wedding" }]);
+      },
+    });
+    await click("Save changes");
+    await act(async () => root.unmount());
+    root = null;
+    await flush();
+    assert.equal(errors.length, 0);
+  } finally {
+    process.off("unhandledRejection", handle);
+  }
 });

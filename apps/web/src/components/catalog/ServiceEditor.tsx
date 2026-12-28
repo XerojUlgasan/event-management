@@ -125,7 +125,9 @@ export function ServiceEditor({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      pending.current?.reject(new Error("Not saved. Your changes are still here."));
+      pending.current?.reject(
+        new Error("Not saved. Your changes are still here."),
+      );
       pending.current = null;
     };
   }, []);
@@ -190,7 +192,8 @@ export function ServiceEditor({
               !error.packages
             )
               throw error;
-            if (!mounted.current) throw new Error("Not saved. Your changes are still here.");
+            if (!mounted.current)
+              throw new Error("Not saved. Your changes are still here.");
             setChanged(false);
             setPackages(error.packages);
             await new Promise<void>((resolve, reject) => {
