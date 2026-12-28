@@ -330,6 +330,11 @@
   border-end-end-radius: 12px;
 }
 
+.quotation-composer-actions > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .quotation-composer-actions .button {
   min-height: 44px;
 }
