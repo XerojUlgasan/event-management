@@ -31,6 +31,7 @@ async function insertActiveStorefrontConversation(
   const subscription = await db
     .selectNoFrom(activeSubscription(sql`${organizerId}`).as("active"))
     .executeTakeFirstOrThrow();
+
   if (!subscription.active) throw new InactiveStorefrontError();
 
   const row = await insertStorefrontDirectConversation(db, organizerId, {
