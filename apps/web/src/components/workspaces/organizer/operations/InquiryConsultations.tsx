@@ -359,10 +359,9 @@ function AppointmentDialog({
           </div>
           <div className="inquiry-consultation-footer">
             <Button
-              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
               ref={back}
               variant="secondary"
-              disabled={!!manageBlocked || pending}
+              disabled={pending}
               onClick={() => setView("schedule")}
             >
               Back
@@ -391,10 +390,9 @@ function AppointmentDialog({
           </div>
           <div className="inquiry-consultation-footer">
             <Button
-              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
               ref={back}
               variant="secondary"
-              disabled={!!manageBlocked || pending}
+              disabled={pending}
               onClick={() => setView("schedule")}
             >
               Keep consultation

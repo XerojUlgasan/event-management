@@ -58,7 +58,16 @@ before(async () => {
     appType: "custom",
     logLevel: "error",
     server: { middlewareMode: true, hmr: false, ws: false },
-    oxc: { jsx: { runtime: "automatic" } },
+    esbuild: { jsx: "automatic" },
+    resolve: { external: ["@babel/runtime"] },
+    ssr: {
+      noExternal: [
+        "@uiw/react-markdown-preview",
+        "@uiw/react-md-editor",
+        "@event-management/ui",
+      ],
+    },
+    logLevel: "silent",
   });
   React = await import("react");
   ({ createRoot } = await import("react-dom/client"));
