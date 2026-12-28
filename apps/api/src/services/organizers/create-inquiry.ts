@@ -1,3 +1,4 @@
+import { activeSubscription } from "../../data/organizers/published-active.js";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { InquiryInput } from "../../controllers/organizers/schemas.js";
@@ -12,7 +13,7 @@ import { hasBookingSubmissionSource } from "../../data/booking-requests/submissi
 type InquiryResult =
   | { inquiryId: string; conversationId: string }
   | { message: string; status: 400 | 404 | 409 }
-  | { message: string; code: "storefront_closed" }
+  | { message: string; code: "storefront_closed" | "subscription_inactive" }
   | {
       message: string;
       status: 400 | 404 | 409;
@@ -126,6 +127,15 @@ export async function createOrganizerInquiryInTransaction(
 
     if (!draft) return error("This conversation already has an inquiry", 409);
   }
+
+  const subscription = await trx
+    .selectNoFrom(activeSubscription(sql`${organizerId}`).as("active"))
+    .executeTakeFirstOrThrow();
+  if (!subscription.active)
+    return {
+      message: "This organizer isn't accepting new inquiries right now.",
+      code: "subscription_inactive",
+    };
 
   const organizer = await trx
     .selectFrom("organizers")

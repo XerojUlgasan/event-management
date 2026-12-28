@@ -1,3 +1,4 @@
+import { activeSubscription } from "../../data/organizers/published-active.js";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { hasAtLeastOneSelection } from "@event-management/contracts/booking-draft";
 import { sql, type Kysely, type Transaction } from "kysely";
@@ -100,6 +101,15 @@ export async function createBookingRequestService(
       if (conversation?.booking_request_id !== pending.id)
         return error("This submission belongs to another conversation", 409);
     }
+
+    const subscription = await trx
+      .selectNoFrom(activeSubscription(sql`${initialOrganizerId}`).as("active"))
+      .executeTakeFirstOrThrow();
+    if (!subscription.active)
+      return {
+        message: "This organizer isn't accepting new inquiries right now.",
+        code: "subscription_inactive" as const,
+      };
 
     const row = await createBookingRequestInTransaction(trx, customerId, input);
 

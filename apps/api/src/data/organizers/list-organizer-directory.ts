@@ -1,3 +1,4 @@
+import { publishedActive } from "./published-active.js";
 import { currentCatalog } from "../catalog/catalog-version.js";
 import {
   businessInformationSchema,
@@ -29,9 +30,7 @@ export async function listOrganizerDirectoryData(
         .limit(1)
         .as("cover_id"),
     )
-    .$if(onlyPublished, (query) =>
-      query.where("o.published_at", "is not", null),
-    )
+    .$if(onlyPublished, (query) => query.where(publishedActive("o")))
     .orderBy("o.name")
     .orderBy("o.id")
     .execute();

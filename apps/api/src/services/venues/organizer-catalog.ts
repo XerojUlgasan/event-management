@@ -1,4 +1,8 @@
-import { currentCatalog, type CatalogItem } from "../../data/catalog/catalog-version.js";
+import { publishedActive } from "../../data/organizers/published-active.js";
+import {
+  currentCatalog,
+  type CatalogItem,
+} from "../../data/catalog/catalog-version.js";
 import { packageServiceCard } from "../packages/package-service-card.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
@@ -191,7 +195,11 @@ function showcaseCard(
   };
 }
 
-export async function findStorefrontOrganizer(db: Database, slug: string) {
+export async function findStorefrontOrganizer(
+  db: Database,
+  slug: string,
+  activeOnly = false,
+) {
   const row = await db
     .selectFrom("organizers as o")
     .leftJoin("business_information as b", (join) =>
@@ -200,6 +208,7 @@ export async function findStorefrontOrganizer(db: Database, slug: string) {
     .select(["o.id", "o.name", "o.slug", "b.information"])
     .where("o.slug", "=", slug)
     .where("o.published_at", "is not", null)
+    .$if(activeOnly, (query) => query.where(publishedActive("o")))
     .executeTakeFirst();
 
   if (!row) return;
