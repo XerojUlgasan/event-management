@@ -688,6 +688,42 @@ test("each notification rebuilds its approved email with the right sender and li
 
     if (text) assert.match(built.text, text, label);
   }
+
+  // The day change email asks a blocked organizer to renew.
+  const responds: NotificationContent[] = [
+    ...cases
+      .map(([content]) => content)
+      .filter(({ type }) => type === "day_change_requested"),
+  ];
+
+  assert.equal(responds.length, 1);
+
+  const asksToRenew = async (content: NotificationContent) => {
+    const built = await buildNotificationEmail(db, {
+      ...content,
+      source_event_id: history.id,
+      organizer_id: f.organizerId,
+      organizer_name: "Lumina Events",
+    });
+
+    assert.ok(built);
+
+    return built.text.includes("Renew to respond");
+  };
+
+  for (const content of responds)
+    assert.equal(await asksToRenew(content), true, content.type);
+
+  await db
+    .insertInto("organizer_subscriptions")
+    .values({
+      organizer_id: f.organizerId,
+      expires_at: new Date("2099-01-01T00:00:00Z"),
+    })
+    .execute();
+
+  for (const content of responds)
+    assert.equal(await asksToRenew(content), false, content.type);
 });
 
 test("an event that ends after midnight names the end date", () => {

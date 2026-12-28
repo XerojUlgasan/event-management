@@ -146,10 +146,11 @@ export function useGallery(source?: GallerySource, organizerSlug?: string) {
   };
 
   /** Drops every change and deletes this session's uploads. */
-  const cancelAndCleanup = () => {
+  const cancelAndCleanup = (keepUploads = false) => {
     activeUpload.current = null;
 
-    for (const id of uploads.current) discardUpload(id);
+    // While saving is blocked, leave unused uploads: send no delete request.
+    if (!keepUploads) for (const id of uploads.current) discardUpload(id);
 
     uploads.current = [];
     setPhotos(saved.photos);

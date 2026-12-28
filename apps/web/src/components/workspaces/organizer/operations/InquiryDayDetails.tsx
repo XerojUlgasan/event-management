@@ -10,7 +10,7 @@ import { InquiryDaySchedule } from "./InquiryDaySchedule";
 import { serviceChoiceSummary } from "./InquiryServiceRow";
 import type { DayCommand } from "./InquiryPlanning";
 import { canPlanDays } from "./planning-access";
-import { useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../write-access";
 
 export function InquiryDayDetails({
   day,
@@ -39,6 +39,7 @@ export function InquiryDayDetails({
   onConfirm: () => void;
   onSelectDay: (id: string) => void;
 }) {
+  const lineId = useBlockedLineId();
   const { manageBlocked } = useWriteAccess();
   const requested = day.status === "requested";
   const scheduled = day.status === "scheduled";
@@ -97,7 +98,7 @@ export function InquiryDayDetails({
         {editable && (
           <div className="planning-detail-actions">
             <Button
-              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+              aria-describedby={manageBlocked ? lineId : undefined}
               variant="secondary"
               icon="edit"
               className="planning-detail-edit"
@@ -109,7 +110,7 @@ export function InquiryDayDetails({
               <span>Edit</span>
             </Button>
             <Button
-              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+              aria-describedby={manageBlocked ? lineId : undefined}
               variant="secondary"
               size="icon"
               icon="trash"
@@ -123,7 +124,7 @@ export function InquiryDayDetails({
         {movable && (
           <div className="planning-detail-actions">
             <Button
-              aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+              aria-describedby={manageBlocked ? lineId : undefined}
               variant="secondary"
               icon="calendar"
               data-planning-action="move"
@@ -152,9 +153,7 @@ export function InquiryDayDetails({
               <div className="customer-day-menu-items">
                 {scheduled && (
                   <Button
-                    aria-describedby={
-                      manageBlocked ? "workflow-blocked" : undefined
-                    }
+                    aria-describedby={manageBlocked ? lineId : undefined}
                     variant="plain"
                     disabled={!!manageBlocked || pending}
                     onClick={(event) =>
@@ -165,9 +164,7 @@ export function InquiryDayDetails({
                   </Button>
                 )}
                 <Button
-                  aria-describedby={
-                    manageBlocked ? "workflow-blocked" : undefined
-                  }
+                  aria-describedby={manageBlocked ? lineId : undefined}
                   variant="plain"
                   disabled={!!manageBlocked || pending}
                   onClick={(event) => command("cancel", event.currentTarget)}

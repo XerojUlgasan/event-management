@@ -33,6 +33,7 @@ export function InquiryDayActionDialog({
   onClose: () => void;
   onSave: (action: InquiryWorkflowAction) => void;
 }) {
+  const submitId = useId();
   const { manageBlocked } = useWriteAccess();
   const id = useId();
   const [reason, setReason] = useState("");
@@ -148,8 +149,9 @@ export function InquiryDayActionDialog({
           <Button variant="secondary" disabled={pending} onClick={onClose}>
             {cancelBooking ? "Keep booking" : "Keep day"}
           </Button>
+          {manageBlocked && <p id={submitId}>{manageBlocked}</p>}
           <Button
-            aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+            aria-describedby={manageBlocked ? submitId : undefined}
             disabled={!!manageBlocked}
             type="submit"
             form={id}

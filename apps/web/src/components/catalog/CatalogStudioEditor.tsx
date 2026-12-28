@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, NativeDialog } from "@event-management/ui";
 import type { CatalogGallery } from "../../lib/services/catalog/use-gallery";
 import { lockCatalogScroll } from "./catalog-scroll-lock";
@@ -43,6 +43,8 @@ export function CatalogStudioEditor<T extends { name: string }>({
   /** Clears state the caller keeps beside the content. */
   onDiscard?: () => void;
 }) {
+  const lineId = useId();
+
   const [content, setContent] = useState<T>(() => structuredClone(initial));
 
   const initialRef = useRef(initial);
@@ -71,12 +73,12 @@ export function CatalogStudioEditor<T extends { name: string }>({
   }, []);
 
   const cancel = () => {
-    gallery?.cancelAndCleanup();
+    gallery?.cancelAndCleanup(!!blockedReason);
     onClose();
   };
 
   const discard = () => {
-    gallery?.cancelAndCleanup();
+    gallery?.cancelAndCleanup(!!blockedReason);
     setContent(structuredClone(initialRef.current));
     setError("");
     onDiscard?.();
@@ -160,13 +162,13 @@ export function CatalogStudioEditor<T extends { name: string }>({
                 icon="check"
                 pending={busy}
                 disabled={gallery?.uploading || !!blockedReason}
-                aria-describedby={blockedReason ? "editor-blocked" : undefined}
+                aria-describedby={blockedReason ? lineId : undefined}
                 onClick={() => void save()}
               >
                 {busy ? "Saving…" : saveLabel}
               </Button>
             </div>
-            {blockedReason && <p id="editor-blocked">{blockedReason}</p>}
+            {blockedReason && <p id={lineId}>{blockedReason}</p>}
             {error && (
               <p className="pe-error" role="alert">
                 {error}

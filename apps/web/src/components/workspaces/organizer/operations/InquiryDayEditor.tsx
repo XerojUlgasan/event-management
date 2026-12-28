@@ -125,6 +125,7 @@ export function InquiryDayEditor({
   onCancel: () => void;
   navigationRef?: Ref<DayEditorNavigation>;
 }) {
+  const submitId = useId();
   const { manageBlocked } = useWriteAccess();
   const zone = state.bookingTimeZone;
   const timeErrorId = useId();
@@ -1120,8 +1121,9 @@ export function InquiryDayEditor({
           >
             Cancel
           </Button>
+          {manageBlocked && <p id={submitId}>{manageBlocked}</p>}
           <Button
-            aria-describedby={manageBlocked ? "workflow-blocked" : undefined}
+            aria-describedby={manageBlocked ? submitId : undefined}
             type="submit"
             pending={pending}
             disabled={!!manageBlocked || loadingSelection}

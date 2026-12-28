@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type {
   StaffLinkAction,
   StaffLinkResult,
@@ -13,6 +19,7 @@ import {
 } from "@event-management/ui";
 import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
 import type { PreparationDay } from "./PreparationLists";
+import { useBlockedLineId, useWriteAccess } from "../write-access";
 
 export function StaffLinkControls({
   day,
@@ -27,6 +34,9 @@ export function StaffLinkControls({
   onShare: (dayId: string, action: StaffLinkAction) => Promise<StaffLinkResult>;
   children: ReactNode;
 }) {
+  const dialogLine = useId();
+  const { manageBlocked } = useWriteAccess();
+  const lineId = useBlockedLineId();
   const [confirm, setConfirm] = useState<"replace" | "delete" | null>(null);
   const [manualUrl, setManualUrl] = useState("");
   const [status, setStatus] = useState("");
@@ -118,6 +128,7 @@ export function StaffLinkControls({
             icon="link"
             size="small"
             aria-disabled={disabled || undefined}
+            aria-describedby={lineId}
             aria-busy={pending || undefined}
             onClick={() => void manage(day.hasStaffLink ? "copy" : "create")}
           >
@@ -134,6 +145,7 @@ export function StaffLinkControls({
                   variant="secondary"
                   size="small"
                   disabled={disabled}
+                  aria-describedby={lineId}
                   onClick={() => {
                     setError("");
                     setConfirm("replace");
@@ -145,6 +157,7 @@ export function StaffLinkControls({
                   variant="danger"
                   size="small"
                   disabled={disabled}
+                  aria-describedby={lineId}
                   onClick={() => {
                     setError("");
                     setConfirm("delete");
@@ -205,9 +218,12 @@ export function StaffLinkControls({
               >
                 Cancel
               </Button>
+              {manageBlocked && <p id={dialogLine}>{manageBlocked}</p>}
               <Button
                 variant="danger"
                 pending={pending}
+                disabled={!!manageBlocked}
+                aria-describedby={manageBlocked ? dialogLine : undefined}
                 onClick={() => void manage(confirm)}
               >
                 {confirm === "replace" ? "Replace & copy" : "Delete link"}

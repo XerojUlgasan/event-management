@@ -4,6 +4,7 @@ import { sql, type Kysely } from "kysely";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import type { DB } from "../../db/types.js";
 import { config } from "../../env.js";
+import { subscriptionStatus } from "../../data/subscriptions/status.js";
 import { bookingQuotationDto } from "../quotations/booking-quotation.js";
 import {
   clockTime,
@@ -122,6 +123,18 @@ export async function buildNotificationEmail(
     url: appUrl(`${workspace}/messages`, { inquiry: booking.id }),
   };
 
+  const renewToRespond =
+    content.type === "quotation_responded" ||
+    content.type === "day_change_requested"
+      ? (
+          await db
+            .selectFrom("organizer_subscriptions")
+            .select(subscriptionStatus(sql.ref("expires_at")).as("status"))
+            .where("organizer_id", "=", notification.organizer_id)
+            .executeTakeFirst()
+        )?.status !== "active"
+      : false;
+
   switch (content.type) {
     case "booking_request_created": {
       const days = await listDays(db, booking.id);
@@ -211,6 +224,7 @@ export async function buildNotificationEmail(
       return toOrganizer(
         message({
           ...organizer,
+          renewToRespond,
           date,
           total,
           version,
@@ -336,6 +350,7 @@ export async function buildNotificationEmail(
         : toOrganizer(
             messages.dayChangeRequested({
               ...organizer,
+              renewToRespond,
               ...change,
               url: appUrl(`${workspace}/change-requests`),
             }),

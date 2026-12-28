@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -11,7 +12,7 @@ import {
   can,
   type SubscriptionStatus,
 } from "@event-management/contracts/subscription-status";
-import { ActionLink, Panel } from "@event-management/ui";
+import { ActionLink, Button, Panel } from "@event-management/ui";
 import {
   getMe,
   type OrganizerMembership,
@@ -25,14 +26,28 @@ type SubscriptionContextValue = {
   canManage: boolean;
   canMessage: boolean;
   canRenew: boolean;
+  /** The status has never loaded. */
+  failed: boolean;
   refresh: () => Promise<void>;
 };
+
 const Context = createContext<SubscriptionContextValue | null>(null);
+
+const SetupContext = createContext(false);
+
+/** For controls that also render outside the workspace (platform admin). */
+export function useOptionalSubscription() {
+  return useContext(Context);
+}
+
 export function useSubscription() {
   const value = useContext(Context);
+
   if (!value) throw new Error("SubscriptionProvider is missing");
+
   return value;
 }
+
 export function SubscriptionProvider({
   organizerId,
   initial,
@@ -45,9 +60,20 @@ export function SubscriptionProvider({
   const [membership, setMembership] = useState<OrganizerMembership | undefined>(
     initial,
   );
+  const sequence = useRef(0);
+  const [retry, setRetry] = useState(0);
+  const [errored, setErrored] = useState(false);
+
   const refresh = useCallback(async () => {
+    const request = ++sequence.current;
+
     try {
       const profile = await getMe();
+
+      if (request !== sequence.current) return;
+
+      setErrored(false);
+
       setMembership(
         [
           ...profile.organizerMemberships,
@@ -55,18 +81,27 @@ export function SubscriptionProvider({
         ].find((item) => item.id === organizerId),
       );
     } catch {
+      if (request === sequence.current) setErrored(true);
+
       /* Keep the last confirmed status until the next refresh. */
+    } finally {
+      if (request === sequence.current) setRetry((value) => value + 1);
     }
   }, [organizerId]);
+
   useEffect(() => {
     if (!initial) void refresh();
+
     const onVisible = () => {
       if (!document.hidden) void refresh();
     };
+
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("clemora:subscription-inactive", refresh);
+
     return () => {
+      sequence.current++;
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("clemora:subscription-inactive", refresh);
@@ -83,17 +118,24 @@ export function SubscriptionProvider({
         : membership?.status === "grace"
           ? graceEndsAt
           : null;
+
     if (!boundary) return;
+
     const delay = Date.parse(boundary) - Date.now();
+
     if (!Number.isFinite(delay)) return;
+
     const timer = window.setTimeout(
       () => void refresh(),
-      Math.max(1000, Math.min(delay + 100, 2147483647)),
+      delay <= 0 ? 30000 : Math.min(delay + 100, 2147483647),
     );
+
     return () => window.clearTimeout(timer);
-  }, [membership, expiresAt, graceEndsAt, refresh]);
+  }, [membership, expiresAt, graceEndsAt, refresh, retry]);
+
   const value = useMemo(() => {
     const status = membership?.status ?? null;
+
     return {
       status,
       expiresAt,
@@ -104,23 +146,45 @@ export function SubscriptionProvider({
         status !== null &&
         membership?.role !== "customer" &&
         can(status, "renew"),
+      failed: errored && !membership,
       refresh,
     };
-  }, [membership, expiresAt, graceEndsAt, refresh]);
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  }, [membership, expiresAt, graceEndsAt, errored, refresh]);
+
+  return (
+    <Context.Provider value={value}>
+      <SetupContext.Provider value={membership?.setupRequired ?? false}>
+        {children}
+      </SetupContext.Provider>
+    </Context.Provider>
+  );
 }
+
 export function SubscriptionNotice({ organizerId }: { organizerId: string }) {
-  const { status, graceEndsAt, canRenew } = useSubscription();
-  if (!status || status === "active") return null;
+  const { status, graceEndsAt, canRenew, failed, refresh } = useSubscription();
+  const setupRequired = useContext(SetupContext);
+
+  if (failed)
+    return (
+      <Panel role="alert">
+        <p>Unable to check your subscription.</p>
+        <Button variant="secondary" onClick={() => void refresh()}>
+          Retry
+        </Button>
+      </Panel>
+    );
+
+  if (!status || status === "active" || setupRequired) return null;
+
   return (
     <Panel role="status">
       <p>
         {status === "none"
-          ? "Subscribe to start."
+          ? "Subscribe to open your storefront and manage bookings."
           : status === "grace"
-            ? `You can still send messages${graceEndsAt ? ` until ${new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(graceEndsAt))}` : " during the grace period"}.`
-            : "Renew to continue."}{" "}
-        {!canRenew && "Ask an owner or admin to renew the subscription."}
+            ? `Your subscription ended. You can still send messages${graceEndsAt ? ` until ${new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(graceEndsAt))}` : " during the grace period"}. Renew to manage bookings and reopen your storefront.`
+            : "Your subscription ended. Renew to reply to customers, manage bookings and reopen your storefront."}{" "}
+        {!canRenew && "Ask an owner or admin to renew."}
       </p>
       {canRenew && (
         <ActionLink href={`${organizerWorkspaceHref(organizerId)}/billing`}>

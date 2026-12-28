@@ -1,4 +1,5 @@
-import { useSubscription } from "./SubscriptionContext";
+import { createContext, useContext } from "react";
+import { useOptionalSubscription } from "./SubscriptionContext";
 
 /**
  * Why organizer writes are blocked, or undefined when they are allowed.
@@ -6,16 +7,10 @@ import { useSubscription } from "./SubscriptionContext";
  * enforces the subscription rule.
  */
 export function useWriteAccess() {
-  let access: ReturnType<typeof useSubscription> | null;
-
-  try {
-    access = useSubscription();
-  } catch {
-    access = null;
-  }
-
-  const reason =
-    access?.status === null
+  const access = useOptionalSubscription();
+  const reason = access?.failed
+    ? "Unable to check your subscription."
+    : access?.status === null
       ? "Checking your subscription."
       : access?.status === "none"
         ? "Subscribe to continue."
@@ -25,4 +20,11 @@ export function useWriteAccess() {
     manageBlocked: access && !access.canManage ? reason : undefined,
     messageBlocked: access && !access.canMessage ? reason : undefined,
   };
+}
+
+/** Id of the visible reason line for the controls below, only while blocked. */
+export const BlockedLineContext = createContext<string | undefined>(undefined);
+
+export function useBlockedLineId() {
+  return useContext(BlockedLineContext);
 }
