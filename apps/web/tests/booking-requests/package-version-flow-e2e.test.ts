@@ -338,3 +338,195 @@ test("A9 confirmation refreshes when another package begins following", async ({
     await apiContext.close();
   }
 });
+
+test("A16 a booked day moves to the latest package and service versions only when asked", async ({
+  browser,
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({
+    baseURL,
+    storageState: organizerState,
+  });
+  const organizer = await context.newPage();
+  const headers = { "X-Organizer-Slug": "luntian-studio-events" };
+  const suffix = crypto.randomUUID().slice(0, 8);
+
+  const send = async (
+    method: "post" | "put",
+    path: string,
+    data: Record<string, unknown>,
+    status: number,
+  ) => {
+    const response = await organizer.request[method](
+      new URL(`admin/organizer-catalog/${path}`, apiBase).href,
+      { headers, data },
+    );
+    expect(response.status(), await response.text()).toBe(status);
+
+    return response.json();
+  };
+
+  const photo = async () => {
+    const response = await organizer.request.post(
+      new URL("admin/catalog-media", apiBase).href,
+      {
+        headers,
+        multipart: {
+          file: {
+            name: "wedding.jpg",
+            mimeType: "image/jpeg",
+            buffer: await readFile(
+              new URL("../../public/images/wedding.jpg", import.meta.url),
+            ),
+          },
+        },
+      },
+    );
+    expect(response.status(), await response.text()).toBe(201);
+    const { id } = await response.json();
+
+    return { thumbnailMediaId: id, galleryMediaIds: [id] };
+  };
+
+  try {
+    const serviceData = {
+      name: `Latest service ${suffix}`,
+      description: "Latest version test.",
+      pricingMode: "base_excess",
+      basePriceMinor: 100000,
+      includedPax: 50,
+      extraPaxRateMinor: 10000,
+    };
+    const first = await send(
+      "post",
+      "services",
+      { ...serviceData, ...(await photo()) },
+      201,
+    );
+
+    const packageData = (serviceVersionId: string, amountMinor: number) => ({
+      name: `Latest package ${suffix}`,
+      description: "Latest version test.",
+      maxGuests: 50,
+      price: { kind: "fixed", currency: "PHP", amountMinor },
+      contents: { inclusions: [], exclusions: [] },
+      services: [
+        {
+          serviceId: first.id,
+          serviceVersionId,
+          useStandaloneConfig: true,
+          pricingMode: null,
+          rateUnit: null,
+          basePriceMinor: null,
+          includedPax: null,
+          includedMinutes: null,
+          allowExtraGuests: false,
+          extraPaxRateMinor: null,
+          allowExtraHours: false,
+          extraHourRateMinor: null,
+          sortOrder: 0,
+        },
+      ],
+    });
+
+    const pkg = await send(
+      "post",
+      "packages",
+      {
+        ...packageData(first.serviceVersionId, 1000000),
+        ...(await photo()),
+      },
+      201,
+    );
+
+    const api = await signIn(page, 5);
+    await page.goto(`/o/luntian-studio-events/packages/${pkg.slug}`);
+    const inquire = page.getByRole("button", {
+      name: "Inquire about this package",
+      exact: true,
+    });
+    await expect(
+      inquire.locator("xpath=ancestor::astro-island"),
+    ).not.toHaveAttribute("ssr", "");
+    await inquire.click();
+    await enterDetails(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await scheduleDay(page, "In a week");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByLabel(`Additional guests for ${first.name}`).fill("10");
+    await expect(page.locator(".wizard-estimate")).toContainText("₱11,000");
+    await page.getByRole("button", { name: "Review request" }).click();
+    const { booking } = await submitInquiry(page, api);
+
+    const second = await send(
+      "put",
+      `services/${first.id}`,
+      {
+        ...serviceData,
+        extraPaxRateMinor: 12000,
+        expectedUpdatedAt: first.updatedAt,
+        confirmedPackageIds: [pkg.id],
+      },
+      200,
+    );
+    await send(
+      "put",
+      `packages/${pkg.id}`,
+      {
+        ...packageData(second.serviceVersionId, 1200000),
+        expectedUpdatedAt: pkg.updatedAt,
+      },
+      200,
+    );
+
+    const bookedDay = async () => {
+      const response = await page.request.get(
+        new URL(`booking-requests/${booking.id}`, api).href,
+      );
+      expect(response.ok()).toBe(true);
+
+      return (await response.json()).bookingRequest.eventDays[0];
+    };
+
+    const before = await bookedDay();
+    expect(before.packageVersionId).toBe(booking.eventDays[0].packageVersionId);
+    expect(before.services[0].extraPaxRateMinor).toBe(10000);
+
+    await organizer.goto(
+      `/app/organizers/${organizerId}/bookings/${booking.id}`,
+    );
+    await organizer
+      .getByRole("button", { name: "Planning", exact: true })
+      .first()
+      .click();
+    const details = organizer.getByRole("dialog", { name: "Event details" });
+    await expect(details).toContainText("Extra guests: ₱100 per guest");
+    await details.getByRole("button", { name: "Edit", exact: true }).click();
+
+    const saved = organizer.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith("/use-latest-version"),
+    );
+
+    await details
+      .getByRole("button", { name: `Use latest version of ${pkg.name}` })
+      .click();
+    expect((await saved).status()).toBe(200);
+    await expect(details).toContainText("Extra guests: ₱120 per guest");
+
+    const after = await bookedDay();
+    expect(after.packageVersionId).not.toBe(before.packageVersionId);
+    expect(after.services).toEqual([
+      expect.objectContaining({
+        serviceId: first.id,
+        included: true,
+        requestedPax: 60,
+        // The package version decides the terms of an included service.
+        extraPaxRateMinor: 12000,
+      }),
+    ]);
+  } finally {
+    await context.close();
+  }
+});
