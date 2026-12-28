@@ -129,6 +129,7 @@ export const requireSystemAdmin = createMiddleware<HonoEnv>(async (c, next) => {
     return c.json({ error: "Open your organizer workspace" }, 403);
 
   const action = requiredSubscriptionAction(c.req.method, c.req.path);
+
   if (
     action &&
     !(await organizerAllows(c.get("db"), initialOrganizerId, action))
@@ -167,8 +168,10 @@ export const requireOrganizerAdmin = createMiddleware<HonoEnv>(
 
     c.set("organizer", organizer);
     const action = requiredSubscriptionAction(c.req.method, c.req.path);
+
     if (action && !(await organizerAllows(c.get("db"), organizer.id, action)))
       return c.json(inactiveSubscription, 403);
+
     await next();
   },
 );
@@ -205,6 +208,7 @@ export const requireOrganizerInquiryMember = createMiddleware<HonoEnv>(
       return c.json({ error: "Organizer membership required" }, 403);
 
     const action = requiredSubscriptionAction(c.req.method, c.req.path);
+
     if (action && !(await organizerAllows(c.get("db"), organizer.id, action)))
       return c.json(inactiveSubscription, 403);
 

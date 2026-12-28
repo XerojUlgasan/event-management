@@ -138,6 +138,7 @@ export async function saveStaffTimelineCompletion(
       .select("organizer_id")
       .where("id", "=", candidate.bookingId)
       .executeTakeFirstOrThrow();
+
     if (!(await organizerAllows(trx, booking.organizer_id, "manage")))
       return {
         message: "This checklist is view-only right now.",

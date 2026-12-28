@@ -81,6 +81,7 @@ routes.openapi(
 
     if ("code" in result)
       return c.json({ error: result.message, code: result.code }, 403);
+
     return "message" in result
       ? jsonError(c, result.message, result.status)
       : c.json(result, 200);

@@ -572,7 +572,8 @@ test("organizer reads and existing customer actions work in all four statuses", 
   for (const status of subscriptionStatuses) {
     await setStatus("active");
 
-    const next = () => `2100-${String(++month).padStart(2, "0")}-01`;
+    const next = () =>
+      new Date(Date.UTC(2100, month++, 1)).toISOString().slice(0, 10);
 
     const accept = await booking({ quoted: true, date: next() });
     const decline = await booking({ quoted: true, date: next() });

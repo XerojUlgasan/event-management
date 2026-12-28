@@ -23,5 +23,6 @@ export async function organizerAllows(
     .select(subscriptionStatus(sql`s.expires_at`).as("status"))
     .where("o.id", "=", organizerId)
     .executeTakeFirst();
+
   return row !== undefined && can(row.status, action);
 }

@@ -17,6 +17,7 @@ test("subscription route exceptions are explicit and writes default to manage", 
     ["POST", "/v1/organizer-operations/new-route", "manage"],
     ["DELETE", "/v1/admin/conversations/123/messages", "manage"],
   ];
+
   for (const [method, path, expected] of cases)
     assert.equal(
       requiredSubscriptionAction(method, path),
