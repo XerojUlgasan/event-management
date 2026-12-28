@@ -21,6 +21,6 @@ test("rows pin versions and keep standalone pricing empty", () => {
   assert.equal(converted.includedPax, null);
   assert.equal(converted.allowExtraGuests, true);
   assert.deepEqual(addedRow({ id: "service", serviceVersionId: "v2", standalone: rate }, 0), converted);
-  const disabled = applyPricing({ ...own, allowExtraGuests: false }, terms);
+  const disabled = applyPricing({ ...own, allowExtraGuests: false }, "pax", terms);
   assert.equal(disabled.extraPaxRateMinor, null);
 });

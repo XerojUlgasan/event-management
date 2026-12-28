@@ -35,7 +35,7 @@ export function ownRow(
     ...row,
     useStandaloneConfig: false,
     pricingMode: terms.pricingMode,
-    rateUnit: rate ? terms.rateUnit : null,
+    rateUnit: rate ? terms.rateUnit ?? null : null,
     basePriceMinor: terms.basePriceMinor,
     includedPax: base ? terms.includedPax : null,
     includedMinutes: base ? terms.includedMinutes : null,
@@ -80,6 +80,7 @@ export function updateToLatest(
 
 export function applyPricing(
   row: PackageServiceInput,
+  chosenUnit: "pax" | "hour" | "both",
   draft: Pick<
     ServicePricingTerms,
     | "pricingMode"
@@ -93,17 +94,22 @@ export function applyPricing(
 ): PackageServiceInput {
   const rate = draft.pricingMode === "rate";
   const base = draft.pricingMode === "base_excess";
+  const changed = row.pricingMode !== draft.pricingMode || row.rateUnit !== draft.rateUnit || row.includedPax !== draft.includedPax || row.includedMinutes !== draft.includedMinutes;
   const guests = base
-    ? row.allowExtraGuests
+    ? chosenUnit === "pax" || chosenUnit === "both"
+      ? changed ? true : row.allowExtraGuests
+      : false
     : rate && draft.rateUnit === "pax" && row.allowExtraGuests;
   const hours = base
-    ? row.allowExtraHours
+    ? chosenUnit === "hour" || chosenUnit === "both"
+      ? changed ? true : row.allowExtraHours
+      : false
     : rate && draft.rateUnit === "hour" && row.allowExtraHours;
   return {
     ...row,
     useStandaloneConfig: false,
     pricingMode: draft.pricingMode,
-    rateUnit: rate ? draft.rateUnit : null,
+    rateUnit: rate ? draft.rateUnit ?? null : null,
     basePriceMinor: draft.basePriceMinor,
     includedPax:
       base || (rate && draft.rateUnit === "pax") ? draft.includedPax : null,
