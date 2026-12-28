@@ -1,3 +1,4 @@
+import { InactiveStorefrontError } from "../../data/messages/storefront-direct-conversation.js";
 import {
   getCustomerPreparationRoute,
   getCustomerPreparationRouteHandler,
@@ -66,6 +67,8 @@ const routes = new OpenAPIHono<HonoEnv>({
 });
 
 routes.onError((error, c) => {
+  if (error instanceof InactiveStorefrontError)
+    return c.json({ error: error.message, code: "subscription_inactive" }, 403);
   if (error instanceof HTTPException)
     return c.json({ error: error.message }, error.status);
 

@@ -20,10 +20,20 @@ export const createOrganizerInquiryRoute = createRoute({
       "Inquiry submitted",
     ),
     ...errors,
+    409: response(
+      z.object({ error: z.string(), code: z.literal("subscription_inactive").optional() }),
+      "Organizer unavailable",
+    ),
     404: response(
       z.object({
         error: z.string(),
-        code: z.enum(["listing_unavailable", "storefront_closed"]).optional(),
+        code: z
+          .enum([
+            "listing_unavailable",
+            "storefront_closed",
+            "subscription_inactive",
+          ])
+          .optional(),
         resourceId: z.string().uuid().optional(),
       }),
       "Listing or storefront unavailable",
@@ -56,16 +66,18 @@ export const createOrganizerInquiryRouteHandler: AppRouteHandler<
 
   return "message" in inquiry
     ? "code" in inquiry
-      ? c.json(
-          {
-            error: inquiry.message,
-            code: inquiry.code,
-            ...("resourceId" in inquiry
-              ? { resourceId: inquiry.resourceId }
-              : {}),
-          },
-          404,
-        )
+      ? inquiry.code === "subscription_inactive"
+        ? c.json({ error: inquiry.message, code: inquiry.code }, 409)
+        : c.json(
+            {
+              error: inquiry.message,
+              code: inquiry.code,
+              ...("resourceId" in inquiry
+                ? { resourceId: inquiry.resourceId }
+                : {}),
+            },
+            404,
+          )
       : jsonError(c, inquiry.message, inquiry.status)
     : c.json(inquiry, 201);
 };

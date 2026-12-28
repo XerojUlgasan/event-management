@@ -1,3 +1,4 @@
+import { publishedActive } from "../organizers/published-active.js";
 import { currentCatalog } from "../catalog/catalog-version.js";
 import type { Kysely, Transaction } from "kysely";
 import { packageGuestFilter } from "./package-guest-filter.js";
@@ -28,7 +29,7 @@ export function listPublicPackagesPageData(
           .selectFrom("organizers")
           .select("organizers.id")
           .whereRef("organizers.id", "=", "packages.organizer_id")
-          .where("organizers.published_at", "is not", null),
+          .where(publishedActive("organizers")),
       ),
     )
     .selectAll()

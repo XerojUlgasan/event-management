@@ -1,3 +1,4 @@
+import { publishedActive } from "../organizers/published-active.js";
 import { currentCatalog } from "../catalog/catalog-version.js";
 import type { Database } from "../catalog/catalog-types.js";
 
@@ -10,7 +11,7 @@ export function listPublicPackagesData(db: Database, id: string) {
           .selectFrom("organizers")
           .select("organizers.id")
           .whereRef("organizers.id", "=", "packages.organizer_id")
-          .where("organizers.published_at", "is not", null),
+          .where(publishedActive("organizers")),
       ),
     )
     .selectAll()

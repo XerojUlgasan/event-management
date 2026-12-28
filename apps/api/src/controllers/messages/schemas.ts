@@ -60,4 +60,7 @@ export const adminMessageResultSchema = messageResultSchema;
 
 export const customerMessageResultSchema = messageResultSchema;
 
-export const errorSchema = z.object({ error: z.string() });
+export const errorSchema = z.object({
+  error: z.string(),
+  code: z.literal("subscription_inactive").optional(),
+});
