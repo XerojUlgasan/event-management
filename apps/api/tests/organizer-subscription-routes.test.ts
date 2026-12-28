@@ -648,7 +648,7 @@ test("organizer reads and existing customer actions work in all four statuses", 
         body: {
           startsAt: day.startsAt,
           endsAt: new Date(Date.parse(day.endsAt) + 3_600_000).toISOString(),
-          expectedUpdatedAt: day.updatedAt,
+          expectedUpdatedAt: (await detail()).updatedAt,
         },
       },
     );
