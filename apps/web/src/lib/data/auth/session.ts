@@ -30,7 +30,28 @@ export const syncSession = (idToken: string) =>
 
 export const getMe = () => request<Profile>("/me");
 
-export const endSession = () => request<void>("/auth/logout", {});
+const signedOutKey = "clemora-signed-out";
+
+export async function endSession() {
+  await request<void>("/auth/logout", {});
+
+  try {
+    window.localStorage.setItem(signedOutKey, String(Date.now()));
+  } catch {
+    /* Other tabs still notice at their next session check. */
+  }
+}
+
+// Storage events reach only the other tabs, which share the ended session.
+export function subscribeSignedOutElsewhere(listener: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === signedOutKey && event.newValue) listener();
+  };
+
+  window.addEventListener("storage", onStorage);
+
+  return () => window.removeEventListener("storage", onStorage);
+}
 
 export const login = (email: string, password: string) =>
   request<Profile>("/auth/login", { email, password });

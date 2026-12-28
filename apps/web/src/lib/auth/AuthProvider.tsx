@@ -13,6 +13,7 @@ import { config } from "../../env";
 import {
   addPassword,
   endSession,
+  subscribeSignedOutElsewhere,
   getMe,
   linkFirebase,
   login,
@@ -240,6 +241,11 @@ export function AuthProvider({
       if (document.visibilityState === "visible") revalidate();
     };
 
+    // A check started before the sign-out could still report the old account.
+    const unsubscribe = subscribeSignedOutElsewhere(() => {
+      if (!authBusy.current) void refreshSession(true).catch(() => {});
+    });
+
     window.addEventListener("clemora:session-check", revalidate);
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
@@ -247,6 +253,7 @@ export function AuthProvider({
     return () => {
       ++operation.current;
       probe.current = null;
+      unsubscribe();
       window.removeEventListener("clemora:session-check", revalidate);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);

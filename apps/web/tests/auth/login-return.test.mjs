@@ -79,16 +79,30 @@ async function createLoginHarness() {
 
           if (id === "\0auth-stub")
             return `
+              import { useEffect, useState } from "react";
               export const firebaseConfigured = false;
               export function AuthProvider({ children }) { return children; }
               export function useAuth() {
+                const [, setRevision] = useState(0);
+                useEffect(() => {
+                  const rerender = () => setRevision((revision) => revision + 1);
+                  window.addEventListener("test:auth", rerender);
+                  return () => window.removeEventListener("test:auth", rerender);
+                }, []);
                 const profile = globalThis.loginProfile ?? null;
-                return { status: profile ? "signed-in" : "signed-out", profile, clearError() {} };
+                return { status: profile ? "signed-in" : "signed-out", profile, clearError() {}, signOut: () => globalThis.loginSignOut() };
               }
             `;
 
           if (id === "\0workspace-stub")
-            return `export function AdminShell() {} export function CustomerDashboard() {} export function CatalogNavigationProvider({children}) { return children; }`;
+            return `
+              import { createElement } from "react";
+              export function AdminShell() {}
+              export function CustomerDashboard({ onSignOut }) {
+                return createElement("button", { id: "sign-out", onClick: onSignOut }, "Sign out");
+              }
+              export function CatalogNavigationProvider({ children }) { return children; }
+            `;
         },
       },
     ],
@@ -123,13 +137,14 @@ test("clean login ignores URL context and resumes only a trusted continuation", 
           initialPath: "/login",
           initialSearch: "",
           initialBrandName: "SALIKHA",
-          initialLoginContinuation: `${messages}#original`,
+          initialLoginContinuation: messages,
         }),
       ),
     );
-    assert.match(container.textContent, /Open My Events/i);
+    assert.match(container.textContent, /Sign in to continue to Messages\./i);
     assert.doesNotMatch(container.textContent, /private-id|requested page/i);
     assert.equal(browser.location.search, "");
+    assert.equal(browser.location.hash, "");
     assert.ok(container.querySelector('input[name="email"]'));
     await act(async () =>
       container
@@ -139,7 +154,7 @@ test("clean login ignores URL context and resumes only a trusted continuation", 
         ),
     );
     assert.equal(browser.document.activeElement?.id, "login-main");
-    assert.equal(browser.location.hash, "#original");
+    assert.equal(browser.location.hash, "");
 
     for (const path of [
       "/app/home",
@@ -153,9 +168,10 @@ test("clean login ignores URL context and resumes only a trusted continuation", 
         browser.history.replaceState(null, "", `/login${nextSearch}#original`);
         browser.dispatchEvent(new browser.Event("popstate"));
       });
-      assert.match(container.textContent, /Open My Events/i);
+      assert.match(container.textContent, /Sign in to continue to Messages\./i);
       assert.doesNotMatch(container.textContent, /private-id|example\.com/);
       assert.equal(browser.location.search, "");
+      assert.equal(browser.location.hash, "");
     }
 
     const register = [...container.querySelectorAll("button")].find(
@@ -180,7 +196,7 @@ test("clean login ignores URL context and resumes only a trusted continuation", 
 
     assert.ok(signIn);
     await act(async () => signIn.click());
-    assert.match(container.textContent, /Open My Events/i);
+    assert.match(container.textContent, /Sign in to continue to Messages\./i);
 
     await act(async () => {
       globalThis.loginProfile = { role: "customer" };
@@ -203,6 +219,90 @@ test("clean login ignores URL context and resumes only a trusted continuation", 
     browser.close();
     await rm(cacheDir, { recursive: true, force: true });
     delete globalThis.loginProfile;
+  }
+});
+
+test("signing out does not remember the page, but an expired session does", async () => {
+  const { browser, server, cacheDir } = await createLoginHarness();
+
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { default: App } = await server.ssrLoadModule(
+    "/src/components/app/App.tsx",
+  );
+  const container = browser.document.createElement("div");
+  const customer = {
+    id: "customer",
+    role: "customer",
+    email: "customer@example.test",
+    organizerMemberships: [],
+  };
+  const remembered = /clemora-login-continuation=%2Fapp%2Fevents/;
+
+  const setProfile = (profile) => {
+    globalThis.loginProfile = profile;
+    browser.dispatchEvent(new browser.Event("test:auth"));
+  };
+
+  let replacement;
+  let assigned;
+
+  browser.location.replace = (href) => {
+    replacement = href;
+  };
+  browser.location.assign = (href) => {
+    assigned = href;
+  };
+  browser.history.replaceState(null, "", "/app/events");
+  browser.document.body.append(container);
+  globalThis.loginProfile = customer;
+  const root = createRoot(container);
+
+  const signOut = () =>
+    act(async () => container.querySelector("#sign-out").click());
+
+  try {
+    await act(async () =>
+      root.render(
+        createElement(App, {
+          initialPath: "/app/events",
+          initialSearch: "",
+          initialBrandName: "SALIKHA",
+        }),
+      ),
+    );
+
+    // A failed sign-out keeps the account, so a later expiry still remembers.
+    globalThis.loginSignOut = async () => {
+      throw new Error("offline");
+    };
+    await signOut();
+    assert.ok(container.querySelector("#sign-out"));
+    await act(async () => setProfile(null));
+    assert.equal(replacement, "/login");
+    assert.match(browser.document.cookie, remembered);
+
+    browser.document.cookie =
+      "clemora-login-continuation=; Max-Age=0; Path=/; SameSite=Lax";
+    await act(async () => setProfile(customer));
+
+    // The status changes before sign-out resolves, as in AuthProvider.
+    replacement = undefined;
+    globalThis.loginSignOut = async () => {
+      setProfile(null);
+      await Promise.resolve();
+    };
+    await signOut();
+    assert.equal(replacement, "/login");
+    assert.equal(assigned, "/login");
+    assert.doesNotMatch(browser.document.cookie, /clemora-login-continuation=/);
+  } finally {
+    await act(async () => root.unmount());
+    await server.close();
+    browser.close();
+    await rm(cacheDir, { recursive: true, force: true });
+    delete globalThis.loginProfile;
+    delete globalThis.loginSignOut;
   }
 });
 

@@ -90,13 +90,17 @@ function installWindowStorage() {
   return storage;
 }
 
-function installNavigationType(type: string) {
+function installNavigationType(type: string | undefined) {
   const fakePerformance = {
     getEntriesByType: (kind: string) =>
       kind === "navigation" ? [{ type }] : [],
   };
 
-  Object.assign(globalThis, { performance: fakePerformance });
+  Object.defineProperty(globalThis, "performance", {
+    value: fakePerformance,
+    configurable: true,
+    writable: true,
+  });
 }
 
 function clearContinuationGlobals() {
@@ -105,19 +109,62 @@ function clearContinuationGlobals() {
   delete (globalThis as { document?: unknown }).document;
 }
 
-test("login continuation persists stored state across navigations", () => {
-  installNavigationType("navigate");
+test("a stored continuation is restored only after reload or back and forward", () => {
+  for (const type of ["reload", "back_forward"]) {
+    installWindowStorage();
+    installNavigationType(type);
+    saveLoginContinuation("/app/organizers");
+
+    assert.equal(initializeLoginContinuation(null), "/app/organizers", type);
+    assert.equal(readStoredLoginContinuation(), "/app/organizers", type);
+  }
+
+  clearContinuationGlobals();
+});
+
+test("a new visit to login clears a stale stored continuation", () => {
+  for (const type of ["navigate", "prerender", undefined]) {
+    installWindowStorage();
+    installNavigationType(type);
+    saveLoginContinuation("/app/organizers");
+
+    assert.equal(initializeLoginContinuation(null), null, String(type));
+    assert.equal(readStoredLoginContinuation(), null, String(type));
+  }
+
+  clearContinuationGlobals();
+});
+
+test("an unavailable navigation type does not restore a continuation", () => {
+  for (const unavailable of [
+    {},
+    { getEntriesByType: () => [] },
+    {
+      getEntriesByType: () => {
+        throw new Error("unavailable");
+      },
+    },
+  ]) {
+    installWindowStorage();
+    Object.defineProperty(globalThis, "performance", {
+      value: unavailable,
+      configurable: true,
+      writable: true,
+    });
+    saveLoginContinuation("/app/organizers");
+
+    assert.equal(initializeLoginContinuation(null), null);
+    assert.equal(readStoredLoginContinuation(), null);
+  }
+
+  clearContinuationGlobals();
+});
+
+test("a reload with no or an invalid stored continuation returns nothing", () => {
   installWindowStorage();
-
-  saveLoginContinuation("/app/organizers");
-  assert.equal(readStoredLoginContinuation(), "/app/organizers");
-  // Changed: SPA navigation now preserves continuation instead of clearing it
-  assert.equal(initializeLoginContinuation(null), "/app/organizers");
-  assert.equal(readStoredLoginContinuation(), "/app/organizers");
-
-  saveLoginContinuation("/app/organizers");
   installNavigationType("reload");
-  assert.equal(initializeLoginContinuation(null), "/app/organizers");
+
+  assert.equal(initializeLoginContinuation(null), null);
 
   saveLoginContinuation("https://example.com/app/home");
   assert.equal(initializeLoginContinuation(null), null);
@@ -125,8 +172,45 @@ test("login continuation persists stored state across navigations", () => {
   clearContinuationGlobals();
 });
 
+test("the login page fragment joins the server continuation and survives reload", () => {
+  installWindowStorage();
+  installNavigationType("navigate");
+
+  assert.equal(
+    initializeLoginContinuation("/app/events?tab=1", "#sec"),
+    "/app/events?tab=1#sec",
+  );
+
+  installNavigationType("reload");
+  assert.equal(
+    initializeLoginContinuation(null, "#other"),
+    "/app/events?tab=1#sec",
+  );
+  clearContinuationGlobals();
+});
+
+test("an unusable fragment leaves the continuation unchanged", () => {
+  installWindowStorage();
+  installNavigationType("navigate");
+
+  assert.equal(
+    initializeLoginContinuation("/app/events#kept", "#other"),
+    "/app/events#kept",
+  );
+  assert.equal(
+    initializeLoginContinuation("/app/events", `#${"a".repeat(2048)}`),
+    "/app/events",
+  );
+  assert.equal(readStoredLoginContinuation(), "/app/events");
+  assert.equal(initializeLoginContinuation("/app/events", ""), "/app/events");
+  assert.equal(initializeLoginContinuation(null, "#sec"), null);
+  assert.equal(readStoredLoginContinuation(), null);
+  clearContinuationGlobals();
+});
+
 test("initializeLoginContinuation keeps an initial server continuation", () => {
   installWindowStorage();
+  saveLoginContinuation("/app/old-path");
 
   assert.equal(
     initializeLoginContinuation("/app/organizers?setup=1"),
@@ -243,4 +327,142 @@ test("login continuation click script ignores prevented and non-login clicks", (
 
   browser.close();
   other.browser.close();
+});
+
+test("login continuation click script stores the destination for middle clicks only", () => {
+  for (const [button, stored] of [
+    [1, true],
+    [2, false],
+  ] as const) {
+    const { browser, container } = createLoginContinuationClickWindow(
+      '<span data-login-destination="/app/organizers"><a href="/login">Open my workspace</a></span>',
+    );
+
+    const anchor = container.querySelector("a");
+    assert.ok(anchor);
+    anchor.dispatchEvent(
+      new browser.MouseEvent("auxclick", {
+        bubbles: true,
+        cancelable: true,
+        button,
+      }),
+    );
+
+    assert.equal(
+      browser.document.cookie.includes(
+        `${LOGIN_CONTINUATION_COOKIE}=${encodeURIComponent("/app/organizers")}`,
+      ),
+      stored,
+      `button ${button}`,
+    );
+    browser.close();
+  }
+});
+
+test("pending dialog clicks wait for readiness and coalesce", async () => {
+  const { browser, container } = createLoginContinuationClickWindow(
+    '<a href="/login" data-login-dialog="pending" data-login-destination="/app/events">Sign in</a>',
+  );
+  const anchor = container.querySelector("a")!;
+  let replayed = 0;
+
+  const click = () =>
+    anchor.dispatchEvent(
+      new browser.MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+      }),
+    );
+
+  assert.equal(click(), false);
+  assert.equal(click(), false);
+  anchor.addEventListener("click", (event) => {
+    replayed++;
+    event.preventDefault();
+  });
+  anchor.setAttribute("data-login-dialog", "ready");
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(replayed, 1);
+  browser.close();
+});
+
+test("pending timeout stores destination and navigates once", () => {
+  const browser = new Window({ url: "http://localhost/" });
+  browser.document.body.innerHTML =
+    '<a href="/login" data-login-dialog="pending" data-login-destination="/app/events">Sign in</a>';
+  const tasks: Array<() => void> = [];
+  const originalTimer = browser.setTimeout;
+  browser.setTimeout = ((callback: () => void) => {
+    tasks.push(callback);
+
+    return 1;
+  }) as unknown as typeof browser.setTimeout;
+  let destination = "";
+  new Function("window", "document", "location", loginContinuationClickScript)(
+    browser,
+    browser.document,
+    {
+      protocol: "http:",
+      assign: (path: string) => {
+        destination = path;
+      },
+    },
+  );
+  const anchor = browser.document.querySelector("a")!;
+  anchor.dispatchEvent(
+    new browser.MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    }),
+  );
+
+  while (tasks.length) tasks.shift()!();
+
+  assert.equal(destination, "/login");
+  assert.ok(
+    browser.document.cookie.includes(encodeURIComponent("/app/events")),
+  );
+  browser.setTimeout = originalTimer;
+  browser.close();
+});
+
+test("a held click is dropped when its link disappears", async () => {
+  const { browser, container } = createLoginContinuationClickWindow(
+    '<a href="/login" data-login-dialog="pending" data-login-destination="/app/events">Sign in</a>',
+  );
+  const anchor = container.querySelector("a")!;
+  anchor.dispatchEvent(
+    new browser.MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    }),
+  );
+  anchor.remove();
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(browser.location.pathname, "/");
+  assert.doesNotMatch(browser.document.cookie, /clemora-login-continuation=/);
+  browser.close();
+});
+
+test("modified pending and ready links are not held", () => {
+  for (const [state, ctrlKey] of [
+    ["pending", true],
+    ["ready", false],
+  ] as const) {
+    const { browser, container } = createLoginContinuationClickWindow(
+      `<a href="/login" data-login-dialog="${state}">Sign in</a>`,
+    );
+    const anchor = container.querySelector("a")!;
+    const event = new browser.MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      ctrlKey,
+    });
+    assert.equal(anchor.dispatchEvent(event), true);
+    browser.close();
+  }
 });

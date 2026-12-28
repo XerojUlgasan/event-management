@@ -10,18 +10,20 @@ export function AuthDialog({
   title = "Your account",
   intro,
   showWorkspaceSelector = false,
+  initialWorkspace = "customer",
   onAuthenticated,
   onClose,
 }: {
   title?: string;
   intro?: string;
   showWorkspaceSelector?: boolean;
+  initialWorkspace?: WorkspaceMode;
   onAuthenticated: (profile: Profile, workspace?: WorkspaceMode) => void;
   onClose: () => void;
 }) {
   const { profile, status, clearError } = useAuth();
   const [submitting, setSubmitting] = useState(false);
-  const [workspace, setWorkspace] = useState<WorkspaceMode>("customer");
+  const [workspace, setWorkspace] = useState<WorkspaceMode>(initialWorkspace);
   const completed = useRef(false);
 
   useEffect(() => {

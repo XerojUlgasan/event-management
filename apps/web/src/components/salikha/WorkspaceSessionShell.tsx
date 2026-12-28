@@ -1,5 +1,8 @@
-import { useState, type ComponentProps } from "react";
-import { endSession } from "../../lib/data/auth/session";
+import { useEffect, useState, type ComponentProps } from "react";
+import {
+  endSession,
+  subscribeSignedOutElsewhere,
+} from "../../lib/data/auth/session";
 import { LOGIN_PATH } from "../../lib/navigation/login-continuation";
 import { DemoWorkspaceShell } from "./DemoWorkspaceShell";
 
@@ -8,6 +11,12 @@ export function WorkspaceSessionShell({
   ...props
 }: Omit<ComponentProps<typeof DemoWorkspaceShell>, "onSignOut">) {
   const [error, setError] = useState("");
+
+  useEffect(
+    () =>
+      subscribeSignedOutElsewhere(() => window.location.replace(LOGIN_PATH)),
+    [],
+  );
 
   async function signOut() {
     try {

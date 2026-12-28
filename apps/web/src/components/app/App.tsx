@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Brand, NotificationProvider } from "@event-management/ui";
 
 import { getPublicOrganizerCatalog } from "../../lib/data/catalog/public-discovery";
+import { subscribeSignedOutElsewhere } from "../../lib/data/auth/session";
 import { AuthProvider, useAuth } from "../../lib/auth/AuthProvider";
 import {
   interceptWorkspaceLink,
@@ -29,6 +30,8 @@ import {
   isCustomerWorkspacePath,
   isSystemAdmin,
   loginReturnPath,
+  loginDestinationLabel,
+  loginDestinationWorkspace,
   normalizePath,
 } from "./routes";
 import {
@@ -127,7 +130,10 @@ export default function App({
   }, [location.path, location.hash]);
 
   const [loginContinuation] = useState(() =>
-    initializeLoginContinuation(initialLoginContinuation),
+    initializeLoginContinuation(
+      initialLoginContinuation,
+      normalizePath(initialPath) === LOGIN_PATH ? window.location.hash : "",
+    ),
   );
 
   return (
@@ -150,7 +156,7 @@ function Workspace({
   search,
   hash,
   brandName,
-  loginContinuation,
+  loginContinuation: rememberedDestination,
 }: {
   pathname: string;
   search: string;
@@ -160,11 +166,19 @@ function Workspace({
 }) {
   const { status, profile, signOut } = useAuth();
   const path = normalizePath(pathname);
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("customer");
+  const destinationWorkspace = loginDestinationWorkspace(rememberedDestination);
+  const [workspaceMode, setWorkspaceMode] =
+    useState<WorkspaceMode>(destinationWorkspace);
+  // Choosing the other workspace opens its default page instead.
+  const loginContinuation =
+    workspaceMode === destinationWorkspace ? rememberedDestination : null;
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
-    if (path === LOGIN_PATH && search) navigateWorkspace(LOGIN_PATH, true);
-  }, [path, search]);
+    if (path === LOGIN_PATH && (search || hash)) {
+      navigateWorkspace(LOGIN_PATH, true);
+    }
+  }, [path, search, hash]);
 
   useEffect(() => {
     if (status !== "signed-in" || !profile) return;
@@ -191,12 +205,25 @@ function Workspace({
       navigateWorkspace(home, true);
   }, [status, profile, path, loginContinuation, workspaceMode, search, hash]);
 
+  useEffect(() => {
+    if (path === LOGIN_PATH) return;
+
+    return subscribeSignedOutElsewhere(() => {
+      setSigningOut(true);
+      window.location.replace(LOGIN_PATH);
+    });
+  }, [path]);
+
   const handleSignOut = async () => {
+    // Auth reports signed-out before signOut() resolves.
+    setSigningOut(true);
+
     try {
       await signOut();
       window.location.assign(LOGIN_PATH);
     } catch {
       // Keep the current account visible until the API confirms logout.
+      setSigningOut(false);
     }
   };
 
@@ -211,8 +238,9 @@ function Workspace({
 
   if (status !== "signed-in" || !profile) {
     if (path !== LOGIN_PATH) {
-      const next = `${pathname}${search}${hash}`;
-      rememberLoginContinuation(next);
+      // A page left by signing out is not somewhere to resume.
+      if (!signingOut) rememberLoginContinuation(`${pathname}${search}${hash}`);
+
       window.location.replace(LOGIN_PATH);
 
       return (
@@ -226,7 +254,12 @@ function Workspace({
     return (
       <AuthPage
         brandName={brandName}
-        workspaceMode={loginContinuation ? undefined : workspaceMode}
+        destinationLabel={
+          loginContinuation
+            ? loginDestinationLabel(loginContinuation)
+            : undefined
+        }
+        workspaceMode={workspaceMode}
         onWorkspaceChange={setWorkspaceMode}
         onBack={() => {
           forgetLoginContinuation();

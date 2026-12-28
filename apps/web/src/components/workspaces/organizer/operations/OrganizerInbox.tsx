@@ -13,7 +13,10 @@ import {
   type OrganizerInboxMembership,
 } from "../../../../lib/data/messages/organizer-inbox";
 import { ApiError } from "../../../../lib/http/request";
-import { endSession } from "../../../../lib/data/auth/session";
+import {
+  endSession,
+  subscribeSignedOutElsewhere,
+} from "../../../../lib/data/auth/session";
 import { LOGIN_PATH } from "../../../../lib/navigation/login-continuation";
 import { organizerInboxHref } from "../../../../lib/navigation/salikha-routes";
 import { useConversationList } from "../../../../lib/services/messages/use-conversation-list";
@@ -203,6 +206,12 @@ export function OrganizerInbox({
   conversationId: string | null;
 }) {
   const [signOutError, setSignOutError] = useState("");
+
+  useEffect(
+    () =>
+      subscribeSignedOutElsewhere(() => window.location.replace(LOGIN_PATH)),
+    [],
+  );
 
   return (
     <NotificationProvider>

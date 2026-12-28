@@ -10,6 +10,7 @@ import {
   customerTab,
   isStorefrontInquiryLogin,
   loginDestinationLabel,
+  loginDestinationWorkspace,
   loginReturnPath,
   organizerEntryPath,
   organizerLoginHref,
@@ -199,7 +200,11 @@ test("business information is an admin workspace route", () => {
 });
 
 test("AI workspace routes are unavailable", () => {
-  for (const path of ["/app/ai/knowledge", "/app/ai/agent", "/app/ai/documents"]) {
+  for (const path of [
+    "/app/ai/knowledge",
+    "/app/ai/agent",
+    "/app/ai/documents",
+  ]) {
     assert.equal(adminKey(path), null);
     assert.equal(allowedWorkspacePath(admin, path), false);
   }
@@ -500,7 +505,10 @@ test("Starter intent preserves protected returns and existing login precedence",
     loginReturnPath(profile, `?next=${encodeURIComponent(setup)}`),
     setup,
   );
-  assert.equal(loginDestinationLabel("?starter=1"), "your organizer workspace");
+  assert.equal(
+    loginDestinationLabel("/login?starter=1"),
+    "your organizer workspace",
+  );
   assert.equal(showsWorkspaceLoginToggle("?starter=1"), false);
   assert.equal(loginReturnPath(profile, "?starter=1&starter=1"), "/app/events");
   assert.equal(loginReturnPath(profile, "?starter=unknown"), "/app/events");
@@ -535,4 +543,67 @@ test("Starter intent preserves protected returns and existing login precedence",
     ),
     "/app/organizers?setup=1&return=payment",
   );
+});
+
+test("the Starter new tab marker resolves like the Starter dialog", () => {
+  const marker = "/login?starter=1";
+
+  for (const [profile, expected] of [
+    [{ role: "super_admin" }, "/app/platform"],
+    [
+      {
+        role: "customer",
+        organizerMemberships: [{ ...membership, setupRequired: true }],
+      },
+      `/app/organizers/${id}/setup`,
+    ],
+    [
+      { role: "customer", organizerMemberships: [membership] },
+      `/app/organizers/${id}/billing`,
+    ],
+    [{ role: "customer" }, "/app/organizers?setup=1&plan=starter"],
+    [admin, "/app/organizers?setup=1&plan=starter"],
+  ] as [Parameters<typeof loginReturnPath>[0], string][]) {
+    assert.equal(loginReturnPath(profile, marker), expected);
+  }
+
+  assert.equal(
+    loginReturnPath(customer, "/login?starter=1&starter=1"),
+    "/app/home",
+  );
+  assert.equal(loginReturnPath(customer, "/login"), "/app/home");
+});
+
+test("a login destination selects its matching workspace", () => {
+  for (const path of [
+    "/app/organizers",
+    "/app/organizers?setup=1",
+    `/app/organizers/${id}/messages`,
+    "/login?starter=1",
+  ])
+    assert.equal(loginDestinationWorkspace(path), "organizer", path);
+
+  for (const path of [
+    undefined,
+    null,
+    "/app/messages",
+    "/app/home?storefront=test-organizer",
+    "/app/platform/organizers",
+    "/app/organizers-guide",
+    "/login?guest=private-id",
+  ])
+    assert.equal(loginDestinationWorkspace(path), "customer", String(path));
+});
+
+test("saved login destinations receive safe labels", () => {
+  assert.equal(
+    loginDestinationLabel("/login?guest=private-id"),
+    "your requested page",
+  );
+  assert.equal(loginDestinationLabel("/app/bookings"), "Bookings");
+  assert.equal(
+    loginDestinationLabel("/app/messages?conversation=private"),
+    "Messages",
+  );
+  assert.equal(loginDestinationLabel("/private-id"), "your requested page");
 });

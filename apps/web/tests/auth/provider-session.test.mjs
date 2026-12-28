@@ -148,6 +148,37 @@ test("session checks distinguish failures and follow account changes on focus", 
     );
     await assert.rejects(stale, /superseded/);
     assert.equal(auth.profile.id, "third");
+
+    // Another tab's sign-out applies without focusing this tab, even when a
+    // check that began earlier still reports the old account.
+    deferred = new Promise((resolve) => {
+      release = resolve;
+    });
+    const early = auth.refreshSession(true);
+    const superseded = assert.rejects(early, /superseded/);
+    deferred = null;
+    response = 401;
+    await act(async () => {
+      browser.dispatchEvent(
+        Object.assign(new browser.Event("storage"), {
+          key: "clemora-signed-out",
+          newValue: "signed-out",
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    release(
+      new Response(JSON.stringify({ id: "third", role: "customer" }), {
+        status: 200,
+      }),
+    );
+    await act(async () => superseded);
+    assert.equal(auth.status, "signed-out");
+    response = 200;
+    await act(async () => {
+      await auth.refreshSession();
+    });
+    assert.equal(auth.profile.id, "third");
     response = 503;
     await act(async () => {
       await auth.refreshSession().catch(() => {});

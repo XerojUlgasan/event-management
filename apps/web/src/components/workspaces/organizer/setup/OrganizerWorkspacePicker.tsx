@@ -8,10 +8,12 @@ import {
   Panel,
   Toast,
 } from "@event-management/ui";
-import type {
-  OrganizerMembership,
-  OrganizerSummary,
+import {
+  subscribeSignedOutElsewhere,
+  type OrganizerMembership,
+  type OrganizerSummary,
 } from "../../../../lib/data/auth/session";
+import { LOGIN_PATH } from "../../../../lib/navigation/login-continuation";
 import {
   organizerSetupDialogHref,
   organizerSetupLocation,
@@ -49,6 +51,12 @@ export function OrganizerWorkspacePicker({
   const setupAction = useRef<HTMLButtonElement>(null);
   const hasWorkspaces = memberships.length > 0;
   const setupOpen = setup !== null;
+
+  useEffect(
+    () =>
+      subscribeSignedOutElsewhere(() => window.location.replace(LOGIN_PATH)),
+    [],
+  );
 
   useEffect(() => {
     if (setupOpen || !restoreSetupFocus.current) return;
