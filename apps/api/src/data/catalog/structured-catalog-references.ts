@@ -56,23 +56,25 @@ export const findServiceContentsReferencesData = (
     .limit(1)
     .executeTakeFirst();
 
-export const listActiveServicePackageReferencesData = (
+/** Current packages, private ones included, that follow this service. */
+export const listStandaloneServicePackagesData = (
   db: Database,
   organizerId: string,
   serviceId: string,
 ) =>
   db
     .selectFrom("package_version_services as ps")
-    .innerJoin(currentCatalog("packages", "p"), "p.version_id", "ps.package_version_id")
-    .select([
-      "p.id",
-      "p.name",
-      "p.package_type",
-      "ps.included_pax",
-      "ps.included_minutes",
-    ])
+    .innerJoin(
+      currentCatalog("packages", "p"),
+      "p.version_id",
+      "ps.package_version_id",
+    )
+    .select(["p.id", "p.name"])
     .where("p.organizer_id", "=", organizerId)
     .where("p.archived_at", "is", null)
+    .where("p.deleted_at", "is", null)
     .where("ps.service_id", "=", serviceId)
+    .where("ps.use_standalone_config", "=", true)
     .orderBy("p.name")
+    .orderBy("p.id")
     .execute();

@@ -572,7 +572,7 @@ test("package and service saves can run concurrently without deadlocking", async
   await read(serviceSave, 200);
 });
 
-test("service pricing mode changes protect existing package terms", async () => {
+test("A7: a service can become Rate only while packages follow it", async () => {
   const input = {
     name: `Mode service ${randomUUID()}`,
     description: "Coverage",
@@ -582,61 +582,50 @@ test("service pricing mode changes protect existing package terms", async () => 
     extraPaxRateMinor: 5000,
   };
   const service = await createService(input);
-  const terms = {
-    ...packageService(service),
-    ...ownSettings,
-    includedPax: 50,
-    allowExtraGuests: true,
-    extraPaxRateMinor: 5000,
+  const pkg = await createPackage([packageService(service)]);
+  const change = {
+    ...input,
+    pricingMode: "rate",
+    rateUnit: "pax",
+    expectedUpdatedAt: service.updatedAt,
   };
-  const pkg = await read(
-    await call(
-      "/admin/packages",
-      "POST",
-      { ...data, name: `Mode package ${randomUUID()}`, services: [terms] },
-      adminCookie,
-    ),
-    201,
+  const alert = await patchService(service.id, change, 409);
+  assert.deepEqual(alert.packages, [{ id: pkg.id, name: pkg.name }]);
+  const saved = await patchService(
+    service.id,
+    { ...change, confirmedPackageIds: [pkg.id] },
+    200,
   );
-  const rejected = await read(
-    await call(
-      `/admin/services/${service.id}`,
-      "PATCH",
+  assert.equal(saved.pricingMode, "rate");
+  const kept = await adminPackage(pkg.id);
+  assert.equal(kept.services[0].versionNumber, 1);
+  assert.equal(kept.services[0].standalone.pricingMode, "base_excess");
+
+  // A6e: moving to the "Rate only" version needs own settings first.
+  const latest = {
+    ...packageService(service),
+    serviceVersionId: saved.serviceVersionId,
+  };
+  const refused = await patchPackage(kept, [latest], 400);
+  assert.ok(
+    refused.fieldErrors[`services.${service.id}.useStandaloneConfig`],
+  );
+  const own = await patchPackage(
+    kept,
+    [
       {
-        ...input,
+        ...latest,
+        ...ownSettings,
         pricingMode: "rate",
         rateUnit: "pax",
-        expectedUpdatedAt: service.updatedAt,
+        basePriceMinor: 50000,
+        includedPax: 30,
+        allowExtraGuests: true,
       },
-      adminCookie,
-    ),
-    409,
-  );
-  assert.match(rejected.error, new RegExp(pkg.name));
-  const persisted = await read(
-    await call(`/admin/services/${service.id}`, "GET", undefined, adminCookie),
+    ],
     200,
   );
-  assert.equal(persisted.pricingMode, "base_excess");
-  const standalone = await createService({
-    ...input,
-    name: `No package ${randomUUID()}`,
-  });
-  const changed = await read(
-    await call(
-      `/admin/services/${standalone.id}`,
-      "PATCH",
-      {
-        ...input,
-        name: standalone.name,
-        pricingMode: "fixed",
-        expectedUpdatedAt: standalone.updatedAt,
-      },
-      adminCookie,
-    ),
-    200,
-  );
-  assert.equal(changed.pricingMode, "fixed");
+  assert.equal(own.services[0].versionNumber, 2);
 });
 
 test("AC-04: changing a service rate preserves package-specific terms", async () => {
@@ -3430,7 +3419,7 @@ test("rate conversion and concurrent package inclusion cannot both succeed", asy
     ),
     409,
   );
-  assert.match(refused.error, new RegExp(pkg.name));
+  assert.deepEqual(refused.packages, [{ id: pkg.id, name: pkg.name }]);
 });
 
 test("catalog transport boundaries are enforced", async () => {
@@ -3712,7 +3701,9 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
     ),
     409,
   );
-  assert.match(rejectedSwitch.error, new RegExp(custom.name));
+  assert.ok(
+    rejectedSwitch.packages.some(({ id }: { id: string }) => id === custom.id),
+  );
   const copiedMediaId = custom.gallery[0].id;
   const copiedMediaKey = `bookings/${booking.id}/custom-package/images/${copiedMediaId}.png`;
   const copiedThumbnailId = custom.imageUrl.split("/").at(-1)!;
@@ -4141,6 +4132,7 @@ test("package inclusions hydrate services and protect them from removal", async 
         ...serviceInput,
         name: `${serviceInput.name} renamed`,
         expectedUpdatedAt: service.updatedAt,
+        confirmedPackageIds: [pkg.id],
       },
       adminCookie,
     ),
@@ -4283,6 +4275,7 @@ test("only dedicated thumbnails override defaults across catalog reads and inclu
             ...content,
             thumbnailMediaId: thumbnail?.id ?? null,
             expectedUpdatedAt: saved.updatedAt,
+            ...(owner ? { confirmedPackageIds: [owner.id] } : {}),
           },
           adminCookie,
         ),
@@ -4511,6 +4504,328 @@ test("selected and quoted services cannot be deleted", async () => {
         (item: { serviceId: string | null }) => item.serviceId === hourly.id,
       ),
   );
+});
+
+async function createPackage(services: object[]) {
+  return read(
+    await call(
+      "/admin/packages",
+      "POST",
+      { ...data, name: `Config ${randomUUID()}`, services },
+      adminCookie,
+    ),
+    201,
+  );
+}
+
+async function adminPackage(id: string) {
+  return read(
+    await call(`/admin/packages/${id}`, "GET", undefined, adminCookie),
+    200,
+  );
+}
+
+async function patchPackage(
+  pkg: { id: string; name: string; updatedAt: string },
+  services: object[] | undefined,
+  status: number,
+  changes: object = {},
+) {
+  return read(
+    await call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      {
+        ...data,
+        name: pkg.name,
+        expectedUpdatedAt: pkg.updatedAt,
+        ...changes,
+        ...(services ? { services } : {}),
+      },
+      adminCookie,
+    ),
+    status,
+  );
+}
+
+async function patchService(id: string, body: object, status: number) {
+  return read(
+    await call(`/admin/services/${id}`, "PATCH", body, adminCookie),
+    status,
+  );
+}
+
+const guestService = {
+  description: "Coverage",
+  pricingMode: "base_excess",
+  basePriceMinor: 50000,
+  includedPax: 50,
+  extraPaxRateMinor: 10000,
+};
+
+const versionCount = async (serviceId: string) =>
+  (
+    await pool.query(
+      "select count(*)::int as count from service_versions where service_id=$1",
+      [serviceId],
+    )
+  ).rows[0].count;
+
+const pinnedRows = async (packageId: string) =>
+  (
+    await pool.query(
+      `select v.version_no, ps.use_standalone_config, ps.extra_pax_rate_minor
+       from packages p
+       join package_version_services ps on ps.package_version_id=p.current_version_id
+       join service_versions v on v.id=ps.service_version_id
+       where p.id=$1`,
+      [packageId],
+    )
+  ).rows;
+
+test("A1 A3 A4 A9 A10: a service save confirms the packages that follow it", async () => {
+  const input = { ...guestService, name: `Alert ${randomUUID()}` };
+  const service = await createService(input);
+  const checked = await createPackage([packageService(service)]);
+  const own = await createPackage([
+    {
+      ...packageService(service),
+      ...ownSettings,
+      includedPax: 50,
+      allowExtraGuests: true,
+      extraPaxRateMinor: 8000,
+    },
+  ]);
+  const change = {
+    ...input,
+    extraPaxRateMinor: 12000,
+    expectedUpdatedAt: service.updatedAt,
+  };
+
+  const alert = await patchService(service.id, change, 409);
+  assert.equal(alert.code, "PACKAGES_AFFECTED");
+  assert.deepEqual(alert.packages, [{ id: checked.id, name: checked.name }]);
+  assert.equal(await versionCount(service.id), 1);
+
+  const second = await createPackage([packageService(service)]);
+  const stale = await patchService(
+    service.id,
+    { ...change, confirmedPackageIds: [checked.id] },
+    409,
+  );
+  assert.deepEqual(
+    new Set(stale.packages.map(({ id }: { id: string }) => id)),
+    new Set([checked.id, second.id]),
+  );
+  assert.equal(await versionCount(service.id), 1);
+
+  const confirmed = {
+    ...change,
+    confirmedPackageIds: [second.id, checked.id],
+  };
+  const saved = await patchService(service.id, confirmed, 200);
+  assert.equal(await versionCount(service.id), 2);
+  assert.match(
+    (await patchService(service.id, confirmed, 409)).error,
+    /Service changed/,
+  );
+
+  // A3: saving only the price keeps the pinned version.
+  const repriced = await patchPackage(checked, undefined, 200, {
+    price: { ...data.price, amountMinor: data.price.amountMinor + 100 },
+  });
+  assert.deepEqual(await pinnedRows(checked.id), [
+    { version_no: 1, use_standalone_config: true, extra_pax_rate_minor: null },
+  ]);
+  const [row] = repriced.services;
+  assert.equal(row.versionNumber, 1);
+  assert.equal(row.standalone.extraPaxRateMinor, 10000);
+  assert.equal(row.latest.versionNumber, 2);
+  assert.equal(row.latest.standalone.extraPaxRateMinor, 12000);
+  assert.match(
+    (await patchPackage(checked, undefined, 409)).error,
+    /Package changed/,
+  );
+
+  const published = await read(await call(`/packages/${checked.id}`), 200);
+
+  for (const key of ["serviceVersionId", "versionNumber", "latest"])
+    assert.equal(key in published.services[0], false, key);
+
+  assert.equal(published.services[0].standalone.extraPaxRateMinor, 10000);
+
+  assert.match(
+    (
+      await patchPackage(
+        repriced,
+        [{ ...packageService(service), serviceVersionId: randomUUID() }],
+        409,
+      )
+    ).error,
+    /Service changed/,
+  );
+
+  // A4: "Update to v2" names the latest version.
+  const updated = await patchPackage(
+    repriced,
+    [
+      {
+        ...packageService(service),
+        serviceVersionId: saved.serviceVersionId,
+      },
+    ],
+    200,
+  );
+  assert.equal(updated.services[0].latest, null);
+  assert.equal((await pinnedRows(checked.id))[0].version_no, 2);
+  assert.equal((await pinnedRows(own.id))[0].extra_pax_rate_minor, "8000");
+});
+
+test("A5 A6: own settings never follow the service and need no alert", async () => {
+  const input = { ...guestService, name: `Own ${randomUUID()}` };
+  const service = await createService(input);
+  const full = {
+    ...packageService(service),
+    ...ownSettings,
+    basePriceMinor: 2_500_000,
+    includedPax: 50,
+    allowExtraGuests: true,
+    extraPaxRateMinor: 50_000,
+    includedMinutes: 300,
+    allowExtraHours: true,
+    extraHourRateMinor: 1_000_000,
+  };
+
+  const blank = await read(
+    await call(
+      "/admin/packages",
+      "POST",
+      {
+        ...data,
+        name: `Blank ${randomUUID()}`,
+        services: [{ ...full, extraPaxRateMinor: null }],
+      },
+      adminCookie,
+    ),
+    400,
+  );
+  assert.ok(blank.fieldErrors[`services.${service.id}.extraPaxRateMinor`]);
+  const off = await createPackage([
+    { ...full, allowExtraGuests: false, extraPaxRateMinor: null },
+  ]);
+  assert.equal(off.services[0].allowExtraGuests, false);
+
+  // A6b: every value saves and reloads.
+  const pkg = await createPackage([full]);
+  const [reloaded] = (await adminPackage(pkg.id)).services;
+
+  for (const [key, value] of Object.entries(full))
+    if (key !== "serviceVersionId")
+      assert.equal(reloaded[key], value, key);
+
+  await patchService(
+    service.id,
+    {
+      ...input,
+      extraPaxRateMinor: 12000,
+      expectedUpdatedAt: service.updatedAt,
+    },
+    200,
+  );
+  assert.equal(
+    (await adminPackage(pkg.id)).services[0].extraPaxRateMinor,
+    50_000,
+  );
+});
+
+test("A6c A6d: a Rate only service keeps the package's own rate", async () => {
+  const input = {
+    name: `Per guest ${randomUUID()}`,
+    description: "Coverage",
+    pricingMode: "rate",
+    rateUnit: "pax",
+    basePriceMinor: 30000,
+  };
+  const service = await createService(input);
+  const own = {
+    ...packageService(service),
+    ...ownSettings,
+    pricingMode: "rate",
+    rateUnit: "pax",
+    basePriceMinor: 30000,
+    includedPax: 50,
+    allowExtraGuests: true,
+  };
+
+  for (const [row, field] of [
+    [packageService(service), "useStandaloneConfig"],
+    [{ ...own, includedPax: null }, "includedPax"],
+  ] as const) {
+    const refused = await read(
+      await call(
+        "/admin/packages",
+        "POST",
+        { ...data, name: `Refused ${randomUUID()}`, services: [row] },
+        adminCookie,
+      ),
+      400,
+    );
+    assert.ok(refused.fieldErrors[`services.${service.id}.${field}`], field);
+  }
+
+  const pkg = await createPackage([own]);
+  await patchService(
+    service.id,
+    { ...input, basePriceMinor: 35000, expectedUpdatedAt: service.updatedAt },
+    200,
+  );
+  assert.equal(
+    (await adminPackage(pkg.id)).services[0].basePriceMinor,
+    30000,
+  );
+});
+
+test("database checks reject rows that mix the two modes", async () => {
+  const service = await createService({
+    ...guestService,
+    name: `Checks ${randomUUID()}`,
+  });
+  const pkg = await createPackage([]);
+  const target = (
+    await pool.query(
+      "select organizer_id, current_version_id from packages where id=$1",
+      [pkg.id],
+    )
+  ).rows[0];
+  const own = { use_standalone_config: false, base_price_minor: 1000 };
+
+  for (const [constraint, columns] of [
+    ["standalone", { use_standalone_config: true, included_pax: 5 }],
+    ["own_price", { use_standalone_config: false }],
+    ["rate_unit", { ...own, pricing_mode: "fixed", rate_unit: "pax" }],
+    ["fixed", { ...own, pricing_mode: "fixed", included_pax: 5 }],
+    [
+      "base_excess",
+      { ...own, pricing_mode: "base_excess", allow_extra_guests: true },
+    ],
+    ["rate_only", { ...own, pricing_mode: "rate", rate_unit: "pax" }],
+  ] as const) {
+    const values = {
+      organizer_id: target.organizer_id,
+      package_id: pkg.id,
+      package_version_id: target.current_version_id,
+      service_id: service.id,
+      service_version_id: service.serviceVersionId,
+      ...columns,
+    };
+    await assert.rejects(
+      pool.query(
+        `insert into package_version_services (${Object.keys(values).join()}) values (${Object.keys(values).map((_, i) => `$${i + 1}`)})`,
+        Object.values(values),
+      ),
+      { constraint: `package_version_services_${constraint}_check` },
+    );
+  }
 });
 
 test("organizer venues isolate records and photos across draft, publish, and edit", async () => {
@@ -5376,6 +5691,28 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     ),
     201,
   );
+
+  for (const [slug, status] of [
+    [second.slug, 404],
+    [first.slug, 403],
+  ] as const) {
+    const denied = await read(
+      await organizerCall(
+        `/admin/organizer-catalog/services/${createdService.id}`,
+        "PUT",
+        {
+          ...serviceBody(sharedServiceName, firstServicePhoto),
+          expectedUpdatedAt: createdService.updatedAt,
+        },
+        otherAdmin,
+        slug,
+      ),
+      status,
+    );
+    assert.equal("packages" in denied, false);
+    assert.doesNotMatch(JSON.stringify(denied), /Linked package/);
+  }
+
   assert.equal(linkedPackage.services[0].serviceId, createdService.id);
 
   const staleServiceEdit = {
@@ -5421,6 +5758,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
         ...serviceBody(`${sharedServiceName} renamed`, firstServicePhoto),
         basePriceMinor: 150000,
         expectedUpdatedAt: createdService.updatedAt,
+        confirmedPackageIds: [linkedPackage.id],
       },
       firstAdmin,
       first.slug,
@@ -5454,6 +5792,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
         ...priceOnlyEdit,
         basePriceMinor: 175000,
         expectedUpdatedAt: updatedService.updatedAt,
+        confirmedPackageIds: [linkedPackage.id],
       },
       firstAdmin,
       first.slug,

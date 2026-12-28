@@ -61,7 +61,11 @@ export const serviceInputSchema = contentSchema
   });
 
 export const serviceEditSchema = contentSchema
-  .extend({ expectedUpdatedAt: z.string().datetime() })
+  .extend({
+    expectedUpdatedAt: z.string().datetime(),
+    /** The package ids shown in the last "packages affected" response. */
+    confirmedPackageIds: z.array(z.string().uuid()).optional(),
+  })
   .strict()
   .refine(validAvailability, {
     message: "An available unit is required when a quantity is set",
@@ -96,3 +100,11 @@ export const adminSchema = z.object({
 });
 
 export const publicSchema = adminSchema;
+
+export const updateConflictSchema = z.object({
+  error: z.string(),
+  code: z.literal("PACKAGES_AFFECTED").optional(),
+  packages: z
+    .array(z.object({ id: z.string().uuid(), name: z.string() }))
+    .optional(),
+});
