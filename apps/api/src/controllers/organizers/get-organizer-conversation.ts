@@ -32,7 +32,7 @@ export const getOrganizerConversationRouteHandler: AppRouteHandler<
     c.get("organizer").inquiryOnly,
   );
 
-  return conversation && !conversation.is_organizer_assistant
+  return conversation
     ? c.json(
         await getConversationThreadService(
           db,

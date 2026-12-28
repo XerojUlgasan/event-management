@@ -38,14 +38,6 @@ const quotationSent = z.strictObject({
   }),
 });
 
-const humanReviewRequested = z.strictObject({
-  type: z.literal("human_review_requested"),
-  payload: z.strictObject({
-    conversationId: z.uuid(),
-    organizerId: z.uuid().optional(),
-  }),
-});
-
 // Dates are saved with the notification because the booking can change again.
 const eventDayUpdated = z.strictObject({
   type: z.literal("event_day_updated"),
@@ -136,7 +128,6 @@ export const notificationContentSchema = z.discriminatedUnion("type", [
   bookingRequestCreated,
   bookingStatusUpdated,
   quotationSent,
-  humanReviewRequested,
   eventDayUpdated,
   eventDayDeclined,
   bookingConfirmed,
@@ -167,7 +158,6 @@ export const notificationSchema = z.discriminatedUnion("type", [
   bookingRequestCreated.extend(bookingNotificationFields),
   bookingStatusUpdated.extend(bookingNotificationFields),
   quotationSent.extend(bookingNotificationFields),
-  humanReviewRequested.extend(notificationFields),
   eventDayUpdated.extend(bookingNotificationFields),
   eventDayDeclined.extend(bookingNotificationFields),
   bookingConfirmed.extend(bookingNotificationFields),

@@ -102,16 +102,6 @@ export async function buildNotificationEmail(
     senderName: `${organizerName} via SALIKHA`,
   });
 
-  if (content.type === "human_review_requested")
-    return toOrganizer(
-      messages.chatNeedsPerson({
-        organizerName,
-        url: appUrl(`${workspace}/messages`, {
-          conversation: content.payload.conversationId,
-        }),
-      }),
-    );
-
   const booking = await findBooking(db, content.payload.bookingRequestId);
 
   if (!booking) return null;

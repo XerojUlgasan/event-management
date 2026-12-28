@@ -157,19 +157,6 @@ const scalarFields = {
   budget: text(MAX_EVENT_TYPE_LENGTH),
 };
 
-export const assistantDraftDetailsSchema = z
-  .strictObject({
-    contact: z
-      .strictObject({
-        name: scalarFields.contactName,
-        phoneNumber: phoneNumberSchema,
-      })
-      .partial(),
-    notes: scalarFields.specialRequests,
-    budget: scalarFields.budget,
-  })
-  .partial();
-
 export const bookingDraftFieldsSchema = z
   .strictObject({
     ...scalarFields,

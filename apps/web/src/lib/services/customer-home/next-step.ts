@@ -3,10 +3,7 @@ import {
   getMyBookingRequests,
   type BookingRequest,
 } from "../../data/booking-requests/requests";
-import {
-  getMyConversations,
-  getMyLatestBookingDraft,
-} from "../../data/messages/conversations";
+import { getMyConversations } from "../../data/messages/conversations";
 import { getNotifications } from "../../data/notifications/notifications";
 import { getQuotation } from "../../data/quotations/quotations";
 import { ApiError } from "../../http/request";
@@ -150,20 +147,6 @@ export async function loadCustomerHomeStep(): Promise<CustomerHomeStep> {
 
     if (quotation) return quotation;
   }
-
-  const draft = await getMyLatestBookingDraft();
-
-  if (draft)
-    return {
-      eventType: draft.eventType,
-      title: "Continue planning your event",
-      description: "Pick up where you left off in your conversation.",
-      action: {
-        kind: "navigate",
-        label: "Continue conversation",
-        path: customerConversationPath(draft.conversationId),
-      },
-    };
 
   if (booking)
     return {

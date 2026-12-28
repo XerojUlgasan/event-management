@@ -1,5 +1,4 @@
 import { navigateWorkspace } from "../../../../lib/navigation/workspace-navigation";
-import { hasObservedReply } from "../../../../lib/services/messages/pending-replies";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNotifications } from "@event-management/ui";
 
@@ -7,16 +6,11 @@ import {
   getAdminConversation,
   getAdminConversations,
   sendAdminMessage,
-  retryAdminMessageProcessing,
-  updateAdminConversationAi,
-  type ChatConversation,
   type ChatThread,
 } from "../../../../lib/data/messages/conversations";
-import { ApiError } from "../../../../lib/http/request";
 import { useConversationList } from "../../../../lib/services/messages/use-conversation-list";
 import { assertCursorMoved } from "../../../../lib/services/messages/older-page";
 import { conversationLoadError } from "../../../../lib/services/messages/load-error";
-import { shouldRefreshAiMetadata } from "../../../../lib/services/messages/realtime-event";
 import {
   startVisiblePolling,
   useRealtimeThread,
@@ -25,15 +19,9 @@ import {
 import { MessagesWorkspace } from "../../../messages/MessagesWorkspace";
 import {
   addSentMessages,
-  mergeAiStateByVersion,
   mergePolledThread,
   prependOlder,
 } from "../../../../lib/services/messages/merge-thread";
-
-type ConversationAiState = Pick<
-  ChatConversation,
-  "aiEnabled" | "aiVersion" | "aiHandoff"
->;
 
 export function MessagesPage({
   requestedConversation,
@@ -59,46 +47,7 @@ export function MessagesPage({
   const pollingState = useRef({ guest: false, visible: false });
   const reloadRequested = useRef(false);
   const localMessages = useRef(new Set<string>());
-  const aiStateByConversation = useRef(new Map<string, ConversationAiState>());
-
-  const rememberAiState = useCallback(
-    (id: string, incoming: ConversationAiState) => {
-      const next = mergeAiStateByVersion(
-        aiStateByConversation.current.get(id) ?? null,
-        {
-          aiEnabled: incoming.aiEnabled,
-          aiVersion: incoming.aiVersion,
-          aiHandoff: incoming.aiHandoff,
-        },
-      );
-      aiStateByConversation.current.set(id, next);
-
-      return next;
-    },
-    [],
-  );
-
-  const normalizeConversation = useCallback(
-    (conversation: ChatConversation) => ({
-      ...conversation,
-      ...rememberAiState(conversation.id, conversation),
-    }),
-    [rememberAiState],
-  );
-
-  const loadConversations = useCallback(
-    async (cursor?: string) => {
-      const page = await getAdminConversations(cursor);
-
-      return {
-        ...page,
-        conversations: page.conversations.map(normalizeConversation),
-      };
-    },
-    [normalizeConversation],
-  );
-
-  const inbox = useConversationList(loadConversations);
+  const inbox = useConversationList(getAdminConversations);
   const { conversations, setConversations } = inbox;
   const [activeId, setActiveId] = useState<string | null>(
     requestedConversation,
@@ -121,12 +70,8 @@ export function MessagesPage({
   const [historyNotice, setHistoryNotice] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
-  const [aiPending, setAiPending] = useState<Record<string, boolean>>({});
-  const aiPendingRef = useRef(new Set<string>());
   const olderRequest = useRef(0);
   const olderPending = useRef(false);
-  const replyRevision = useRef(0);
-  const successfulPolls = useRef(0);
 
   const loadThread: (id: string) => Promise<void> = useCallback(
     async (id: string) => {
@@ -152,7 +97,6 @@ export function MessagesPage({
 
       const request = { id, generation };
       loadingThreadRequest.current = request;
-      const revision = replyRevision.current;
       setLoadingThread(true);
 
       try {
@@ -161,17 +105,11 @@ export function MessagesPage({
         if (
           !mounted.current ||
           activeIdRef.current !== id ||
-          generation !== threadGeneration.current ||
-          revision !== replyRevision.current
+          generation !== threadGeneration.current
         )
           return;
 
-        successfulPolls.current++;
-
-        const result = {
-          ...response,
-          conversation: normalizeConversation(response.conversation),
-        };
+        const result = response;
         const unacknowledged = new Set(localMessages.current);
         result.messages.forEach((message) =>
           localMessages.current.delete(message.id),
@@ -191,14 +129,7 @@ export function MessagesPage({
           return merged.thread;
         });
         setConversations((current) =>
-          current.map((item) =>
-            item.id === id
-              ? {
-                  ...result.conversation,
-                  ...mergeAiStateByVersion(item, result.conversation),
-                }
-              : item,
-          ),
+          current.map((item) => (item.id === id ? result.conversation : item)),
         );
         setThreadError("");
         threadFailure.current = "";
@@ -239,7 +170,7 @@ export function MessagesPage({
         }
       }
     },
-    [normalizeConversation, notifyError, setConversations],
+    [notifyError, setConversations],
   );
 
   const threadVisible = useThreadVisible(conversationOpen);
@@ -263,14 +194,6 @@ export function MessagesPage({
       if (activeId) void loadThread(activeId);
     },
     onMessage: (message) => {
-      if (
-        document.visibilityState === "visible" &&
-        activeId &&
-        thread &&
-        shouldRefreshAiMetadata(thread.conversation, message)
-      )
-        void loadThread(activeId);
-
       localMessages.current.add(message.id);
       setThread((current) =>
         current?.conversation.id === activeId
@@ -381,164 +304,19 @@ export function MessagesPage({
       files,
       answeredCustomerMessageId,
     );
-    const aiState = rememberAiState(conversationId, result);
     localMessages.current.add(result.message.id);
-    setThread((current) => {
-      if (!current || current.conversation.id !== conversationId)
-        return current;
-
-      const merged = addSentMessages(current, [result.message]);
-
-      return {
-        ...merged,
-        conversation: {
-          ...merged.conversation,
-          ...mergeAiStateByVersion(current.conversation, aiState),
-        },
-      };
-    });
-    setConversations((current) =>
-      current.map((item) =>
-        item.id === conversationId ? { ...item, ...aiState } : item,
-      ),
+    setThread((current) =>
+      current?.conversation.id === conversationId
+        ? addSentMessages(current, [result.message])
+        : current,
     );
     void inbox.refresh();
-  };
-
-  const toggleAi = async (
-    id: string,
-    aiEnabled: boolean,
-    expectedAiVersion: number,
-  ) => {
-    if (aiPendingRef.current.has(id)) return;
-
-    aiPendingRef.current.add(id);
-    setAiPending((current) => ({ ...current, [id]: true }));
-
-    try {
-      const result = await updateAdminConversationAi(
-        id,
-        aiEnabled,
-        expectedAiVersion,
-      );
-      const aiState = rememberAiState(id, result);
-      setThread((current) =>
-        current && current.conversation.id === id
-          ? {
-              ...current,
-              conversation: { ...current.conversation, ...aiState },
-            }
-          : current,
-      );
-      setConversations((current) =>
-        current.map((item) =>
-          item.id === id ? { ...item, ...aiState } : item,
-        ),
-      );
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) {
-        try {
-          const response = await getAdminConversation(id);
-          const result = {
-            ...response,
-            conversation: normalizeConversation(response.conversation),
-          };
-          const unacknowledged = new Set(localMessages.current);
-          result.messages.forEach((message) =>
-            localMessages.current.delete(message.id),
-          );
-          replyRevision.current++;
-          setThread((current) =>
-            current?.conversation.id === id
-              ? mergePolledThread(current, result, unacknowledged).thread
-              : current,
-          );
-          setConversations((current) =>
-            current.map((item) =>
-              item.id === id
-                ? {
-                    ...result.conversation,
-                    ...mergeAiStateByVersion(item, result.conversation),
-                  }
-                : item,
-            ),
-          );
-          notifyError(
-            new Error(
-              "The AI setting changed elsewhere. The current value was refreshed.",
-            ),
-          );
-        } catch (refreshCause) {
-          notifyError(
-            refreshCause,
-            "The AI setting changed, but its current value could not be loaded.",
-          );
-        }
-      } else {
-        notifyError(cause, "Unable to update the AI reply setting.");
-      }
-    } finally {
-      aiPendingRef.current.delete(id);
-      setAiPending((current) => {
-        const next = { ...current };
-        delete next[id];
-
-        return next;
-      });
-    }
   };
 
   return (
     <div className="admin-messages">
       <MessagesWorkspace
         viewerRole="admin"
-        onRetryProcessing={async (messageId) => {
-          if (!activeId) return;
-
-          const id = activeId;
-          const aiVersion = thread?.conversation.aiVersion;
-          const pollAtStart = successfulPolls.current;
-          const { message } = await retryAdminMessageProcessing(id, messageId);
-          replyRevision.current++;
-          setThread((current) =>
-            current?.conversation.id === id
-              ? {
-                  ...current,
-                  conversation: {
-                    ...current.conversation,
-                    aiReplyPending:
-                      current.conversation.aiReplyPending ||
-                      (current.conversation.aiEnabled &&
-                        current.conversation.aiVersion === aiVersion &&
-                        !!message.processing?.replyPending &&
-                        !hasObservedReply(current.messages, messageId) &&
-                        !(
-                          successfulPolls.current > pollAtStart &&
-                          current.messages.some(
-                            (item) =>
-                              item.id === messageId &&
-                              ["completed", "failed", "suppressed"].includes(
-                                item.processing?.status ?? "",
-                              ),
-                          )
-                        )),
-                  },
-                  messages: current.messages.map((item) =>
-                    item.id === message.id &&
-                    !hasObservedReply(current.messages, messageId) &&
-                    !(
-                      successfulPolls.current > pollAtStart &&
-                      ["completed", "failed", "suppressed"].includes(
-                        item.processing?.status ?? "",
-                      )
-                    )
-                      ? message
-                      : item,
-                  ),
-                }
-              : current,
-          );
-        }}
         conversations={conversations}
         activeConversation={thread?.conversation}
         conversationFeed={{
@@ -577,8 +355,6 @@ export function MessagesPage({
         }}
         sendDisabled={thread?.conversation.id !== activeId || !!threadError}
         onSend={send}
-        onToggleAi={toggleAi}
-        pendingAiToggle={!!aiPending[activeId ?? ""]}
         onBack={() => {
           if (requestedConversation) navigateWorkspace("/app/messages", true);
 

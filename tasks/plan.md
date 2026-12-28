@@ -13,7 +13,7 @@ Give the homepage dialog and full-page sign-in one set of destination rules, kee
 1. Standardize general sign-in.
 2. Restore the protected page after sign-in.
 3. Unify Starter sign-in routing.
-4. Verify guest chat and draft continuation.
+4. Verify booking draft continuation.
 
 Each task is one increment. Accept the reviewed commit and verification evidence before starting the next task. Use the same dedicated integration worktree, a fresh Head Chief conversation for each increment, and the accumulated handoff from prior increments.
 

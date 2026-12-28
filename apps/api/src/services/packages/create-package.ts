@@ -7,8 +7,6 @@ import {
   validateCatalogImages,
 } from "../catalog-media/validate-catalog-images.js";
 import { packageDto } from "./package-response.js";
-import { syncCatalogKnowledge } from "../ai/workflows/sync-catalog-knowledge.js";
-import { enqueueBackgroundJobService } from "../background-jobs/enqueue-job.js";
 import { error, validatePackageStructuredData } from "./package-rules.js";
 import { initialOrganizerId } from "../../constants/organizers.js";
 import { duplicateTitle, catalogTitle } from "../../utils/catalog-title.js";
@@ -59,15 +57,6 @@ export async function createPackageService(
         now,
         organizerId,
       );
-      const chunks = await syncCatalogKnowledge(trx, {
-        kind: "package",
-        id: row.id,
-      });
-
-      if (chunks.length)
-        await enqueueBackgroundJobService(trx, "embed_package", {
-          packageId: row.id,
-        });
 
       return packageDto(trx, row);
     });

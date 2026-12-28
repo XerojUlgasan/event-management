@@ -21,7 +21,6 @@ const notification = (
   version: number,
   readAt: string | null = null,
   bookingRequestId = "booking-1",
-  eventDayId = "quoted-day",
 ) => ({
   id: uuid(label),
   type: "quotation_sent",
@@ -30,7 +29,6 @@ const notification = (
     quotationId: uuid(quotationId),
     version,
     bookingRequestId: uuid(bookingRequestId),
-    eventDayId: uuid(eventDayId),
   },
   createdAt: "2090-01-01T00:00:00.000Z",
   readAt,
@@ -40,10 +38,13 @@ const quotation = (
   label: string,
   status: "sent" | "superseded",
   version: number,
-  eventDayId = "quoted-day",
+  bookingRequestId = "booking-1",
+  hasDays = true,
 ) => ({
   id: uuid(label),
-  eventDayId: uuid(eventDayId),
+  bookingRequestId: uuid(bookingRequestId),
+  canRespond: true,
+  days: hasDays ? [{ eventDate: "2090-04-15" }] : [],
   version,
   status,
   sentAt: "2090-01-01T00:00:00.000Z",
@@ -90,7 +91,6 @@ const emptyNotifications = {
 test("empty account gets the start action", async (t) => {
   const paths = installApi(t, {
     "/v1/booking-requests/mine": emptyPage,
-    "/v1/messages/conversations": { latestBookingDraft: null },
   });
 
   assert.deepEqual(await loadCustomerHomeStep(), {
@@ -99,33 +99,7 @@ test("empty account gets the start action", async (t) => {
       "Share the occasion, a date you have in mind, or a rough guest count. It’s okay if you’re still deciding.",
     action: { kind: "start", label: "Start planning" },
   });
-  assert.deepEqual(paths, [
-    "/v1/booking-requests/mine",
-    "/v1/messages/conversations?includeLatestBookingDraft=1&limit=1",
-  ]);
-});
-
-test("owned returned draft links to its exact conversation", async (t) => {
-  installApi(t, {
-    "/v1/booking-requests/mine": emptyPage,
-    "/v1/messages/conversations": {
-      latestBookingDraft: {
-        conversationId: "draft-thread",
-        eventType: "Wedding",
-      },
-    },
-  });
-
-  assert.deepEqual(await loadCustomerHomeStep(), {
-    eventType: "Wedding",
-    title: "Continue planning your event",
-    description: "Pick up where you left off in your conversation.",
-    action: {
-      kind: "navigate",
-      label: "Continue conversation",
-      path: "/app/messages?conversation=draft-thread",
-    },
-  });
+  assert.deepEqual(paths, ["/v1/booking-requests/mine"]);
 });
 
 test("latest open needs-details request takes priority and links its own conversation", async (t) => {
@@ -192,7 +166,7 @@ test("unread quotation links to the matching sent version and exact quote", asyn
   assert.deepEqual(result.action, {
     kind: "quotation",
     label: "View quotation",
-    path: `/app/messages?conversation=${uuid("conversation-1")}&quotation=${uuid("quote-1")}&eventDayId=${uuid("quoted-day")}`,
+    path: `/app/messages?conversation=${uuid("conversation-1")}&quotation=${uuid("quote-1")}`,
     notificationId: uuid("notice-1"),
   });
   assert.equal(result.requestedDate, "2090-04-15");
@@ -217,7 +191,7 @@ test("seen, wrong-version, superseded and closed-request quotation alerts fall b
           null,
           "booking-closed",
         ),
-        notification("wrong-day", "quote-other-day", 1),
+        notification("no-days", "quote-no-days", 1),
       ],
       unreadCount: 4,
       nextCursor: null,
@@ -229,15 +203,14 @@ test("seen, wrong-version, superseded and closed-request quotation alerts fall b
       quotation: quotation("quote-old", "superseded", 2),
     },
     [`/v1/quotations/${uuid("quote-closed")}`]: {
-      quotation: quotation("quote-closed", "sent", 1),
+      quotation: quotation("quote-closed", "sent", 1, "booking-closed"),
     },
-    [`/v1/quotations/${uuid("quote-other-day")}`]: {
-      quotation: quotation("quote-other-day", "sent", 1, "other-day"),
+    [`/v1/quotations/${uuid("quote-no-days")}`]: {
+      quotation: quotation("quote-no-days", "sent", 1, "booking-1", false),
     },
     [`/v1/booking-requests/${uuid("booking-closed")}`]: {
       bookingRequest: booking("booking-closed", "cancelled"),
     },
-    "/v1/messages/conversations": { latestBookingDraft: null },
   });
 
   const result = await loadCustomerHomeStep();
@@ -251,16 +224,15 @@ test("seen, wrong-version, superseded and closed-request quotation alerts fall b
   assert.ok(paths.includes(`/v1/quotations/${uuid("quote-wrong")}`));
   assert.ok(paths.includes(`/v1/quotations/${uuid("quote-old")}`));
   assert.ok(paths.includes(`/v1/quotations/${uuid("quote-closed")}`));
-  assert.ok(paths.includes(`/v1/quotations/${uuid("quote-other-day")}`));
+  assert.ok(paths.includes(`/v1/quotations/${uuid("quote-no-days")}`));
 });
 
 test("closed history has no current request", async (t) => {
-  const paths = installApi(t, {
+  installApi(t, {
     "/v1/booking-requests/mine": {
       bookingRequests: [booking("closed", "declined")],
       nextCursor: null,
     },
-    "/v1/messages/conversations": { latestBookingDraft: null },
   });
 
   const result = await loadCustomerHomeStep();
@@ -270,11 +242,6 @@ test("closed history has no current request", async (t) => {
     label: "View past requests",
     path: "/app/events",
   });
-  assert.ok(
-    paths.includes(
-      "/v1/messages/conversations?includeLatestBookingDraft=1&limit=1",
-    ),
-  );
 });
 
 test("failed reads reject instead of silently choosing another step", async (t) => {
@@ -294,7 +261,6 @@ test("accepted request shows the processing status fallback", async (t) => {
       nextCursor: null,
     },
     "/v1/notifications": emptyNotifications,
-    "/v1/messages/conversations": { latestBookingDraft: null },
   });
 
   const result = await loadCustomerHomeStep();
@@ -304,16 +270,4 @@ test("accepted request shows the processing status fallback", async (t) => {
     label: "View request",
     path: `/app/events?bookingRequest=${uuid("booking-accepted")}`,
   });
-});
-
-test("missing latest draft projection rejects", async (t) => {
-  installApi(t, {
-    "/v1/booking-requests/mine": emptyPage,
-    "/v1/messages/conversations": {},
-  });
-
-  await assert.rejects(
-    loadCustomerHomeStep(),
-    /booking draft projection is unavailable/,
-  );
 });

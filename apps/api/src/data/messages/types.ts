@@ -2,21 +2,19 @@ import type { CatalogDestination } from "../inquiries/catalog.js";
 import type { Selectable } from "kysely";
 import type { Conversations, Messages } from "../../db/types.js";
 
-type ConversationRow = Omit<
+export type ConversationWithCustomer = Pick<
   Selectable<Conversations>,
-  "conversation_memory" | "inquiry_attention"
->;
-
-export type ConversationWithCustomer = ConversationRow & {
-  is_organizer_assistant: boolean;
+  | "id"
+  | "organizer_id"
+  | "customer_id"
+  | "booking_request_id"
+  | "created_at"
+  | "updated_at"
+> & {
   organizer_name: string | null;
   organizer_slug: string | null;
-  last_activity_at: Date;
-  ai_reply_pending: boolean;
   customer_display_name: string | null;
   customer_email: string | null;
-  booking_request_id: string | null;
-  text_only: boolean;
   is_storefront_inquiry: boolean;
   event_type: string | null;
   event_preferred_date: string | null;
@@ -24,17 +22,21 @@ export type ConversationWithCustomer = ConversationRow & {
   event_ends_at: Date | null;
 };
 
-export type MessageWithSender = Omit<
+export type MessageWithSender = Pick<
   Selectable<Messages>,
-  "inquiry_reply" | "inquiry_milestone"
+  | "id"
+  | "conversation_id"
+  | "sender_id"
+  | "sender_role"
+  | "body"
+  | "quotation_id"
+  | "shared_catalog"
+  | "created_at"
+  | "read_at"
 > & {
   inquiry_milestone?: string | null;
   shared_catalog_destination?: CatalogDestination | null;
   images?: unknown[];
-  handoff_acknowledgement?: boolean;
-  processing?:
-    | import("@event-management/contracts/message-images").MessageProcessing
-    | null;
   sender_display_name: string | null;
   sender_email: string | null;
 };

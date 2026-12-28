@@ -33,7 +33,6 @@ Make event-day status changes safe and clear across customer details, organizer 
 - Expire the quotation and change the event-day status in the same transaction. Serialize this against quotation send and customer response so a response cannot succeed after the day change commits.
 - Reconcile or invalidate stale draft sections for newly non-quotable days. A stale draft must not be sendable or prevent creating a valid fresh draft for remaining eligible days.
 - Use one server-owned eligibility rule across prepare, save, send, and organizer UI. Preserve existing behavior for requested and scheduled days except where the confirmed rules require a change.
-- Keep customer status display and AI booking-facts status values compatible. The assistant response is a compatibility check, not a request to add AI behavior.
 - Reuse existing `Badge` and `Button` exports for UI work. Keep booking-specific rules in `apps/web` / `apps/api`; add no shared UI primitive unless inspection finds a real reusable gap.
 - Update the issue-specific plan files below; preserve the completed sign-in records in `tasks/plan.md` and `tasks/todo.md`.
 
@@ -41,38 +40,38 @@ Make event-day status changes safe and clear across customer details, organizer 
 
 ### Phase 1 — Persist and enforce quotation expiry
 
-1. **Add a formal expired quotation lifecycle.** Define the terminal status and audit metadata in the Prisma schema and SQL migration; update the shared quotation contract and generated API types/serializers. Keep prior versions readable and immutable.  
-   **Acceptance:** a sent quote can transition to expired through the intended system action; invalid transitions remain rejected; normal time-based expiry, superseding, and accepted-quote withdrawal remain distinct. Migration replay and schema validation pass.  
-   **Likely files:** `apps/api/prisma/schema.prisma`, a new migration under `apps/api/prisma/migrations/`, generated `apps/api/src/db/types.ts`, `packages/contracts/src/quotations.ts`, focused migration tests.  
-   **Verification:** quotation lifecycle and migration tests; `pnpm db:validate`; regenerate generated types from the migrated disposable database rather than editing them by hand.  
+1. **Add a formal expired quotation lifecycle.** Define the terminal status and audit metadata in the Prisma schema and SQL migration; update the shared quotation contract and generated API types/serializers. Keep prior versions readable and immutable.
+   **Acceptance:** a sent quote can transition to expired through the intended system action; invalid transitions remain rejected; normal time-based expiry, superseding, and accepted-quote withdrawal remain distinct. Migration replay and schema validation pass.
+   **Likely files:** `apps/api/prisma/schema.prisma`, a new migration under `apps/api/prisma/migrations/`, generated `apps/api/src/db/types.ts`, `packages/contracts/src/quotations.ts`, focused migration tests.
+   **Verification:** quotation lifecycle and migration tests; `pnpm db:validate`; regenerate generated types from the migrated disposable database rather than editing them by hand.
    **Dependencies:** none. **Scope:** medium.
 
-2. **Expire affected quotations atomically and preserve history.** Apply expiry when a quoted day changes to cancelled, moved, or postponed, through every applicable day-change path. Ensure response and send operations serialize against the status change. Reconcile stale draft sections so excluded days cannot be sent and do not strand the organizer from creating a fresh quote.  
-   **Acceptance:** changing one included day expires the whole current sent booking quote; its history, old terms, items, and message links remain readable; customer response is rejected; no current quote is expired when it does not contain the changed day; stale drafts cannot send or block a valid replacement. Whole-booking cancellation continues to close offers safely.  
-   **Likely files:** `apps/api/src/data/event-days/end-event-day.ts`, `apps/api/src/services/quotations/{booking-quotation,respond-quotation,send-quotation}.ts`, day-change services, and focused API tests.  
-   **Verification:** disposable-PostgreSQL integration cases for cancellation, move, postponement, stale drafts, customer response, replacement quote, and transaction/race behavior.  
+2. **Expire affected quotations atomically and preserve history.** Apply expiry when a quoted day changes to cancelled, moved, or postponed, through every applicable day-change path. Ensure response and send operations serialize against the status change. Reconcile stale draft sections so excluded days cannot be sent and do not strand the organizer from creating a fresh quote.
+   **Acceptance:** changing one included day expires the whole current sent booking quote; its history, old terms, items, and message links remain readable; customer response is rejected; no current quote is expired when it does not contain the changed day; stale drafts cannot send or block a valid replacement. Whole-booking cancellation continues to close offers safely.
+   **Likely files:** `apps/api/src/data/event-days/end-event-day.ts`, `apps/api/src/services/quotations/{booking-quotation,respond-quotation,send-quotation}.ts`, day-change services, and focused API tests.
+   **Verification:** disposable-PostgreSQL integration cases for cancellation, move, postponement, stale drafts, customer response, replacement quote, and transaction/race behavior.
    **Dependencies:** Task 1. **Scope:** large; keep the lifecycle helper and its focused tests together, then integrate each caller.
 
 ### Phase 2 — Apply the non-quotable and read-only rules
 
-3. **Align server-side quote eligibility and day mutation guards.** Reject `cancelled`, `moved`, and `postponed` days consistently during preparation, draft save, and send. Prevent direct organizer mutation of a postponed day as well as hiding its UI actions.  
-   **Acceptance:** no excluded day can be quoted through any API path; active quote-eligible requested days can still be priced and sent; postponed-day detail edits and Move/Cancel commands are rejected server-side; cancelled/moved history remains immutable.  
-   **Likely files:** `apps/api/src/services/quotations/{daily-quotation,send-quotation}.ts`, `apps/api/src/services/booking-requests/inquiry-day-actions.ts`, and quotation/event-day API tests.  
-   **Verification:** API tests for prepare/save/send and direct mutation attempts, including mixed multi-day bookings.  
+3. **Align server-side quote eligibility and day mutation guards.** Reject `cancelled`, `moved`, and `postponed` days consistently during preparation, draft save, and send. Prevent direct organizer mutation of a postponed day as well as hiding its UI actions.
+   **Acceptance:** no excluded day can be quoted through any API path; active quote-eligible requested days can still be priced and sent; postponed-day detail edits and Move/Cancel commands are rejected server-side; cancelled/moved history remains immutable.
+   **Likely files:** `apps/api/src/services/quotations/{daily-quotation,send-quotation}.ts`, `apps/api/src/services/booking-requests/inquiry-day-actions.ts`, and quotation/event-day API tests.
+   **Verification:** API tests for prepare/save/send and direct mutation attempts, including mixed multi-day bookings.
    **Dependencies:** Tasks 1–2. **Scope:** medium.
 
-4. **Update organizer planning and quotation controls.** Render postponed days as read-only, removing all edit and workflow command controls for that status. Keep the existing **Revise quotation** path if it can create a fresh quote after an offer expires; expose the expired status and reason in quotation history without making the old offer actionable.  
-   **Acceptance:** no edit, move, or cancel action is offered for cancelled, moved, or postponed days; expired quotations are visibly non-actionable; an organizer can create/send a fresh quote for remaining eligible days when any exist; no duplicate edit button is introduced.  
-   **Likely files:** `apps/web/src/components/workspaces/organizer/operations/{InquiryPlanning,InquiryInlinePlanning}.tsx`, `apps/web/src/components/quotations/Quotations.tsx`, and the focused planning/quotation browser test.  
-   **Verification:** Playwright organizer flow against the test room; inspect read-only and expired states; verify keyboard/accessibility behavior and reuse existing UI primitives.  
+4. **Update organizer planning and quotation controls.** Render postponed days as read-only, removing all edit and workflow command controls for that status. Keep the existing **Revise quotation** path if it can create a fresh quote after an offer expires; expose the expired status and reason in quotation history without making the old offer actionable.
+   **Acceptance:** no edit, move, or cancel action is offered for cancelled, moved, or postponed days; expired quotations are visibly non-actionable; an organizer can create/send a fresh quote for remaining eligible days when any exist; no duplicate edit button is introduced.
+   **Likely files:** `apps/web/src/components/workspaces/organizer/operations/{InquiryPlanning,InquiryInlinePlanning}.tsx`, `apps/web/src/components/quotations/Quotations.tsx`, and the focused planning/quotation browser test.
+   **Verification:** Playwright organizer flow against the test room; inspect read-only and expired states; verify keyboard/accessibility behavior and reuse existing UI primitives.
    **Dependencies:** Tasks 1–3. **Scope:** medium.
 
 ### Phase 3 — Confirm customer communication and finish
 
-5. **Verify customer status visibility and update operational guidance.** Keep clear Cancelled, Moved, and Postponed labels in customer event details and ensure the dashboard does not present inactive moved/cancelled dates as current. Explain quote expiry and fresh quotation behavior in `docs/booking-planning.md`.  
-   **Acceptance:** details show the status of each changed day; an expired quotation tells the customer that it is no longer actionable and a fresh quote is needed; the AI booking-facts tool still returns accurate day statuses; guidance matches the implemented status and quotation rules.  
-   **Likely files:** `apps/web/src/components/booking-requests/{BookingDetails,BookingRequestDisplay,CustomerEventTimeline}.tsx`, their focused tests, `apps/api/src/services/ai/get-my-booking-facts.ts` only if compatibility needs an adjustment, and `docs/booking-planning.md`. Avoid production edits where existing labels already satisfy the behavior.  
-   **Verification:** customer detail/timeline tests; customer-side Playwright acceptance; inspect the assistant response for the existing status values; documentation review.  
+5. **Verify customer status visibility and update operational guidance.** Keep clear Cancelled, Moved, and Postponed labels in customer event details and ensure the dashboard does not present inactive moved/cancelled dates as current. Explain quote expiry and fresh quotation behavior in `docs/booking-planning.md`.
+   **Acceptance:** details show the status of each changed day; an expired quotation tells the customer that it is no longer actionable and a fresh quote is needed; guidance matches the implemented status and quotation rules.
+   **Likely files:** `apps/web/src/components/booking-requests/{BookingDetails,BookingRequestDisplay,CustomerEventTimeline}.tsx`, their focused tests, and `docs/booking-planning.md`. Avoid production edits where existing labels already satisfy the behavior.
+   **Verification:** customer detail/timeline tests; customer-side Playwright acceptance; documentation review.
    **Dependencies:** Tasks 1–4. **Scope:** medium.
 
 ## Checkpoints

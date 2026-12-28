@@ -961,9 +961,7 @@ function OrganizerThreadContent({
           initials={initialsFromName(customerName)}
           name={customerName}
           detail={
-            conversation.organizerId &&
-            !conversation.bookingRequestId &&
-            !conversation.isOrganizerAssistant
+            conversation.organizerId && !conversation.bookingRequestId
               ? "Storefront chat"
               : (conversation.eventType ?? "General conversation")
           }
@@ -1058,15 +1056,12 @@ function OrganizerThreadContent({
                   <strong>
                     {message.senderRole === "customer"
                       ? conversation.organizerId &&
-                        !conversation.bookingRequestId &&
-                        !conversation.isOrganizerAssistant
+                        !conversation.bookingRequestId
                         ? message.senderName
                         : conversation.customerName
-                      : message.senderRole === "assistant"
-                        ? "AI agent"
-                        : message.senderName ||
-                          conversation.organizerName ||
-                          "Organizer"}
+                      : message.senderName ||
+                        conversation.organizerName ||
+                        "Organizer"}
                   </strong>
                   <time dateTime={message.createdAt}>
                     {formatEnPhDateTime(new Date(message.createdAt))}

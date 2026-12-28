@@ -15,8 +15,6 @@ const bookingRequestId = id("1");
 
 const organizerId = id("2");
 
-const conversationId = id("3");
-
 const customer = { bookingRequestId };
 
 const organizer = { bookingRequestId, organizerId };
@@ -126,20 +124,6 @@ const cases = [
   [answer("changes_requested"), "Quotation changes requested", inquiry],
   [answer("declined"), "Quotation declined", inquiry],
   [answer("withdrawn"), "Quotation acceptance withdrawn", inquiry],
-  [
-    {
-      type: "human_review_requested",
-      payload: { conversationId, organizerId },
-    },
-    "Human review requested",
-    `${workspace}/messages?conversation=${conversationId}`,
-  ],
-  // Saved before the payload named its organizer.
-  [
-    { type: "human_review_requested", payload: { conversationId } },
-    "Human review requested",
-    `/app/messages?conversation=${conversationId}`,
-  ],
 ];
 
 test("the bell names each change and opens the page that handles it", async () => {

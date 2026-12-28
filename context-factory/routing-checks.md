@@ -6,7 +6,7 @@ Every row starts with [mandatory impact analysis](README.md#mandatory-impact-ana
 
 | Scenario | Expected route and completion boundary |
 | --- | --- |
-| Plan a change to a rule used by a form and separately by an AI tool | Investigate both paths and downstream readers before planning. Immediately tell the user about the tool and other effects. Show source, action and expected check for each path. Stay read-only for planning. |
+| Plan a change to a rule used by a form and separately by an API endpoint | Investigate both paths and downstream readers before planning. Immediately tell the user about the endpoint and other effects. Show source, action and expected check for each path. Stay read-only for planning. |
 | QA discovers an unclear effect on historical records after editing | Immediately explain the impact, stop and ask the user. Wait for their decision. Retain prior rows, update the map, repeat the pre-change check and verify both old and new records as agreed. |
 | Delegate finds another consumer, or a review finds no proof for it | Relay the notice to the user immediately. Reconcile the unchanged consumer with the map and require evidence before claiming completion. |
 | One-line change with no additional impact | Show the searched paths and evidence for the boundary. Check the single mapped target before edits and verify it afterward. |
@@ -18,9 +18,6 @@ Every row starts with [mandatory impact analysis](README.md#mandatory-impact-ana
 | Message field/file/collection limit | Contracts → shared limits + API type sync; API schema/body caps and relevant frontend hints. Follow authoritative constant and behavior checks; every UI edit still requires reuse. |
 | Booking status/schema/migration review | Review → API structure/database + affected contracts. Trace status writes through routes, middleware, persistence, and callers. Use QA for authorized isolated proof. |
 | Narrow TypeScript bug | Owning area + Implement. Reproduce the bug and run a focused regression check. No unrelated framework work. |
-| Suggest an AI folder structure, no edits | AI → structure/naming + standards. Trace the current files before proposing a new owner for a concrete responsibility. |
-| Implement or review an AI tool, prompt, decision, or retrieval | AI → structure/naming + standards and the selected Implement or Review workflow. Use API guidance for server changes. Check tool registration, actor scope, and execution records at their source. Confirm expected access before expanding it. |
-| Reuse the one-shot AI prompt | AI → one-shot prompt + its reference links → selected workflow and actual scope. Fill in audience, model arguments, server-bound scope, result/failures, persistence, and acceptance cases. The template does not grant new actions or live-call authorization. |
 | Change account responsibility or scheduling permissions | API → auth/sessions + verification; add frontend for affected screens. Trace the existing role, membership, and record checks. Confirm intended access and test permission boundaries. |
 | Seed one table | QA → seed-one-table + seed source; API → database. Follow the fixture ownership and constraints in source. Verify an insert-only rerun in a disposable DB with local R2. |
 | Browser journey | QA → Playwright browser tests → test room fixtures. Check automatic discovery and the target website. Distinguish API login from browser sign-in and real-time delivery. Setup alone creates no test cases. |

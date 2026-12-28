@@ -32,7 +32,6 @@ import { workflowTerminalState } from "../../data/inquiries/terminal-state.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import type { DB } from "../../db/types.js";
-import { organizerAssistantPredicate } from "../../utils/ai-handoff.js";
 import { listDayDecisions } from "./inquiry-day-decisions.js";
 import { scopeDetail } from "./inquiry-workflow-scope.js";
 import {
@@ -422,7 +421,7 @@ export async function recordApprovedChange(
       .where("booking_request_id", "=", bookingId)
       .where("organizer_id", "=", booking.organizer_id)
       .where("customer_id", "=", booking.customer_id)
-      .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+
       .forUpdate()
       .executeTakeFirst();
 
@@ -559,7 +558,7 @@ export async function saveInquiryWorkflow(
         .where("booking_request_id", "=", target.bookingId)
         .where("organizer_id", "=", target.organizerId)
         .where("customer_id", "=", booking.customer_id)
-        .where((eb) => eb.not(organizerAssistantPredicate("ai_handoff")))
+
         .forUpdate()
         .executeTakeFirst();
 

@@ -53,24 +53,6 @@ export function isPermanentTokenFailure(status: number) {
   return status === 401 || status === 403 || status === 404;
 }
 
-// Assistant messages can be ordinary replies or human-handoff acknowledgements;
-// the inline DTO does not distinguish them, so the AI state needs a refresh.
-export function shouldRefreshAiMetadata(
-  conversation: Pick<
-    ChatThread["conversation"],
-    "aiEnabled" | "aiReplyPending" | "aiHandoff"
-  >,
-  message: ChatMessage,
-) {
-  return (
-    !!message.processing?.replyPending ||
-    ((message.senderRole === "assistant" || message.senderRole === "admin") &&
-      (conversation.aiEnabled ||
-        !!conversation.aiReplyPending ||
-        (message.senderRole === "admin" && !!conversation.aiHandoff?.pending)))
-  );
-}
-
 // A token may be capped by the session cookie. When expiry stops advancing,
 // avoid repeatedly reconnecting in its final minute.
 export function realtimeRefreshDelay(

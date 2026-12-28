@@ -131,19 +131,6 @@ export function MessageImages({ message }: { message: ChatMessage }) {
       {(images.length > 0 || (message.pendingFiles?.length ?? 0) > 0) && (
         <div className="message-image-list">
           {images.map((image, index) => {
-            if (image.interpretation === null)
-              return message.pendingFiles?.[index] ? (
-                <div className="message-image-button" key={image.id}>
-                  <LocalImage file={message.pendingFiles[index]} />
-                </div>
-              ) : (
-                <span className="message-image-placeholder" key={image.id}>
-                  {message.processing?.status === "failed"
-                    ? "Image unavailable"
-                    : "Image attachment"}
-                </span>
-              );
-
             const src = messageImageUrl(image.url, base);
 
             return (
