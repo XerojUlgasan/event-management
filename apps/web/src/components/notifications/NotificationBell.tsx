@@ -68,7 +68,10 @@ type NotificationPresentation = {
   path: string;
 };
 
-function presentation(content: Notification, canManage = true): NotificationPresentation {
+function presentation(
+  content: Notification,
+  canManage = true,
+): NotificationPresentation {
   const booking = "booking" in content ? content.booking : undefined;
   const eventType = booking?.eventType.trim();
   const requestedDate = booking?.preferredDate
@@ -193,11 +196,15 @@ function presentation(content: Notification, canManage = true): NotificationPres
           content.payload.kind === "cancel"
             ? "Event day cancellation requested"
             : "Event day move requested",
-        details: [eventType, bookingDate(content.payload.date), !canManage && "Renew to respond"]
+        details: [
+          eventType,
+          bookingDate(content.payload.date),
+          !canManage && "Renew to respond",
+        ]
           .filter(Boolean)
           .join(" · "),
         icon: "calendar",
-        action: canManage ? "Review request" : "Renew to respond",
+        action: "Review request",
         path: organizerChangeRequestsHref(
           organizerWorkspaceHref(content.payload.organizerId),
         ),
@@ -216,7 +223,9 @@ function presentation(content: Notification, canManage = true): NotificationPres
     case "quotation_responded":
       return {
         title: quotationResponseTitles[content.payload.response],
-        details: [eventType, !canManage && "Renew to respond"].filter(Boolean).join(" · "),
+        details: [eventType, !canManage && "Renew to respond"]
+          .filter(Boolean)
+          .join(" · "),
         icon: "clipboard",
         action: "View booking",
         path: organizerBookingHref(
@@ -601,7 +610,9 @@ export function NotificationBell({
   };
 
   const arrivalContent = arrival ? presentation(arrival, canManage) : null;
-  const announcementContent = announcement ? presentation(announcement, canManage) : null;
+  const announcementContent = announcement
+    ? presentation(announcement, canManage)
+    : null;
 
   return (
     <div className="notification-bell">

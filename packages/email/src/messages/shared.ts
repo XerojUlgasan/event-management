@@ -6,7 +6,11 @@ type CustomerInput = {
   url: string;
 };
 
-type OrganizerInput = { organizerName: string; url: string };
+type OrganizerInput = {
+  organizerName: string;
+  url: string;
+  renewToRespond?: boolean;
+};
 
 /** Display-ready values. Null means the booking does not have this detail. */
 type Fields = Record<
@@ -85,6 +89,9 @@ export function organizer(input: OrganizerInput, body: Body) {
   return renderEmail({
     ...content,
     brandName: "SALIKHA",
+    note: input.renewToRespond
+      ? [content.note, "Renew to respond."].filter(Boolean).join(" ")
+      : content.note,
     action: { label: button, url: input.url },
     footer: [
       `You received this because you manage ${input.organizerName} on SALIKHA.`,

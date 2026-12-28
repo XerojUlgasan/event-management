@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -28,6 +29,7 @@ type SubscriptionContextValue = {
   refresh: () => Promise<void>;
 };
 const Context = createContext<SubscriptionContextValue | null>(null);
+const SetupContext = createContext(false);
 export function useSubscription() {
   const value = useContext(Context);
   if (!value) throw new Error("SubscriptionProvider is missing");
@@ -45,9 +47,13 @@ export function SubscriptionProvider({
   const [membership, setMembership] = useState<OrganizerMembership | undefined>(
     initial,
   );
+  const sequence = useRef(0);
+  const [retry, setRetry] = useState(0);
   const refresh = useCallback(async () => {
+    const request = ++sequence.current;
     try {
       const profile = await getMe();
+      if (request !== sequence.current) return;
       setMembership(
         [
           ...profile.organizerMemberships,
@@ -56,6 +62,8 @@ export function SubscriptionProvider({
       );
     } catch {
       /* Keep the last confirmed status until the next refresh. */
+    } finally {
+      if (request === sequence.current) setRetry((value) => value + 1);
     }
   }, [organizerId]);
   useEffect(() => {
@@ -67,6 +75,7 @@ export function SubscriptionProvider({
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("clemora:subscription-inactive", refresh);
     return () => {
+      sequence.current++;
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("clemora:subscription-inactive", refresh);
@@ -88,10 +97,10 @@ export function SubscriptionProvider({
     if (!Number.isFinite(delay)) return;
     const timer = window.setTimeout(
       () => void refresh(),
-      Math.max(1000, Math.min(delay + 100, 2147483647)),
+      delay <= 0 ? 30000 : Math.min(delay + 100, 2147483647),
     );
     return () => window.clearTimeout(timer);
-  }, [membership, expiresAt, graceEndsAt, refresh]);
+  }, [membership, expiresAt, graceEndsAt, refresh, retry]);
   const value = useMemo(() => {
     const status = membership?.status ?? null;
     return {
@@ -107,20 +116,27 @@ export function SubscriptionProvider({
       refresh,
     };
   }, [membership, expiresAt, graceEndsAt, refresh]);
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={value}>
+      <SetupContext.Provider value={membership?.setupRequired ?? false}>
+        {children}
+      </SetupContext.Provider>
+    </Context.Provider>
+  );
 }
 export function SubscriptionNotice({ organizerId }: { organizerId: string }) {
   const { status, graceEndsAt, canRenew } = useSubscription();
-  if (!status || status === "active") return null;
+  const setupRequired = useContext(SetupContext);
+  if (!status || status === "active" || setupRequired) return null;
   return (
     <Panel role="status">
       <p>
         {status === "none"
-          ? "Subscribe to start."
+          ? "Subscribe to open your storefront and manage bookings."
           : status === "grace"
-            ? `You can still send messages${graceEndsAt ? ` until ${new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(graceEndsAt))}` : " during the grace period"}.`
-            : "Renew to continue."}{" "}
-        {!canRenew && "Ask an owner or admin to renew the subscription."}
+            ? `Your subscription ended. You can still send messages${graceEndsAt ? ` until ${new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(graceEndsAt))}` : " during the grace period"}. Renew to manage bookings and reopen your storefront.`
+            : "Your subscription ended. Renew to reply to customers, manage bookings and reopen your storefront."}{" "}
+        {!canRenew && "Ask an owner or admin to renew."}
       </p>
       {canRenew && (
         <ActionLink href={`${organizerWorkspaceHref(organizerId)}/billing`}>
