@@ -367,6 +367,11 @@ function PreparationWorkspace({
                 changeSelection({ tab: tab.value, dayId: selection.dayId });
             }}
           />
+          {manageBlocked && (
+            <p id={lineId} className="preparation-empty">
+              {manageBlocked}
+            </p>
+          )}
           <span className="sr-only" role="status">
             {saving && !editor ? "Saving…" : ""}
           </span>
@@ -427,7 +432,6 @@ function PreparationWorkspace({
               </BlockedLineContext.Provider>
             </div>
           ))}
-          {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
           {editor && (
             <PreparationDialog
               editor={editor}

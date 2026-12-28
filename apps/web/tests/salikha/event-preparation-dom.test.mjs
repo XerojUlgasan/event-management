@@ -1103,7 +1103,10 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
   await click(activity);
   assert.equal(button(activity).checked, false);
   assert.match(document.body.textContent, /This checklist is view-only/);
-  assert.doesNotMatch(document.body.textContent, /to try again/);
+  assert.doesNotMatch(
+    document.body.textContent,
+    /to try again|Tap an activity/,
+  );
 
   saveStatus = 409;
   saveError = {};
