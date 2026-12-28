@@ -2,7 +2,7 @@ import type { BookingEventDay } from "@event-management/contracts/booking-reques
 import type { EventDayDecision } from "@event-management/contracts/inquiry-workflow";
 import { Button } from "@event-management/ui";
 import type { ReactNode } from "react";
-import { useBlockedLineId, useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 export function InquiryDayDecision({
   day,

@@ -25,7 +25,10 @@ import {
 } from "../../../../lib/data/booking-requests/inquiry-workflow";
 import { ApiError } from "../../../../lib/http/request";
 import "../../../../styles/workspaces/organizer/inquiry-workflow.css";
-import { BlockedLineContext, useWriteAccess } from "../write-access";
+import {
+  BlockedLineContext,
+  useWriteAccess,
+} from "../subscription/write-access";
 
 export type WorkflowSection =
   | "decision"

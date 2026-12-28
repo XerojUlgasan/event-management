@@ -12,7 +12,7 @@ import {
 import { Button, Dialog, FormField, Textarea } from "@event-management/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 export function InquiryDayActionDialog({
   kind,

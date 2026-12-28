@@ -24,7 +24,7 @@ import { VenueDetail } from "../../../catalog/CatalogContent";
 import { CatalogPhotosField } from "../../../catalog/CatalogPhotosField";
 import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
 import { RowTools } from "../../../catalog/PackageContentsFields";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 const positive = (value: number | null | undefined) =>
   value == null ||

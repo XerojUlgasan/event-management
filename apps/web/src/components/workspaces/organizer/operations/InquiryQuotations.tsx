@@ -3,7 +3,7 @@ import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workfl
 import { Quotations } from "../../../quotations/Quotations";
 import type { QuotationDraftNavigation } from "../../../quotations/QuotationComposer";
 import type { BookingRequest } from "../../../../lib/data/booking-requests/requests";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 export function InquiryQuotations({
   inquiry,

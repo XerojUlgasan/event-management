@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { subscriptionHarness } from "../support/subscription-access.mjs";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";

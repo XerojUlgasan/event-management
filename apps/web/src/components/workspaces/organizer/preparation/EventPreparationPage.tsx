@@ -26,7 +26,10 @@ import {
 import { PreparationDialog, type PreparationEditor } from "./PreparationDialog";
 import { Checklist, Requirements, Timeline } from "./PreparationLists";
 import "../../../../styles/workspaces/organizer/preparation.css";
-import { BlockedLineContext, useWriteAccess } from "../write-access";
+import {
+  BlockedLineContext,
+  useWriteAccess,
+} from "../subscription/write-access";
 
 const tabs = [
   { value: "checklist", label: "Checklist" },

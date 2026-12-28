@@ -16,7 +16,7 @@ import {
   type OrganizerSubscription,
   type StarterPaymentAttempt,
 } from "../../../../lib/data/salikha/onboarding";
-import { useSubscription } from "../SubscriptionContext";
+import { useSubscription } from "../subscription/SubscriptionContext";
 import { ApiError } from "../../../../lib/http/request";
 import { starterPlanPrice } from "../../../../lib/services/salikha/starter-plan";
 import "../../../../styles/workspaces/organizer/billing.css";

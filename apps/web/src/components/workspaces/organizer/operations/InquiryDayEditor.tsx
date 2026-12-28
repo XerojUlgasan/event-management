@@ -57,7 +57,7 @@ import {
 } from "../../../../lib/utils/event-days/event-day-time";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { focusPlanningControl } from "./planning-focus";
-import { useWriteAccess } from "../write-access";
+import { useWriteAccess } from "../subscription/write-access";
 
 const durations = [2, 3, 4, 6];
 
@@ -416,7 +416,7 @@ export function InquiryDayEditor({
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending || loadingSelection) return;
+    if (manageBlocked || pending || loadingSelection) return;
 
     setError("");
 

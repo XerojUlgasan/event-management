@@ -19,7 +19,7 @@ import {
 } from "@event-management/ui";
 import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
 import type { PreparationDay } from "./PreparationLists";
-import { useBlockedLineId, useWriteAccess } from "../write-access";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 export function StaffLinkControls({
   day,
