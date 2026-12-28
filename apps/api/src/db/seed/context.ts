@@ -53,15 +53,9 @@ export function manilaInterval(day: string) {
   };
 }
 
-type SeedTableWithId = {
-  [K in keyof DB]: "id" extends keyof DB[K] ? K : never;
-}[keyof DB];
+type SeedTableWithId = { [K in keyof DB]: "id" extends keyof DB[K] ? K : never }[keyof DB];
 
-export async function insertIfNew<T extends SeedTableWithId>(
-  db: SeedDb,
-  table: T,
-  values: Insertable<DB[T]>,
-) {
+export async function insertIfNew<T extends SeedTableWithId>(db: SeedDb, table: T, values: Insertable<DB[T]>) {
   const inserted = await db
     .insertInto(table)
     .values(values)
