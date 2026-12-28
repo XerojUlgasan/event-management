@@ -119,6 +119,7 @@ export function MessagesWorkspace({
   newChatRequested = false,
   onSendNewConversation,
   sendDisabled = false,
+  sendBlockedReason,
   hasOlder = false,
   loadingOlder = false,
   olderError = "",
@@ -175,6 +176,7 @@ export function MessagesWorkspace({
   newChatRequested?: boolean;
   onSendNewConversation?: (body: string, files: File[]) => Promise<boolean>;
   sendDisabled?: boolean;
+  sendBlockedReason?: string;
   hasOlder?: boolean;
   loadingOlder?: boolean;
   olderError?: string;
@@ -182,6 +184,7 @@ export function MessagesWorkspace({
   historyNotice?: string;
   localImageFiles?: ReadonlyMap<string, File[]>;
 }) {
+  const blockedLineId = useId();
   const { notify, notifyError } = useNotifications();
   const composerShortcutId = useId();
   const organizerInstructionId = useId();
@@ -1089,6 +1092,7 @@ export function MessagesWorkspace({
           </p>
         )}
 
+        {sendBlockedReason && <p id={blockedLineId}>{sendBlockedReason}</p>}
         <MessageComposer
           onSubmit={(event) => {
             event.preventDefault();
@@ -1145,6 +1149,7 @@ export function MessagesWorkspace({
               aria-label="Send message"
               title="Send message"
               disabled={composerDisabled || (!draft.trim() && !files.length)}
+              aria-describedby={sendBlockedReason ? blockedLineId : undefined}
             >
               <span>Send</span>
             </Button>

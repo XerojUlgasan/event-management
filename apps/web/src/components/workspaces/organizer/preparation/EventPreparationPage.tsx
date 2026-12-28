@@ -26,6 +26,10 @@ import {
 import { PreparationDialog, type PreparationEditor } from "./PreparationDialog";
 import { Checklist, Requirements, Timeline } from "./PreparationLists";
 import "../../../../styles/workspaces/organizer/preparation.css";
+import {
+  BlockedLineContext,
+  useWriteAccess,
+} from "../subscription/write-access";
 
 const tabs = [
   { value: "checklist", label: "Checklist" },
@@ -204,8 +208,13 @@ function PreparationWorkspace({
     setRefresh((value) => value + 1);
   }
 
+  const { manageBlocked } = useWriteAccess();
+  const lineId = useId();
+
   async function save(action: PreparationAction) {
     if (savingRef.current) return;
+
+    if (manageBlocked) throw new Error(manageBlocked);
 
     savingRef.current = true;
     setSaving(true);
@@ -246,7 +255,7 @@ function PreparationWorkspace({
   }
 
   function openEditor(next: PreparationEditor) {
-    if (savingRef.current) return;
+    if (savingRef.current || manageBlocked) return;
 
     setActionError(undefined);
     setEditor(next);
@@ -255,6 +264,8 @@ function PreparationWorkspace({
   async function share(dayId: string, action: StaffLinkAction) {
     if (savingRef.current)
       throw new Error("Wait for the current change to save.");
+
+    if (manageBlocked) throw new Error(manageBlocked);
 
     savingRef.current = true;
     setSaving(true);
@@ -356,6 +367,11 @@ function PreparationWorkspace({
                 changeSelection({ tab: tab.value, dayId: selection.dayId });
             }}
           />
+          {manageBlocked && (
+            <p id={lineId} className="preparation-empty">
+              {manageBlocked}
+            </p>
+          )}
           <span className="sr-only" role="status">
             {saving && !editor ? "Saving…" : ""}
           </span>
@@ -375,40 +391,45 @@ function PreparationWorkspace({
               id={item.panelId}
               aria-labelledby={item.id}
               role="tabpanel"
+              aria-describedby={manageBlocked ? lineId : undefined}
               tabIndex={0}
               hidden={selection.tab !== item.value}
             >
-              {selection.tab === item.value &&
-                (item.value === "checklist" ? (
-                  <Checklist
-                    data={data}
-                    clock={clock}
-                    busy={saving}
-                    onEdit={openEditor}
-                    onSave={quickSave}
-                  />
-                ) : item.value === "requirements" ? (
-                  <Requirements
-                    data={data}
-                    clock={clock}
-                    busy={saving}
-                    onEdit={openEditor}
-                    onSave={quickSave}
-                  />
-                ) : (
-                  <Timeline
-                    data={data}
-                    days={days}
-                    day={selectedDay}
-                    busy={saving}
-                    onDayChange={(dayId) =>
-                      changeSelection({ tab: "timeline", dayId })
-                    }
-                    onEdit={openEditor}
-                    onSave={quickSave}
-                    onShare={share}
-                  />
-                ))}
+              <BlockedLineContext.Provider
+                value={manageBlocked ? lineId : undefined}
+              >
+                {selection.tab === item.value &&
+                  (item.value === "checklist" ? (
+                    <Checklist
+                      data={data}
+                      clock={clock}
+                      busy={saving || !!manageBlocked}
+                      onEdit={openEditor}
+                      onSave={quickSave}
+                    />
+                  ) : item.value === "requirements" ? (
+                    <Requirements
+                      data={data}
+                      clock={clock}
+                      busy={saving || !!manageBlocked}
+                      onEdit={openEditor}
+                      onSave={quickSave}
+                    />
+                  ) : (
+                    <Timeline
+                      data={data}
+                      days={days}
+                      day={selectedDay}
+                      busy={saving || !!manageBlocked}
+                      onDayChange={(dayId) =>
+                        changeSelection({ tab: "timeline", dayId })
+                      }
+                      onEdit={openEditor}
+                      onSave={quickSave}
+                      onShare={share}
+                    />
+                  ))}
+              </BlockedLineContext.Provider>
             </div>
           ))}
           {editor && (
@@ -416,6 +437,7 @@ function PreparationWorkspace({
               editor={editor}
               timeZone={data.timeZone}
               saving={saving}
+              blockedReason={manageBlocked}
               onSave={save}
               onClose={() => {
                 if (!savingRef.current) setEditor(null);

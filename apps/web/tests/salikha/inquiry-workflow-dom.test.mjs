@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -433,14 +434,18 @@ test("inquiry Overview and Planning workflows", async (t) => {
     unmount = () => act(async () => root.unmount());
     let key = 0;
 
+    const access = await subscriptionHarness(server, { createElement, act });
+
     function ControlledPanel(props) {
       const [selectedDayId, onSelectDay] = useState(dayId);
 
-      return createElement(Panel, {
-        ...props,
-        selectedDayId: props.selectedDayId ?? selectedDayId,
-        onSelectDay,
-      });
+      return access.wrap(
+        createElement(Panel, {
+          ...props,
+          selectedDayId: props.selectedDayId ?? selectedDayId,
+          onSelectDay,
+        }),
+      );
     }
 
     const render = (props = {}) =>
@@ -993,6 +998,42 @@ test("inquiry Overview and Planning workflows", async (t) => {
           /March 7, 2099/,
         );
         assert.equal(requests.length, 0);
+      },
+    );
+
+    await t.test(
+      "subscription: an open day decision cannot be saved",
+      async () => {
+        await reset();
+        await click("Decline", planning());
+        const modal = find("dialog[open]");
+        const reason = find("textarea", modal);
+
+        const submitButton = () => find('button[type="submit"]', modal);
+
+        const setter = Object.getOwnPropertyDescriptor(
+          Object.getPrototypeOf(reason),
+          "value",
+        ).set;
+
+        await act(async () => {
+          setter.call(reason, "Kept reason");
+          reason.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await access.set("grace");
+        access.blocked(submitButton());
+        assert.ok(
+          modal.contains(
+            document.getElementById(
+              submitButton().getAttribute("aria-describedby"),
+            ),
+          ),
+        );
+        await access.noWrite(submitButton());
+        access.blocked(button("Decline", planning()));
+        await access.set("active");
+        assert.equal(access.off(submitButton()), false);
+        assert.equal(reason.value, "Kept reason");
       },
     );
   } finally {

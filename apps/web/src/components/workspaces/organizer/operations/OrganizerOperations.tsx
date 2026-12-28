@@ -91,6 +91,7 @@ import { InquiryDetails, type InquiryDetailsTab } from "./InquiryDetails";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { ScheduleAgenda } from "./ScheduleAgenda";
 import "../../../../styles/workspaces/organizer/event-details.css";
+import { useWriteAccess } from "../subscription/write-access";
 
 type Scope = { organizerSlug: string; workspaceHref: string };
 
@@ -767,6 +768,8 @@ function OrganizerThreadContent({
   const [catalog, setCatalog] = useState(false);
   const [attached, setAttached] = useState<InquiryCatalogItem>();
   const [sending, setSending] = useState(false);
+  const { manageBlocked, messageBlocked } = useWriteAccess();
+  const blockedId = useId();
   const [clearingWait, setClearingWait] = useState(false);
   const [waitError, setWaitError] = useState("");
   const [error, setError] = useState("");
@@ -870,6 +873,8 @@ function OrganizerThreadContent({
   async function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    if (messageBlocked) return;
+
     if ((!draft.trim() && !(canWorkInquiry && attached)) || pending.current)
       return;
 
@@ -938,7 +943,8 @@ function OrganizerThreadContent({
   async function clearWait() {
     const waitingMessageId = attention?.waitingMessageId;
 
-    if (!inquiryId || !waitingMessageId || clearingWait) return;
+    if (!inquiryId || !waitingMessageId || clearingWait || manageBlocked)
+      return;
 
     setClearingWait(true);
     setWaitError("");
@@ -1117,7 +1123,8 @@ function OrganizerThreadContent({
               variant="secondary"
               size="small"
               pending={clearingWait}
-              disabled={sending}
+              disabled={sending || !!manageBlocked}
+              aria-describedby={manageBlocked ? blockedId : undefined}
               onClick={() => void clearWait()}
             >
               Clear wait
@@ -1154,6 +1161,11 @@ function OrganizerThreadContent({
               </Button>
             </div>
           )}
+          {manageBlocked &&
+            (messageBlocked ||
+              (attention?.waitingMessageId && canWorkInquiry)) && (
+              <p id={blockedId}>{manageBlocked}</p>
+            )}
           <div className="organizer-reply-row">
             {canWorkInquiry && (
               <MessageOptions
@@ -1219,8 +1231,11 @@ function OrganizerThreadContent({
               aria-label={sendLabel}
               title={sendLabel}
               disabled={
-                (!draft.trim() && !(canWorkInquiry && attached)) || clearingWait
+                (!draft.trim() && !(canWorkInquiry && attached)) ||
+                clearingWait ||
+                !!messageBlocked
               }
+              aria-describedby={messageBlocked ? blockedId : undefined}
               pending={sending}
             />
           </div>

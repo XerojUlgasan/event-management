@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { after, before, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -198,6 +199,24 @@ before(async () => {
   ));
   globalThis.fetch = async (input, options) => {
     const url = new URL(input);
+
+    if (url.pathname.endsWith("/me")) {
+      const profile = {
+        organizerMemberships: [
+          {
+            id: organizerId,
+            name: "Synthetic Organizer",
+            role: "owner",
+            status: "active",
+            expiresAt: "2099-01-01T00:00:00Z",
+            graceEndsAt: "2099-01-08T00:00:00Z",
+          },
+        ],
+        organizerInquiryMemberships: [],
+      };
+
+      return Response.json({ ...profile, profile });
+    }
 
     if (url.pathname.startsWith("/v1/organizer-operations/"))
       assert.equal(options.headers["X-Organizer-Id"], organizerId);
@@ -1383,4 +1402,89 @@ test("admin replies forward the observed inquiry message in text and photo reque
   );
   assert.equal(JSON.parse(posts[0]).answeredCustomerMessageId, latest.id);
   assert.equal(posts[1].get("answeredCustomerMessageId"), latest.id);
+});
+
+async function typeReply(value) {
+  const box = container.querySelector("textarea");
+  const setter = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(box),
+    "value",
+  ).set;
+
+  await act(async () => {
+    setter.call(box, value);
+    box.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+
+  return box;
+}
+
+for (const screen of ["shell", "inbox"])
+  test(`subscription: ${screen} reply keeps its text and stops sending`, async () => {
+    const access = await subscriptionHarness(
+      server,
+      { createElement, act },
+      organizerId,
+    );
+
+    if (screen === "inbox") await mount(conversationId, "legacy");
+    else {
+      if (root) await act(async () => root.unmount());
+
+      container = document.createElement("div");
+      document.body.append(container);
+      root = createRoot(container);
+      await act(async () =>
+        root.render(
+          createElement(
+            NotificationProvider,
+            {},
+            access.wrap(
+              createElement(Operations, {
+                section: "messages",
+                organizerId,
+                organizerSlug: "synthetic",
+                workspaceHref,
+                canQuote: false,
+                conversationId,
+              }),
+            ),
+          ),
+        ),
+      );
+    }
+
+    const box = await typeReply("Kept reply");
+
+    const send = () =>
+      container.querySelector(".ui-message-composer button[type=submit]") ??
+      box.closest("form").querySelector("button[type=submit]");
+
+    assert.equal(access.off(send()), false);
+    await access.set("grace");
+    assert.equal(access.off(send()), false);
+    assert.equal(box.value, "Kept reply");
+    await access.set("expired");
+    access.blocked(send());
+    await access.noWrite(send());
+    await access.set("active");
+    assert.equal(access.off(send()), false);
+    assert.equal(box.value, "Kept reply");
+  });
+
+test("subscription: the separate inbox offers a retry after a failed check", async () => {
+  const original = globalThis.fetch;
+  let fail = true;
+
+  globalThis.fetch = (input, options) =>
+    fail && new URL(input).pathname.endsWith("/me")
+      ? Promise.resolve(new Response("{}", { status: 500 }))
+      : original(input, options);
+  await mount(conversationId, "legacy");
+  assert.match(container.textContent, /Unable to check your subscription/);
+  assert.doesNotMatch(container.textContent, /Checking your subscription/);
+  fail = false;
+  await click("button", "Retry");
+  assert.doesNotMatch(container.textContent, /your subscription/);
+  globalThis.fetch = original;
 });

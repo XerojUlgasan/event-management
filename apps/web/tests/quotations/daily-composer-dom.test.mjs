@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { after, afterEach, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
@@ -956,3 +957,52 @@ for (const status of ["requested", "scheduled"]) {
     );
   });
 }
+
+test("subscription: composer keeps typed terms and stops saving", async () => {
+  const access = await subscriptionHarness(server, {
+    createElement: React.createElement,
+    act,
+  });
+
+  scenario = { saved: new Map() };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      access.gate(({ manageBlocked }) =>
+        React.createElement(Composer, {
+          bookingId: "inquiry-1",
+          organizerId: "org",
+          days,
+          referenceOffer: null,
+          dayDecisions: [
+            { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
+          ],
+          blockedReason: manageBlocked,
+          onSent() {},
+        }),
+      ),
+    ),
+  );
+  const terms = container.querySelector("textarea");
+  const setter = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(terms),
+    "value",
+  ).set;
+
+  await act(async () => {
+    setter.call(terms, "Kept terms");
+    terms.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await access.set("grace");
+
+  for (const name of ["Save draft", "Send quotation"]) {
+    access.blocked(button(name));
+    await access.noWrite(button(name));
+  }
+
+  await access.set("active");
+  assert.equal(button("Save draft").disabled, false);
+  assert.equal(terms.value, "Kept terms");
+});

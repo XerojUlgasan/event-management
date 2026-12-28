@@ -1,4 +1,5 @@
 import {
+  useId,
   useRef,
   useState,
   type ComponentProps,
@@ -172,6 +173,7 @@ function submission(
 }
 
 export function PreparationDialog({
+  blockedReason,
   editor,
   timeZone,
   saving,
@@ -182,10 +184,12 @@ export function PreparationDialog({
   editor: PreparationEditor;
   timeZone: string;
   saving: boolean;
+  blockedReason?: string;
   onSave: (action: PreparationAction) => Promise<void>;
   onClose: () => void;
   onReload: () => void;
 }) {
+  const lineId = useId();
   const focus = useRef<HTMLInputElement>(null);
   const [fieldError, setFieldError] = useState<InvalidField>();
   const [error, setError] = useState("");
@@ -398,7 +402,13 @@ export function PreparationDialog({
           <Button variant="secondary" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" pending={saving}>
+          {blockedReason && <p id={lineId}>{blockedReason}</p>}
+          <Button
+            type="submit"
+            pending={saving}
+            disabled={!!blockedReason}
+            aria-describedby={blockedReason ? lineId : undefined}
+          >
             {saving ? "Saving…" : labels.save}
           </Button>
         </div>

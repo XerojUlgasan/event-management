@@ -1,5 +1,5 @@
 import "../../styles/booking-requests/booking-flow-dialog.css";
-import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { useId, useEffect, useState, type ReactNode, type Ref } from "react";
 import {
   Badge,
   Button,
@@ -42,6 +42,8 @@ type Props = {
   dayDecisions?: EventDayDecision[];
   timeZone?: string;
   readOnly?: boolean;
+  /** Organizer only: why quotation writes are off. Keeps the composer open. */
+  blockedReason?: string;
   showHeading?: boolean;
   planningRevision?: number;
   onQuotationSent?: () => void;
@@ -73,6 +75,7 @@ function History({
   dayDecisions,
   timeZone = "Asia/Manila",
   readOnly,
+  blockedReason,
   showHeading = true,
   planningRevision,
   onQuotationSent,
@@ -80,6 +83,7 @@ function History({
   onEditingChange,
   draftNavigationRef,
 }: Props) {
+  const lineId = useId();
   const [versions, setVersions] = useState<BookingQuotation[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, select] = useState(quotationId);
@@ -185,6 +189,7 @@ function History({
     return (
       <QuotationComposer
         key={planningRevision}
+        blockedReason={blockedReason}
         bookingId={bookingId}
         organizerId={organizerId}
         days={active}
@@ -212,14 +217,22 @@ function History({
             : "No quotation has been sent for this booking."}
         </p>
         {editable && (
-          <Button onClick={() => edit(true)}>Prepare quotation</Button>
+          <Button
+            disabled={!!blockedReason}
+            aria-describedby={blockedReason ? lineId : undefined}
+            onClick={() => edit(true)}
+          >
+            Prepare quotation
+          </Button>
         )}
+        {editable && blockedReason && <p id={lineId}>{blockedReason}</p>}
       </section>
     );
   }
 
   return (
     <section className="bq" aria-label="Booking quotation">
+      {editable && blockedReason && <p id={lineId}>{blockedReason}</p>}
       <Offer
         key={quote.id}
         quote={quote}
@@ -253,7 +266,12 @@ function History({
               View latest version
             </Button>
           ) : editable ? (
-            <Button icon="edit" onClick={() => edit(true)}>
+            <Button
+              icon="edit"
+              disabled={!!blockedReason}
+              aria-describedby={blockedReason ? lineId : undefined}
+              onClick={() => edit(true)}
+            >
               {latest?.status === "outdated"
                 ? "Prepare new version"
                 : "Revise quotation"}

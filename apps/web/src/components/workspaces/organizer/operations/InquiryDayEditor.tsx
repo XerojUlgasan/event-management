@@ -57,6 +57,7 @@ import {
 } from "../../../../lib/utils/event-days/event-day-time";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { focusPlanningControl } from "./planning-focus";
+import { useWriteAccess } from "../subscription/write-access";
 
 const durations = [2, 3, 4, 6];
 
@@ -124,6 +125,8 @@ export function InquiryDayEditor({
   onCancel: () => void;
   navigationRef?: Ref<DayEditorNavigation>;
 }) {
+  const submitId = useId();
+  const { manageBlocked } = useWriteAccess();
   const zone = state.bookingTimeZone;
   const timeErrorId = useId();
   const [venue, setVenue] = useState({
@@ -413,7 +416,7 @@ export function InquiryDayEditor({
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending || loadingSelection) return;
+    if (manageBlocked || pending || loadingSelection) return;
 
     setError("");
 
@@ -570,7 +573,8 @@ export function InquiryDayEditor({
         size="small"
         variant="secondary"
         aria-label={`Use latest version of ${name}`}
-        disabled={pending || loadingSelection || dirty}
+        aria-describedby={manageBlocked ? submitId : undefined}
+        disabled={!!manageBlocked || pending || loadingSelection || dirty}
         onClick={() =>
           onUseLatestVersion({
             eventDayId: day.id,
@@ -1118,7 +1122,13 @@ export function InquiryDayEditor({
           >
             Cancel
           </Button>
-          <Button type="submit" pending={pending} disabled={loadingSelection}>
+          {manageBlocked && <p id={submitId}>{manageBlocked}</p>}
+          <Button
+            aria-describedby={manageBlocked ? submitId : undefined}
+            type="submit"
+            pending={pending}
+            disabled={!!manageBlocked || loadingSelection}
+          >
             {move ? "Move day" : day ? "Save changes" : "Add day"}
           </Button>
         </div>

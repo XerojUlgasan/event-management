@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StaffTimeline } from "@event-management/contracts/event-preparation";
+import { subscriptionInactiveError } from "@event-management/contracts/subscription-status";
 import { Button, Icon, Input } from "@event-management/ui";
 import {
   getStaffTimeline,
@@ -17,7 +18,7 @@ import {
 
 type Activity = StaffTimeline["activities"][number];
 
-type Feedback = { message: string; reload: boolean };
+type Feedback = { message: string; reload: boolean; viewOnly?: boolean };
 
 function LinkUnavailable() {
   return (
@@ -131,6 +132,11 @@ function SharedTimeline({ token }: { token: string }) {
           message: "This activity changed. Reload the timeline to try again.",
           reload: true,
         });
+      } else if (
+        cause instanceof ApiError &&
+        cause.code === subscriptionInactiveError
+      ) {
+        setFeedback({ message: cause.message, reload: false, viewOnly: true });
       } else {
         setFeedback({
           message: "Unable to save the change. Tap the activity to try again.",
@@ -260,9 +266,11 @@ function SharedTimeline({ token }: { token: string }) {
               ))}
             </ol>
           </div>
-          <p className="staff-timeline-hint">
-            Tap an activity to mark it done or reopen it.
-          </p>
+          {!feedback?.viewOnly && (
+            <p className="staff-timeline-hint">
+              Tap an activity to mark it done or reopen it.
+            </p>
+          )}
         </>
       ) : (
         <p className="preparation-empty">No activities on this day yet.</p>

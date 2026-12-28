@@ -10,6 +10,7 @@ import { InquiryDaySchedule } from "./InquiryDaySchedule";
 import { serviceChoiceSummary } from "./InquiryServiceRow";
 import type { DayCommand } from "./InquiryPlanning";
 import { canPlanDays } from "./planning-access";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 export function InquiryDayDetails({
   day,
@@ -38,6 +39,8 @@ export function InquiryDayDetails({
   onConfirm: () => void;
   onSelectDay: (id: string) => void;
 }) {
+  const lineId = useBlockedLineId();
+  const { manageBlocked } = useWriteAccess();
   const requested = day.status === "requested";
   const scheduled = day.status === "scheduled";
   const missingEnd = day.endsAt
@@ -95,23 +98,25 @@ export function InquiryDayDetails({
         {editable && (
           <div className="planning-detail-actions">
             <Button
+              aria-describedby={manageBlocked ? lineId : undefined}
               variant="secondary"
               icon="edit"
               className="planning-detail-edit"
               data-planning-action="edit"
               aria-label="Edit"
-              disabled={pending}
+              disabled={!!manageBlocked || pending}
               onClick={(event) => command("edit", event.currentTarget)}
             >
               <span>Edit</span>
             </Button>
             <Button
+              aria-describedby={manageBlocked ? lineId : undefined}
               variant="secondary"
               size="icon"
               icon="trash"
               aria-label="Delete day"
               title="Delete day"
-              disabled={pending}
+              disabled={!!manageBlocked || pending}
               onClick={(event) => command("remove", event.currentTarget)}
             />
           </div>
@@ -119,10 +124,11 @@ export function InquiryDayDetails({
         {movable && (
           <div className="planning-detail-actions">
             <Button
+              aria-describedby={manageBlocked ? lineId : undefined}
               variant="secondary"
               icon="calendar"
               data-planning-action="move"
-              disabled={pending}
+              disabled={!!manageBlocked || pending}
               onClick={(event) => command("move", event.currentTarget)}
             >
               Move day
@@ -147,8 +153,9 @@ export function InquiryDayDetails({
               <div className="customer-day-menu-items">
                 {scheduled && (
                   <Button
+                    aria-describedby={manageBlocked ? lineId : undefined}
                     variant="plain"
-                    disabled={pending}
+                    disabled={!!manageBlocked || pending}
                     onClick={(event) =>
                       command("postpone", event.currentTarget)
                     }
@@ -157,8 +164,9 @@ export function InquiryDayDetails({
                   </Button>
                 )}
                 <Button
+                  aria-describedby={manageBlocked ? lineId : undefined}
                   variant="plain"
-                  disabled={pending}
+                  disabled={!!manageBlocked || pending}
                   onClick={(event) => command("cancel", event.currentTarget)}
                 >
                   Cancel day

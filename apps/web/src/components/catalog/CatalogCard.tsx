@@ -61,6 +61,7 @@ export function CatalogCardActions({
   actions?: CardAction[];
   onEdit?: () => void;
   disabled?: boolean;
+  describedBy?: string;
 }) {
   return (
     <div className="pe-card-actions">
@@ -79,10 +80,12 @@ export function CatalogCardMenu({
   name,
   actions,
   disabled = false,
+  describedBy,
 }: {
   name: string;
   actions: CardAction[];
   disabled?: boolean;
+  describedBy?: string;
 }) {
   if (!actions.length) return null;
 
@@ -91,6 +94,7 @@ export function CatalogCardMenu({
       <summary
         aria-label={`More actions for ${name}`}
         aria-disabled={disabled}
+        aria-describedby={describedBy}
         onClick={(event) => {
           if (disabled) event.preventDefault();
         }}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useId, useEffect, useRef, useState, type SubmitEvent } from "react";
 import {
   Button,
   FormField,
@@ -23,6 +23,7 @@ import {
 } from "../../../../lib/data/organizers/organizer-details";
 import { ApiError } from "../../../../lib/http/request";
 import "../../../../styles/workspaces/organizer/details.css";
+import { useWriteAccess } from "../subscription/write-access";
 
 const contactLabels = {
   email: "Email",
@@ -127,6 +128,7 @@ export function OrganizerDetailsPage({
   slug: string;
   onSaved: (name: string) => void;
 }) {
+  const lineId = useId();
   const [saved, setSaved] = useState<OrganizerDetailsResponse>();
   const [draft, setDraft] = useState<OrganizerDetails>();
   const [serviceCoverageOpen, setServiceCoverageOpen] = useState(false);
@@ -189,8 +191,12 @@ export function OrganizerDetailsPage({
     );
   }
 
+  const { manageBlocked } = useWriteAccess();
+
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (manageBlocked) return;
 
     if (saving || !draft || !saved) return;
 
@@ -628,7 +634,13 @@ export function OrganizerDetailsPage({
             </Toast>
           )}
         </div>
-        <Button type="submit" pending={saving}>
+        {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
+        <Button
+          type="submit"
+          pending={saving}
+          disabled={!!manageBlocked}
+          aria-describedby={manageBlocked ? lineId : undefined}
+        >
           {saving ? "Saving…" : "Save changes"}
         </Button>
       </div>

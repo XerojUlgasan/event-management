@@ -7,6 +7,7 @@ import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { planningDayTimes } from "./InquiryDaySchedule";
 import { canPlanDays } from "./planning-access";
 import type { DayCommand } from "./InquiryPlanning";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 export const isPastPlanningDay = ({ status }: BookingEventDay) =>
   status === "moved" || status === "cancelled" || status === "declined";
@@ -24,6 +25,8 @@ export function InquiryDayRail({
   onSelect: (id: string) => void;
   onCommand: (command: DayCommand, trigger: HTMLElement) => void;
 }) {
+  const lineId = useBlockedLineId();
+  const { manageBlocked } = useWriteAccess();
   const rail = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
@@ -154,10 +157,11 @@ export function InquiryDayRail({
         <h2 tabIndex={-1}>Event days</h2>
         {canPlanDays(state) && (
           <Button
+            aria-describedby={manageBlocked ? lineId : undefined}
             size="small"
             variant="secondary"
             icon="plus"
-            disabled={pending}
+            disabled={!!manageBlocked || pending}
             data-planning-action="add"
             onClick={(event) => onCommand({ kind: "add" }, event.currentTarget)}
           >

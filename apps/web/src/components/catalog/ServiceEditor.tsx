@@ -89,12 +89,14 @@ export function ServiceCard({
 }
 
 export function ServiceEditor({
+  blockedReason,
   initial,
   onSave,
   onClose,
   onSaved,
   organizerSlug,
 }: {
+  blockedReason?: string;
   initial: AdminService | null;
   organizerSlug?: string;
   catalogScope?: "organizer";
@@ -180,6 +182,7 @@ export function ServiceEditor({
   return (
     <>
       <CatalogStudioEditor<ServiceDraft>
+        blockedReason={blockedReason}
         initial={draft}
         entity="service"
         isNew={!initial}

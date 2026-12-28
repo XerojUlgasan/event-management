@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -1052,6 +1053,7 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
   };
   let getStatus = 503;
   let saveStatus = 503;
+  let saveError = {};
   let item = pending;
 
   globalThis.fetch = async (url, options) => {
@@ -1078,7 +1080,7 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
       expectedUpdatedAt: updatedAt,
     });
 
-    return Response.json({}, { status: saveStatus });
+    return Response.json(saveError, { status: saveStatus });
   };
 
   window.history.replaceState(null, "", `/staff-timeline#${token}`);
@@ -1093,7 +1095,21 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
   assert.equal(button(activity).checked, false);
   assert.match(document.body.textContent, /Unable to save the change/);
 
+  saveStatus = 403;
+  saveError = {
+    error: "This checklist is view-only right now.",
+    code: "subscription_inactive",
+  };
+  await click(activity);
+  assert.equal(button(activity).checked, false);
+  assert.match(document.body.textContent, /This checklist is view-only/);
+  assert.doesNotMatch(
+    document.body.textContent,
+    /to try again|Tap an activity/,
+  );
+
   saveStatus = 409;
+  saveError = {};
   await click(activity);
   assert.match(document.body.textContent, /This activity changed/);
   item = complete;
@@ -1106,4 +1122,48 @@ test("staff keep confirmed state on failure, can refresh a conflict, and lose th
   assert.match(document.body.textContent, /Link unavailable/);
   assert.doesNotMatch(document.body.textContent, /Wedding|Staff arrival/);
   assert.ok(!document.querySelector("input[type=checkbox]"));
+});
+
+test("subscription: preparation actions and an open task dialog stop saving", async () => {
+  const access = await subscriptionHarness(server, { createElement, act });
+
+  backend();
+  root = createRoot(document.body);
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        access.wrap(
+          createElement(Page, { organizerId, bookingId, workspaceHref }),
+        ),
+      ),
+    ),
+  );
+  await click("Add task");
+  await fill("Task", "Kept task");
+  await access.set("grace");
+  access.blocked(button("Save task"));
+  await access.noWrite(button("Save task"));
+  access.blocked(button("Add task"));
+  assert.equal(field("Task").value, "Kept task");
+  await access.set("active");
+  assert.equal(access.off(button("Save task")), false);
+  assert.equal(field("Task").value, "Kept task");
+  await click("Cancel");
+
+  const timeline = [...document.querySelectorAll('[role="tab"]')].find((tab) =>
+    tab.textContent.includes("Timeline"),
+  );
+
+  await act(async () => timeline.click());
+
+  const link = () =>
+    [...document.querySelectorAll("button")].find((item) =>
+      item.textContent.includes("staff link"),
+    );
+
+  await access.set("expired");
+  access.blocked(link());
+  await access.noWrite(link());
 });

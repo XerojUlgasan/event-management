@@ -68,7 +68,10 @@ type NotificationPresentation = {
   path: string;
 };
 
-function presentation(content: Notification): NotificationPresentation {
+function presentation(
+  content: Notification,
+  canManage = true,
+): NotificationPresentation {
   const booking = "booking" in content ? content.booking : undefined;
   const eventType = booking?.eventType.trim();
   const requestedDate = booking?.preferredDate
@@ -193,7 +196,11 @@ function presentation(content: Notification): NotificationPresentation {
           content.payload.kind === "cancel"
             ? "Event day cancellation requested"
             : "Event day move requested",
-        details: [eventType, bookingDate(content.payload.date)]
+        details: [
+          eventType,
+          bookingDate(content.payload.date),
+          !canManage && "Renew to respond",
+        ]
           .filter(Boolean)
           .join(" · "),
         icon: "calendar",
@@ -216,7 +223,9 @@ function presentation(content: Notification): NotificationPresentation {
     case "quotation_responded":
       return {
         title: quotationResponseTitles[content.payload.response],
-        details: eventType,
+        details: [eventType, !canManage && "Renew to respond"]
+          .filter(Boolean)
+          .join(" · "),
         icon: "clipboard",
         action: "View booking",
         path: organizerBookingHref(
@@ -306,9 +315,11 @@ function NotificationSummary({
 export function NotificationBell({
   profileId,
   organizerId,
+  canManage = true,
 }: {
   profileId: string;
   organizerId?: string;
+  canManage?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notification[]>([]);
@@ -584,7 +595,7 @@ export function NotificationBell({
       }
 
       setDrawerOpen(false);
-      navigateWorkspace(presentation(item).path);
+      navigateWorkspace(presentation(item, canManage).path);
       void load();
     } catch {
       if (mounted.current)
@@ -598,8 +609,10 @@ export function NotificationBell({
     }
   };
 
-  const arrivalContent = arrival ? presentation(arrival) : null;
-  const announcementContent = announcement ? presentation(announcement) : null;
+  const arrivalContent = arrival ? presentation(arrival, canManage) : null;
+  const announcementContent = announcement
+    ? presentation(announcement, canManage)
+    : null;
 
   return (
     <div className="notification-bell">
@@ -701,7 +714,7 @@ export function NotificationBell({
                       onClick={() => void select(item)}
                     >
                       <NotificationSummary
-                        content={presentation(item)}
+                        content={presentation(item, canManage)}
                         unread={!item.readAt}
                       />
                       <span className="notification-item-meta">

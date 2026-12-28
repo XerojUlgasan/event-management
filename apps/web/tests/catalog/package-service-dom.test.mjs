@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { after, afterEach, before, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1736,4 +1737,39 @@ test("the service Hours control keeps typed decimals in the estimate", async () 
   );
 
   assert.equal(hours.value, "3.6");
+});
+
+test("subscription: cancelling a blocked editor keeps the unused upload", async () => {
+  const access = await subscriptionHarness(server, { createElement, act });
+  let closed = false;
+
+  await render(() =>
+    access.gate(({ manageBlocked }) =>
+      createElement(PackageEditor, {
+        initial: null,
+        blockedReason: manageBlocked,
+        onClose: () => {
+          closed = true;
+        },
+        onSaved: () => {},
+        catalogScope: "organizer",
+        organizerSlug: "org",
+        onSave: async () => {},
+      }),
+    ),
+  );
+  const file = document.querySelector('input[type="file"]');
+
+  Object.defineProperty(file, "files", {
+    configurable: true,
+    value: [new window.File(["x"], "a.jpg", { type: "image/jpeg" })],
+  });
+  await act(async () =>
+    file.dispatchEvent(new window.Event("change", { bubbles: true })),
+  );
+  await flush();
+  await access.set("expired");
+  assert.ok(file.closest("fieldset[disabled]") !== null);
+  await access.noWrite(document.querySelector('[aria-label="Cancel"]'));
+  assert.ok(closed);
 });

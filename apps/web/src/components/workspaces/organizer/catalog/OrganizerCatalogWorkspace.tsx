@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
 import {
   ActionLink,
   Badge,
@@ -47,6 +47,7 @@ import { PackageEditor } from "../../../catalog/PackageEditor";
 import { ServiceEditor } from "../../../catalog/ServiceEditor";
 import { VenueEditor } from "./VenueEditor";
 import "../../../../styles/workspaces/organizer/catalog.css";
+import { useWriteAccess } from "../subscription/write-access";
 
 const categories = [
   { value: "all", label: "All" },
@@ -194,8 +195,12 @@ function OrganizerCatalogContent({
     setRevision((value) => value + 1);
   }
 
+  const { manageBlocked } = useWriteAccess();
+  const lineId = useId();
+  const dialogLine = useId();
+
   async function applyListingAction() {
-    if (!confirmation || savingAction) return;
+    if (!confirmation || savingAction || manageBlocked) return;
 
     const { collection, id, action } = confirmation;
     setSavingAction(true);
@@ -280,13 +285,15 @@ function OrganizerCatalogContent({
           onChange={setCategory}
           items={categories}
         />
+        {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
         {visibleCreateActions.length > 0 && (
           <div className="organizer-catalog-toolbar-actions">
             {visibleCreateActions.map(({ collection, label }) => (
               <Button
                 key={collection}
                 icon="plus"
-                disabled={!items || !!openingKey || !!error}
+                disabled={!items || !!openingKey || !!error || !!manageBlocked}
+                aria-describedby={manageBlocked ? lineId : undefined}
                 onClick={() => setEdit({ collection, record: null })}
               >
                 {label}
@@ -320,12 +327,13 @@ function OrganizerCatalogContent({
               : `${resultCount} ${resultCount === 1 ? "listing" : "listings"}`}
         </p>
       </div>
-      {!storefrontPublic &&
+      {(!storefrontPublic || manageBlocked) &&
         visible?.some(({ publishedAt }) => publishedAt) &&
         !error && (
           <p className="organizer-catalog-note">
-            Your storefront is private. Customers can see published listings
-            once the storefront is public.
+            {storefrontPublic
+              ? "Your storefront is closed. Customers can see published listings again once your subscription is active."
+              : "Your storefront is private. Customers can see published listings once the storefront is public."}
           </p>
         )}
       {error ? (
@@ -354,7 +362,7 @@ function OrganizerCatalogContent({
               const opening = openingKey === key;
               const collection = item.collection;
               const canEdit = isEditableCollection(collection);
-              const canView = published && storefrontPublic;
+              const canView = published && storefrontPublic && !manageBlocked;
 
               const listingActions = canEdit
                 ? (["archive", "delete"] as const)
@@ -429,16 +437,24 @@ function OrganizerCatalogContent({
                               }
                               aria-busy={opening}
                               aria-disabled={opening}
-                              disabled={!!openingKey && !opening}
+                              disabled={
+                                (!!openingKey && !opening) || !!manageBlocked
+                              }
+                              aria-describedby={
+                                manageBlocked ? lineId : undefined
+                              }
                               onClick={() => void openListing(item)}
                             >
                               {opening ? "Opening…" : "Edit"}
                             </Button>
                           )}
                           <CatalogCardMenu
+                            describedBy={manageBlocked ? lineId : undefined}
                             name={item.name}
                             actions={listingActions}
-                            disabled={!!openingKey || savingAction}
+                            disabled={
+                              !!openingKey || savingAction || !!manageBlocked
+                            }
                           />
                         </div>
                       )}
@@ -497,11 +513,14 @@ function OrganizerCatalogContent({
               >
                 Cancel
               </Button>
+              {manageBlocked && <p id={dialogLine}>{manageBlocked}</p>}
               <Button
                 variant={
                   confirmation.action === "delete" ? "danger" : "primary"
                 }
                 pending={savingAction}
+                disabled={!!manageBlocked}
+                aria-describedby={manageBlocked ? dialogLine : undefined}
                 onClick={() => void applyListingAction()}
               >
                 {confirmation.action === "archive" ? "Archive" : "Delete"}
@@ -514,12 +533,15 @@ function OrganizerCatalogContent({
       )}
       {edit?.collection === "packages" && (
         <PackageEditor
+          blockedReason={manageBlocked}
           initial={edit.record}
           organizerSlug={organizerSlug}
           catalogScope="organizer"
           onClose={() => setEdit(null)}
           onSaved={() => handleSaved("packages", !edit.record)}
           onSave={async (content, thumbnailMediaId) => {
+            if (manageBlocked) throw new Error(manageBlocked);
+
             if (edit.record)
               await updateAdminOrganizerPackage(
                 organizerSlug,
@@ -543,12 +565,15 @@ function OrganizerCatalogContent({
       )}
       {edit?.collection === "services" && (
         <ServiceEditor
+          blockedReason={manageBlocked}
           initial={edit.record}
           organizerSlug={organizerSlug}
           catalogScope="organizer"
           onClose={() => setEdit(null)}
           onSaved={() => handleSaved("services", !edit.record)}
           onSave={async (content, thumbnailMediaId, confirmedPackageIds) => {
+            if (manageBlocked) throw new Error(manageBlocked);
+
             if (edit.record)
               await updateAdminOrganizerService(
                 organizerSlug,

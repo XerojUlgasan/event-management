@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { after, afterEach, before, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -964,3 +965,93 @@ for (const [collection, component, listing] of [
     ]);
   });
 }
+
+test("subscription: catalog list and each editor stop writing", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      items: [packageListing, serviceListing, { ...venue, publishedAt }],
+    }),
+  );
+  const access = await subscriptionHarness(server, { createElement, act });
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      createElement(
+        Provider,
+        null,
+        access.wrap(
+          createElement(Catalog, { organizerSlug, storefrontPublic: true }),
+        ),
+      ),
+    ),
+  );
+
+  const find = (selector) => container.querySelector(selector);
+
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+  const creators = () => [
+    ...container.querySelectorAll(
+      ".organizer-catalog-toolbar-actions > button",
+    ),
+  ];
+
+  const listControls = () => [
+    ...creators(),
+    find('button[aria-label^="Edit "]'),
+    find('summary[aria-label^="More actions"]'),
+  ];
+
+  const total = creators().length;
+
+  assert.equal(total, 3);
+
+  for (const control of listControls())
+    assert.equal(access.off(control), false, control.outerHTML.slice(0, 160));
+
+  assert.match(container.textContent, /View listing/);
+  await access.set("expired");
+  assert.doesNotMatch(container.textContent, /View listing/);
+  assert.match(container.textContent, /Your storefront is closed/);
+
+  for (const control of listControls()) access.blocked(control);
+
+  await access.noWrite(creators()[0]);
+  assert.ok(!find(".pe-studio-editor"));
+  await access.set("active");
+
+  for (let index = 0; index < total; index++) {
+    await act(async () => creators()[index].click());
+
+    const editor = () => document.querySelector(".pe-studio-editor");
+
+    const save = () =>
+      [...editor().querySelectorAll(".pes-actions button")].at(-1);
+
+    assert.equal(access.off(save()), false);
+    await access.set("grace");
+    access.blocked(save());
+    await access.noWrite(save());
+    await access.noWrite(editor().querySelector('[aria-label="Cancel"]'));
+    assert.ok(!editor());
+    await access.set("active");
+  }
+
+  const menuItem = [...find(".pe-actions-menu").querySelectorAll("button")].at(
+    -1,
+  );
+
+  await act(async () => menuItem.click());
+
+  const confirm = () =>
+    [...document.querySelectorAll("dialog[open] button")].find((button) =>
+      /^(Archive|Delete)$/.test(button.textContent),
+    );
+
+  await access.set("expired");
+  access.blocked(confirm());
+  await access.noWrite(confirm());
+});

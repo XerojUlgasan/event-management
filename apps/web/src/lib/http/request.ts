@@ -76,6 +76,14 @@ export async function request<T>(
         | { issues?: { path?: (string | number)[]; message?: string }[] };
     };
 
+    if (
+      response.status === 403 &&
+      result.code === "subscription_inactive" &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new Event("clemora:subscription-inactive"));
+    }
+
     throw new ApiError(
       typeof result.error === "string"
         ? result.error

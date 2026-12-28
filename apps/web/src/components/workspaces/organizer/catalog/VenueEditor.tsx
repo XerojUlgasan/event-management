@@ -24,6 +24,7 @@ import { VenueDetail } from "../../../catalog/CatalogContent";
 import { CatalogPhotosField } from "../../../catalog/CatalogPhotosField";
 import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
 import { RowTools } from "../../../catalog/PackageContentsFields";
+import { useWriteAccess } from "../subscription/write-access";
 
 const positive = (value: number | null | undefined) =>
   value == null ||
@@ -342,9 +343,11 @@ export function VenueEditor({
   }));
 
   const gallery = useGallery(venue, organizerSlug);
+  const { manageBlocked } = useWriteAccess();
 
   return (
     <CatalogStudioEditor<VenueInput>
+      blockedReason={manageBlocked}
       entity="venue"
       isNew={!venue}
       initial={initial}

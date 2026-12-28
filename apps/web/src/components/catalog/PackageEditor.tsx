@@ -137,6 +137,7 @@ export function PackageCard({
 }
 
 export function PackageEditor({
+  blockedReason,
   initial,
   onClose,
   onSaved,
@@ -145,6 +146,7 @@ export function PackageEditor({
   organizerSlug,
   references,
 }: {
+  blockedReason?: string;
   initial: AdminPackage | null;
   organizerSlug?: string;
   catalogScope?: "organizer";
@@ -258,7 +260,7 @@ export function PackageEditor({
   };
 
   const cancel = () => {
-    gallery.cancelAndCleanup();
+    gallery.cancelAndCleanup(!!blockedReason);
     onClose();
   };
 
@@ -292,6 +294,7 @@ export function PackageEditor({
 
   return (
     <CatalogStudioEditor<PackageContent>
+      blockedReason={blockedReason}
       badge={saveCustom && <Badge tone="warning">Private</Badge>}
       initial={initial ? toContent(initial) : draft}
       entity="package"
@@ -328,7 +331,7 @@ export function PackageEditor({
               await saveCustom(content, thumbnailId);
             } catch (error) {
               if (error instanceof ApiError && error.status === 409)
-                gallery.cancelAndCleanup();
+                gallery.cancelAndCleanup(!!blockedReason);
 
               throw error;
             }

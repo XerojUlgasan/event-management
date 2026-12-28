@@ -19,6 +19,11 @@ import {
   type DayChangeRequest,
 } from "../../../lib/data/booking-requests/change-requests";
 import { OrganizerChangeRequestsPage } from "./operations/OrganizerChangeRequestsPage";
+import {
+  SubscriptionProvider,
+  SubscriptionNotice,
+  useSubscription,
+} from "./subscription/SubscriptionContext";
 import { OrganizerSetup } from "./settings/OrganizerSetup";
 
 const sections = {
@@ -41,7 +46,20 @@ export function isOrganizerSection(
   return section === "preparation" || Object.hasOwn(sections, section);
 }
 
-export function OrganizerShell({
+export function OrganizerShell(
+  props: Parameters<typeof OrganizerShellContent>[0],
+) {
+  return (
+    <SubscriptionProvider
+      organizerId={props.organizer.id}
+      initial={props.organizer}
+    >
+      <OrganizerShellContent {...props} />
+    </SubscriptionProvider>
+  );
+}
+
+function OrganizerShellContent({
   organizer,
   accountId,
   section,
@@ -58,6 +76,7 @@ export function OrganizerShell({
   initialPreparation?: PreparationSnapshot;
   conversationId?: string;
 }) {
+  const { status, canManage } = useSubscription();
   const [name, setName] = useState(organizer.name);
   const [requests, setRequests] = useState<DayChangeRequest[]>([]);
   const [requestError, setRequestError] = useState("");
@@ -98,7 +117,9 @@ export function OrganizerShell({
   const base = organizerWorkspaceHref(organizer.id);
   const isOverview = section === "overview";
   const storefront =
-    organizer.isPublic === false || (isOverview && organizer.isPublic !== true)
+    status !== "active" ||
+    organizer.isPublic === false ||
+    (isOverview && organizer.isPublic !== true)
       ? null
       : `/o/${encodeURIComponent(organizer.slug)}`;
 
@@ -136,9 +157,11 @@ export function OrganizerShell({
             key={organizer.id}
             profileId={accountId}
             organizerId={organizer.id}
+            canManage={canManage}
           />
         }
       >
+        <SubscriptionNotice organizerId={organizer.id} />
         {!isOverview &&
           section !== "calendar" &&
           section !== "change-requests" &&

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { subscriptionHarness } from "../../test-support/subscription-access.mjs";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
@@ -241,4 +242,55 @@ after(async () => {
   globalThis.fetch = originalFetch;
   await server.close();
   window.close();
+});
+
+test("subscription: a booking cannot be confirmed while blocked", async () => {
+  const access = await subscriptionHarness(server, {
+    createElement: React.createElement,
+    act,
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  function Screen() {
+    const confirmation = useBookingConfirmation({
+      organizerId: "organizer",
+      inquiryId: "inquiry-1",
+      enabled: true,
+      refreshVersion: 0,
+      onConfirmed() {},
+    });
+
+    return React.createElement(Panel, {
+      confirmation,
+      customerName: "Ana",
+      preparationHref: "/preparation",
+      onOpenPlanning() {},
+      onOpenQuotes() {},
+    });
+  }
+  requests.length = 0;
+  payload = {
+    bookingRequestId: "inquiry-1",
+    timeZone: "Asia/Manila",
+    currentQuotation: quote,
+    confirmed: null,
+    canConfirm: true,
+    blockers: [],
+    readOnly: false,
+  };
+  await act(async () => root.render(access.wrap(React.createElement(Screen))));
+
+  const confirm = () =>
+    [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Confirm booking",
+    );
+
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(access.off(confirm()), false);
+  await access.set("expired");
+  access.blocked(confirm());
+  await access.noWrite(confirm());
+  await act(async () => root.unmount());
+  host.remove();
 });
