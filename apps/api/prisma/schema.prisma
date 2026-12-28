@@ -309,6 +309,10 @@ model PackageVersionService {
   packageVersionId String @map("package_version_id") @db.Uuid
   serviceVersionId String @map("service_version_id") @db.Uuid
   serviceId String @map("service_id") @db.Uuid
+  useStandaloneConfig Boolean @map("use_standalone_config")
+  pricingMode ServicePricingMode? @map("pricing_mode")
+  rateUnit String? @map("rate_unit")
+  basePriceMinor BigInt? @map("base_price_minor")
   includedPax Int? @map("included_pax")
   includedMinutes Int? @map("included_minutes")
   allowExtraGuests Boolean @default(false) @map("allow_extra_guests")

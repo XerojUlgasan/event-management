@@ -429,6 +429,10 @@ test("organizer catalog returns package service terms and standalone pricing", a
     assert.deepEqual(pkg.packageServices, [
       {
         serviceId: alphaServiceId,
+        useStandaloneConfig: false,
+        pricingMode: "base_excess",
+        rateUnit: null,
+        basePriceMinor: 100000,
         includedPax: 50,
         includedMinutes: 180,
         allowExtraGuests: true,

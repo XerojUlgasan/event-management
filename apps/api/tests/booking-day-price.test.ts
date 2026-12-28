@@ -433,7 +433,7 @@ test("included rate services charge only for guests beyond the package allowance
   assert.equal(price.totalMinor, 16_075_000);
 });
 
-test("package service fallback rates, validation and request restrictions", () => {
+test("package service terms come from the service or the package, never both", () => {
   const service = {
     pricingMode: "base_excess" as const,
     basePriceMinor: 400_000,
@@ -442,74 +442,104 @@ test("package service fallback rates, validation and request restrictions", () =
     extraPaxRateMinor: 5_000,
     extraHourRateMinor: 150_000,
   };
-  const row = {
+  const checked = {
     serviceId: "00000000-0000-4000-8000-000000000001",
-    includedPax: 50,
-    includedMinutes: 180,
-    allowExtraGuests: true,
-    allowExtraHours: true,
-    extraPaxRateMinor: null,
-    extraHourRateMinor: 120_000,
-    sortOrder: 0,
-  };
-  assert.deepEqual(validatePackageServiceTerms(service, row), []);
-  assert.equal(
-    resolvePackageServiceTerms(service, row).extraPaxRateMinor,
-    5_000,
-  );
-  assert.equal(
-    resolvePackageServiceTerms({ ...service, extraPaxRateMinor: 6_000 }, row)
-      .extraPaxRateMinor,
-    6_000,
-  );
-  assert.equal(
-    resolvePackageServiceTerms(
-      { ...service, extraPaxRateMinor: 6_000 },
-      { ...row, extraPaxRateMinor: 5_000 },
-    ).extraPaxRateMinor,
-    5_000,
-  );
-  const disabled = resolvePackageServiceTerms(service, {
-    ...row,
+    useStandaloneConfig: true,
+    pricingMode: null,
+    rateUnit: null,
+    basePriceMinor: null,
+    includedPax: null,
+    includedMinutes: null,
     allowExtraGuests: false,
     allowExtraHours: false,
+    extraPaxRateMinor: null,
+    extraHourRateMinor: null,
+    sortOrder: 0,
+  };
+  assert.deepEqual(validatePackageServiceTerms(service, checked), []);
+  assert.deepEqual(resolvePackageServiceTerms(service, checked), {
+    ...service,
+    rateUnit: null,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+  });
+  // An included amount without a rate allows no extra.
+  const noRate = resolvePackageServiceTerms(
+    { ...service, extraPaxRateMinor: null },
+    checked,
+  );
+  assert.equal(noRate.allowExtraGuests, false);
+  assert.equal(
+    packageServiceRequestProblems(noRate, { requestedPax: 60 }).length,
+    1,
+  );
+
+  const own = {
+    ...checked,
+    useStandaloneConfig: false,
+    pricingMode: "base_excess" as const,
+    basePriceMinor: 2_500_000,
+    includedPax: 50,
+    includedMinutes: 300,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+    extraPaxRateMinor: 8_000,
+    extraHourRateMinor: 120_000,
+  };
+  assert.deepEqual(validatePackageServiceTerms(service, own), []);
+  const terms = resolvePackageServiceTerms(service, own);
+  assert.equal(terms.basePriceMinor, 2_500_000);
+  assert.equal(terms.extraPaxRateMinor, 8_000);
+  // A blank rate never falls back to the service.
+  assert.deepEqual(
+    validatePackageServiceTerms(service, {
+      ...own,
+      extraPaxRateMinor: null,
+    }).map(({ field }) => field),
+    ["extraPaxRateMinor"],
+  );
+  const disabled = resolvePackageServiceTerms(service, {
+    ...own,
+    allowExtraGuests: false,
+    allowExtraHours: false,
+    extraPaxRateMinor: null,
     extraHourRateMinor: null,
   });
+  assert.equal(disabled.extraPaxRateMinor, null);
   assert.equal(
     packageServiceRequestProblems(disabled, {
       requestedPax: 60,
-      requestedHours: 4,
+      requestedHours: 6,
     }).length,
     2,
   );
-  assert.deepEqual(
-    packageServiceRequestProblems(resolvePackageServiceTerms(service, row), {
-      requestedPax: 1000,
-      requestedHours: 100,
-    }),
-    [],
-  );
+
   const rate = {
-    ...service,
+    ...own,
     pricingMode: "rate" as const,
     rateUnit: "pax" as const,
     basePriceMinor: 30_000,
-    includedPax: null,
-    includedMinutes: null,
-    extraPaxRateMinor: null,
-  };
-  const rateRow = {
-    ...row,
     includedMinutes: null,
     allowExtraHours: false,
+    extraPaxRateMinor: null,
     extraHourRateMinor: null,
   };
+  assert.deepEqual(validatePackageServiceTerms(service, rate), []);
   assert.equal(
-    resolvePackageServiceTerms(rate, rateRow).extraPaxRateMinor,
+    resolvePackageServiceTerms(service, rate).extraPaxRateMinor,
     30_000,
   );
-  assert.ok(
-    validatePackageServiceTerms(rate, { ...rateRow, includedPax: null }).length,
+  assert.deepEqual(
+    validatePackageServiceTerms(service, { ...rate, includedPax: null }).map(
+      ({ field }) => field,
+    ),
+    ["includedPax"],
+  );
+  assert.deepEqual(
+    validatePackageServiceTerms({ pricingMode: "rate" }, checked).map(
+      ({ field }) => field,
+    ),
+    ["useStandaloneConfig"],
   );
 });
 

@@ -5,7 +5,8 @@ import type {
   PackageContents,
   PackageInclusionUnit,
   PackageServiceCard,
-  PackageServiceRow,
+  PackageServiceInput,
+  PackageServiceVersion,
   ServiceCategory,
   ServicePricingTerms,
   ServiceRateUnit,
@@ -105,14 +106,14 @@ export type PackageContent = {
   venueId?: string | null;
   venueIsOptional?: boolean;
   contents?: PackageContents;
-  services?: PackageServiceRow[];
+  services?: PackageServiceInput[];
   details?: PackageDetails;
   galleryMediaIds?: string[];
   gallery?: CatalogGalleryImage[];
   addons?: PackageAddon[];
 };
 
-export type CatalogPackage = PackageContent & {
+export type CatalogPackage = Omit<PackageContent, "services"> & {
   packageType: "catalog" | "custom";
   customForBookingRequestId: string | null;
   id: string;
@@ -134,7 +135,8 @@ export type CatalogPackage = PackageContent & {
   venueIsOptional: boolean;
   /** Ordered inclusions and exclusions. */
   contents: PackageContents;
-  services: PackageServiceCard[];
+  /** Version fields are present in organizer and admin responses only. */
+  services: (PackageServiceCard & Partial<PackageServiceVersion>)[];
   /** Resolved inclusion names and linked venue for public rendering. */
   details?: PackageDetails;
   /** Ordered gallery images. `imageUrl` remains the cover. */

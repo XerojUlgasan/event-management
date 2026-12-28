@@ -11,5 +11,7 @@ export async function getAdminServiceService(
 ) {
   const s = await findServiceData(db, id, organizerId);
 
-  return s ? serviceDto(s) : error("Service not found", 404);
+  return s
+    ? serviceDto(s, { versioned: true })
+    : error("Service not found", 404);
 }

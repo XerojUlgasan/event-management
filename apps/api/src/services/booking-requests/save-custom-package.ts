@@ -28,6 +28,8 @@ import {
   nextUpdate,
   validateIncludedServices,
 } from "../packages/package-rules.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceInput } from "../packages/package-service-card.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 import { customPackageResult } from "./custom-package-result.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
@@ -293,7 +295,11 @@ export async function saveCustomPackageService(
           409,
         );
 
-      const existingServices = before?.services ?? [];
+      const existingServices = sourceVersion
+        ? (await loadPackageServices(trx, [sourceVersion.version_id])).map(
+            packageServiceInput,
+          )
+        : [];
       const requestedServices =
         content.services ?? (create && current ? existingServices : undefined);
       const inclusionError = await validateIncludedServices(

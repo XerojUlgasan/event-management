@@ -6,10 +6,9 @@ import {
 import {
   packageAddonsSchema,
   packageServiceRequestProblems,
-  resolvePackageServiceTerms,
-  type ServicePricingTerms,
   serviceRateUnitSchema,
 } from "@event-management/contracts/catalog-service-terms";
+import { packageServiceTerms } from "../packages/package-service-card.js";
 import type { readBookingDayCatalog } from "../../data/booking-requests/read-booking-draft-catalog.js";
 
 export function resolveCustomerDay<Day extends CustomerDayChoices>(
@@ -39,15 +38,15 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
 
     const inclusion = packageServices.find((row) => row.service_id === serviceId);
 
-    const terms = inclusion ?? standalone;
-
-    if (!standalone || !terms) unavailable.push(serviceId);
+    if (!standalone) unavailable.push(serviceId);
+    else if (inclusion)
+      services.push({ id: serviceId, ...packageServiceTerms(inclusion) });
     else
       services.push({
         id: serviceId,
-        pricingMode: terms.pricing_mode,
-        rateUnit: serviceRateUnitSchema.safeParse(terms.rate_unit).data,
-        includedPax: terms.included_pax,
+        pricingMode: standalone.pricing_mode,
+        rateUnit: serviceRateUnitSchema.safeParse(standalone.rate_unit).data,
+        includedPax: standalone.included_pax,
       });
   }
 
@@ -60,39 +59,7 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
 
     if (!row) return [];
 
-    const terms = resolvePackageServiceTerms(
-      {
-        pricingMode: row.pricing_mode as ServicePricingTerms["pricingMode"],
-        rateUnit: row.rate_unit as ServicePricingTerms["rateUnit"],
-        basePriceMinor: Number(row.base_price_minor),
-        includedPax: row.service_included_pax,
-        includedMinutes: row.service_included_minutes,
-        extraPaxRateMinor:
-          row.service_extra_pax_rate_minor === null
-            ? null
-            : Number(row.service_extra_pax_rate_minor),
-        extraHourRateMinor:
-          row.service_extra_hour_rate_minor === null
-            ? null
-            : Number(row.service_extra_hour_rate_minor),
-      },
-      {
-        serviceId: row.service_id,
-        includedPax: row.included_pax,
-        includedMinutes: row.included_minutes,
-        allowExtraGuests: row.allow_extra_guests,
-        extraPaxRateMinor:
-          row.extra_pax_rate_minor === null
-            ? null
-            : Number(row.extra_pax_rate_minor),
-        allowExtraHours: row.allow_extra_hours,
-        extraHourRateMinor:
-          row.extra_hour_rate_minor === null
-            ? null
-            : Number(row.extra_hour_rate_minor),
-        sortOrder: row.sort_order,
-      },
-    );
+    const terms = packageServiceTerms(row);
 
     return packageServiceRequestProblems(terms, choice).map((problem) => `${row.name}: ${problem}`);
   })[0];

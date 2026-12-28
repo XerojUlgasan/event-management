@@ -24,7 +24,7 @@ export async function listAdminServicesPageService(
   const page = createPage(rows, options.limit, cursorFor);
 
   return {
-    services: page.items.map(serviceDto),
+    services: page.items.map((row) => serviceDto(row, { versioned: true })),
     nextCursor: page.nextCursor,
     counts,
   };

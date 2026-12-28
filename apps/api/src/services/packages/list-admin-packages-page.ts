@@ -30,7 +30,9 @@ export async function listAdminPackagesPageService(
 
       return {
         packages: await Promise.all(
-          page.items.map((row) => packageDto(trx, row)),
+          page.items.map((row) =>
+            packageDto(trx, row, { serviceVersions: true }),
+          ),
         ),
         nextCursor: page.nextCursor,
         counts,

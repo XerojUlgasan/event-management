@@ -2360,7 +2360,7 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
     [friday, cateringId],
   );
   assert.equal(await total(), 16_695_000);
-  // The empty rate keeps using the service version pinned to the package.
+  // Own settings never follow a later service rate.
   await reviseServiceFixture(db, boothId, { extra_pax_rate_minor: 6000 });
   assert.equal(await total(), 16_695_000);
   await revisePackageFixture(db, packageId, {}, (terms) =>
@@ -2380,7 +2380,7 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
   });
   await revisePackageFixture(db, packageId, {}, (terms) =>
     terms.map((term) => term.service_id === boothId
-      ? { ...term, included_minutes: null, allow_extra_hours: false, extra_hour_rate_minor: null, extra_pax_rate_minor: null }
+      ? { ...term, pricing_mode: "rate" as const, rate_unit: "pax", base_price_minor: "30000", included_minutes: null, allow_extra_hours: false, extra_hour_rate_minor: null, extra_pax_rate_minor: null }
       : term),
   );
   await repinQuoteDaySelection(bookingId, friday, "package", packageId);

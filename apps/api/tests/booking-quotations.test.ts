@@ -692,10 +692,8 @@ test("catalog edits leave quote prices pinned until an organizer updates one sel
   await insertPackageServiceFixture(db, {
     organizer_id: testOrganizerId,
     package_id: pkg.id,
+    // Follows the service, so a repin moves to the newer extra rate.
     service_id: service.id,
-    included_minutes: 120,
-    allow_extra_hours: true,
-    extra_hour_rate_minor: null,
   });
   await insertDayPackageFixture(db, {
     event_day_id: friday,

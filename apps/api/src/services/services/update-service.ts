@@ -6,10 +6,7 @@ import { lockServiceData } from "../../data/services/lock-service.js";
 import { updateServiceData } from "../../data/services/update-service.js";
 import { error, nextUpdate } from "../packages/package-rules.js";
 import { servicePricingTerms } from "../../data/services/service-columns.js";
-import {
-  servicePricingTermsInputSchema,
-  validatePackageServiceTerms,
-} from "@event-management/contracts/catalog-service-terms";
+import { servicePricingTermsInputSchema } from "@event-management/contracts/catalog-service-terms";
 import { serviceDto } from "./service-response.js";
 import {
   InvalidCatalogMedia,
@@ -62,7 +59,6 @@ export async function updateServiceService(
       const allPackageTerms = await trx
         .selectFrom("package_version_services as ps")
         .innerJoin(currentCatalog("packages", "p"), "p.version_id", "ps.package_version_id")
-        .selectAll("ps")
         .select(["p.id", "p.name"])
         .where("ps.organizer_id", "=", current.organizer_id)
         .where("ps.service_id", "=", id)
@@ -77,32 +73,6 @@ export async function updateServiceService(
         return error(
           `This service is included in: ${allPackageTerms.map((pkg) => pkg.name).join(", ")}`,
           409,
-        );
-
-      const incompatible = allPackageTerms.filter(
-        (pkg) =>
-          validatePackageServiceTerms(pricing.data, {
-            serviceId: pkg.service_id,
-            includedPax: pkg.included_pax,
-            includedMinutes: pkg.included_minutes,
-            allowExtraGuests: pkg.allow_extra_guests,
-            extraPaxRateMinor:
-              pkg.extra_pax_rate_minor === null
-                ? null
-                : Number(pkg.extra_pax_rate_minor),
-            allowExtraHours: pkg.allow_extra_hours,
-            extraHourRateMinor:
-              pkg.extra_hour_rate_minor === null
-                ? null
-                : Number(pkg.extra_hour_rate_minor),
-            sortOrder: pkg.sort_order,
-          }).length > 0,
-      );
-
-      if (incompatible.length)
-        return error(
-          `This service has incompatible terms in: ${incompatible.map((pkg) => pkg.name).join(", ")}. Remove it from those packages first.`,
-          400,
         );
 
       const title = catalogTitle(data.name);
@@ -127,7 +97,7 @@ export async function updateServiceService(
 
       previousMedia.push(...current.gallery_media_ids);
 
-      return serviceDto(row);
+      return serviceDto(row, { versioned: true });
     });
 
     if (!("status" in outcome)) {

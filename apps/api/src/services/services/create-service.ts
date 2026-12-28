@@ -48,7 +48,7 @@ export async function createServiceService(
       await validateCatalogImages(trx, actorId, data, undefined, organizerId);
       const row = await createServiceData(trx, data, title.slug, organizerId);
 
-      return serviceDto(row);
+      return serviceDto(row, { versioned: true });
     });
 
     if (!("status" in outcome)) {

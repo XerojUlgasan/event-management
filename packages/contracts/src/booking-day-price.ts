@@ -45,7 +45,10 @@ export type PricedService = {
   /** Totals for the day. Extras are the part above the service's own base. */
   requestedPax?: number | null;
   requestedHours?: number | null;
-  packageTerms?: ResolvedPackageServiceTerms;
+  packageTerms?: Omit<
+    ResolvedPackageServiceTerms,
+    "pricingMode" | "rateUnit" | "basePriceMinor"
+  >;
 };
 
 export type BookingDayPriceInput = {

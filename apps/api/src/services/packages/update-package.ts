@@ -9,6 +9,8 @@ import {
 } from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { packageDto } from "./package-response.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceInput } from "./package-service-card.js";
 import {
   error,
   nextUpdate,
@@ -48,14 +50,15 @@ export async function updatePackageService(
         return error("A package with this title already exists", 409);
 
       const now = nextUpdate(current.updated_at);
-      const existing = await packageDto(trx, current);
       const referenceError = await validatePackageStructuredData(
         trx,
         content,
         organizerId ?? current.organizer_id ?? initialOrganizerId,
         {
           venueId: current.venue_id,
-          services: existing.services,
+          services: (
+            await loadPackageServices(trx, [current.version_id])
+          ).map(packageServiceInput),
         },
       );
 
@@ -69,7 +72,7 @@ export async function updatePackageService(
 
       previousMediaIds.push(...current.gallery_media_ids);
 
-      return packageDto(trx, row);
+      return packageDto(trx, row, { serviceVersions: true });
     });
 
     if (!("status" in outcome)) {

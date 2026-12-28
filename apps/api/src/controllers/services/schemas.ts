@@ -69,6 +69,8 @@ export const serviceEditSchema = contentSchema
 
 export const adminSchema = z.object({
   id: z.string().uuid(),
+  /** Sent to organizers and admins only. */
+  serviceVersionId: z.string().uuid().optional(),
   slug: z.string(),
   name: z.string(),
   category: serviceCategorySchema.nullable(),

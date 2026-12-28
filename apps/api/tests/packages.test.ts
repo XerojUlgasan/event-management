@@ -473,8 +473,11 @@ async function read(response: Response, status: number): Promise<any> {
 
 const servicePricing = { pricingMode: "base_excess", basePriceMinor: 50000 };
 
-const packageService = (serviceId: string) => ({
-  serviceId,
+const followsService = {
+  useStandaloneConfig: true,
+  pricingMode: null,
+  rateUnit: null,
+  basePriceMinor: null,
   includedPax: null,
   includedMinutes: null,
   allowExtraGuests: false,
@@ -482,6 +485,22 @@ const packageService = (serviceId: string) => ({
   allowExtraHours: false,
   extraHourRateMinor: null,
   sortOrder: 0,
+};
+
+/** A package's own settings. `base_excess` unless overridden. */
+const ownSettings = {
+  ...followsService,
+  useStandaloneConfig: false,
+  pricingMode: "base_excess",
+  basePriceMinor: 1000,
+};
+
+type Pinnable = { id: string; serviceVersionId: string };
+
+const packageService = (service: Pinnable) => ({
+  serviceId: service.id,
+  serviceVersionId: service.serviceVersionId,
+  ...followsService,
 });
 
 async function createService(content: object) {
@@ -507,9 +526,11 @@ test("package and service saves can run concurrently without deadlocking", async
   };
   const service = await createService(input);
   const terms = {
-    ...packageService(service.id),
+    ...packageService(service),
+    ...ownSettings,
     includedPax: 50,
     allowExtraGuests: true,
+    extraPaxRateMinor: 5000,
   };
   const pkg = await read(
     await call(
@@ -562,9 +583,11 @@ test("service pricing mode changes protect existing package terms", async () => 
   };
   const service = await createService(input);
   const terms = {
-    ...packageService(service.id),
+    ...packageService(service),
+    ...ownSettings,
     includedPax: 50,
     allowExtraGuests: true,
+    extraPaxRateMinor: 5000,
   };
   const pkg = await read(
     await call(
@@ -579,10 +602,15 @@ test("service pricing mode changes protect existing package terms", async () => 
     await call(
       `/admin/services/${service.id}`,
       "PATCH",
-      { ...input, pricingMode: "fixed", expectedUpdatedAt: service.updatedAt },
+      {
+        ...input,
+        pricingMode: "rate",
+        rateUnit: "pax",
+        expectedUpdatedAt: service.updatedAt,
+      },
       adminCookie,
     ),
-    400,
+    409,
   );
   assert.match(rejected.error, new RegExp(pkg.name));
   const persisted = await read(
@@ -622,9 +650,11 @@ test("AC-04: changing a service rate preserves package-specific terms", async ()
   };
   const service = await createService(serviceInput);
   const row = {
-    ...packageService(service.id),
+    ...packageService(service),
+    ...ownSettings,
     includedPax: 50,
     allowExtraGuests: true,
+    extraPaxRateMinor: 5000,
   };
 
   const create = async (name: string, services: object[]) =>
@@ -669,7 +699,7 @@ test("AC-04: changing a service rate preserves package-specific terms", async ()
           : Number(row.extra_pax_rate_minor),
       )
       .sort((a, b) => (a ?? -1) - (b ?? -1)),
-    [null, 6000],
+    [5000, 6000],
   );
 });
 
@@ -682,14 +712,13 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
     basePriceMinor: 30000,
   });
   const terms = {
-    serviceId: service.id,
+    ...packageService(service),
+    ...ownSettings,
+    pricingMode: "rate",
+    rateUnit: "pax",
+    basePriceMinor: 30000,
     includedPax: 50,
-    includedMinutes: null,
     allowExtraGuests: true,
-    extraPaxRateMinor: null as number | null,
-    allowExtraHours: false,
-    extraHourRateMinor: null,
-    sortOrder: 0,
   };
 
   const create = async (row: typeof terms) =>
@@ -707,16 +736,17 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
   const second = await create({
     ...terms,
     includedPax: 70,
-    extraPaxRateMinor: 6000,
+    basePriceMinor: 6000,
   });
 
   for (const [pkg, included, rate] of [
-    [first, 50, null],
+    [first, 50, 30000],
     [second, 70, 6000],
   ] as const) {
     const reopened = await read(await call(`/packages/${pkg.id}`), 200);
     assert.equal(reopened.services[0].includedPax, included);
-    assert.equal(reopened.services[0].extraPaxRateMinor, rate);
+    assert.equal(reopened.services[0].basePriceMinor, rate);
+    assert.equal(reopened.services[0].extraPaxRateMinor, null);
   }
 
   const rejected = await read(
@@ -734,12 +764,29 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
   );
   assert.ok(rejected.fieldErrors[`services.${service.id}.includedPax`]);
 
+  // A "Rate only" service cannot be followed, and rate rows store no extra rate.
+  for (const [row, field] of [
+    [packageService(service), "useStandaloneConfig"],
+    [{ ...terms, extraPaxRateMinor: 6000 }, "extraPaxRateMinor"],
+  ] as const) {
+    const invalid = await read(
+      await call(
+        "/admin/packages",
+        "POST",
+        { ...data, name: `Rate ${randomUUID()}`, services: [row] },
+        adminCookie,
+      ),
+      400,
+    );
+    assert.ok(invalid.fieldErrors[`services.${service.id}.${field}`]);
+  }
+
   // The service sets no maximum for a package's included guests.
   const large = await create({ ...terms, includedPax: 101 });
   assert.equal(large.services[0].includedPax, 101);
 });
 
-test("AC-03 AC-09: service edits preserve package terms and cannot drop units packages use", async () => {
+test("AC-03 AC-09: service edits never change or block package terms", async () => {
   const input = {
     name: `Limit ${randomUUID()}`,
     description: "Coverage",
@@ -752,14 +799,11 @@ test("AC-03 AC-09: service edits preserve package terms and cannot drop units pa
   };
   const service = await createService(input);
   const terms = {
-    serviceId: service.id,
+    ...packageService(service),
+    ...ownSettings,
     includedPax: 50,
-    includedMinutes: null,
     allowExtraGuests: true,
-    extraPaxRateMinor: null,
-    allowExtraHours: false,
-    extraHourRateMinor: null,
-    sortOrder: 0,
+    extraPaxRateMinor: 1000,
   };
   const pkg = await read(
     await call(
@@ -781,20 +825,18 @@ test("AC-03 AC-09: service edits preserve package terms and cannot drop units pa
   );
   const reopened = await read(await call(`/packages/${pkg.id}`), 200);
   assert.equal(reopened.services[0].includedPax, 50);
-  const rejected = await read(
+  await read(
     await call(
       `/admin/services/${service.id}`,
       "PATCH",
-      {
-        ...input,
-        pricingMode: "fixed",
-        expectedUpdatedAt: edited.updatedAt,
-      },
+      { ...input, pricingMode: "fixed", expectedUpdatedAt: edited.updatedAt },
       adminCookie,
     ),
-    400,
+    200,
   );
-  assert.match(rejected.error, new RegExp(pkg.name));
+  const kept = await read(await call(`/packages/${pkg.id}`), 200);
+  assert.equal(kept.services[0].pricingMode, "base_excess");
+  assert.equal(kept.services[0].extraPaxRateMinor, 1000);
 });
 
 test("package terms-only update persists changed terms", async () => {
@@ -806,14 +848,13 @@ test("package terms-only update persists changed terms", async () => {
     basePriceMinor: 30000,
   });
   const row = {
-    serviceId: service.id,
+    ...packageService(service),
+    ...ownSettings,
+    pricingMode: "rate",
+    rateUnit: "pax",
+    basePriceMinor: 30000,
     includedPax: 50,
-    includedMinutes: null,
     allowExtraGuests: true,
-    extraPaxRateMinor: null,
-    allowExtraHours: false,
-    extraHourRateMinor: null,
-    sortOrder: 0,
   };
   const pkg = await read(
     await call(
@@ -2033,11 +2074,14 @@ test("catalog structured fields persist, validate, and price with dual limits", 
         contents,
         services: [
           {
-            ...packageService(service.id),
+            ...packageService(service),
+            ...ownSettings,
             includedPax: 100,
             includedMinutes: 240,
             allowExtraGuests: true,
+            extraPaxRateMinor: 10000,
             allowExtraHours: true,
+            extraHourRateMinor: 20000,
           },
         ],
       },
@@ -3285,7 +3329,7 @@ test("new package inclusions need an active service while saved ones stay", asyn
     name: `Archived ${randomUUID()}`,
     description: "Coverage",
   });
-  const services = [packageService(service.id)];
+  const services = [packageService(service)];
 
   const create = (name: string) =>
     call("/admin/packages", "POST", { ...data, name, services }, adminCookie);
@@ -3339,7 +3383,7 @@ test("rate conversion and concurrent package inclusion cannot both succeed", asy
       {
         ...data,
         name: packageName,
-        services: [packageService(service.id)],
+        services: [packageService(service)],
       },
       adminCookie,
     ),
@@ -3364,7 +3408,7 @@ test("rate conversion and concurrent package inclusion cannot both succeed", asy
       {
         ...data,
         name: `Named ${randomUUID()}`,
-        services: [packageService(included.id)],
+        services: [packageService(included)],
       },
       adminCookie,
     ),
@@ -3477,7 +3521,7 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
     durationMinutes: 120,
     thumbnailMediaId: thumbnail.id,
     galleryMediaIds: [media.id],
-    services: [packageService(privateIncludedService.id)],
+    services: [packageService(privateIncludedService)],
   };
   const original = await read(
     await call("/admin/packages", "POST", content, adminCookie),
@@ -3628,7 +3672,9 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
         "POST",
         {
           ...save,
-          services: [packageService(serviceId)],
+          services: [
+            packageService({ id: serviceId, serviceVersionId: randomUUID() }),
+          ],
         },
         adminCookie,
       ),
@@ -4071,7 +4117,7 @@ test("package inclusions hydrate services and protect them from removal", async 
   const content = {
     ...data,
     name: `Including package ${randomUUID()}`,
-    services: [packageService(service.id)],
+    services: [packageService(service)],
   };
   await read(
     await call("/admin/packages", "POST", content, customerCookie),
@@ -4164,7 +4210,7 @@ test("only dedicated thumbnails override defaults across catalog reads and inclu
               {
                 ...data,
                 name: `Thumbnail reference ${randomUUID()}`,
-                services: [packageService(saved.id)],
+                services: [packageService(saved)],
               },
               adminCookie,
             ),
@@ -4879,7 +4925,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
   const secondPhoto = await upload(otherAdmin, second.slug);
   const secondServicePhoto = await upload(otherAdmin, second.slug);
 
-  const inclusions = (serviceId: string) => [packageService(serviceId)];
+  const inclusions = (service: Pinnable) => [packageService(service)];
 
   const packageBody = (
     name: string,
@@ -5306,7 +5352,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
         `Cross-tenant reference ${randomUUID().slice(0, 8)}`,
         linkedPackageThumb.id,
         [],
-        inclusions(secondService.id),
+        inclusions(secondService),
       ),
       firstAdmin,
       first.slug,
@@ -5323,7 +5369,7 @@ test("organizer catalog packages and services are organizer-membership scoped", 
         `Linked package ${randomUUID().slice(0, 8)}`,
         linkedPackageThumb.id,
         [],
-        inclusions(createdService.id),
+        inclusions(createdService),
       ),
       firstAdmin,
       first.slug,

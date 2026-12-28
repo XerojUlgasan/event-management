@@ -270,6 +270,7 @@ export async function listOrganizerCatalog(
         "extra_pax_rate_minor",
         "extra_hour_rate_minor",
         "rate_unit",
+        "version_id",
       ])
       .$if(onlyPublished, (query) =>
         query.where("published_at", "is not", null),
@@ -321,7 +322,11 @@ export async function listOrganizerCatalog(
         ),
       ),
     ),
-    ...services.map(serviceCard),
+    ...services.map((row) => ({
+      ...serviceCard(row),
+      // The package editor pins the latest version of a newly added service.
+      ...(onlyPublished ? {} : { serviceVersionId: row.version_id }),
+    })),
     ...venues.map(venueCard),
     ...showcases.map((row) =>
       showcaseCard(

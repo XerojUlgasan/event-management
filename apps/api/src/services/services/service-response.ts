@@ -9,7 +9,11 @@ import {
 } from "@event-management/contracts/catalog-service-terms";
 import { galleryDto } from "../../utils/catalog-gallery.js";
 
-export function serviceDto(s: CatalogItem<"services">) {
+export function serviceDto(
+  s: CatalogItem<"services">,
+  /** Organizer and admin responses name the version a package would pin. */
+  options: { versioned?: boolean } = {},
+) {
   const thumbnailUrl = s.thumbnail_media_id
     ? `/v1/catalog-media/${s.thumbnail_media_id}`
     : null;
@@ -21,6 +25,7 @@ export function serviceDto(s: CatalogItem<"services">) {
 
   return {
     id: s.id,
+    ...(options.versioned ? { serviceVersionId: s.version_id } : {}),
     slug: s.slug,
     name: s.name,
     category: (category.success

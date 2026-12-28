@@ -50,6 +50,8 @@ export const organizerCatalogItemSchema = z.object({
   pricePesos: z.number().int().nullable(),
   includedServiceIds: z.array(z.guid()).optional(),
   packageServices: z.array(packageServiceCardSchema).optional(),
+  /** Organizer listing only: the version a new package inclusion pins. */
+  serviceVersionId: z.guid().optional(),
   durationMinutes: z.number().int().positive().nullable().optional(),
   packageAddons: packageAddonsSchema.optional(),
   packageVenueId: z.guid().nullable().optional(),

@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from "node:util";
 import {
   packageAddonsSchema,
   packageServiceRequestProblems,
-  resolvePackageServiceTerms,
   type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
@@ -24,6 +23,7 @@ import { sql, type Selectable, type Transaction } from "kysely";
 import type { BookingRequests, DB, JsonObject } from "../../db/types.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceTerms } from "../packages/package-service-card.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import {
   outdateBookingQuotationData,
@@ -282,33 +282,6 @@ async function savePlan(
     packageServices.map((item) => [item.service_id, item]),
   );
 
-  const packageTerms = (item: (typeof packageServices)[number]) => {
-    const amount = (value: string | null) =>
-      value === null ? null : Number(value);
-
-    return resolvePackageServiceTerms(
-      {
-        pricingMode: item.pricing_mode,
-        basePriceMinor: amount(item.base_price_minor) ?? 0,
-        rateUnit: item.rate_unit as ServiceRateUnit | null,
-        includedPax: item.service_included_pax,
-        includedMinutes: item.service_included_minutes,
-        extraPaxRateMinor: amount(item.service_extra_pax_rate_minor),
-        extraHourRateMinor: amount(item.service_extra_hour_rate_minor),
-      },
-      {
-        serviceId: item.service_id,
-        includedPax: item.included_pax,
-        includedMinutes: item.included_minutes,
-        allowExtraGuests: item.allow_extra_guests,
-        allowExtraHours: item.allow_extra_hours,
-        extraPaxRateMinor: amount(item.extra_pax_rate_minor),
-        extraHourRateMinor: amount(item.extra_hour_rate_minor),
-        sortOrder: item.sort_order,
-      },
-    );
-  };
-
   if (
     day.packageId &&
     (!pkg ||
@@ -444,7 +417,7 @@ async function savePlan(
     if (!included) continue;
 
     const problem = packageServiceRequestProblems(
-      packageTerms(included),
+      packageServiceTerms(included),
       selected,
     )[0];
 
@@ -652,7 +625,7 @@ async function savePlan(
 
       const s = included ?? services.find((entry) => entry.id === item.serviceId);
 
-      const terms = included && packageTerms(included);
+      const terms = included && packageServiceTerms(included);
 
       return s
         ? {

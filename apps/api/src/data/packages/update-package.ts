@@ -4,6 +4,8 @@ import type { Content } from "../../controllers/packages/schemas.js";
 import type { CatalogItem } from "../catalog/catalog-version.js";
 import { currentVenueVersionId, packageColumns } from "./create-package.js";
 import { insertPackageVersionServices } from "./replace-package-services.js";
+import { loadPackageServices } from "./load-package-services.js";
+import { packageServiceInput } from "../../services/packages/package-service-card.js";
 
 export async function updatePackageData(
   db: Transaction<DB>,
@@ -44,30 +46,10 @@ export async function updatePackageData(
     .returningAll()
     .executeTakeFirstOrThrow();
 
+  // Omitted services keep their pins and own settings.
   const previousTerms =
     content.services ??
-    (
-      await db
-        .selectFrom("package_version_services")
-        .selectAll()
-        .where("package_version_id", "=", previous.id)
-        .execute()
-    ).map((row) => ({
-      serviceId: row.service_id,
-      includedPax: row.included_pax,
-      includedMinutes: row.included_minutes,
-      allowExtraGuests: row.allow_extra_guests,
-      extraPaxRateMinor:
-        row.extra_pax_rate_minor === null
-          ? null
-          : Number(row.extra_pax_rate_minor),
-      allowExtraHours: row.allow_extra_hours,
-      extraHourRateMinor:
-        row.extra_hour_rate_minor === null
-          ? null
-          : Number(row.extra_hour_rate_minor),
-      sortOrder: row.sort_order,
-    }));
+    (await loadPackageServices(db, [previous.id])).map(packageServiceInput);
 
   await insertPackageVersionServices(
     db,
