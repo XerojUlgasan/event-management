@@ -187,6 +187,21 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await categories.getByRole("button", { name: "Packages" }).click();
     await page.getByRole("button", { name: `Edit ${packageName}` }).click();
     await packageEditor.getByRole("tab", { name: /^Inclusions/ }).click();
+    await row.getByRole("button", { name: "Update to v3" }).click();
+    await expect(
+      row.getByLabel("Use service’s standalone configuration"),
+    ).toBeDisabled();
+    await expect(
+      row.getByLabel("Use service’s standalone configuration"),
+    ).not.toBeChecked();
+    await expect(row.getByLabel("Rate per pax")).toHaveValue("130");
+    await packageEditor.getByRole("button", { name: "Save changes" }).click();
+    await expect(row.getByText("Enter the included guests.")).toBeVisible();
+    await packageEditor
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await page.getByRole("button", { name: `Edit ${packageName}` }).click();
+    await packageEditor.getByRole("tab", { name: /^Inclusions/ }).click();
     await row.getByLabel("Use service’s standalone configuration").uncheck();
     await row.getByLabel("Let customers add guests").uncheck();
     await expect(row.getByLabel("Excess rate per guest")).toHaveCount(0);
