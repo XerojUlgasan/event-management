@@ -5,6 +5,7 @@ import { subscriptionStatus } from "../subscriptions/status.js";
 export function publishedActive(alias: string): RawBuilder<boolean> {
   const id = sql.ref(`${alias}.id`);
   const published = sql.ref(`${alias}.published_at`);
+
   return sql<boolean>`${published} is not null and exists (
     select 1 from organizer_subscriptions as public_subscription
     where public_subscription.organizer_id = ${id}
@@ -12,13 +13,16 @@ export function publishedActive(alias: string): RawBuilder<boolean> {
   )`;
 }
 
-/** Subscription check for new business, independent of publication. */
+/**
+ * Subscription check for new business, independent of publication.
+ * Uses the clock at this statement: now() would predate any lock wait.
+ */
 export function activeSubscription(
   organizerId: RawBuilder<unknown>,
 ): RawBuilder<boolean> {
   return sql<boolean>`exists (
     select 1 from organizer_subscriptions as active_subscription
     where active_subscription.organizer_id = ${organizerId}
-      and ${subscriptionStatus(sql`active_subscription.expires_at`)} = 'active'
+      and ${subscriptionStatus(sql`active_subscription.expires_at`, sql`clock_timestamp()`)} = 'active'
   )`;
 }
