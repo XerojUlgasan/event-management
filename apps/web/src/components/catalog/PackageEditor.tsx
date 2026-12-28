@@ -29,7 +29,10 @@ import {
   packageReferenceOptions,
   type PackageReferences,
 } from "../../lib/utils/catalog/package-references";
-import { pinnedService } from "../../lib/utils/catalog/package-service-settings";
+import {
+  pinnedService,
+  type PricingType,
+} from "../../lib/utils/catalog/package-service-settings";
 import { serviceTerms } from "../../lib/utils/catalog/service-terms";
 import { useGallery } from "../../lib/services/catalog/use-gallery";
 import { ApiError } from "../../lib/http/request";
@@ -164,6 +167,10 @@ export function PackageEditor({
   const [loadedReferences, setLoadedReferences] = useState<PackageReferences>();
   const [referenceError, setReferenceError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Kept here because switching tabs removes the inclusion fields.
+  const [pricingTypes, setPricingTypes] = useState<
+    Record<string, PricingType | undefined>
+  >({});
 
   useEffect(() => {
     if (references) return;
@@ -292,6 +299,10 @@ export function PackageEditor({
       saveLabel={saveCustom ? "Save private package" : "Save changes"}
       onClose={onClose}
       onSaved={onSaved}
+      onDiscard={() => {
+        setFieldErrors({});
+        setPricingTypes({});
+      }}
       gallery={gallery}
       validate={(content) =>
         validatePackageDetails(content) ??
@@ -398,6 +409,13 @@ export function PackageEditor({
                   references={packageReferences}
                   savedServices={initial?.services}
                   fieldErrors={fieldErrors}
+                  pricingTypes={pricingTypes}
+                  onPricingTypeChange={(serviceId, type) =>
+                    setPricingTypes((current) => ({
+                      ...current,
+                      [serviceId]: type,
+                    }))
+                  }
                   onClearFieldErrors={(serviceId, fields) =>
                     setFieldErrors((current) => {
                       const next = { ...current };

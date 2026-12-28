@@ -29,6 +29,7 @@ import {
 import {
   addedRow,
   pinnedService,
+  type PricingType,
 } from "../../lib/utils/catalog/package-service-settings";
 import type {
   PackageReferenceOption,
@@ -266,6 +267,8 @@ export function PackageInclusionsFields({
   savedServices = [],
   fieldErrors = {},
   onClearFieldErrors,
+  pricingTypes,
+  onPricingTypeChange,
 }: FieldsProps & {
   /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
@@ -273,6 +276,9 @@ export function PackageInclusionsFields({
   savedServices?: CatalogPackage["services"];
   fieldErrors?: Record<string, string>;
   onClearFieldErrors?: (serviceId: string, fields: string[]) => void;
+  /** Pricing types picked while editing, by service id. */
+  pricingTypes: Record<string, PricingType | undefined>;
+  onPricingTypeChange: (serviceId: string, type?: PricingType) => void;
 }) {
   const contents = contentsOf(content);
   const { inclusions } = contents;
@@ -392,6 +398,8 @@ export function PackageInclusionsFields({
             <div className="pes-row pes-service-row" key={row.serviceId}>
               <h4>{name}</h4>
               <PackageServiceSettings
+                picked={pricingTypes[row.serviceId]}
+                onPick={(type) => onPricingTypeChange(row.serviceId, type)}
                 row={row}
                 pinned={pinned.terms}
                 versionNumber={pinned.versionNumber}

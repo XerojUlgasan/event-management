@@ -843,6 +843,36 @@ test("a blank own rate blocks the save, and its switch hides it", async () => {
   ]);
 });
 
+test("an unfinished pricing type survives a tab switch", async () => {
+  await editServices({ services: [savedService(ownRow)] });
+  await change("Pricing type", "hour");
+  await toggle("Let customers add hours");
+  await change("Included time", "");
+  await tab("Overview");
+  await tab("Inclusions");
+  assert.equal(input("Pricing type").value, "hour");
+});
+
+test("Discard restores the saved pricing type and clears field errors", async () => {
+  await editServices({
+    services: [
+      savedService({
+        ...ownRow,
+        includedMinutes: null,
+        allowExtraHours: false,
+        extraHourRateMinor: null,
+      }),
+    ],
+  });
+  await change("Pricing type", "both");
+  await change("Excess rate per guest", "");
+  await click("Save changes");
+  assert.match(fieldError("Excess rate per guest"), /Enter the extra guest/);
+  await click("Discard");
+  assert.equal(input("Pricing type").value, "pax");
+  assert.equal(fieldError("Excess rate per guest"), "");
+});
+
 test("own pricing by guests and hours saves every value", async () => {
   const saves = await editServices({
     services: [savedService(checkedRow)],

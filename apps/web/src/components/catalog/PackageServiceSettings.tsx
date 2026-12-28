@@ -4,7 +4,6 @@ import type {
   ServicePricingTerms,
 } from "@event-management/contracts/catalog-service-terms";
 import { Button } from "@event-management/ui";
-import { useState } from "react";
 import {
   applyPricing,
   chargesUnit,
@@ -32,6 +31,8 @@ export function PackageServiceSettings({
   versionNumber,
   latest,
   errors,
+  picked,
+  onPick,
   onChange,
 }: {
   row: PackageServiceInput;
@@ -41,11 +42,11 @@ export function PackageServiceSettings({
   /** Set when the pinned version is behind. */
   latest?: PackageServiceVersion["latest"];
   errors: Record<string, string>;
+  /** The picked pricing type. Two empty units look the same in a row. */
+  picked?: PricingType;
+  onPick: (type?: PricingType) => void;
   onChange: (row: PackageServiceInput) => void;
 }) {
-  // Two empty units look the same in a row, so the picked type is kept here.
-  const [picked, setPicked] = useState<PricingType>();
-
   const type = pricingTypeOf(row, picked);
   const own = !row.useStandaloneConfig;
   const guests = own && chargesUnit(type, "pax");
@@ -69,7 +70,7 @@ export function PackageServiceSettings({
   );
 
   const replace = (next: PackageServiceInput) => {
-    setPicked(undefined);
+    onPick(undefined);
     onChange(next);
   };
 
@@ -115,7 +116,7 @@ export function PackageServiceSettings({
           onChange={(draft) => {
             const next = applyPricing(row, type, draft);
 
-            setPicked(next.type);
+            onPick(next.type);
             onChange(next.row);
           }}
           errors={errors}
