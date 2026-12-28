@@ -28,13 +28,19 @@ type SubscriptionContextValue = {
   canRenew: boolean;
   refresh: () => Promise<void>;
 };
+
 const Context = createContext<SubscriptionContextValue | null>(null);
+
 const SetupContext = createContext(false);
+
 export function useSubscription() {
   const value = useContext(Context);
+
   if (!value) throw new Error("SubscriptionProvider is missing");
+
   return value;
 }
+
 export function SubscriptionProvider({
   organizerId,
   initial,
@@ -49,11 +55,15 @@ export function SubscriptionProvider({
   );
   const sequence = useRef(0);
   const [retry, setRetry] = useState(0);
+
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
+
     try {
       const profile = await getMe();
+
       if (request !== sequence.current) return;
+
       setMembership(
         [
           ...profile.organizerMemberships,
@@ -66,14 +76,18 @@ export function SubscriptionProvider({
       if (request === sequence.current) setRetry((value) => value + 1);
     }
   }, [organizerId]);
+
   useEffect(() => {
     if (!initial) void refresh();
+
     const onVisible = () => {
       if (!document.hidden) void refresh();
     };
+
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("clemora:subscription-inactive", refresh);
+
     return () => {
       sequence.current++;
       window.removeEventListener("focus", onVisible);
@@ -92,17 +106,24 @@ export function SubscriptionProvider({
         : membership?.status === "grace"
           ? graceEndsAt
           : null;
+
     if (!boundary) return;
+
     const delay = Date.parse(boundary) - Date.now();
+
     if (!Number.isFinite(delay)) return;
+
     const timer = window.setTimeout(
       () => void refresh(),
       delay <= 0 ? 30000 : Math.min(delay + 100, 2147483647),
     );
+
     return () => window.clearTimeout(timer);
   }, [membership, expiresAt, graceEndsAt, refresh, retry]);
+
   const value = useMemo(() => {
     const status = membership?.status ?? null;
+
     return {
       status,
       expiresAt,
@@ -116,6 +137,7 @@ export function SubscriptionProvider({
       refresh,
     };
   }, [membership, expiresAt, graceEndsAt, refresh]);
+
   return (
     <Context.Provider value={value}>
       <SetupContext.Provider value={membership?.setupRequired ?? false}>
@@ -124,10 +146,13 @@ export function SubscriptionProvider({
     </Context.Provider>
   );
 }
+
 export function SubscriptionNotice({ organizerId }: { organizerId: string }) {
   const { status, graceEndsAt, canRenew } = useSubscription();
   const setupRequired = useContext(SetupContext);
+
   if (!status || status === "active" || setupRequired) return null;
+
   return (
     <Panel role="status">
       <p>
