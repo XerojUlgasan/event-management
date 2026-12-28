@@ -27,11 +27,8 @@ export type StorefrontListing = Pick<
       | "includedMinutes"
       | "overtimeRateMinor"
       | "rateUnit"
-      | "minimumPax"
       | "pricingMode"
       | "pricing"
-      | "maximumPax"
-      | "maximumMinutes"
     >
   >;
 

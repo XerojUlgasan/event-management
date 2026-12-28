@@ -17,7 +17,6 @@ import {
   packageEventMinutes,
   type PackageAddonChoice,
 } from "@event-management/contracts/booking-day-choices";
-import { requestedServiceLimitError } from "@event-management/contracts/catalog-service-terms";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
@@ -249,24 +248,21 @@ function ServicePanel({
   const dayGuests = normalized.guestCount;
   const moreGuests =
     effectiveGuests != null && dayGuests != null
-      ? Math.min(dayGuests, terms.maximumPax ?? dayGuests) - effectiveGuests
+      ? dayGuests - effectiveGuests
       : 0;
   const guestError =
     entry.requestedPax &&
     (!/^\d+$/.test(entry.requestedPax) ||
       Number(entry.requestedPax) < (extraGuests ? basePax : 1) ||
-      Number(entry.requestedPax) > (terms.maximumPax ?? maxInquiryGuests))
-      ? `Enter ${extraGuests ? "additional " : ""}guests within ${item.name}’s limit of ${terms.maximumPax ?? maxInquiryGuests} total guests.`
+      Number(entry.requestedPax) > maxInquiryGuests)
+      ? `Enter ${extraGuests ? "additional " : ""}guests for ${item.name}, up to ${maxInquiryGuests} total guests.`
       : undefined;
-  const hourError = entry.requestedHours
-    ? (requestedServiceLimitError(terms, {
-        requestedHours: Number(entry.requestedHours),
-      }) ??
-      (Number(entry.requestedHours) < (extraHours ? baseHours : 0) ||
-      Number(entry.requestedHours) > MAX_BOOKING_ADDON_HOURS
-        ? "Enter valid hours for this service."
-        : undefined))
-    : undefined;
+  const hourError =
+    entry.requestedHours &&
+    (Number(entry.requestedHours) < (extraHours ? baseHours : 0) ||
+      Number(entry.requestedHours) > MAX_BOOKING_ADDON_HOURS)
+      ? "Enter valid hours for this service."
+      : undefined;
 
   const price = estimate?.lines.find(
     ({ source, sourceId, part }) =>
@@ -311,11 +307,7 @@ function ServicePanel({
                   type="number"
                   step={1}
                   min={extraGuests ? 0 : 1}
-                  max={
-                    terms.maximumPax == null
-                      ? maxInquiryGuests
-                      : terms.maximumPax - (extraGuests ? basePax : 0)
-                  }
+                  max={maxInquiryGuests}
                   value={
                     extraGuests
                       ? entry.requestedPax
@@ -355,11 +347,7 @@ function ServicePanel({
                   type="number"
                   step="any"
                   min={0}
-                  max={
-                    terms.maximumMinutes == null
-                      ? MAX_BOOKING_ADDON_HOURS
-                      : terms.maximumMinutes / 60 - (extraHours ? baseHours : 0)
-                  }
+                  max={MAX_BOOKING_ADDON_HOURS}
                   value={
                     extraHours
                       ? entry.requestedHours

@@ -31,7 +31,7 @@ test("philippine mobile validation enforces ten digits starting with 9", () => {
   assert.match(philippineMobileValidationMessage("8123456789"), /start with 9/);
   assert.equal(formatPhilippineMobileStorage("9123456789"), "+63 912 345 6789");
 });
-test("uses a service's maximum for its default guests and blocks excess input", () => {
+test("defaults a service to the day's guests and accepts any larger count", () => {
   const dessert: StorefrontListing = {
     id: "dessert",
     slug: "dessert",
@@ -44,8 +44,6 @@ test("uses a service's maximum for its default guests and blocks excess input", 
       includedMinutes: null,
       extraPaxRateMinor: 2000,
       extraHourRateMinor: null,
-      maximumPax: 120,
-      maximumMinutes: null,
     },
   };
   const day: InquiryDay = {
@@ -56,16 +54,13 @@ test("uses a service's maximum for its default guests and blocks excess input", 
     selections: { services: [{ id: dessert.id, name: dessert.name }] },
   };
   const valid = bookingWizardDay(day, [dessert]);
-  assert.equal(valid.normalized.services[0].requestedPax, 120);
+  assert.equal(valid.normalized.services[0].requestedPax, 150);
   assert.equal(valid.normalized.endsAt, null);
   assert.equal(valid.error, "");
-  assert.equal(valid.estimate?.totalMinor, 940000);
+  assert.equal(valid.estimate?.totalMinor, 1000000);
 
-  day.selections.services[0].requestedPax = "130";
-  assert.match(
-    bookingWizardDay(day, [dessert]).error,
-    /Dessert Bar.*maximum of 120/,
-  );
+  day.selections.services[0].requestedPax = "1000";
+  assert.equal(bookingWizardDay(day, [dessert]).error, "");
 });
 
 test("unpriced package guests stay in the request and out of the estimate", () => {
@@ -136,8 +131,6 @@ test("package service extras use the package amounts and rates", () => {
           includedMinutes: 120,
           extraPaxRateMinor: 5000,
           extraHourRateMinor: 150000,
-          maximumPax: null,
-          maximumMinutes: null,
         },
       },
     ],

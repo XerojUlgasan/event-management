@@ -121,7 +121,6 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         return Response.json({
           id: request.pathname.split("/").at(-1),
           name: "Lighting",
-          maximumPax: 80,
         });
       }
 
@@ -167,7 +166,9 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       ),
     );
 
-    const latest = host.querySelector('button[aria-label="Use latest version of Private package"]');
+    const latest = host.querySelector(
+      'button[aria-label="Use latest version of Private package"]',
+    );
     assert.ok(latest);
     assert.equal(latest.disabled, false);
     await act(async () => latest.click());
@@ -416,8 +417,6 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         {
           ...day.services[0],
           requestedPax: 45,
-          maximumPax: 60,
-          maximumMinutes: 360,
         },
       ],
     };
@@ -468,15 +467,8 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     const pax = ".planning-service-quantity label:nth-child(2) input";
     saved = undefined;
     await setInput(pax, "61");
-    await submit();
-    assert.equal(saved, undefined);
-    assert.match(host.textContent, /maximum of 60/);
-    await setInput(pax, "60");
     await setInput(hours, "7");
-    await submit();
-    assert.equal(saved, undefined);
-    assert.match(host.textContent, /maximum of 360 minutes/);
-    await setInput(hours, "6");
+    assert.doesNotMatch(host.textContent, /Maximum \d/);
     await submit();
     assert.equal(saved.eventDayId, secondId);
     assert.equal(saved.day.guestCount, 70);

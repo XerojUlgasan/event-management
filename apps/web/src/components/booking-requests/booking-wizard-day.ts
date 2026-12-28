@@ -80,9 +80,6 @@ export function serviceTerms(item: StorefrontListing): PricedService {
     includedMinutes: item.pricing?.includedMinutes ?? null,
     extraPaxRateMinor: item.pricing?.extraPaxRateMinor ?? null,
     extraHourRateMinor: item.pricing?.extraHourRateMinor ?? null,
-    minimumPax: item.pricing?.minimumPax ?? item.minimumPax,
-    maximumPax: item.pricing?.maximumPax ?? item.maximumPax ?? null,
-    maximumMinutes: item.pricing?.maximumMinutes ?? item.maximumMinutes ?? null,
   };
 }
 
@@ -169,7 +166,6 @@ export function bookingWizardDay(
           packageTerms: resolvePackageServiceTerms(row.standalone, row),
           id: row.serviceId,
           name: row.name,
-          minimumPax: null,
         }
       : serviceTerms(item);
 
@@ -245,7 +241,6 @@ export function bookingWizardDay(
           : null,
       services: services.map(({ terms }, index) => ({
         ...terms,
-        maximumPax: chargesPerGuest(terms) ? terms.maximumPax : null,
         requestedPax: normalized.services[index]?.requestedPax ?? null,
         requestedHours: normalized.services[index]?.requestedHours ?? null,
       })),

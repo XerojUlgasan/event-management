@@ -121,7 +121,6 @@ async function createCatalog(
     ...(issueExample && !rateOnly
       ? { includedMinutes: 120, extraHourRateMinor: 150_000 }
       : {}),
-    maximumPax: 120,
     ...(!rateOnly ? { extraPaxRateMinor: issueExample ? 5_000 : 10_000 } : {}),
   });
   const catering = issueExample
@@ -131,7 +130,6 @@ async function createCatalog(
         pricingMode: "base_excess",
         basePriceMinor: 2_500_000,
         includedPax: 50,
-        maximumPax: 120,
         extraPaxRateMinor: 50_000,
       })
     : null;

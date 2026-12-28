@@ -41,7 +41,6 @@ import {
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
 import {
-  serviceLimitCopy,
   serviceTerms,
   serviceTermsPriceLabel,
 } from "../../lib/utils/catalog/service-terms";
@@ -647,11 +646,9 @@ export function ServiceDetail({
   const mode = terms.pricingMode;
   const rateUnit = flat.rateUnit ?? null;
   const base = terms.basePriceMinor;
-  const { maximumPax, maximumMinutes, extraPaxRateMinor, extraHourRateMinor } =
-    terms;
+  const { extraPaxRateMinor, extraHourRateMinor } = terms;
   const includedPax = mode === "base_excess" ? terms.includedPax : null;
   const includedMinutes = mode === "base_excess" ? terms.includedMinutes : null;
-  const minimumPax = flat.minimumPax ?? null;
 
   const included = [
     includedPax != null && count(includedPax, "guest"),
@@ -673,12 +670,11 @@ export function ServiceDetail({
   const asksHours =
     (mode === "rate" && rateUnit === "hour") ||
     (mode === "base_excess" && includedMinutes != null);
-  const maxGuests = maximumPax ?? 9999;
-  const maxHours = maximumMinutes == null ? 999 : maximumMinutes / 60;
-  const minHours = Math.min(1, maxHours);
-  const minGuests = Math.min(maxGuests, minimumPax ?? 1);
-  const guests =
-    guestCount ?? Math.min(maxGuests, minimumPax ?? includedPax ?? 1);
+  const maxGuests = 9999;
+  const maxHours = 999;
+  const minHours = 1;
+  const minGuests = 1;
+  const guests = guestCount ?? Math.min(maxGuests, includedPax ?? 1);
   const hours =
     hourCount ?? Math.min(maxHours, Math.max(1, (includedMinutes ?? 60) / 60));
   const estimateChoices: StorefrontEstimateChoices = {
@@ -744,20 +740,10 @@ export function ServiceDetail({
   if (mode === "base_excess" && extraHourRateMinor != null)
     row("extra-hour", "Extra hour", `${peso(extraHourRateMinor)} per hour`);
 
-  if (minimumPax) row("minimum", "Minimum", count(minimumPax, "guest"));
-
-  const limit = serviceLimitCopy(flat);
   const meta: MetaInlineItem[] = [];
 
   if (availability)
     meta.push({ id: "available", icon: "users", label: availability });
-
-  if (maximumPax)
-    meta.push({
-      id: "guests",
-      icon: "users",
-      label: `Up to ${count(maximumPax, "guest")}`,
-    });
 
   if (item.minimumLeadDays)
     meta.push({
@@ -766,7 +752,7 @@ export function ServiceDetail({
       label: `${count(item.minimumLeadDays, "day")}${item.minimumLeadDays === 1 ? "’s" : "’"} notice`,
     });
 
-  const hasDetails = rows.length > 0 || Boolean(limit);
+  const hasDetails = rows.length > 0;
 
   return (
     <CatalogDetail
@@ -795,7 +781,6 @@ export function ServiceDetail({
         hasDetails && (
           <Block id={`${id}details`} title="Service details" preview={preview}>
             <DetailRows items={rows} />
-            {limit && <p className="catalog-detail-note">{limit}</p>}
           </Block>
         )
       }

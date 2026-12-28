@@ -1,3 +1,4 @@
+import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -69,8 +70,6 @@ const serviceItem = {
     includedMinutes: 120,
     extraPaxRateMinor: 2000,
     extraHourRateMinor: 80000,
-    maximumPax: 120,
-    maximumMinutes: 360,
   },
 };
 
@@ -997,8 +996,6 @@ test("included services respect package extras and coverage", async () => {
       includedPax: 30,
       extraPaxRateMinor: 5000,
       extraHourRateMinor: 150000,
-      maximumPax: 70,
-      maximumMinutes: 300,
     },
   };
   const catering = {
@@ -1009,8 +1006,6 @@ test("included services respect package extras and coverage", async () => {
       includedMinutes: null,
       extraPaxRateMinor: 50000,
       extraHourRateMinor: null,
-      maximumPax: 70,
-      maximumMinutes: null,
     },
   };
 
@@ -1095,8 +1090,11 @@ test("included services respect package extras and coverage", async () => {
     return node?.querySelector("input");
   };
 
-  assert.equal(field("Additional guests for Catering").max, "20");
-  assert.equal(field("Additional hours for Photo Booth").max, "2");
+  assert.equal(field("Additional guests for Catering").max, "2147483647");
+  assert.equal(
+    field("Additional hours for Photo Booth").max,
+    String(MAX_BOOKING_ADDON_HOURS),
+  );
   assert.ok(!field("Additional hours for Catering"));
 
   const add = [...container.querySelectorAll("button")].find(
@@ -1157,8 +1155,6 @@ test("Planning and booking details show package service terms and unknown rates"
     includedMinutes: 180,
     requestedPax: null,
     requestedHours: null,
-    maximumPax: 70,
-    maximumMinutes: 300,
     notes: null,
     allowExtraGuests: true,
     allowExtraHours: true,
@@ -1225,9 +1221,10 @@ test("restored listing choices use the saved package terms", async () => {
   const { bookingWizardDay } = await server.ssrLoadModule(
     "/src/components/booking-requests/booking-wizard-day.ts",
   );
-  const { inquiryListingChoice, readStoredInquiryDay } = await server.ssrLoadModule(
-    "/src/lib/services/salikha/storefront-intent.ts",
-  );
+  const { inquiryListingChoice, readStoredInquiryDay } =
+    await server.ssrLoadModule(
+      "/src/lib/services/salikha/storefront-intent.ts",
+    );
   const day = {
     id: "draft-day",
     date: "2099-01-01",

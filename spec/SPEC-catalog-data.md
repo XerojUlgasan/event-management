@@ -1,4 +1,4 @@
-# Spec: Catalog Data & Dual-Limit Pricing (`catalog-data`) — V1
+# Spec: Catalog Data & Pricing (`catalog-data`) — V1
 
 > **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
 
@@ -16,11 +16,11 @@ Catalog versioning requires an empty test database at cutover. Migration `202612
 
 ## Objective
 
-Replace ad-hoc canvas-coupled catalog storage with typed database columns on `packages`, `services`, and `venues`, add `event_days_services.requested_pax` (Option B) so every selected service carries its own headcount and duration, and establish one shared, server-authoritative dual-limit pricing contract.
+Replace ad-hoc canvas-coupled catalog storage with typed database columns on `packages`, `services`, and `venues`, add `event_days_services.requested_pax` (Option B) so every selected service carries its own headcount and duration, and establish one shared, server-authoritative pricing contract.
 
 Success means:
 - All three catalog version tables hold the structured fields and constraints while preserving existing IDs, organizer ownership, slugs, publishing/archiving timestamps, media references, and private/custom package ownership.
-- Services support `fixed`, `base_excess`, and per-unit `rate` pricing with applicable thresholds and hard caps.
+- Services support `fixed`, `base_excess`, and per-unit `rate` pricing with applicable thresholds, with no service maximums.
 - `package_version_services` stores each package’s service-specific included guests and minutes, extra permissions and rates. `package_versions.contents` stores items, notes, and exclusions.
 - `event_days_services.requested_pax` persists per-service headcount and is copied on reschedule by `move-event-day.ts`.
 - No legacy canvas backfill is required; test databases may be reset.
@@ -49,7 +49,7 @@ Success means:
 - `apps/api/prisma/schema.prisma` — `Package`, `Service`, `Venue`, `EventDayService` models and `PricingMode` enum
 - `apps/api/prisma/migrations/` — forward SQL migrations, CHECK constraints, organizer-scoped FKs, backfill SQL
 - `apps/api/src/db/types.ts` — generated Kysely DB types
-- `packages/contracts/src/catalog-service-terms.ts` — shared dual-limit pricing, `package_versions.contents`, `venue_versions.house_rules`, and unit enums/schemas
+- `packages/contracts/src/catalog-service-terms.ts` — shared pricing, `package_versions.contents`, `venue_versions.house_rules`, and unit enums/schemas
 - `packages/contracts/src/catalog.ts` — shared DTO types (`CatalogPackage`, service/venue content types)
 - `packages/contracts/src/money.ts` — `pesosToCentavos` / `centavosToPesos` helpers
 - `apps/api/src/services/event-days/move-event-day.ts` — reschedule copy SQL for `event_days_services`
@@ -97,8 +97,6 @@ Success means:
 | `included_minutes` | `INTEGER` | yes | Positive when set. Excess-time start threshold only (NOT a minimum). |
 | `extra_pax_rate_minor` | `BIGINT` | yes | Centavos (`>= 0`). Charge per pax above `included_pax`. |
 | `extra_hour_rate_minor` | `BIGINT` | yes | Centavos (`>= 0`). Charge per started hour above `included_minutes`. |
-| `maximum_pax` | `INTEGER` | yes | Hard pax cap. If both set, `maximum_pax >= included_pax`. |
-| `maximum_minutes` | `INTEGER` | yes | Hard time cap. If both set, `maximum_minutes >= included_minutes`. |
 
 ### 3. Venue version fields
 
@@ -120,7 +118,7 @@ Success means:
 
 ## Code Style
 
-Example dual-limit calculation helper placed in `packages/contracts/src/catalog-service-terms.ts`:
+Example base-plus-excess calculation helper placed in `packages/contracts/src/catalog-service-terms.ts`:
 
 ```ts
 export function calculateBaseExcessTotalMinor(input: {
@@ -131,14 +129,7 @@ export function calculateBaseExcessTotalMinor(input: {
   includedMinutes: number | null;
   extraPaxRateMinor: bigint | null;
   extraHourRateMinor: bigint | null;
-  maximumPax: number | null;
-  maximumMinutes: number | null;
-}): { ok: true; totalMinor: bigint; extraPax: number; extraHours: number } | { ok: false; reason: "max_pax_exceeded" | "max_minutes_exceeded" | "missing_rate" } {
-  if (input.maximumPax !== null && input.pax !== null && input.pax > input.maximumPax)
-    return { ok: false, reason: "max_pax_exceeded" };
-  if (input.maximumMinutes !== null && input.minutes !== null && input.minutes > input.maximumMinutes)
-    return { ok: false, reason: "max_minutes_exceeded" };
-
+}): { ok: true; totalMinor: bigint; extraPax: number; extraHours: number } | { ok: false; reason: "missing_rate" } {
   const extraPax =
     input.includedPax !== null && input.pax !== null
       ? Math.max(0, input.pax - input.includedPax)
@@ -175,8 +166,8 @@ Conventions:
 Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification against the exact test database/tenant).
 - Extend the existing migration/package test suite (`pnpm --filter @event-management/api test:packages`) with **one grouped test** covering:
   1. Persist and reload package-specific service terms without legacy backfill.
-  2. DB constraints: composite organizer-scoped `packages.venue_id` FK rejects cross-organizer venue; `maximum_pax >= included_pax` and `maximum_minutes >= included_minutes`; rate pricing accepted with an applicable included amount; `event_days_services.requested_pax > 0`.
-  3. Dual-limit calculation table cases: shorter/smaller than included charges `base_price_minor`; `NULL` included adds zero excess; `NULL` maximum imposes no cap; 10 extra pax + 15 extra minutes bills `10 * extra_pax_rate_minor + 1 * extra_hour_rate_minor`; exceeding `maximum_pax` OR `maximum_minutes` ends/rejects the service.
+  2. DB constraints: composite organizer-scoped `packages.venue_id` FK rejects cross-organizer venue; rate pricing accepted with an applicable included amount; `event_days_services.requested_pax > 0`.
+  3. Calculation table cases: shorter/smaller than included charges `base_price_minor`; `NULL` included adds zero excess; 10 extra pax + 15 extra minutes bills `10 * extra_pax_rate_minor + 1 * extra_hour_rate_minor`; services have no guest or time maximum.
 - Extend `test:event-days` with one assertion that `moveEventDayService` copies `requested_pax` to the replacement day.
 - Do not add separate per-column or per-helper micro-test files.
 
@@ -189,7 +180,7 @@ Follow `/home/zxero/.codex/testing.md` (API + DB read-back verification against 
 ## Success Criteria
 
 - `packages`, `services`, `venues`, and `event_days_services.requested_pax` match the schema contract above and pass `pnpm db:validate`, `pnpm db:check`, and `pnpm --filter @event-management/api check`.
-- Dual-limit calculation matches the confirmed formula across all edge cases (`NULL` included, `NULL` max, under-included, both excesses active, hard cap reached on either side).
+- Calculation matches the confirmed formula across all edge cases (`NULL` included, under-included, both excesses active).
 - `package_version_services` preserves package-specific terms and organizer ownership.
 - `move-event-day.ts` copies `requested_pax` without altering confirmation evidence on the source day.
 - Checkpoint A tests pass against the real test database with read-back verification.

@@ -672,8 +672,6 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
           includedMinutes: null,
           extraPaxRateMinor: 5000,
           extraHourRateMinor: null,
-          maximumPax: null,
-          maximumMinutes: null,
         },
       },
     ],
@@ -753,8 +751,6 @@ test("package service cards compare only better terms and rate-only prices", () 
     includedMinutes: 120,
     extraPaxRateMinor: 5000,
     extraHourRateMinor: 150000,
-    maximumPax: null,
-    maximumMinutes: null,
   };
   const row = {
     serviceId: "s",
@@ -819,7 +815,7 @@ test("package service cards compare only better terms and rate-only prices", () 
   assert.match(rate, /<del>₱300 per guest<\/del>/);
 });
 
-test("service detail estimates a per-guest rate from the minimum", () => {
+test("service detail estimates a per-guest rate without a minimum", () => {
   const html = render(content.ServiceDetail, {
     item: {
       ...service,
@@ -828,7 +824,6 @@ test("service detail estimates a per-guest rate from the minimum", () => {
       pricingMode: "rate",
       rateUnit: "pax",
       basePriceMinor: 65000,
-      minimumPax: 50,
       minimumLeadDays: 7,
     },
   });
@@ -839,10 +834,11 @@ test("service detail estimates a per-guest rate from the minimum", () => {
     /7 days’ notice/,
     /In-house/,
     /Book at least 7 days ahead/,
-    /50 guests × ₱650/,
-    /₱32,500/,
+    /1 guest × ₱650/,
   ])
     assert.match(html, pattern);
+
+  assert.doesNotMatch(html, /Minimum|Up to \d/);
 });
 
 test("venue detail shows access, house rules and an overtime estimate", () => {

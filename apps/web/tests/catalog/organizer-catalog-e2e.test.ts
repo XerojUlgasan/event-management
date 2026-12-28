@@ -637,7 +637,6 @@ test("package service terms persist and compare across packages", async ({
     await serviceEditor.getByLabel("Base price").fill("4000");
     await serviceEditor.getByLabel("Included pax").fill("30");
     await serviceEditor.getByLabel("Excess rate per guest").fill("50");
-    await serviceEditor.getByLabel("Maximum pax").fill("100");
     await serviceEditor.getByLabel("Included time").fill("2");
     await serviceEditor.getByLabel("Excess rate per hour").fill("1500");
     await addPhotos(serviceEditor, serviceName);
@@ -774,14 +773,12 @@ test("package service terms persist and compare across packages", async ({
 
     await categories.getByRole("button", { name: "Services" }).click();
     await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
-    await serviceEditor.getByLabel("Maximum pax").fill("40");
     updated = written(page, "PUT", servicePath);
     await serviceEditor.getByRole("button", { name: "Save changes" }).click();
     expect((await updated).status()).toBe(400);
     await expect(serviceEditor.getByRole("alert")).toContainText(
       packageNames[0],
     );
-    await serviceEditor.getByLabel("Maximum pax").fill("100");
     await serviceEditor.getByLabel("Pricing type").selectOption("fixed");
     updated = written(page, "PUT", servicePath);
     await serviceEditor.getByRole("button", { name: "Save changes" }).click();

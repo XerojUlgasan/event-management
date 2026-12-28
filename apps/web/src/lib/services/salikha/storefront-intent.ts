@@ -85,11 +85,8 @@ const savedListingSchema = organizerCatalogItemSchema
     includedMinutes: true,
     overtimeRateMinor: true,
     rateUnit: true,
-    minimumPax: true,
     pricingMode: true,
     pricing: true,
-    maximumPax: true,
-    maximumMinutes: true,
   })
   .partial()
   .required({ id: true, name: true, slug: true, collection: true });

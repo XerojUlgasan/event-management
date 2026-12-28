@@ -269,37 +269,6 @@ function PricingFields({
             />
           </>
         )}
-      {mode === "rate" && unit === "pax" && (
-        <NumberField
-          label="Minimum pax"
-          unit="guests"
-          placeholder="Optional"
-          value={content.minimumPax}
-          onChange={(minimumPax) => set({ minimumPax })}
-        />
-      )}
-      <NumberField
-        label="Maximum pax"
-        unit="guests"
-        placeholder="Optional"
-        value={content.maximumPax}
-        error={errors.maximumPax}
-        onChange={(maximumPax) => set({ maximumPax })}
-      />
-      <NumberField
-        hours
-        label="Maximum time"
-        unit="hours"
-        placeholder="Optional"
-        value={content.maximumMinutes}
-        error={errors.maximumMinutes}
-        onChange={(maximumMinutes) => set({ maximumMinutes })}
-      />
-      {content.maximumPax != null && content.maximumMinutes != null && (
-        <p className="full pe-field-note">
-          The service ends when whichever maximum is reached first.
-        </p>
-      )}
     </div>
   );
 }

@@ -772,7 +772,10 @@ test("fixed service saves a maximum below hidden included values", async () => {
   await change("Included pax", "50");
   await change("Excess rate per guest", "100");
   await change("Pricing type", "fixed");
-  await change("Maximum pax", "10");
+  assert.doesNotMatch(
+    document.body.textContent,
+    /Minimum pax|Maximum pax|Maximum time/,
+  );
   const image = uploadedImage();
   uploadThumbnail = () => json(image);
   await choosePhoto(thumbnailFile);
@@ -781,13 +784,13 @@ test("fixed service saves a maximum below hidden included values", async () => {
   assert.equal(saved.id, image.id);
   assert.equal(saved.form.pricingMode, "fixed");
   assert.equal(saved.form.rateUnit, null);
-  assert.equal(saved.form.maximumPax, 10);
+  assert.equal("maximumPax" in saved.form, false);
   assert.equal(saved.form.includedPax, 50);
   assert.deepEqual(saved.form.galleryMediaIds, [image.id]);
   assert.equal("sections" in saved.form, false);
 });
 
-test("per-pax rate service saves its rate unit, minimum pax and availability", async () => {
+test("per-pax rate service saves its rate unit and availability, without limits", async () => {
   let saved;
   await render(ServiceEditor, {
     initial: null,
@@ -802,10 +805,10 @@ test("per-pax rate service saves its rate unit, minimum pax and availability", a
   await change("Pricing type", "pax");
   await change("How to charge", "rate");
   await change("Rate per pax", "650");
-  await change("Minimum pax", "20");
-  await change("Maximum pax", "100");
-  await change("Maximum time", "4");
-  assert.match(document.body.textContent, /whichever maximum is reached first/);
+  assert.doesNotMatch(
+    document.body.textContent,
+    /Minimum pax|Maximum pax|Maximum time/,
+  );
   await change("Available quantity", "3");
   await change("Teams or units", "Teams");
   uploadThumbnail = () => json(uploadedImage());
@@ -814,35 +817,46 @@ test("per-pax rate service saves its rate unit, minimum pax and availability", a
   assert.equal(saved.pricingMode, "rate");
   assert.equal(saved.rateUnit, "pax");
   assert.equal(saved.basePriceMinor, 65000);
-  assert.equal(saved.minimumPax, 20);
-  assert.equal(saved.maximumMinutes, 240);
+  assert.equal("minimumPax" in saved, false);
+  assert.equal("maximumPax" in saved, false);
+  assert.equal("maximumMinutes" in saved, false);
   assert.equal(saved.availableUnit, "Teams");
 });
 
-test("included values only constrain maximums for base-plus-excess pricing", async () => {
-  const { validateServiceTerms } = await server.ssrLoadModule(
-    "/src/lib/utils/catalog/service-terms.ts",
-  );
-  const hidden = {
+test("included values require excess rates only for base-plus-excess pricing", async () => {
+  const { serviceTermsFieldErrors, validateServiceTerms } =
+    await server.ssrLoadModule("/src/lib/utils/catalog/service-terms.ts");
+  const included = {
     basePriceMinor: 100000,
     includedPax: 50,
     includedMinutes: 240,
-    maximumPax: 10,
-    maximumMinutes: 60,
   };
 
   assert.equal(
-    validateServiceTerms({ ...hidden, pricingMode: "fixed" }),
+    validateServiceTerms({ ...included, pricingMode: "fixed" }),
     undefined,
   );
   assert.equal(
-    validateServiceTerms({ ...hidden, pricingMode: "rate", rateUnit: "pax" }),
+    validateServiceTerms({
+      ...included,
+      pricingMode: "rate",
+      rateUnit: "pax",
+    }),
     undefined,
   );
-  assert.ok(validateServiceTerms({ ...hidden, pricingMode: "base_excess" }));
+  assert.deepEqual(
+    Object.keys(
+      serviceTermsFieldErrors({
+        ...included,
+        pricingChoice: "both",
+        pricingMode: "base_excess",
+      }),
+    ),
+    ["extraPaxRateMinor", "extraHourRateMinor"],
+  );
 });
 
-test("rate pricing needs a unit and a maximum at or above the minimum pax", async () => {
+test("rate pricing needs a unit", async () => {
   const { serviceTerms, validateServiceTerms } = await server.ssrLoadModule(
     "/src/lib/utils/catalog/service-terms.ts",
   );
@@ -850,14 +864,60 @@ test("rate pricing needs a unit and a maximum at or above the minimum pax", asyn
 
   assert.equal(serviceTerms({ ...rate, rateUnit: "hour" }).pricingMode, "rate");
   assert.ok(validateServiceTerms(rate));
-  assert.ok(
-    validateServiceTerms({
-      ...rate,
-      rateUnit: "pax",
-      minimumPax: 20,
-      maximumPax: 10,
-    }),
+  assert.equal(validateServiceTerms({ ...rate, rateUnit: "pax" }), undefined);
+});
+
+test("a missing excess rate shows one message beside the field", async () => {
+  await render(ServiceEditor, {
+    initial: null,
+    onClose: () => {},
+    onSaved: () => {},
+    onSave: async () => {},
+  });
+  await change("Service name", "Coverage");
+  await change("Description", "Full day");
+  await change("Base price", "5000");
+  await change("Included pax", "50");
+  const field = input("Excess rate per guest");
+  const describedBy = field.getAttribute("aria-describedby") ?? "";
+
+  const messages = describedBy
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ");
+
+  assert.equal(messages.match(/enter a rate/g)?.length, 1);
+});
+
+test("service estimate takes any guest count and bills a rate per guest", async () => {
+  const { ServiceDetail } = await server.ssrLoadModule(
+    "/src/components/catalog/CatalogContent.tsx",
   );
+  await render(ServiceDetail, {
+    item: {
+      name: "Catering",
+      description: "Buffet",
+      pricingMode: "rate",
+      rateUnit: "pax",
+      basePriceMinor: 30000,
+    },
+  });
+
+  const enterGuests = async (value) => {
+    await change("Guests", value);
+    await act(async () => {
+      input("Guests").dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+  };
+
+  await enterGuests("5");
+  assert.match(document.body.textContent, /5 guests × ₱300/);
+  assert.match(document.body.textContent, /₱1,500/);
+  await enterGuests("1000");
+  assert.match(document.body.textContent, /1000 guests × ₱300/);
+  assert.match(document.body.textContent, /₱300,000/);
 });
 
 test("removing every photo of a private package saves an explicit null cover", async () => {

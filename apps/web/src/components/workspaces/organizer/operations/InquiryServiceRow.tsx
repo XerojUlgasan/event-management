@@ -10,7 +10,10 @@ import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-des
 import { formatQuotationMoney } from "../../../../lib/utils/formatting/money";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 
-export type DayEditorService = Omit<BookingEventDay["services"][number], "serviceVersionId" | "latestServiceVersionId"> & {
+export type DayEditorService = Omit<
+  BookingEventDay["services"][number],
+  "serviceVersionId" | "latestServiceVersionId"
+> & {
   allowExtraGuests?: boolean;
   allowExtraHours?: boolean;
   extraPaxRateMinor?: number | null;
@@ -67,11 +70,6 @@ export function InquiryServiceRow({
   versionAction?: ReactNode;
 }) {
   const nameId = useId();
-  const maximumHours =
-    service.maximumMinutes == null
-      ? MAX_BOOKING_ADDON_HOURS
-      : Math.min(MAX_BOOKING_ADDON_HOURS, service.maximumMinutes / 60);
-  const maximumPax = service.maximumPax ?? 2147483647;
 
   return (
     <li className="planning-service-row">
@@ -89,21 +87,14 @@ export function InquiryServiceRow({
         {versionAction}
       </div>
       <div className="planning-service-quantity">
-        <FormField
-          label="Total hours"
-          description={
-            service.maximumMinutes != null
-              ? `Maximum ${service.maximumMinutes / 60} hr`
-              : undefined
-          }
-        >
+        <FormField label="Total hours">
           {(field) => (
             <Input
               {...field}
               type="number"
               min={Number.MIN_VALUE}
               step="any"
-              max={maximumHours}
+              max={MAX_BOOKING_ADDON_HOURS}
               value={service.requestedHours ?? ""}
               placeholder={
                 service.included && service.includedMinutes != null
@@ -120,20 +111,13 @@ export function InquiryServiceRow({
             />
           )}
         </FormField>
-        <FormField
-          label="Total guests"
-          description={
-            service.maximumPax != null
-              ? `Maximum ${maximumPax} guests`
-              : undefined
-          }
-        >
+        <FormField label="Total guests">
           {(field) => (
             <Input
               {...field}
               type="number"
               min="1"
-              max={maximumPax}
+              max={2147483647}
               value={service.requestedPax ?? ""}
               placeholder={
                 service.included ? String(service.includedPax ?? "") : undefined

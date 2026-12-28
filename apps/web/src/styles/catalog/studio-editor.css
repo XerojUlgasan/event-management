@@ -225,12 +225,6 @@ dialog.pe-overlay.pe-studio-editor {
   margin-bottom: 0.75rem;
 }
 
-.pe-field-note {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
 @media (max-width: 900px) {
   .pes-layout {
     grid-template-columns: minmax(0, 1fr);

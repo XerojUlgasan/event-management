@@ -53,7 +53,6 @@ function writable(
     ...values,
     pricingMode: mode,
     rateUnit,
-    minimumPax: rateUnit === "pax" ? (form.minimumPax ?? null) : null,
     ...(galleryMediaIds ? { galleryMediaIds } : {}),
   };
 }
@@ -121,14 +120,7 @@ export function ServiceEditor({
       }
       validate={(form) =>
         validateServiceDetails(form) ??
-        validateServiceTerms({
-          ...form,
-          minimumPax:
-            form.pricingMode === "rate" && form.rateUnit === "pax"
-              ? form.minimumPax
-              : null,
-          rateUnit: form.rateUnit ?? "pax",
-        }) ??
+        validateServiceTerms({ ...form, rateUnit: form.rateUnit ?? "pax" }) ??
         (!initial && !gallery.coverId ? "Add at least one photo." : undefined)
       }
       renderFields={(form, setForm) => (
