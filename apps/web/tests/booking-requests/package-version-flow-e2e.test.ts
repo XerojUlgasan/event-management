@@ -1,0 +1,194 @@
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
+
+async function login(page: Page, email: string) {
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
+
+  const posted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/v1/auth/login",
+  );
+
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const response = await posted;
+  expect(response.ok()).toBe(true);
+
+  return new URL("/v1/", response.url());
+}
+
+async function signIn(page: Page, customerIndex: number) {
+  await page.goto("/login");
+  const api = await login(page, fixtures.customerEmails[customerIndex]!);
+  await page.waitForURL((url) => url.pathname.startsWith("/app/"));
+  const me = await page.request.get(new URL("me", api).href);
+  expect(me.ok()).toBe(true);
+  expect((await me.json()).role).toBe("customer");
+
+  return api;
+}
+
+async function scheduleDay(
+  page: Page,
+  start: "Tomorrow" | "In a week",
+  time = "14:00",
+) {
+  await page.getByRole("button", { name: /^Start date:/ }).click();
+  await page
+    .getByRole("dialog", { name: "Choose start date" })
+    .getByRole("button", { name: start, exact: true })
+    .click();
+  await page.getByLabel("Start time", { exact: true }).fill(time);
+  await expect(page.getByLabel("End time", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+}
+
+async function enterDetails(page: Page, specialRequests?: string) {
+  const wizard = page.getByRole("dialog", { name: "Tell us about your event" });
+  await wizard.getByRole("radio", { name: "Wedding" }).check();
+  await wizard
+    .getByLabel("Contact name")
+    .fill(`Booking E2E ${crypto.randomUUID()}`);
+  await wizard.getByLabel("Phone number").fill("09171234567");
+
+  if (specialRequests) {
+    const note = wizard.getByLabel("Special requests (optional)");
+    await expect(note).toBeHidden();
+    await wizard
+      .getByRole("button", { name: "Add note for special requests" })
+      .click();
+    await expect(note).toBeFocused();
+    await note.fill(specialRequests);
+    await note.press("Escape");
+    await expect(note).toBeHidden();
+    await expect(
+      wizard.getByRole("button", { name: "Add note for special requests" }),
+    ).toBeFocused();
+  }
+
+  await wizard.getByRole("button", { name: "Continue" }).click();
+}
+
+async function quantity(page: Page, name: string, value: string) {
+  const input = page
+    .locator(".booking-wizard")
+    .getByRole("spinbutton", { name, exact: true });
+  await input.fill(value);
+  await input.press("Tab");
+}
+
+async function submitInquiry(page: Page, api: URL) {
+  const posted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/v1\/organizers\/[^/]+\/inquiries$/.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+
+  await page.getByRole("button", { name: "Submit Booking Request" }).click();
+  const response = await posted;
+  expect(response.ok(), await response.text()).toBe(true);
+  const receipt = await response.json();
+  await expect(
+    page.getByRole("dialog", { name: "Inquiry sent" }),
+  ).toBeVisible();
+  const result = await page.request.get(
+    new URL(`booking-requests/${receipt.inquiryId}`, api).href,
+  );
+  expect(result.ok()).toBe(true);
+
+  return {
+    booking: (await result.json()).bookingRequest,
+    payload: response.request().postDataJSON(),
+  };
+}
+
+let service: { id: string; slug: string };
+
+test.beforeAll(async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+
+  try {
+    await page.goto("/login");
+    const api = await login(page, fixtures.organizerAdminEmails.luntian);
+    const headers = { "X-Organizer-Slug": "luntian-studio-events" };
+    const file = await readFile(
+      new URL("../../public/images/wedding.jpg", import.meta.url),
+    );
+    const upload = await page.request.post(
+      new URL("admin/catalog-media", api).href,
+      {
+        headers,
+        multipart: {
+          file: { name: "wedding.jpg", mimeType: "image/jpeg", buffer: file },
+        },
+      },
+    );
+    expect(upload.status(), await upload.text()).toBe(201);
+    const media = await upload.json();
+    const response = await page.request.post(
+      new URL("admin/organizer-catalog/services", api).href,
+      {
+        headers,
+        data: {
+          name: `Rate acceptance ${crypto.randomUUID().slice(0, 8)}`,
+          description: "Standalone guest pricing.",
+          pricingMode: "rate",
+          rateUnit: "pax",
+          basePriceMinor: 30000,
+          thumbnailMediaId: media.id,
+          galleryMediaIds: [media.id],
+        },
+      },
+    );
+    expect(response.status(), await response.text()).toBe(201);
+    service = await response.json();
+  } finally {
+    await context.close();
+  }
+});
+
+for (const [name, guests, total, customerIndex] of [
+  ["A13 accepts 500 service guests", "500", "₱150,000", 3],
+  ["A14 charges five guests at the standalone rate", "5", "₱1,500", 4],
+] as const) {
+  test(name, async ({ page }) => {
+    test.setTimeout(90_000);
+    const api = await signIn(page, customerIndex);
+    await page.goto(`/services/${service.slug}?catalogId=${service.id}`);
+    const aside = page.locator(".catalog-detail-aside");
+    const trigger = aside.getByRole("button", {
+      name: "Inquire with this estimate",
+    });
+    await expect(
+      trigger.locator("xpath=ancestor::astro-island"),
+    ).not.toHaveAttribute("ssr", "");
+    const input = aside.getByRole("spinbutton", {
+      name: "Guests",
+      exact: true,
+    });
+    await input.fill(guests);
+    await input.press("Tab");
+    await expect(aside.getByText(total, { exact: true })).toBeVisible();
+    await trigger.click();
+    await enterDetails(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await scheduleDay(page, "Tomorrow");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator(".wizard-estimate")).toContainText(total);
+    await page.getByRole("button", { name: "Review request" }).click();
+    const { booking } = await submitInquiry(page, api);
+    expect(booking.eventDays[0].services).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          serviceId: service.id,
+          requestedPax: Number(guests),
+        }),
+      ]),
+    );
+  });
+}
