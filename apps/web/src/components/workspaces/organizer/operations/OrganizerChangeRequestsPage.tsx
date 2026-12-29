@@ -26,7 +26,6 @@ import {
   type DayChangeRequest,
 } from "../../../../lib/data/booking-requests/change-requests";
 import {
-  dailyCapacityWarning,
   overLimitAdvisories,
   type DailyCapacityAdvisory,
 } from "@event-management/contracts/daily-capacity";
@@ -378,14 +377,20 @@ export function OrganizerChangeRequestsPage({
               : ""}
             .
           </p>
-          {decision === "approve" &&
-            capacity.map((advisory) => (
-              <div key={advisory.acknowledgement} role="alert">
-                <p className="change-request-warning">
-                  {dailyCapacityWarning(advisory)}
+          {decision === "approve" && capacity.length > 0 && (
+            <div className="change-request-capacity-warning" role="alert">
+              <h3>Daily booking limit reached</h3>
+              {capacity.map((advisory) => (
+                <p key={advisory.acknowledgement}>
+                  {advisory.venueName ?? "This venue"} has {advisory.count}{" "}
+                  {advisory.count === 1 ? "booking" : "bookings"} on{" "}
+                  {dateLabel(advisory.date)}. The limit is {advisory.limit}.
+                  Approving this move will bring the total to{" "}
+                  {advisory.projectedCount}.
                 </p>
-              </div>
-            ))}
+              ))}
+            </div>
+          )}
           {decision === "approve" && capacity.length > 0 && (
             <label className="change-request-check">
               <Input

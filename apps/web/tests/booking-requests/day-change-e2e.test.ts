@@ -4,7 +4,10 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
-import { bookingRequestSchema } from "@event-management/contracts/booking-requests";
+import {
+  bookingRequestSchema,
+  type DayChangeRequest,
+} from "@event-management/contracts/booking-requests";
 import {
   type InquiryWorkflow,
   type InquiryWorkflowAction,
@@ -481,6 +484,124 @@ test("racing for the third venue booking leaves the fourth for organizer review"
   } finally {
     await context.close();
   }
+});
+
+test("a reschedule capacity warning is amber and requires acknowledgment", async ({
+  page,
+}) => {
+  const api = await login(page, fixtures.organizerAdminEmails.amac);
+  const profile = await read<Profile>(
+    await page.request.get(new URL("me", api).href),
+  );
+
+  const organizer = profile.organizerMemberships.find(
+    ({ slug, role }) => slug === "styled-by-amac" && role === "admin",
+  );
+
+  if (!organizer) throw new Error("Expected an AMAC organizer admin session");
+
+  const move = {
+    id: randomUUID(),
+    bookingId: randomUUID(),
+    eventDayId: randomUUID(),
+    customerName: "Reschedule customer",
+    eventType: "Reschedule fixture",
+    kind: "reschedule",
+    status: "pending",
+    date: "2032-07-12",
+    proposedDate: "2032-07-09",
+    startsAt: null,
+    endsAt: null,
+    timeZone: "Asia/Manila",
+    declineReason: null,
+    replacementDayId: null,
+    createdAt: "2032-07-01T02:00:00Z",
+    decidedAt: null,
+  } satisfies DayChangeRequest;
+  const cancel = {
+    ...move,
+    id: randomUUID(),
+    eventType: "Cancellation fixture",
+    kind: "cancel",
+    proposedDate: null,
+  } satisfies DayChangeRequest;
+  const queue = new URL(`organizers/${organizer.slug}/change-requests`, api);
+  const cors = {
+    "access-control-allow-origin": new URL(page.url()).origin,
+    "access-control-allow-credentials": "true",
+  };
+
+  await page.route(queue.href, (route) =>
+    route.fulfill({ headers: cors, json: { requests: [move, cancel] } }),
+  );
+  await page.route(`${queue.href}/${move.id}/decision`, (route) =>
+    route.fulfill({
+      status: 409,
+      headers: cors,
+      json: {
+        error: "Daily booking limit reached",
+        dailyCapacity: [
+          {
+            venueId: randomUUID(),
+            venueName: "Casa Amihan",
+            date: move.proposedDate,
+            count: 3,
+            limit: 3,
+            projectedCount: 4,
+            acknowledgement: "test-warning",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto(`/app/organizers/${organizer.id}/change-requests`);
+  await page
+    .getByRole("row", { name: /Reschedule fixture/ })
+    .getByRole("button", { name: /Approve/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Approve request?" });
+  const approve = dialog.getByRole("button", { name: "Approve", exact: true });
+  const availability = dialog.getByRole("checkbox", {
+    name: /verified the proposed date/,
+  });
+
+  await expect(approve).toBeDisabled();
+  await availability.check();
+  await approve.click();
+
+  const warning = dialog.getByRole("alert");
+  const heading = warning.getByRole("heading", {
+    name: "Daily booking limit reached",
+  });
+
+  await expect(heading).toHaveCount(1);
+  await expect(heading).toHaveCSS("font-weight", "700");
+  await expect(warning).toContainText(
+    "Casa Amihan has 3 bookings on Jul 9, 2032. The limit is 3.",
+  );
+  await expect(warning).toContainText(
+    "Approving this move will bring the total to 4.",
+  );
+  await expect(warning).toHaveCSS("background-color", "rgb(255, 243, 230)");
+  await expect(warning).toHaveCSS("border-top-color", "rgb(239, 210, 178)");
+  await expect(warning).toHaveCSS("color", "rgb(127, 74, 0)");
+  await expect(approve).toBeDisabled();
+  await dialog
+    .getByRole("checkbox", { name: /reviewed the daily booking limit warning/ })
+    .check();
+  await expect(approve).toBeEnabled();
+  await availability.uncheck();
+  await expect(approve).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page
+    .getByRole("row", { name: /Cancellation fixture/ })
+    .getByRole("button", { name: /Approve/ })
+    .click();
+  await expect(
+    dialog.getByText(/the whole booking will be cancelled/),
+  ).toHaveCSS("color", "rgb(148, 50, 48)");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
 });
 
 test("organizer decisions affect only the requested event day", async ({
