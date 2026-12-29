@@ -97,6 +97,8 @@ const iconPaths = {
   chevron: <path d="m9 18 6-6-6-6" />,
   check: <path d="m5 12 4 4L19 6" />,
   chevronLeft: <path d="m15 18-6-6 6-6" />,
+  expand: <path d="M14 4h6v6M20 4l-7 7M4 14v6h6M4 20l7-7" />,
+  restore: <path d="M20 10h-6V4M14 10l7-7M10 20v-6H4M10 14l-7 7" />,
   arrowUpRight: <path d="M7 17 17 7M8 7h9v9" />,
   heart: (
     <path d="M12 20s-8-4.8-8-10.5A4.5 4.5 0 0 1 12 6.6a4.5 4.5 0 0 1 8 2.9C20 15.2 12 20 12 20Z" />

@@ -1,6 +1,13 @@
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import { Dialog, Tabs } from "@event-management/ui";
-import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { WorkspaceDialog, Button, Tabs } from "@event-management/ui";
+import {
+  type ReactNode,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { getOrganizerInquiry } from "../../../../lib/data/booking-requests/organizer-operations";
 import {
   organizerPreparationHref,
@@ -24,6 +31,7 @@ export function InquiryDetails({
   organizerId,
   organizerSlug,
   inquiry,
+  chat,
   canQuote,
   initialTab = "overview",
   initialEventDayId,
@@ -34,6 +42,7 @@ export function InquiryDetails({
   organizerSlug: string;
   inquiry: Awaited<ReturnType<typeof getOrganizerInquiry>>;
   canQuote?: boolean;
+  chat?: ReactNode;
   initialTab?: InquiryDetailsTab;
   initialEventDayId?: string;
   onClose: () => void;
@@ -152,8 +161,20 @@ export function InquiryDetails({
       }
     >
       {({ overview, planning, workflow, saving }) => (
-        <Dialog
+        <WorkspaceDialog
           title="Event details"
+          icon="calendar"
+          context={
+            <span className="event-drawer-context">
+              {[bookingRequest.eventType?.trim(), customer?.trim()]
+                .filter(Boolean)
+                .join(" · ") || "Customer name unavailable"}
+            </span>
+          }
+          sidebar={chat}
+          sidebarLabel="Chat"
+          sidebarIcon="message"
+          returnLabel="Details"
           onClose={() => {
             if (saving || confirmation.pending) return;
 
@@ -162,25 +183,9 @@ export function InquiryDetails({
             else if (activeTab === "quotes") leaveQuotation(onClose);
             else onClose();
           }}
-          className="inquiry-drawer organizer-event-details"
+          className="event-workspace"
+          mainClassName="inquiry-drawer organizer-event-details"
         >
-          <p className="event-drawer-context">
-            {[
-              bookingRequest.eventType?.trim(),
-              bookingRequest.inquiryDetails.contact.name?.trim(),
-            ]
-              .filter(Boolean)
-              .join(" · ") || "Customer name unavailable"}
-          </p>
-          <BookingProgress
-            progress={bookingProgress(
-              Date.now(),
-              workflow,
-              confirmation.data,
-              terminal,
-            )}
-            composing={activeTab === "quotes" && composing}
-          />
           <Tabs
             role="tablist"
             aria-label="Event details"
@@ -217,7 +222,10 @@ export function InquiryDetails({
             >
               {value === "overview" && (
                 <div className="event-overview-grid">
-                  <InquirySummary inquiry={bookingRequest} />
+                  <InquirySummary
+                    inquiry={bookingRequest}
+                    catalogPreview={inquiry.catalogPreview}
+                  />
                   {overview}
                 </div>
               )}
@@ -260,7 +268,26 @@ export function InquiryDetails({
               )}
             </div>
           ))}
-        </Dialog>
+          <footer className="event-workspace-footer">
+            <BookingProgress
+              progress={bookingProgress(
+                Date.now(),
+                workflow,
+                confirmation.data,
+                terminal,
+              )}
+              composing={activeTab === "quotes" && composing}
+            />
+            {activeTab === "overview" && (
+              <Button
+                onClick={() => openPlanning()}
+                disabled={saving || confirmation.pending}
+              >
+                Open planning
+              </Button>
+            )}
+          </footer>
+        </WorkspaceDialog>
       )}
     </InquiryWorkflowPanel>
   );

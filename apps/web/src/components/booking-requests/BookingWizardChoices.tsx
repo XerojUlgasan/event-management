@@ -2,6 +2,7 @@ import { inquiryListingChoice } from "../../lib/services/salikha/storefront-inte
 import { useId, useState, type ReactNode } from "react";
 import {
   Button,
+  CatalogThumbnail,
   FormField,
   Icon,
   Input,
@@ -35,6 +36,7 @@ import {
 import { formatClockTime } from "../../lib/utils/formatting/dates";
 import { organizerListingPrice } from "../../lib/utils/catalog/organizer-catalog";
 import { CatalogChoiceGrid } from "../catalog/CatalogChoiceGrid";
+import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import { BookingNoteField } from "./BookingNoteField";
 import {
   chooseInquiryPackage,
@@ -52,7 +54,13 @@ const groupIcons = {
   services: "spark",
 } satisfies Record<InquiryCollection, IconName>;
 
+type PreviewProps = {
+  activeId?: string;
+  onPreview?: (item: StorefrontListing) => void;
+};
+
 function ListingPicker({
+  onPreview,
   items,
   collection,
   picked,
@@ -64,6 +72,7 @@ function ListingPicker({
   picked: readonly InquirySelection[];
   onSelect: (item: StorefrontListing, checked: boolean) => void;
   limit?: boolean;
+  onPreview?: PreviewProps["onPreview"];
 }) {
   const id = useId();
   const [search, setSearch] = useState("");
@@ -115,6 +124,15 @@ function ListingPicker({
               disabled: limit && !selected(item),
             };
           })}
+          onPreview={
+            onPreview
+              ? (id) => {
+                  const item = findListing(matches, collection, id);
+
+                  if (item) onPreview(item);
+                }
+              : undefined
+          }
           onSelect={(itemId, checked) => {
             const item = findListing(matches, collection, itemId);
 
@@ -129,32 +147,57 @@ function ListingPicker({
 }
 
 function SelectionPanel({
-  name,
+  item,
+  onPreview,
+  activeId,
   description,
   icon,
   price,
   actions,
   children,
 }: {
-  name: string;
+  item: StorefrontListing;
   description?: string;
   icon: IconName;
   price: string;
   actions?: ReactNode;
   children?: ReactNode;
-}) {
+} & PreviewProps) {
   return (
-    <div className="choice-panel">
+    <div className="choice-panel" data-kind={item.collection}>
       <div className="choice-panel-heading">
-        <span className="choice-panel-icon">
-          <Icon name={icon} size={22} />
-        </span>
-        <div>
-          <h4>{name}</h4>
-          {description && <p>{description}</p>}
-        </div>
-        <strong>{price}</strong>
-        {actions && <div className="choice-panel-actions">{actions}</div>}
+        <Button
+          variant="plain"
+          className="choice-inspect-row"
+          aria-label={["View " + item.name, description, price]
+            .filter(Boolean)
+            .join(", ")}
+          title={"View " + item.name}
+          aria-pressed={activeId === item.id}
+          onClick={() => onPreview?.(item)}
+        >
+          <span className="choice-panel-icon">
+            {item.imageUrl ? (
+              <CatalogThumbnail src={catalogMediaSrc(item.imageUrl)} />
+            ) : (
+              <Icon name={icon} size={22} />
+            )}
+          </span>
+          <span className="choice-label">
+            <strong>{item.name}</strong>
+            {description && <small>{description}</small>}
+          </span>
+          {price === "Included" ? (
+            <span className="choice-included">
+              <Icon name="check" size={15} />
+              Included
+            </span>
+          ) : (
+            <strong>{price}</strong>
+          )}
+          <Icon name="eye" size={17} />
+        </Button>
+        {actions}
       </div>
       {children}
     </div>
@@ -213,7 +256,7 @@ function ChoiceQuantity({
         onChange={onChange}
       />
       <span className="choice-amount">
-        {amount === undefined ? "—" : moneyLabel(amount)}
+        {amount || amount === null ? moneyLabel(amount) : null}
       </span>
     </div>
   );
@@ -221,13 +264,17 @@ function ChoiceQuantity({
 
 function ServicePanel({
   service,
+  onPreview,
+  activeId,
+  onRemove,
   model,
   onChange,
 }: {
   service: BookingWizardDay["services"][number];
+  onRemove?: () => void;
   model: BookingWizardDay;
   onChange: (entry: InquirySelections["services"][number]) => void;
-}) {
+} & PreviewProps) {
   const { item, entry, terms } = service;
   const { pkg, estimate, normalized } = model;
   const included = includesService(pkg, item.id);
@@ -288,140 +335,171 @@ function ServicePanel({
 
   return (
     <SelectionPanel
-      name={item.name}
+      item={item}
+      onPreview={onPreview}
+      activeId={activeId}
+      actions={
+        onRemove && (
+          <Button
+            variant="plain"
+            icon="close"
+            className="choice-inspect"
+            aria-label={"Remove " + item.name}
+            onClick={onRemove}
+          />
+        )
+      }
       icon="spark"
       description={base}
       price={included ? "Included" : moneyLabel(price?.amountMinor ?? null)}
     >
-      {(guestField || hourField) && (
-        <div className="choice-service-fields">
-          {guestField &&
-            (!included || terms.packageTerms?.allowExtraGuests) && (
-              <FormField
-                label={`${extraGuests ? "Additional guests" : "Guests"} for ${item.name}`}
-                description={
-                  terms.extraPaxRateMinor != null
-                    ? `${moneyLabel(terms.extraPaxRateMinor)} per additional guest`
-                    : undefined
-                }
-                error={guestError || undefined}
-              >
-                {(field) => (
-                  <Input
-                    {...field}
-                    type="number"
-                    step={1}
-                    min={extraGuests ? 0 : 1}
-                    max={maxInquiryGuests}
-                    value={
-                      extraGuests
-                        ? entry.requestedPax
-                          ? String(Number(entry.requestedPax) - basePax)
-                          : "0"
-                        : (entry.requestedPax ?? pax ?? "")
-                    }
-                    onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      onChange({
-                        ...entry,
-                        requestedPax:
-                          extraGuests && value
-                            ? Number(value) === 0
-                              ? undefined
-                              : String(basePax + Number(value))
-                            : value || undefined,
-                      });
-                    }}
-                  />
-                )}
-              </FormField>
-            )}
-          {hourField && (!included || terms.packageTerms?.allowExtraHours) && (
-            <FormField
-              label={`${extraHours ? "Additional hours" : "Hours"} for ${item.name}`}
-              description={
-                terms.extraHourRateMinor != null
-                  ? `${moneyLabel(terms.extraHourRateMinor)} per additional hour`
-                  : undefined
-              }
-              error={hourError}
-            >
-              {(field) => (
-                <Input
-                  {...field}
-                  type="number"
-                  step="any"
-                  min={0}
-                  max={MAX_BOOKING_ADDON_HOURS}
-                  value={
-                    extraHours
-                      ? entry.requestedHours
-                        ? String(
-                            Number(
-                              (
-                                Number(entry.requestedHours) - baseHours
-                              ).toFixed(6),
-                            ),
-                          )
-                        : "0"
-                      : (entry.requestedHours ?? "")
-                  }
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    onChange({
-                      ...entry,
-                      requestedHours:
-                        extraHours && value
-                          ? Number(value) === 0
-                            ? undefined
-                            : String(baseHours + Number(value))
-                          : value || undefined,
-                    });
-                  }}
-                />
-              )}
-            </FormField>
-          )}
-        </div>
-      )}
-      {guestField &&
-        !guestError &&
-        effectiveGuests != null &&
-        dayGuests != null &&
-        effectiveGuests < dayGuests && (
-          <div className="choice-coverage">
-            <p>
-              {item.name} covers {effectiveGuests} of your {dayGuests} guests.
-            </p>
-            {moreGuests > 0 &&
+      <details
+        className="choice-service-edit"
+        open={
+          !included ||
+          !!guestError ||
+          !!hourError ||
+          moreGuests > 0 ||
+          !!entry.notes ||
+          !!entry.requestedHours ||
+          !!entry.requestedPax ||
+          undefined
+        }
+      >
+        <summary aria-label={"Edit " + item.name}>Edit</summary>
+        {(guestField || hourField) && (
+          <div className="choice-service-fields">
+            {guestField &&
               (!included || terms.packageTerms?.allowExtraGuests) && (
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    onChange({
-                      ...entry,
-                      requestedPax: String(effectiveGuests + moreGuests),
-                    })
+                <FormField
+                  label={`${extraGuests ? "Additional guests" : "Guests"} for ${item.name}`}
+                  description={
+                    terms.extraPaxRateMinor != null
+                      ? `${moneyLabel(terms.extraPaxRateMinor)} per additional guest`
+                      : undefined
                   }
+                  error={guestError || undefined}
                 >
-                  Add {moreGuests} more
-                </Button>
+                  {(field) => (
+                    <Input
+                      {...field}
+                      type="number"
+                      step={1}
+                      min={extraGuests ? 0 : 1}
+                      max={maxInquiryGuests}
+                      value={
+                        extraGuests
+                          ? entry.requestedPax
+                            ? String(Number(entry.requestedPax) - basePax)
+                            : "0"
+                          : (entry.requestedPax ?? pax ?? "")
+                      }
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        onChange({
+                          ...entry,
+                          requestedPax:
+                            extraGuests && value
+                              ? Number(value) === 0
+                                ? undefined
+                                : String(basePax + Number(value))
+                              : value || undefined,
+                        });
+                      }}
+                    />
+                  )}
+                </FormField>
+              )}
+            {hourField &&
+              (!included || terms.packageTerms?.allowExtraHours) && (
+                <FormField
+                  label={`${extraHours ? "Additional hours" : "Hours"} for ${item.name}`}
+                  description={
+                    terms.extraHourRateMinor != null
+                      ? `${moneyLabel(terms.extraHourRateMinor)} per additional hour`
+                      : undefined
+                  }
+                  error={hourError}
+                >
+                  {(field) => (
+                    <Input
+                      {...field}
+                      type="number"
+                      step="any"
+                      min={0}
+                      max={MAX_BOOKING_ADDON_HOURS}
+                      value={
+                        extraHours
+                          ? entry.requestedHours
+                            ? String(
+                                Number(
+                                  (
+                                    Number(entry.requestedHours) - baseHours
+                                  ).toFixed(6),
+                                ),
+                              )
+                            : "0"
+                          : (entry.requestedHours ?? "")
+                      }
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        onChange({
+                          ...entry,
+                          requestedHours:
+                            extraHours && value
+                              ? Number(value) === 0
+                                ? undefined
+                                : String(baseHours + Number(value))
+                              : value || undefined,
+                        });
+                      }}
+                    />
+                  )}
+                </FormField>
               )}
           </div>
         )}
-      <BookingNoteField
-        label={`Notes for ${item.name} (optional)`}
-        subject={item.name}
-        maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
-        placeholder="Add a note for this service…"
-        value={entry.notes ?? ""}
-        onChange={(notes) => onChange({ ...entry, notes })}
-      />
+        {guestField &&
+          !guestError &&
+          effectiveGuests != null &&
+          dayGuests != null &&
+          effectiveGuests < dayGuests && (
+            <div className="choice-coverage">
+              <p>
+                {item.name} covers {effectiveGuests} of your {dayGuests} guests.
+              </p>
+              {moreGuests > 0 &&
+                (!included || terms.packageTerms?.allowExtraGuests) && (
+                  <Button
+                    variant="secondary"
+                    onClick={() =>
+                      onChange({
+                        ...entry,
+                        requestedPax: String(effectiveGuests + moreGuests),
+                      })
+                    }
+                  >
+                    Add {moreGuests} more
+                  </Button>
+                )}
+            </div>
+          )}
+        <BookingNoteField
+          label={`Notes for ${item.name} (optional)`}
+          subject={item.name}
+          maxLength={MAX_SPECIAL_REQUESTS_LENGTH}
+          placeholder="Add a note for this service…"
+          value={entry.notes ?? ""}
+          onChange={(notes) => onChange({ ...entry, notes })}
+        />
+      </details>
     </SelectionPanel>
   );
 }
 
 export function BookingWizardChoices({
+  activeId,
+  onPreview,
   items,
   day,
   model,
@@ -437,9 +515,11 @@ export function BookingWizardChoices({
   issue: string;
   sharedItems?: boolean;
   endTime?: string;
-}) {
+} & PreviewProps) {
   const venueMode = useId();
   const [changePackage, setChangePackage] = useState(false);
+  const [changeVenue, setChangeVenue] = useState(false);
+  const [addService, setAddService] = useState(false);
   const choice = day.selections;
   const { pkg, packageItem, venueItem, keptVenue, normalized, estimate } =
     model;
@@ -499,10 +579,24 @@ export function BookingWizardChoices({
       )}
       <fieldset className="choice-group">
         <legend>
-          Package <span>Optional</span>
+          Package{" "}
+          {packageItem ? (
+            <Button
+              variant="plain"
+              icon="edit"
+              aria-label="Change package"
+              aria-expanded={changePackage}
+              onClick={() => setChangePackage(!changePackage)}
+            >
+              {changePackage ? "Cancel change" : "Change"}
+            </Button>
+          ) : (
+            <span>Optional</span>
+          )}
         </legend>
         {(!packageItem || changePackage) && (
           <ListingPicker
+            onPreview={onPreview}
             items={available("packages")}
             collection="packages"
             picked={choice.package ? [choice.package] : []}
@@ -511,22 +605,22 @@ export function BookingWizardChoices({
         )}
         {packageItem && pkg ? (
           <SelectionPanel
-            name={packageItem.name}
+            item={packageItem}
+            onPreview={onPreview}
+            activeId={activeId}
             icon="box"
             description={`${pkg.includedGuests} guests included${pkg.durationMinutes ? ` · ${hoursLabel(pkg.durationMinutes)} included` : ""}`}
-            price={organizerListingPrice(packageItem) ?? "Price on request"}
+            price={moneyLabel(
+              packageItem.pricePesos == null
+                ? null
+                : packageItem.pricePesos * 100,
+            )}
             actions={
-              <>
-                <Button
-                  variant="secondary"
-                  onClick={() => setChangePackage(!changePackage)}
-                >
-                  {changePackage ? "Cancel change" : "Change"}
-                </Button>
+              changePackage && (
                 <Button variant="link" onClick={() => pickPackage(null)}>
                   Remove package
                 </Button>
-              </>
+              )
             }
           >
             <ChoiceQuantity
@@ -604,11 +698,13 @@ export function BookingWizardChoices({
                   </Button>
                 </div>
               ))}
-            <p className="choice-hint">
-              These extras cover the package
-              {pkg.venueId ? " and its venue" : ""}. Each service has its own
-              guests and hours.
-            </p>
+            {pkg.addons.some((addon) => addon.unit !== "guest") && (
+              <p className="choice-hint">
+                These extras cover the package
+                {pkg.venueId ? " and its venue" : ""}. Each service has its own
+                guests and hours.
+              </p>
+            )}
           </SelectionPanel>
         ) : (
           <>
@@ -635,65 +731,101 @@ export function BookingWizardChoices({
       </fieldset>
       <fieldset className="choice-group">
         <legend>
-          Venue <span>Optional</span>
+          Venue{" "}
+          {actualVenue ? (
+            <Button
+              variant="plain"
+              icon="edit"
+              aria-label="Change venue"
+              aria-expanded={changeVenue}
+              onClick={() => setChangeVenue(!changeVenue)}
+            >
+              {changeVenue ? "Done" : "Change"}
+            </Button>
+          ) : (
+            <span>Optional</span>
+          )}
         </legend>
-        {pkg?.venueId && (
-          <div className="choice-venue-mode">
-            <label>
-              <Input
-                type="radio"
-                variant="plain"
-                name={venueMode}
-                checked={!chooseSeparate}
-                onChange={() =>
-                  update({
-                    chooseVenue: false,
-                    venue: undefined,
-                    venueHours: undefined,
-                  })
-                }
-              />
-              <span>
-                Use the package’s venue
-                <small>
-                  {keptVenue?.name ?? "Included venue"} · Included in your
-                  package
-                </small>
-              </span>
-            </label>
-            <label>
-              <Input
-                type="radio"
-                variant="plain"
-                name={venueMode}
-                checked={Boolean(chooseSeparate)}
-                onChange={() => update({ chooseVenue: true })}
-              />
-              <span>
-                Choose my own venue
-                <small>Charged separately, with its own hours.</small>
-              </span>
-            </label>
-          </div>
-        )}
-        {(!pkg?.venueId || chooseSeparate) && (
-          <ListingPicker
-            items={available("venues")}
-            collection="venues"
-            picked={choice.venue ? [choice.venue] : []}
-            onSelect={(item) => {
-              const own = isSeparateVenue(item.id, pkg);
-              update({
-                chooseVenue: own,
-                venue: own ? inquiryListingChoice(item) : undefined,
-                venueHours: undefined,
-              });
-            }}
+        {keptVenue && !separate && (
+          <SelectionPanel
+            item={keptVenue}
+            onPreview={onPreview}
+            activeId={activeId}
+            icon="location"
+            price="Included"
+            description={[
+              keptVenue.location,
+              keptVenue.maxGuests ? keptVenue.maxGuests + " guests" : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           />
+        )}
+        {(!actualVenue || changeVenue) && (
+          <>
+            {pkg?.venueId && (
+              <div className="choice-venue-mode">
+                <label>
+                  <Input
+                    type="radio"
+                    variant="plain"
+                    name={venueMode}
+                    checked={!chooseSeparate}
+                    onChange={() =>
+                      update({
+                        chooseVenue: false,
+                        venue: undefined,
+                        venueHours: undefined,
+                      })
+                    }
+                  />
+                  <span>
+                    Use the package’s venue
+                    <small>
+                      {keptVenue?.name ?? "Included venue"} · Included in your
+                      package
+                    </small>
+                  </span>
+                </label>
+                <label>
+                  <Input
+                    type="radio"
+                    variant="plain"
+                    name={venueMode}
+                    checked={Boolean(chooseSeparate)}
+                    onChange={() => update({ chooseVenue: true })}
+                  />
+                  <span>
+                    Choose my own venue
+                    <small>Charged separately, with its own hours.</small>
+                  </span>
+                </label>
+              </div>
+            )}
+            {(!pkg?.venueId || chooseSeparate) && (
+              <ListingPicker
+                onPreview={onPreview}
+                items={available("venues")}
+                collection="venues"
+                picked={choice.venue ? [choice.venue] : []}
+                onSelect={(item) => {
+                  setChangeVenue(false);
+                  const own = isSeparateVenue(item.id, pkg);
+                  update({
+                    chooseVenue: own,
+                    venue: own ? inquiryListingChoice(item) : undefined,
+                    venueHours: undefined,
+                  });
+                }}
+              />
+            )}
+          </>
         )}
         {separate && venueItem && (
           <SelectionPanel
-            name={venueItem.name}
+            item={venueItem}
+            onPreview={onPreview}
+            activeId={activeId}
             icon="location"
             description={
               venueItem.includedMinutes != null
@@ -770,40 +902,60 @@ export function BookingWizardChoices({
       </fieldset>
       <fieldset className="choice-group">
         <legend>
-          Services <span>Optional</span>
+          Services{" "}
+          <Button
+            variant="plain"
+            icon={addService ? "close" : "plus"}
+            aria-expanded={addService}
+            onClick={() => setAddService(!addService)}
+          >
+            {addService ? "Done" : "Add service"}
+          </Button>
         </legend>
-        {model.services.some(({ item }) => includesService(pkg, item.id)) && (
-          <p className="choice-section-note">Included in your package</p>
-        )}
+
         {model.services
           .filter(({ item }) => includesService(pkg, item.id))
           .map((service) => (
             <ServicePanel
+              onPreview={onPreview}
+              activeId={activeId}
               key={service.item.id}
               service={service}
               model={model}
               onChange={updateService}
             />
           ))}
-        <ListingPicker
-          items={available("services").filter(
-            ({ id }) => !includesService(pkg, id),
-          )}
-          collection="services"
-          picked={choice.services}
-          limit={model.serviceEntries.length >= MAX_BOOKING_ADDON_SERVICES}
-          onSelect={(item, checked) => {
-            if (checked) updateService(inquiryListingChoice(item));
-            else
-              update({
-                services: choice.services.filter(({ id }) => id !== item.id),
-              });
-          }}
-        />
+        {addService && (
+          <ListingPicker
+            onPreview={onPreview}
+            items={available("services").filter(
+              ({ id }) => !includesService(pkg, id),
+            )}
+            collection="services"
+            picked={choice.services}
+            limit={model.serviceEntries.length >= MAX_BOOKING_ADDON_SERVICES}
+            onSelect={(item, checked) => {
+              if (checked) updateService(inquiryListingChoice(item));
+              else
+                update({
+                  services: choice.services.filter(({ id }) => id !== item.id),
+                });
+            }}
+          />
+        )}
         {model.services
           .filter(({ item }) => !includesService(pkg, item.id))
           .map((service) => (
             <ServicePanel
+              onRemove={() =>
+                update({
+                  services: choice.services.filter(
+                    ({ id }) => id !== service.item.id,
+                  ),
+                })
+              }
+              onPreview={onPreview}
+              activeId={activeId}
               key={service.item.id}
               service={service}
               model={model}

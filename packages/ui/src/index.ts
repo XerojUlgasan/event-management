@@ -85,3 +85,7 @@ export type {
   PriceSummaryCardProps,
   PriceSummaryRowProps,
 } from "./organisms/PriceSummaryCard";
+export {
+  WorkspaceDialog,
+  type WorkspaceDialogHandle,
+} from "./organisms/WorkspaceDialog";

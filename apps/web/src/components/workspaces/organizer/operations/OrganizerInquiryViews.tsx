@@ -25,6 +25,7 @@ import {
   formatEnPhDate,
   formatEnPhDateTime,
 } from "../../../../lib/utils/formatting/dates";
+import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
 import { formatBudget } from "../../../../lib/utils/formatting/money";
 import "../../../../styles/workspaces/organizer/inquiries.css";
 
@@ -256,7 +257,54 @@ export function InquiryScopeFacts({
   );
 }
 
-export function InquirySummary({ inquiry }: { inquiry: BookingRequest }) {
+export function InquirySummary({
+  inquiry,
+  catalogPreview,
+}: {
+  inquiry: BookingRequest;
+  catalogPreview?: InquiryCatalogPreview;
+}) {
+  const customer = inquiry.inquiryDetails.contact.name?.trim();
+  const event = inquiry.eventType?.trim() || "Event";
+
+  const photo =
+    catalogPreview?.packagePhotoUrl ??
+    catalogPreview?.services.find((item) => item.photoUrl)?.photoUrl;
+
+  const [first] = activeEventDays(inquiry);
+
+  return (
+    <header className="event-cover">
+      {photo && (
+        <img
+          src={catalogMediaSrc(photo)}
+          alt=""
+          onError={(e) => (e.currentTarget.hidden = true)}
+        />
+      )}
+      <div className="event-cover-status">
+        <InquiryStatus inquiry={inquiry} />
+      </div>
+      <h2>{customer ? customer + " · " + event : event}</h2>
+      <div className="event-cover-facts">
+        <Icon name="calendar" size={16} />
+        <EventDates inquiry={inquiry} />
+        {first?.startsAt && inquiry.eventDays.length === 1 && (
+          <span>
+            <Icon name="clock" size={16} />
+            {formatEnPh(new Date(first.startsAt), {
+              hour: "numeric",
+              minute: "2-digit",
+              timeZone: inquiry.timeZone || submissionZone,
+            })}
+          </span>
+        )}
+      </div>
+    </header>
+  );
+}
+
+function EventDates({ inquiry }: { inquiry: BookingRequest }) {
   const activeDays = activeEventDays(inquiry);
 
   if (!activeDays.length)
@@ -298,7 +346,13 @@ function MissingValue({ children }: { children: ReactNode }) {
   return <span className="event-overview-missing">{children}</span>;
 }
 
-function InquiryDay({ day }: { day: BookingRequest["eventDays"][number] }) {
+function InquiryDay({
+  day,
+  preview,
+}: {
+  day: BookingRequest["eventDays"][number];
+  preview?: InquiryCatalogPreview;
+}) {
   const date = civilDate(day.date);
   const active = day.status === "requested" || day.status === "scheduled";
   const missing = [
@@ -340,13 +394,23 @@ function InquiryDay({ day }: { day: BookingRequest["eventDays"][number] }) {
             {day.venueName || <MissingValue>Not selected</MissingValue>}
           </InquiryField>
           <InquiryField label="Package">
+            {day.packageName && preview?.packagePhotoUrl && (
+              <img src={catalogMediaSrc(preview.packagePhotoUrl)} alt="" />
+            )}
             {day.packageName || <MissingValue>Not selected</MissingValue>}
           </InquiryField>
           <InquiryField label="Services">
             {day.services.length ? (
               <ul role="list">
                 {day.services.map(({ name }, index) => (
-                  <li key={index}>{name}</li>
+                  <li key={index}>
+                    <ServicePhoto
+                      service={preview?.services.find(
+                        (item) => item.name === name,
+                      )}
+                    />
+                    {name}
+                  </li>
                 ))}
               </ul>
             ) : (
@@ -359,8 +423,19 @@ function InquiryDay({ day }: { day: BookingRequest["eventDays"][number] }) {
   );
 }
 
+function ServicePhoto({
+  service,
+}: {
+  service?: InquiryCatalogPreview["services"][number];
+}) {
+  return service?.photoUrl ? (
+    <img src={catalogMediaSrc(service.photoUrl)} alt="" />
+  ) : null;
+}
+
 export function InquiryRecord({
   inquiry,
+  catalogPreview,
 }: {
   inquiry: BookingRequest;
   catalogPreview?: InquiryCatalogPreview;
@@ -374,7 +449,13 @@ export function InquiryRecord({
       {inquiry.eventDays.length ? (
         <ul role="list" className="event-overview-days">
           {inquiry.eventDays.map((day) => (
-            <InquiryDay key={day.id} day={day} />
+            <InquiryDay
+              key={day.id}
+              day={day}
+              preview={
+                inquiry.eventDays.length === 1 ? catalogPreview : undefined
+              }
+            />
           ))}
         </ul>
       ) : (
