@@ -57,6 +57,14 @@
   --chart-hue-5: #c97152;
   --chart-hue-6: #a38b23;
 
+  --facebook-blue: #1877f2;
+  --linkedin-blue: #0a66c2;
+  --youtube-red: #e62117;
+  --instagram-yellow: #ffda64;
+  --instagram-orange: #ff6536;
+  --instagram-pink: #e92782;
+  --instagram-purple: #7952cf;
+
   /* Layer 2: shared roles for surfaces, type, controls, charts, and states. */
   --surface-page: var(--neutral-100);
   --surface-base: var(--neutral-0);
@@ -74,6 +82,17 @@
   --border-subtle: var(--neutral-200);
   --border-default: var(--neutral-300);
   --border-strong: var(--neutral-500);
+
+  --logo-facebook: var(--facebook-blue);
+  --logo-linkedin: var(--linkedin-blue);
+  --logo-youtube: var(--youtube-red);
+  --logo-instagram: radial-gradient(
+    circle at 28% 110%,
+    var(--instagram-yellow) 6%,
+    var(--instagram-orange) 33%,
+    var(--instagram-pink) 60%,
+    var(--instagram-purple) 92%
+  );
 
   --accent: var(--pine-800);
   --accent-hover: var(--pine-700);

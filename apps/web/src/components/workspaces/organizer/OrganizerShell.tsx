@@ -173,15 +173,9 @@ function OrganizerShellContent({
           section !== "catalog" &&
           section !== "quotations" &&
           section !== "change-requests" &&
+          section !== "details" &&
           section !== "preparation" && (
-            <PageHeader
-              title={sections[section].label}
-              description={
-                section === "details"
-                  ? "Manage the business and contact details customers see on your storefront."
-                  : undefined
-              }
-            />
+            <PageHeader title={sections[section].label} />
           )}
         {section === "preparation" ? (
           inquiryId && (
@@ -197,7 +191,12 @@ function OrganizerShellContent({
         ) : section === "setup" ? (
           <OrganizerSetup organizerId={organizer.id} />
         ) : section === "details" ? (
-          <OrganizerDetailsPage slug={organizer.slug} onSaved={setName} />
+          <OrganizerDetailsPage
+            key={organizer.id}
+            showCatalog={!!storefront}
+            slug={organizer.slug}
+            onSaved={setName}
+          />
         ) : section === "billing" ? (
           <OrganizerBilling
             organizerSlug={organizer.slug}

@@ -2,6 +2,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Icon, type IconName } from "@event-management/ui";
 
 const names = [
+  "storefront",
+  "mail",
+  "phone",
   "grid",
   "calendar",
   "note",
