@@ -243,7 +243,7 @@ export function MessagesWorkspace({
     view: ConversationContextView;
   } | null>(null);
   const generation = useRequestGeneration();
-  const thread = useRef<HTMLDivElement>(null);
+  const [thread, setThread] = useState<HTMLDivElement | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const welcomeHeading = useRef<HTMLHeadingElement>(null);
   const welcomeComposerPosition = useRef<number | null>(null);
@@ -251,6 +251,7 @@ export function MessagesWorkspace({
   const inboxBoundary = useRef<HTMLDivElement>(null);
   const historyBoundary = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
+  const eventButton = useRef<HTMLButtonElement>(null);
 
   const active =
     (activeConversation?.id === activeId ? activeConversation : null) ??
@@ -260,6 +261,8 @@ export function MessagesWorkspace({
   const isTeam = viewerRole === "customer";
   const detailsOpen =
     context?.conversationId === active?.id && context?.view === "details";
+  const eventOpen =
+    isTeam && !!active?.bookingRequestId && (detailsOpen || !!visibleQuotation);
   const composerDisabled = newConversation
     ? showOrganizerPicker || !onSendNewConversation
     : !activeId || (!isTeam && sending) || sendDisabled;
@@ -308,7 +311,7 @@ export function MessagesWorkspace({
   const previousFirst = useRef<string | undefined>(undefined);
   const previousActive = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const element = thread.current;
+    const element = thread;
     const changedConversation = previousActive.current !== activeId;
 
     if (changedConversation) olderScroll.current = null;
@@ -345,16 +348,30 @@ export function MessagesWorkspace({
 
     previousFirst.current = first;
     previousActive.current = activeId;
-  }, [messages, activeId]);
+  }, [messages, activeId, thread]);
 
   useEffect(() => {
     if (!loadingOlder) olderScroll.current = null;
   }, [loadingOlder]);
 
+  // Keep the newest message visible when a hidden chat is revealed.
+  useEffect(() => {
+    if (!thread || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => {
+      if (thread.clientHeight && nearBottom.current)
+        thread.scrollTop = thread.scrollHeight;
+    });
+
+    observer.observe(thread);
+
+    return () => observer.disconnect();
+  }, [thread]);
+
   const requestOlder = useCallback(() => {
     if (!onLoadOlder || loadingOlder || !hasOlder) return;
 
-    const element = thread.current;
+    const element = thread;
 
     if (element) {
       const top = element.getBoundingClientRect().top;
@@ -372,7 +389,7 @@ export function MessagesWorkspace({
     }
 
     onLoadOlder();
-  }, [onLoadOlder, loadingOlder, hasOlder]);
+  }, [onLoadOlder, loadingOlder, hasOlder, thread]);
 
   useEffect(() => {
     const root = inbox.current;
@@ -402,7 +419,7 @@ export function MessagesWorkspace({
   }, [conversationFeed, loading, conversationOpen]);
 
   useEffect(() => {
-    const root = thread.current;
+    const root = thread;
     const boundary = historyBoundary.current;
 
     if (
@@ -739,7 +756,7 @@ export function MessagesWorkspace({
     </>
   );
 
-  function renderConversation() {
+  function renderHeader() {
     if (newConversation) return null;
 
     return (
@@ -749,7 +766,11 @@ export function MessagesWorkspace({
           initials={avatar}
           accent={isTeam}
           name={activeName}
-          detail={activeDetail}
+          detail={
+            isTeam && active?.bookingRequestId && active.eventPreferredDate
+              ? activeDetail + " · " + bookingDate(active.eventPreferredDate)
+              : activeDetail
+          }
         >
           {viewerRole === "customer" && active && !active.bookingRequestId && (
             <ConversationInquiryAction
@@ -767,11 +788,15 @@ export function MessagesWorkspace({
                 <Button
                   variant="secondary"
                   size="icon"
-                  icon="info"
+                  ref={eventButton}
+                  icon={isTeam ? "calendar" : "info"}
+                  aria-haspopup={isTeam ? "dialog" : undefined}
                   aria-label="Event details"
                   title="Event details"
-                  aria-expanded={detailsOpen}
-                  aria-controls={detailsOpen ? detailsPanelId : undefined}
+                  aria-expanded={eventOpen || detailsOpen}
+                  aria-controls={
+                    eventOpen || detailsOpen ? detailsPanelId : undefined
+                  }
                   onClick={() =>
                     setContext(
                       detailsOpen
@@ -782,6 +807,7 @@ export function MessagesWorkspace({
                 />
               )}
               {active.bookingRequestId &&
+                !isTeam &&
                 !organizerWorkspace &&
                 (
                   [
@@ -804,7 +830,7 @@ export function MessagesWorkspace({
             </div>
           )}
         </MessageHeader>
-        {active?.bookingRequestId && (
+        {!isTeam && active?.bookingRequestId && (
           <div className="message-event-context">
             <Icon name="calendar" size={16} />
             <strong>{active.eventType || "Event inquiry"}</strong>
@@ -813,7 +839,15 @@ export function MessagesWorkspace({
             )}
           </div>
         )}
+      </>
+    );
+  }
 
+  function renderHistory(openQuotation?: (id: string) => void) {
+    if (newConversation) return null;
+
+    return (
+      <>
         {error && (
           <div className="messages-error" role="alert">
             <span>{error}</span>
@@ -826,10 +860,10 @@ export function MessagesWorkspace({
         )}
 
         <MessageHistory
-          ref={thread}
+          ref={setThread}
           aria-live="polite"
           onScroll={() => {
-            const element = thread.current;
+            const element = thread;
 
             if (element)
               nearBottom.current =
@@ -922,10 +956,12 @@ export function MessagesWorkspace({
                         <Button
                           variant="secondary"
                           onClick={() =>
-                            setSelectedQuotation({
-                              conversationId: active.id,
-                              quotationId,
-                            })
+                            openQuotation
+                              ? openQuotation(quotationId)
+                              : setSelectedQuotation({
+                                  conversationId: active.id,
+                                  quotationId,
+                                })
                           }
                         >
                           View quotation
@@ -977,25 +1013,132 @@ export function MessagesWorkspace({
     );
   }
 
+  const composerArea = (
+    <div
+      className={
+        newConversation ? "messages-welcome" : "messages-composer-area"
+      }
+    >
+      {newConversation && (
+        <div className="messages-welcome-intro">
+          {modernWorkspace && <MessageBack onClick={onBack} />}
+          <h2 ref={welcomeHeading} tabIndex={-1}>
+            What are you planning?
+          </h2>
+          {showOrganizerPicker ? (
+            <p id={organizerInstructionId}>Choose an organizer to start.</p>
+          ) : (
+            <p>
+              <span>
+                Ask {newChatOrganizer?.name ?? "SALIKHA"} about dates or your
+                event.
+              </span>
+              {onChangeNewChatRecipient && (
+                <Button
+                  variant="plain"
+                  size="small"
+                  onClick={() => {
+                    setSendError("");
+                    onChangeNewChatRecipient();
+                  }}
+                  disabled={newChatBusy}
+                >
+                  Change recipient
+                </Button>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+      {newChatOrganizerPicker}
+      {sendError && (
+        <p className="messages-send-error" role="alert">
+          {sendError}
+        </p>
+      )}
+
+      {sendBlockedReason && <p id={blockedLineId}>{sendBlockedReason}</p>}
+      <MessageComposer
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <span id={composerShortcutId} className="sr-only">
+          Enter to send. Shift plus Enter for a new line.
+        </span>
+        <MessageAttachments
+          files={files}
+          textOnly={!!organizerWorkspace || active?.textOnly === true}
+          onChange={(next) =>
+            draftKey !== null &&
+            setFileDrafts((previous) => ({
+              ...previous,
+              [draftKey]: next,
+            }))
+          }
+          disabled={composerDisabled || (newConversation && newChatBusy)}
+        >
+          <Textarea
+            variant="plain"
+            ref={composer}
+            rows={1}
+            aria-label="Write a message"
+            aria-describedby={
+              showOrganizerPicker ? organizerInstructionId : composerShortcutId
+            }
+            placeholder={newConversation ? "Ask a question…" : "Message…"}
+            value={draft}
+            disabled={composerDisabled}
+            readOnly={newConversation && newChatBusy}
+            maxLength={MAX_MESSAGE_BODY_LENGTH}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <Button
+            type="submit"
+            className="message-send"
+            icon="arrow"
+            pending={newConversation ? newChatBusy : !isTeam && sending}
+            aria-label="Send message"
+            title="Send message"
+            disabled={composerDisabled || (!draft.trim() && !files.length)}
+            aria-describedby={sendBlockedReason ? blockedLineId : undefined}
+          >
+            <span>Send</span>
+          </Button>
+        </MessageAttachments>
+      </MessageComposer>
+    </div>
+  );
+
+  function closeQuotation() {
+    setSelectedQuotation(null);
+
+    if (linkedQuotation) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("quotation");
+      url.searchParams.delete("eventDayId");
+      navigateWorkspace(`${url.pathname}${url.search}${url.hash}`, true);
+    }
+  }
+
   const details = (
     <>
-      {visibleQuotation && active?.bookingRequestId && (
+      {!isTeam && visibleQuotation && active?.bookingRequestId && (
         <Dialog
           title="Quotation"
           className="message-quote-dialog"
-          onClose={() => {
-            setSelectedQuotation(null);
-
-            if (linkedQuotation) {
-              const url = new URL(window.location.href);
-              url.searchParams.delete("quotation");
-              url.searchParams.delete("eventDayId");
-              navigateWorkspace(
-                `${url.pathname}${url.search}${url.hash}`,
-                true,
-              );
-            }
-          }}
+          onClose={closeQuotation}
         >
           <Quotations
             key={visibleQuotation.quotationId}
@@ -1020,22 +1163,56 @@ export function MessagesWorkspace({
           onSubmitted={(conversationId) => onBookingSubmitted?.(conversationId)}
         />
       )}
-      {context?.conversationId === activeId && active?.bookingRequestId && (
+      {eventOpen && active?.bookingRequestId && (
         <ConversationContext
-          key={`${active.id}:${active.bookingRequestId}:${context.view}`}
+          key={[active.id, active.bookingRequestId, requestedQuotationId].join(
+            ":",
+          )}
           bookingId={active.bookingRequestId}
           conversationId={active.id}
-          admin={!isTeam}
-          view={context.view}
+          admin={false}
+          view={visibleQuotation ? "quotation" : "details"}
+          quotationId={visibleQuotation?.quotationId}
           panelId={detailsPanelId}
-          organizerId={organizerWorkspace?.id}
-          organizerName={organizerWorkspace?.name ?? active.organizerName}
-          onClose={() => setContext(null)}
-          onViewQuotation={() =>
-            setContext({ conversationId: active.id, view: "quotation" })
-          }
+          organizerName={activeName}
+          renderChat={(openQuotation) => (
+            <div className="customer-window-chat">
+              <MessageHeader
+                initials={avatar}
+                accent
+                name={activeName}
+                detail="Organizer"
+              />
+              {renderHistory(openQuotation)}
+              {composerArea}
+            </div>
+          )}
+          onClose={() => {
+            setContext(null);
+            closeQuotation();
+
+            if (visibleQuotation)
+              window.requestAnimationFrame(() =>
+                eventButton.current?.focus({ preventScroll: true }),
+              );
+          }}
         />
       )}
+      {!isTeam &&
+        context?.conversationId === activeId &&
+        active?.bookingRequestId && (
+          <ConversationContext
+            key={`${active.id}:${active.bookingRequestId}:${context.view}`}
+            bookingId={active.bookingRequestId}
+            conversationId={active.id}
+            admin={!isTeam}
+            view={context.view}
+            panelId={detailsPanelId}
+            organizerId={organizerWorkspace?.id}
+            organizerName={organizerWorkspace?.name ?? active.organizerName}
+            onClose={() => setContext(null)}
+          />
+        )}
     </>
   );
 
@@ -1048,114 +1225,13 @@ export function MessagesWorkspace({
       inbox={conversationList}
       details={details}
     >
-      {renderConversation()}
-      <div
-        className={
-          newConversation ? "messages-welcome" : "messages-composer-area"
-        }
-      >
-        {newConversation && (
-          <div className="messages-welcome-intro">
-            {modernWorkspace && <MessageBack onClick={onBack} />}
-            <h2 ref={welcomeHeading} tabIndex={-1}>
-              What are you planning?
-            </h2>
-            {showOrganizerPicker ? (
-              <p id={organizerInstructionId}>Choose an organizer to start.</p>
-            ) : (
-              <p>
-                <span>
-                  Ask {newChatOrganizer?.name ?? "SALIKHA"} about dates or your
-                  event.
-                </span>
-                {onChangeNewChatRecipient && (
-                  <Button
-                    variant="plain"
-                    size="small"
-                    onClick={() => {
-                      setSendError("");
-                      onChangeNewChatRecipient();
-                    }}
-                    disabled={newChatBusy}
-                  >
-                    Change recipient
-                  </Button>
-                )}
-              </p>
-            )}
-          </div>
-        )}
-        {newChatOrganizerPicker}
-        {sendError && (
-          <p className="messages-send-error" role="alert">
-            {sendError}
-          </p>
-        )}
-
-        {sendBlockedReason && <p id={blockedLineId}>{sendBlockedReason}</p>}
-        <MessageComposer
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
-          <span id={composerShortcutId} className="sr-only">
-            Enter to send. Shift plus Enter for a new line.
-          </span>
-          <MessageAttachments
-            files={files}
-            textOnly={!!organizerWorkspace || active?.textOnly === true}
-            onChange={(next) =>
-              draftKey !== null &&
-              setFileDrafts((previous) => ({
-                ...previous,
-                [draftKey]: next,
-              }))
-            }
-            disabled={composerDisabled || (newConversation && newChatBusy)}
-          >
-            <Textarea
-              variant="plain"
-              ref={composer}
-              rows={1}
-              aria-label="Write a message"
-              aria-describedby={
-                showOrganizerPicker
-                  ? organizerInstructionId
-                  : composerShortcutId
-              }
-              placeholder={newConversation ? "Ask a question…" : "Message…"}
-              value={draft}
-              disabled={composerDisabled}
-              readOnly={newConversation && newChatBusy}
-              maxLength={MAX_MESSAGE_BODY_LENGTH}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-            />
-            <Button
-              type="submit"
-              className="message-send"
-              icon="arrow"
-              pending={newConversation ? newChatBusy : !isTeam && sending}
-              aria-label="Send message"
-              title="Send message"
-              disabled={composerDisabled || (!draft.trim() && !files.length)}
-              aria-describedby={sendBlockedReason ? blockedLineId : undefined}
-            >
-              <span>Send</span>
-            </Button>
-          </MessageAttachments>
-        </MessageComposer>
-      </div>
+      {renderHeader()}
+      {!eventOpen && (
+        <>
+          {renderHistory()}
+          {composerArea}
+        </>
+      )}
     </MessagesLayout>
   );
 }

@@ -153,7 +153,9 @@ function CatalogDetail({
   preview = false,
   bookingAction,
   organizerName,
+  afterOverview,
 }: DetailProps & {
+  afterOverview?: ReactNode;
   id: string;
   name: string;
   eyebrow: string;
@@ -204,6 +206,7 @@ function CatalogDetail({
             {hero && <div className="catalog-detail-cta">{hero}</div>}
           </div>
         </div>
+        {afterOverview}
         {(main || asideContent) && (
           <div
             className={`catalog-detail-body${asideContent ? "" : " catalog-detail-body-single"}`}
@@ -267,7 +270,9 @@ export function PackageDetail({
   preview = false,
   bookingAction,
   organizerName,
+  afterOverview,
 }: DetailProps & {
+  afterOverview?: ReactNode;
   item: (PackageContent | CatalogPackage) & {
     id?: string;
     imageUrl?: string | null;
@@ -382,6 +387,7 @@ export function PackageDetail({
 
   return (
     <CatalogDetail
+      afterOverview={afterOverview}
       id={id}
       name={name}
       eyebrow={

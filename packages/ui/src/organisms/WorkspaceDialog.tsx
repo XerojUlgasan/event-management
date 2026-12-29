@@ -24,7 +24,10 @@ function subscribeToWidth(onChange: () => void) {
 
 const mobileWidth = () => window.matchMedia(narrow).matches;
 
-export type WorkspaceDialogHandle = { showSidebar: () => void };
+export type WorkspaceDialogHandle = {
+  showMain: () => void;
+  showSidebar: () => void;
+};
 
 export function WorkspaceDialog({
   ref,
@@ -78,6 +81,9 @@ export function WorkspaceDialog({
   useImperativeHandle(
     ref,
     () => ({
+      showMain() {
+        setMobileSide(false);
+      },
       showSidebar() {
         setCollapsed(false);
 

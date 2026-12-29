@@ -157,7 +157,9 @@ test("Open chat only opens the requested event, even with a cached inbox", async
   });
 
   const active = () =>
-    document.querySelector(".message-event-context strong")?.textContent;
+    document.querySelector(
+      ".message-thread-head:has(.message-head-actions) .message-thread-title small",
+    )?.textContent;
 
   const selectWedding = () =>
     act(async () => document.querySelector(".conversation-row").click());
@@ -382,12 +384,28 @@ test("Event details loads scoped preparation, discards late responses, and retri
   await click(detailsButton());
   assert.equal(detailsButton().getAttribute("aria-expanded"), "true");
   assert.equal(
-    document.querySelector(".conversation-details-sidebar h2").textContent,
+    document.querySelectorAll(".message-head-actions button").length,
+    1,
+  );
+  assert.deepEqual(
+    [...document.querySelectorAll(".event-tabs [role=tab]")].map(
+      (t) => t.textContent,
+    ),
+    ["Event details", "Current package", "Quotation"],
+  );
+  assert.equal(
+    document.querySelector(".event-tabs [aria-selected=true]").textContent,
     "Event details",
+  );
+  assert.ok(document.querySelector(".customer-window-chat textarea"));
+  assert.equal(
+    document.querySelector(".customer-event-window .ui-workspace-head strong")
+      .textContent,
+    "My event",
   );
   assert.match(
     document.querySelector(".customer-event-details").textContent,
-    /Garden.*Scheduled/s,
+    /Scheduled.*Garden/s,
   );
 
   assert.doesNotMatch(
@@ -447,15 +465,18 @@ test("Event details loads scoped preparation, discards late responses, and retri
   firstBirthday = true;
   await click(detailsButton());
   assert.equal(
-    document.querySelector(".conversation-context-drawer h2").textContent,
-    "Event details",
+    document.querySelector(".customer-event-window .ui-workspace-head strong")
+      .textContent,
+    "My event",
   );
   await click(document.querySelector(".conversation-context-error button"));
   assert.ok(document.activeElement === customerPreparation());
   assert.match(customerPreparation().textContent, /No planning shared yet/);
   assert.deepEqual(calls, ["chat-0", "chat-1", "chat-1", "chat-1"]);
 
-  await click(document.querySelector('button[aria-label="Close panel"]'));
+  await click(
+    document.querySelector('button[aria-label="Close event details"]'),
+  );
   assert.ok(!customerPreparation());
   await select(0);
   await click(detailsButton());
@@ -502,6 +523,7 @@ test("customer event next steps and quotation states", async (t) => {
     activities: [],
   };
   const offer = {
+    id: "quotation-3",
     bookingRequestId: "event",
     totalAmountMinor: 7200000,
     version: 3,
@@ -512,7 +534,8 @@ test("customer event next steps and quotation states", async (t) => {
     withdrawnAt: null,
   };
   let booking, quote, prep, failQuote, quoteGate, prepGate;
-  let views = 0;
+  const packageDays = [];
+
   t.mock.method(globalThis, "fetch", async (input) => {
     const { pathname } = new URL(input);
 
@@ -534,6 +557,12 @@ test("customer event next steps and quotation states", async (t) => {
       });
 
     if (pathname.endsWith("/preparation")) return Response.json(prep);
+
+    if (pathname.endsWith("/booking-requests/event/package")) {
+      packageDays.push(new URL(input).searchParams.get("eventDayId"));
+
+      return Response.json({ package: null });
+    }
 
     if (pathname.endsWith("/booking-requests/event"))
       return Response.json({ bookingRequest: booking });
@@ -571,7 +600,6 @@ test("customer event next steps and quotation states", async (t) => {
             view: "details",
             panelId: "panel",
             onClose() {},
-            onViewQuotation: () => views++,
           }),
         ),
       ),
@@ -637,6 +665,9 @@ test("customer event next steps and quotation states", async (t) => {
     canWithdraw: true,
     customerResponse: "accepted",
   };
+  await render({ quote: { ...accepted, payment: { canPay: true } } });
+  assert.match(text(), /Quotation accepted/);
+  assert.doesNotMatch(text(), /Waiting for the organizer/);
   await render({ quote: accepted });
   assert.match(text(), /Waiting for the organizer to confirm your booking\./);
   assert.match(text(), /Agreed total/);
@@ -698,10 +729,21 @@ test("customer event next steps and quotation states", async (t) => {
     );
 
   await render({ quote: offer });
+  // The details action changes the active tab without opening another modal.
+  quote = null;
   await press("Review quotation");
+  assert.equal(
+    document.querySelector(".event-tabs [aria-selected=true]").textContent,
+    "Quotation",
+  );
+  assert.equal(document.querySelectorAll("dialog[open]").length, 1);
   await render({ quote: accepted });
+  quote = null;
   await press("View quotation");
-  assert.equal(views, 2);
+  assert.equal(
+    document.querySelector(".event-tabs [aria-selected=true]").textContent,
+    "Quotation",
+  );
 
   const pendingQuote = Promise.withResolvers();
   await render({
@@ -772,11 +814,11 @@ test("customer event next steps and quotation states", async (t) => {
   assert.equal(dayText.length, 3);
   assert.match(
     dayText[0],
-    /January 9, 2027.*4:00 PM to 8:00 PM.*Garden · 3 hr included \+ 1 hr overtime · Guests: 22 \(20 included \+ 2 additional\).*Moved.*Replacement date · .*12.*Garden package.*Acoustic Duo · 4 h.*Grazing Table · 30 pax/is,
+    /January 9, 2027.*4:00 PM to 8:00 PM.*Moved.*Replacement date · .*12.*Garden · 3 hr included \+ 1 hr overtime.*Guests22 \(20 included \+ 2 additional\).*Garden package.*Acoustic Duo · 4 h.*Grazing Table · 30 pax/is,
   );
   assert.match(
     dayText[1],
-    /January 10, 2027.*Venue to be arranged.*Requested/s,
+    /January 10, 2027.*Requested.*Venue to be arranged/s,
   );
   assert.doesNotMatch(
     dayText[1],
@@ -784,18 +826,35 @@ test("customer event next steps and quotation states", async (t) => {
   );
   assert.match(
     dayText[2],
-    /January 12, 2027.*Hall · included in package.*Postponed/s,
+    /January 12, 2027.*Postponed.*Hall · included in package/s,
   );
 
   const budget = document.querySelector(".customer-event-budget");
   assert.equal(budget.open, false);
-  assert.match(budget.textContent, /Your budget: .*50,000.*Your note: Near/s);
-  assert.ok(
-    [...document.querySelectorAll(".customer-event-day details")].every(
-      (details) => !details.open,
-    ),
+  assert.match(budget.textContent, /Your budget: .*50,000/s);
+  assert.match(
+    document.querySelector(".customer-event-note").textContent,
+    /Your note.*Near/s,
   );
+  await press("Garden package");
+  assert.equal(
+    document.querySelector(".event-tabs [aria-selected=true]").textContent,
+    "Current package",
+  );
+  assert.equal(
+    document.querySelector('select[aria-label="Event day"]').value,
+    "early",
+  );
+  assert.deepEqual(packageDays, ["early"]);
+  assert.match(text(), /No package selected for this day/);
+  await press("Event details");
+  await press("Current package");
+  assert.equal(
+    document.querySelector('select[aria-label="Event day"]').value,
+    "early",
+  );
+  assert.deepEqual(packageDays, ["early", "early"]);
   await render();
-  assert.ok(!document.querySelector(".customer-event-budget"));
+  assert.doesNotMatch(text(), /Your budget|Your note/);
   assert.doesNotMatch(text(), /agreed/i);
 });
