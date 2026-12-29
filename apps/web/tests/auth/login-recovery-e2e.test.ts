@@ -127,8 +127,10 @@ for (const [path, name] of [
     await page.route("**/*", async (route) => {
       if (route.request().resourceType() !== "script") {
         await route.continue();
+
         return;
       }
+
       await blocked;
       await route.continue();
     });

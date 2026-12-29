@@ -65,11 +65,13 @@ export async function applyBookingPaymentUpdate(
   if (!update) return;
 
   const { data, sessionEvent } = update;
+
   const find = () =>
     trx
       .selectFrom("booking_payments")
       .selectAll()
       .where("id", "=", update.referenceId);
+
   const reserved = await find().executeTakeFirst();
 
   // Subscription references belong to the other handler.
