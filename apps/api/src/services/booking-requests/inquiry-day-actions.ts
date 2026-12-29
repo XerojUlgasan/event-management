@@ -650,12 +650,8 @@ async function savePlan(
       previous.packageVersionId === pkg?.version_id
         ? packageServiceById
         : new Map(
-            (
-              await loadPackageServices(
-                trx,
-                previous.packageVersionId ? [previous.packageVersionId] : [],
-              )
-            ).map((service) => [service.service_id, service]),
+            (await loadPackageServices(trx, previous.packageVersionId ? [previous.packageVersionId] : []))
+              .map((service) => [service.service_id, service]),
           );
 
     const serviceSnapshot = (
@@ -666,8 +662,7 @@ async function savePlan(
 
       const included = includedServices.get(item.serviceId);
 
-      const s =
-        included ?? services.find((entry) => entry.id === item.serviceId);
+      const s = included ?? services.find((entry) => entry.id === item.serviceId);
 
       const terms = included && packageServiceTerms(included);
 

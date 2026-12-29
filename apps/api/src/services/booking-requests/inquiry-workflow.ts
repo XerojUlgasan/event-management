@@ -721,10 +721,7 @@ export function useLatestDaySelectionVersion(
       if (problems.length) return conflict(problems.join(" "));
 
       const addonIds = new Set(
-        packageAddonsSchema
-          .parse(latest.addons)
-          .filter(({ unit }) => unit !== "guest")
-          .map(({ id }) => id),
+        packageAddonsSchema.parse(latest.addons).filter(({ unit }) => unit !== "guest").map(({ id }) => id),
       );
 
       const selection = await trx
