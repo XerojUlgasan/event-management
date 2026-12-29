@@ -1,6 +1,18 @@
 import type { ReactNode, SVGProps } from "react";
 
 const iconPaths = {
+  storefront: (
+    <path d="M3 10V8l2-5h14l2 5v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM4.5 13v8h15v-8M10 21v-5h4v5M9 10V8l.6-5M15 10V8l-.6-5" />
+  ),
+  mail: (
+    <>
+      <rect x="2" y="4" width="20" height="16" rx="3" />
+      <path d="m3 6 9 7 9-7" />
+    </>
+  ),
+  phone: (
+    <path d="M7 3H4a2 2 0 0 0-2 2 19 19 0 0 0 17 17 2 2 0 0 0 2-2v-3l-5-2-2 2a16 16 0 0 1-7-7l2-2Z" />
+  ),
   grid: (
     <>
       <rect x="3" y="3" width="7" height="7" rx="2" />

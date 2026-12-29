@@ -5,6 +5,8 @@ import {
   Icon,
   Input,
   Panel,
+  PageHeader,
+  type IconName,
   Select,
   Textarea,
   Toast,
@@ -12,10 +14,9 @@ import {
 import {
   organizerDetailsLimits as limits,
   organizerDetailsSaveSchema,
-  organizerSocialPlatforms,
+  organizerDetailsSchema,
   type OrganizerDetails,
   type OrganizerDetailsResponse,
-  type OrganizerSocialPlatform,
 } from "@event-management/contracts/organizer-details";
 import {
   loadOrganizerDetails,
@@ -24,6 +25,9 @@ import {
 import { ApiError } from "../../../../lib/http/request";
 import "../../../../styles/workspaces/organizer/details.css";
 import { useWriteAccess } from "../subscription/write-access";
+
+import { OrganizerDetailsPreview } from "./OrganizerDetailsPreview";
+import { OrganizerSocialLinks } from "./OrganizerSocialLinks";
 
 const contactLabels = {
   email: "Email",
@@ -41,12 +45,6 @@ type Contact = OrganizerDetails["primaryContact"];
 
 type ContactKey = "primaryContact" | "backupContact";
 
-type SocialLink = OrganizerDetails["socialLinks"][number];
-
-const socialPlatforms = Object.keys(
-  organizerSocialPlatforms,
-) as OrganizerSocialPlatform[];
-
 type TextKey = {
   [Key in keyof OrganizerDetails]: OrganizerDetails[Key] extends string
     ? Key
@@ -56,25 +54,37 @@ type TextKey = {
 type TextField = {
   key: TextKey;
   label: string;
-  description?: string;
+  icon: IconName;
+  placeholder?: string;
   multiline?: boolean;
   required?: boolean;
   type?: "url";
   autoComplete?: string;
 };
 
-const businessFields: TextField[] = [
+const essentials: TextField[] = [
   {
     key: "name",
     label: "Public business name",
+    icon: "storefront",
     autoComplete: "organization",
+    placeholder: "Your business name",
     required: true,
   },
   {
     key: "introduction",
     label: "Short introduction",
-    description: "Introduce your business and the events you work on.",
+    icon: "text",
     multiline: true,
+    placeholder: "What do you plan, and for whom?",
+    required: true,
+  },
+  {
+    key: "serviceArea",
+    label: "Service area",
+    icon: "location",
+    multiline: true,
+    placeholder: "Cities or regions you serve",
     required: true,
   },
 ];
@@ -83,55 +93,66 @@ const inquiryFields: TextField[] = [
   {
     key: "inquiryHours",
     label: "Inquiry hours",
-    description: "For example, Monday–Friday, 9 AM–5 PM PHT.",
+    icon: "clock",
     multiline: true,
+    placeholder: "Monday to Friday, 9 AM to 5 PM PHT",
   },
   {
     key: "replyTime",
     label: "Typical reply time",
-    description:
-      "Use a timeframe you can usually meet, such as within two business days.",
+    icon: "message",
+    placeholder: "Within two business days",
   },
 ];
 
-const serviceFields: TextField[] = [
-  {
-    key: "serviceArea",
-    label: "Service area",
-    description: "List the cities or regions you usually serve.",
-    multiline: true,
-    required: true,
-  },
+const visitFields: TextField[] = [
   {
     key: "outOfTownGuidance",
     label: "Out-of-town guidance",
-    description:
-      "Tell customers what to ask about for events outside your usual area.",
+    icon: "globe",
     multiline: true,
+    placeholder: "What should customers ask about travel?",
   },
-];
-
-const officeFields: TextField[] = [
-  { key: "officeAddress", label: "Public office address", multiline: true },
-  { key: "mapUrl", label: "Public map link", type: "url" },
+  {
+    key: "officeAddress",
+    label: "Public office address",
+    icon: "location",
+    multiline: true,
+    placeholder: "Where customers can visit you",
+  },
+  {
+    key: "mapUrl",
+    label: "Public map link",
+    icon: "link",
+    type: "url",
+    placeholder: "https://",
+  },
   {
     key: "appointmentInstructions",
     label: "Public appointment instructions",
+    icon: "calendar",
     multiline: true,
+    placeholder: "How to arrange a visit",
   },
 ];
 
 export function OrganizerDetailsPage({
   slug,
   onSaved,
+  showCatalog = false,
 }: {
   slug: string;
+  showCatalog?: boolean;
   onSaved: (name: string) => void;
 }) {
   const lineId = useId();
   const [saved, setSaved] = useState<OrganizerDetailsResponse>();
   const [draft, setDraft] = useState<OrganizerDetails>();
-  const [serviceCoverageOpen, setServiceCoverageOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [discarded, setDiscarded] = useState<OrganizerDetails>();
+  const [linkRevision, setLinkRevision] = useState(0);
+  const [linksOpen, setLinksOpen] = useState(true);
+  const undo = useRef<HTMLButtonElement>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -140,7 +161,6 @@ export function OrganizerDetailsPage({
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const form = useRef<HTMLFormElement>(null);
-  const addSocialLink = useRef<HTMLButtonElement>(null);
   const dirty = Boolean(
     saved && JSON.stringify(saved.details) !== JSON.stringify(draft),
   );
@@ -154,7 +174,6 @@ export function OrganizerDetailsPage({
 
         setSaved(result);
         setDraft(result.details);
-        setServiceCoverageOpen(!result.details.serviceArea.trim());
       },
       () => {
         if (active) setLoadError(true);
@@ -180,8 +199,9 @@ export function OrganizerDetailsPage({
     key: Key,
     value: OrganizerDetails[Key],
   ) {
+    setDiscarded(undefined);
     setDraft((current) => current && { ...current, [key]: value });
-    setStatus((current) => (current === "saved" ? null : current));
+    setStatus((current) => (current === "conflict" ? current : null));
     setErrors((current) =>
       Object.fromEntries(
         Object.entries(current).filter(
@@ -215,6 +235,14 @@ export function OrganizerDetailsPage({
         nextErrors[path] ??= issue.message;
       }
 
+      setExpanded(false);
+
+      if (
+        nextErrors.socialLinks ||
+        Object.keys(nextErrors).some((key) => key.startsWith("socialLinks."))
+      )
+        setLinksOpen(true);
+
       setErrors(nextErrors);
       requestAnimationFrame(() => {
         const invalid = form.current?.querySelectorAll<HTMLElement>(
@@ -236,6 +264,8 @@ export function OrganizerDetailsPage({
       const next = await saveOrganizerDetails(slug, result.data);
       setSaved(next);
       setDraft(next.details);
+      setDiscarded(undefined);
+      setLinkRevision((revision) => revision + 1);
       setStatus("saved");
       onSaved(next.details.name);
     } catch (error) {
@@ -269,35 +299,39 @@ export function OrganizerDetailsPage({
     );
   }
 
-  function renderField(
-    {
-      key,
-      label,
-      description,
-      multiline,
-      required,
-      type,
-      autoComplete,
-    }: TextField,
-    stacked = false,
-  ) {
+  function renderField({
+    key,
+    label,
+    icon,
+    placeholder,
+    multiline,
+    required,
+    type,
+    autoComplete,
+  }: TextField) {
     const Control = multiline ? Textarea : Input;
 
     return (
       <FormField
         key={key}
-        className={stacked ? undefined : "organizer-details-row"}
-        label={label}
-        description={description}
+        className="details-field"
+        label={
+          <>
+            <Icon name={icon} />
+            {label}
+          </>
+        }
         error={errors[key]}
       >
         {(field) => (
           <Control
             {...field}
+            variant="plain"
             name={key}
             type={type}
-            rows={multiline ? 2 : undefined}
+            rows={multiline ? (key === "introduction" ? 3 : 1) : undefined}
             autoComplete={autoComplete ?? "off"}
+            placeholder={placeholder}
             maxLength={
               key === "name"
                 ? limits.name
@@ -323,41 +357,53 @@ export function OrganizerDetailsPage({
     const valuePath = `${key}.value`;
 
     return (
-      <div className="organizer-details-row organizer-details-contact">
+      <div className="details-field details-contact" data-method={type}>
         <FormField
-          className="organizer-details-contact-method"
-          label={label}
-          error={errors[key] ?? errors[`${key}.type`]}
-          description={
-            primary
-              ? "Choose a business contact you check regularly."
-              : undefined
+          className="details-method"
+          label={
+            <>
+              <Icon
+                name={
+                  type === "phone"
+                    ? "phone"
+                    : type === "url"
+                      ? "message"
+                      : "mail"
+                }
+              />
+              {label}
+            </>
           }
+          error={errors[key] ?? errors[`${key}.type`]}
         >
           {(field) => (
-            <Select
-              {...field}
-              autoComplete="off"
-              name={key}
-              value={type}
-              onChange={(event) => {
-                const nextType = event.target.value as
-                  NonNullable<Contact>["type"] | "";
-                edit(key, nextType ? { type: nextType, value: "" } : null);
-              }}
-            >
-              {!primary && <option value="">No backup contact</option>}
-              {Object.entries(contactLabels).map(([value, text]) => (
-                <option key={value} value={value}>
-                  {text}
-                </option>
-              ))}
-            </Select>
+            <span className="details-select">
+              <Select
+                {...field}
+                variant="plain"
+                autoComplete="off"
+                name={key}
+                value={type}
+                onChange={(event) => {
+                  const nextType = event.target.value as
+                    NonNullable<Contact>["type"] | "";
+                  edit(key, nextType ? { type: nextType, value: "" } : null);
+                }}
+              >
+                {!primary && <option value="">No backup contact</option>}
+                {Object.entries(contactLabels).map(([value, text]) => (
+                  <option key={value} value={value}>
+                    {text}
+                  </option>
+                ))}
+              </Select>
+              <Icon name="chevron" size={13} />
+            </span>
           )}
         </FormField>
         {type && (
           <FormField
-            className="organizer-details-contact-value"
+            className="details-contact-value"
             label={`${label} ${contactLabels[type].toLowerCase()}`}
             error={errors[valuePath]}
           >
@@ -365,9 +411,17 @@ export function OrganizerDetailsPage({
               <Input
                 {...field}
                 {...contactInputs[type]}
+                variant="plain"
                 name={valuePath}
                 spellCheck={false}
                 required={primary}
+                placeholder={
+                  type === "phone"
+                    ? "Phone number"
+                    : type === "url"
+                      ? "https://"
+                      : "Email address"
+                }
                 value={contact?.value ?? ""}
                 onChange={(event) =>
                   edit(key, { type, value: event.target.value })
@@ -380,269 +434,205 @@ export function OrganizerDetailsPage({
     );
   }
 
-  const socialLinks = draft.socialLinks;
-
-  const usedPlatforms = new Set(socialLinks.map(({ platform }) => platform));
-
-  function editSocialLink(index: number, link: SocialLink) {
-    edit(
-      "socialLinks",
-      socialLinks.map((item, itemIndex) => (itemIndex === index ? link : item)),
-    );
+  function replaceDraft(value: OrganizerDetails, previous?: OrganizerDetails) {
+    setDraft(value);
+    setDiscarded(previous);
+    setErrors({});
+    setStatus(null);
+    setLinkRevision((revision) => revision + 1);
+    setExpanded(false);
+    requestAnimationFrame(() => {
+      if (previous) undo.current?.focus();
+      else
+        form.current?.querySelector<HTMLInputElement>('[name="name"]')?.focus();
+    });
   }
 
-  function renderSocialField(
-    link: SocialLink,
-    index: number,
-    key: "label" | "url",
-    label: string,
-  ) {
-    const path = `socialLinks.${index}.${key}`;
-
-    return (
-      <FormField
-        className={`organizer-details-social-${key}`}
-        label={label}
-        error={errors[path]}
-      >
-        {(field) => (
-          <Input
-            {...field}
-            name={path}
-            type={key === "url" ? "url" : "text"}
-            autoComplete="off"
-            maxLength={key === "url" ? limits.url : limits.text}
-            required
-            value={link[key]}
-            onChange={(event) =>
-              editSocialLink(index, { ...link, [key]: event.target.value })
-            }
-          />
-        )}
-      </FormField>
+  const complete =
+    essentials.filter(
+      ({ key }) =>
+        draft[key].trim() &&
+        (key !== "name" || draft.name.trim().length <= limits.name),
+    ).length +
+    Number(
+      !!draft.primaryContact &&
+        organizerDetailsSchema.shape.primaryContact.safeParse(
+          draft.primaryContact,
+        ).success,
     );
-  }
 
-  const addLink = (
-    <Button
-      ref={addSocialLink}
-      variant="link"
-      disabled={socialLinks.length >= limits.socialLinks}
-      onClick={() => {
-        const name = `socialLinks.${socialLinks.length}.platform`;
+  const toggle = () => setExpanded(!expanded);
 
-        const platform = socialPlatforms.find(
-          (item) => !usedPlatforms.has(item),
-        );
-
-        const link = platform
-          ? { platform, label: organizerSocialPlatforms[platform], url: "" }
-          : { label: "", url: "" };
-
-        edit("socialLinks", [...socialLinks, link]);
-        requestAnimationFrame(() => {
-          const field = form.current?.elements.namedItem(name);
-
-          if (field instanceof HTMLElement) field.focus();
-        });
-      }}
-    >
-      Add social link
-    </Button>
-  );
+  const hours = [draft.inquiryHours, draft.replyTime]
+    .filter(Boolean)
+    .join(" · ");
+  const visits =
+    draft.officeAddress ||
+    draft.outOfTownGuidance ||
+    draft.appointmentInstructions ||
+    draft.mapUrl;
 
   return (
     <form
       ref={form}
       className="organizer-details"
+      data-expanded={expanded}
       noValidate
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && expanded) setExpanded(false);
+      }}
       onSubmit={(event) => void submit(event)}
     >
-      <fieldset
-        className="organizer-details-fields"
-        disabled={saving}
-        aria-label="Public organizer details"
-        aria-busy={saving}
-      >
-        <section className="organizer-details-section">
-          <h2>Business profile</h2>
-          {businessFields.map((field) => renderField(field))}
-        </section>
-        <section>
-          <div className="organizer-details-section">
-            <h2>Contact and availability</h2>
-            {renderContact("primaryContact", draft.primaryContact)}
+      <PageHeader
+        title="Organizer Details"
+        description="Manage what customers see on your storefront."
+        actions={
+          <div className="details-actions">
+            <Button
+              className="details-mobile-toggle"
+              variant="secondary"
+              onClick={toggle}
+              aria-expanded={expanded}
+              icon={expanded ? "edit" : "eye"}
+            >
+              {expanded ? "Edit" : "Preview"}
+            </Button>
+            <Button
+              type="submit"
+              pending={saving}
+              disabled={!!manageBlocked}
+              aria-describedby={manageBlocked ? lineId : undefined}
+            >
+              {saving ? "Saving…" : "Save changes"}
+            </Button>
           </div>
-          <details className="organizer-details-more-contact">
+        }
+      />
+      {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
+      <div className="details-notice" aria-live="polite">
+        {status === "conflict" ? (
+          <Toast tone="danger" placement="inline">
+            Someone saved newer details. Copy any edits you want to keep, then
+            reload to review the latest version.
+          </Toast>
+        ) : status === "error" ? (
+          <Toast tone="danger" placement="inline">
+            Organizer details couldn’t save. Try again.
+          </Toast>
+        ) : status === "saved" ? (
+          <Toast tone="success" placement="inline">
+            Organizer details saved.
+          </Toast>
+        ) : Object.keys(errors).length > 0 ? (
+          <p>Check the highlighted fields and save again.</p>
+        ) : dirty ? (
+          <span>Unsaved changes</span>
+        ) : (
+          discarded && <span>Changes discarded</span>
+        )}
+        {dirty && (
+          <Button
+            variant="link"
+            disabled={saving}
+            onClick={() => replaceDraft(saved.details, draft)}
+          >
+            Discard changes
+          </Button>
+        )}
+        {discarded && (
+          <Button
+            variant="link"
+            ref={undo}
+            disabled={saving}
+            icon="undo"
+            onClick={() => replaceDraft(discarded)}
+          >
+            Undo
+          </Button>
+        )}
+      </div>
+      <div className="details-layout">
+        <fieldset
+          className="organizer-details-fields"
+          disabled={saving}
+          aria-label="Public organizer details"
+          aria-busy={saving}
+        >
+          <section className="details-essentials">
+            <div className="details-between">
+              <h2>Profile essentials</h2>
+              <span className="details-count" data-complete={complete === 4}>
+                {complete === 4 && <Icon name="check" size={14} />} {complete}{" "}
+                of 4 required
+              </span>
+            </div>
+            {essentials.map(renderField)}
+            {renderContact("primaryContact", draft.primaryContact)}
+          </section>
+          <details
+            className="details-social"
+            open={linksOpen}
+            onToggle={(event) => setLinksOpen(event.currentTarget.open)}
+          >
             <summary>
-              <span>More contact options</span>
-              <span
-                className="organizer-details-summary-note"
-                title={draft.inquiryHours}
-              >
-                {draft.inquiryHours}
+              <Icon name="link" />
+              <span>
+                Social links &amp; website
+                <small>
+                  {draft.socialLinks
+                    .map((link) => link.label)
+                    .filter(Boolean)
+                    .join(" · ") || "Add a website or social profile"}
+                </small>
               </span>
               <Icon name="chevron" size={16} />
             </summary>
-            <div className="organizer-details-section">
+            <OrganizerSocialLinks
+              key={linkRevision}
+              links={draft.socialLinks}
+              errors={errors}
+              onChange={(links) => edit("socialLinks", links)}
+            />
+          </details>
+          <details>
+            <summary>
+              <Icon name="clock" />
+              <span>
+                Inquiry hours &amp; backup contact
+                <small>
+                  {hours || "Add your hours or another way to reach you"}
+                </small>
+              </span>
+              <Icon name="chevron" size={16} />
+            </summary>
+            <div className="details-extra">
+              {inquiryFields.map(renderField)}
               {renderContact("backupContact", draft.backupContact)}
-              <div
-                className="organizer-details-row"
-                role="group"
-                aria-label="Availability"
-              >
-                <span aria-hidden="true">Availability</span>
-                <div className="organizer-details-availability">
-                  {inquiryFields.map((field) => renderField(field, true))}
-                </div>
-              </div>
             </div>
           </details>
-        </section>
-        <details
-          open={serviceCoverageOpen}
-          onToggle={(event) => setServiceCoverageOpen(event.currentTarget.open)}
-        >
-          <summary>
-            <span>Service coverage</span>
-            <span
-              className="organizer-details-summary-note"
-              title={saved.details.serviceArea}
-            >
-              {saved.details.serviceArea}
-            </span>
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div className="organizer-details-section">
-            {serviceFields.map((field) => renderField(field))}
-          </div>
-        </details>
-        <section className="organizer-details-links">
-          <div className="organizer-details-links-heading">
-            <h2>Social and website links</h2>
-            {socialLinks.length === 0 && addLink}
-          </div>
-          {socialLinks.map((link, index) => (
-            <div
-              className="organizer-details-social"
-              role="group"
-              aria-label={`Social link ${index + 1}`}
-              key={index}
-            >
-              <FormField
-                className="organizer-details-social-platform"
-                label="Platform"
-                error={errors[`socialLinks.${index}.platform`]}
-              >
-                {(field) => (
-                  <Select
-                    {...field}
-                    name={`socialLinks.${index}.platform`}
-                    value={link.platform ?? ""}
-                    onChange={(event) => {
-                      const platform = event.target.value as
-                        OrganizerSocialPlatform | "";
-
-                      editSocialLink(
-                        index,
-                        platform
-                          ? {
-                              ...link,
-                              platform,
-                              label: organizerSocialPlatforms[platform],
-                            }
-                          : { label: "", url: link.url },
-                      );
-                    }}
-                  >
-                    {socialPlatforms.map((platform) => (
-                      <option
-                        key={platform}
-                        value={platform}
-                        disabled={
-                          platform !== link.platform &&
-                          usedPlatforms.has(platform)
-                        }
-                      >
-                        {organizerSocialPlatforms[platform]}
-                      </option>
-                    ))}
-                    <option value="">Website or custom link</option>
-                  </Select>
-                )}
-              </FormField>
-              {!link.platform &&
-                renderSocialField(link, index, "label", "Link label")}
-              {renderSocialField(
-                link,
-                index,
-                "url",
-                link.platform ? "Profile URL" : "Link URL",
-              )}
-              <Button
-                className="organizer-details-social-remove"
-                variant="link"
-                onClick={() => {
-                  edit(
-                    "socialLinks",
-                    socialLinks.filter((_, itemIndex) => itemIndex !== index),
-                  );
-                  requestAnimationFrame(() => addSocialLink.current?.focus());
-                }}
-                aria-label={`Remove social link ${index + 1}`}
-              >
-                Remove
-              </Button>
+          <details>
+            <summary>
+              <Icon name="location" />
+              <span>
+                Travel &amp; office visits
+                <small>
+                  {visits || "Add travel guidance or a public address"}
+                </small>
+              </span>
+              <Icon name="chevron" size={16} />
+            </summary>
+            <div className="details-extra">
+              <p>Only share an address you want customers to see.</p>
+              {visitFields.map(renderField)}
             </div>
-          ))}
-          {socialLinks.length > 0 && (
-            <div className="organizer-details-links-add">{addLink}</div>
-          )}
-        </section>
-        <details>
-          <summary>
-            <span>Office visits</span>
-            <span className="organizer-details-summary-note">
-              Address, map, and appointments
-            </span>
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div className="organizer-details-section">
-            {officeFields.map((field) => renderField(field))}
-          </div>
-        </details>
-      </fieldset>
-      <div className="organizer-details-actions">
-        <div aria-live="polite">
-          {Object.keys(errors).length > 0 && (
-            <p>Check the highlighted fields and save again.</p>
-          )}
-          {status === "saved" && (
-            <Toast tone="success" placement="inline">
-              Organizer details saved.
-            </Toast>
-          )}
-          {status === "error" && (
-            <Toast tone="danger" placement="inline">
-              Organizer details couldn’t save. Try again.
-            </Toast>
-          )}
-          {status === "conflict" && (
-            <Toast tone="danger" placement="inline">
-              Someone saved newer details. Copy any edits you want to keep, then
-              reload to review the latest version.
-            </Toast>
-          )}
-        </div>
-        {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
-        <Button
-          type="submit"
-          pending={saving}
-          disabled={!!manageBlocked}
-          aria-describedby={manageBlocked ? lineId : undefined}
-        >
-          {saving ? "Saving…" : "Save changes"}
-        </Button>
+          </details>
+        </fieldset>
+        <OrganizerDetailsPreview
+          details={draft}
+          catalogSlug={showCatalog ? slug : undefined}
+          expanded={expanded}
+          onToggle={toggle}
+        />
       </div>
     </form>
   );
