@@ -1253,4 +1253,42 @@ test("daily venue limit warns before a reschedule approval and proceeds after ac
     status: "scheduled",
     date: targetDate,
   });
+
+  async function venueCount(
+    date: string,
+    workspace: typeof tenant,
+    scope = workspace.id,
+  ) {
+    return fetch(
+      `${origin}/v1/organizer-operations/venues/${venue.id}/daily-capacity?date=${date}`,
+      {
+        headers: { Cookie: workspace.manager, "X-Organizer-Id": scope },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+  }
+
+  assert.equal(
+    (await json<{ count: number }>(await venueCount("2027-03-13", tenant), 200))
+      .count,
+    0,
+  );
+  assert.equal(
+    (await json<{ count: number }>(await venueCount(targetDate, tenant), 200))
+      .count,
+    4,
+  );
+
+  const unrelated = await organizer();
+  const denied = await venueCount(targetDate, unrelated, tenant.id);
+  const unknown = await venueCount(targetDate, unrelated);
+
+  for (const [response, status] of [
+    [denied, 403],
+    [unknown, 404],
+  ] as const) {
+    const body = await json<Record<string, unknown>>(response, status);
+
+    assert.equal("projectedCount" in body, false);
+  }
 });
