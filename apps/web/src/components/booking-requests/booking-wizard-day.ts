@@ -93,6 +93,11 @@ export function selectedServices(
 ): InquirySelections["services"] {
   return [
     ...(pkg?.includedServiceIds ?? []).flatMap((id) => {
+      // Editing a bundled service should keep it in the package's display order.
+      const edited = selections.services.find((service) => service.id === id);
+
+      if (edited) return [edited];
+
       const item = items.find(
         (candidate) =>
           candidate.id === id && candidate.collection === "services",
@@ -102,12 +107,9 @@ export function selectedServices(
         .flatMap((candidate) => candidate.packageServices ?? [])
         .find((candidate) => candidate.serviceId === id);
 
-      return !selections.services.some((service) => service.id === id) &&
-        (item || row)
-        ? [{ id, name: item?.name ?? row!.name }]
-        : [];
+      return item || row ? [{ id, name: item?.name ?? row!.name }] : [];
     }),
-    ...selections.services,
+    ...selections.services.filter(({ id }) => !includesService(pkg, id)),
   ];
 }
 

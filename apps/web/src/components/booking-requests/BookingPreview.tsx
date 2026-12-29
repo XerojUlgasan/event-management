@@ -1,4 +1,4 @@
-import { Button, Icon } from "@event-management/ui";
+import { Button } from "@event-management/ui";
 import { includesService } from "@event-management/contracts/booking-day-choices";
 import type { StorefrontListing } from "../../lib/data/salikha/storefront";
 import { CatalogPreviewContent } from "../catalog/CatalogPreviewContent";
@@ -46,23 +46,11 @@ export function BookingPreview({
   onBack,
 }: {
   home?: StorefrontListing;
-  item?: StorefrontListing;
+  item: StorefrontListing;
   organizerSlug: string;
   model: BookingWizardDay;
   onBack: () => void;
 }) {
-  if (!item)
-    return (
-      <div className="wizard-preview-empty">
-        <Icon name="eye" size={25} />
-        <strong>Listing preview</strong>
-        <p>
-          Choose a package, venue, or service in Selections to see its details
-          here.
-        </p>
-      </div>
-    );
-
   const other = home?.id !== item.id;
   const included =
     item.collection === "services"

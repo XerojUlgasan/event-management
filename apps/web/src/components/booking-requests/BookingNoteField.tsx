@@ -10,6 +10,7 @@ import "../../styles/booking-requests/booking-note-field.css";
 export function BookingNoteField({
   subject,
   caption,
+  iconOnly,
   privateNote,
   label,
   error,
@@ -23,6 +24,7 @@ export function BookingNoteField({
 }: {
   subject?: string;
   caption?: string;
+  iconOnly?: boolean;
   privateNote?: boolean;
   label: string;
   error?: string;
@@ -42,7 +44,7 @@ export function BookingNoteField({
   const [internalValue, setInternalValue] = useState(defaultValue ?? "");
   const currentValue = value ?? internalValue;
 
-  const action = open ? "Edit" : "Add";
+  const action = open || (iconOnly && currentValue) ? "Edit" : "Add";
   const accessibleName = subject
     ? `${action} note for ${subject}`
     : `${action} note`;
@@ -80,13 +82,14 @@ export function BookingNoteField({
         variant="plain"
         className="booking-note-trigger"
         aria-label={accessibleName}
+        title={iconOnly ? accessibleName : undefined}
         aria-expanded={open}
         aria-controls={panelId}
         data-filled={Boolean(currentValue) || undefined}
         onClick={toggle}
-        icon={open ? "edit" : "noteAdd"}
+        icon={open ? "edit" : iconOnly && currentValue ? "note" : "noteAdd"}
       >
-        {caption ?? `${action} note`}
+        {!iconOnly && (caption ?? `${action} note`)}
       </Button>
       <div id={panelId} className="booking-note-panel" hidden={!open}>
         <FormField label={label} error={error}>

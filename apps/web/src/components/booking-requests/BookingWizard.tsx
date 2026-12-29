@@ -33,19 +33,17 @@ import {
 import {
   BookingWizardSchedule,
   dayError,
-  scheduleLabel,
   type Day,
 } from "./BookingWizardSchedule";
+import { BookingWizardReview } from "./BookingWizardReview";
 import { BookingPreview } from "./BookingPreview";
 import { BookingWizardChoices } from "./BookingWizardChoices";
 import {
   bookingWizardDay,
   copyInquiryDay,
-  hoursLabel,
   inquiryChoicesAreShared,
   moneyLabel,
   shareInquiryDay,
-  venueChangeMessage,
 } from "./booking-wizard-day";
 import "../../styles/booking-requests/booking-wizard.css";
 
@@ -134,6 +132,10 @@ export function BookingWizard({
   const [count, setCount] = useState(String(draft.days.length));
   const [openDay, setOpenDay] = useState<number | null>(null);
   const [choiceDay, setChoiceDay] = useState(0);
+  const [removal, setRemoval] = useState<{
+    label: string;
+    draft: InquiryDraft;
+  }>();
   const [issue, setIssue] = useState("");
   const [editingReview, setEditingReview] = useState(false);
   const [focusVersion, setFocusVersion] = useState(0);
@@ -217,6 +219,7 @@ export function BookingWizard({
   }, [focusVersion]);
 
   function go(target: number, edit = false) {
+    setRemoval(undefined);
     setIssue("");
     setPreview(undefined);
     setEditingReview(edit);
@@ -240,6 +243,20 @@ export function BookingWizard({
     const before = days[currentIndex].selections;
     const after = choice.selections;
 
+    const removed =
+      before.package && !after.package
+        ? "Package and its inclusions"
+        : before.package?.id !== after.package?.id
+          ? undefined
+          : before.venue && !after.venue
+            ? before.venue.name
+            : before.services.find(
+                (item) => !after.services.some((next) => next.id === item.id),
+              )?.name;
+
+    // Keep all days so Undo also restores shared extras and individual day notes.
+    setRemoval(removed ? { label: removed, draft } : undefined);
+
     if (
       before.package?.id !== after.package?.id ||
       before.venue?.id !== after.venue?.id ||
@@ -257,6 +274,7 @@ export function BookingWizard({
     );
   }
   function toggleShared(value: boolean) {
+    setRemoval(undefined);
     setIssue("");
 
     if (value) {
@@ -282,6 +300,7 @@ export function BookingWizard({
     });
   }
   function selectChoiceDay(index: number) {
+    setRemoval(undefined);
     setIssue("");
     setPreview(undefined);
     setChoiceDay(index);
@@ -489,13 +508,15 @@ export function BookingWizard({
       returnLabel="Request"
       sidebarIcon="eye"
       sidebar={
-        <BookingPreview
-          item={shown}
-          home={home}
-          organizerSlug={organizerSlug}
-          model={currentModel}
-          onBack={() => setPreview(undefined)}
-        />
+        shown && (
+          <BookingPreview
+            item={shown}
+            home={home}
+            organizerSlug={organizerSlug}
+            model={currentModel}
+            onBack={() => setPreview(undefined)}
+          />
+        )
       }
     >
       <nav aria-label="Booking progress">
@@ -735,6 +756,25 @@ export function BookingWizard({
                 )}
               </div>
             )}
+            {removal && (
+              <div role="status" className="wizard-undo">
+                <span>{removal.label} removed.</span>
+                <Button
+                  variant="plain"
+                  icon="undo"
+                  autoFocus
+                  onClick={() => {
+                    onChange(removal.draft);
+                    setPreview(undefined);
+                    setRemoval(undefined);
+                    setIssue("");
+                    heading.current?.focus();
+                  }}
+                >
+                  Undo
+                </Button>
+              </div>
+            )}
             {selectionStatus ?? (
               <BookingWizardChoices
                 key={shared ? "shared" : days[choiceDay].id}
@@ -742,6 +782,7 @@ export function BookingWizard({
                 day={currentDay}
                 model={currentModel}
                 onPreview={inspect}
+                onClosePreview={() => setPreview(undefined)}
                 activeId={shown?.id}
                 onChange={updateChoice}
                 issue={issue}
@@ -779,195 +820,14 @@ export function BookingWizard({
           </Dialog>
         )}
         {step === 4 && (
-          <div className="wizard-review">
-            {readOnly && (
-              <p role="status">
-                Submit again to check whether your previous attempt went
-                through.
-              </p>
-            )}
-            <section>
-              <div className="wizard-review-heading">
-                <h3>{fields.eventType}</h3>
-                {!readOnly && !pending && (
-                  <Button
-                    variant="plain"
-                    icon="edit"
-                    size="icon"
-                    aria-label="Edit event details"
-                    onClick={() => changeStep(0)}
-                  />
-                )}
-              </div>
-              <p>
-                {fields.contactName} · {fields.phoneNumber}
-              </p>
-              {fields.budget && <p>Budget · {fields.budget}</p>}
-              {fields.details && <p>{fields.details}</p>}
-            </section>
-            <div className="wizard-review-heading">
-              <h3>
-                {days.length} event {days.length === 1 ? "day" : "days"}
-              </h3>
-              {!readOnly && !pending && (
-                <Button
-                  variant="plain"
-                  icon="edit"
-                  size="icon"
-                  aria-label="Edit number of event days"
-                  onClick={() => changeStep(1)}
-                />
-              )}
-            </div>
-            {days.map((day, index) => {
-              const label = scheduleLabel(schedule[index]);
-              const model = models[index];
-              const { estimate, normalized, pkg } = model;
-              const guests = normalized.guestCount ?? day.guestCount;
-
-              return (
-                <article key={day.id}>
-                  <div className="wizard-review-heading">
-                    <h4>Day {index + 1}</h4>
-                    {!readOnly && !pending && (
-                      <Button
-                        variant="plain"
-                        icon="calendar"
-                        size="icon"
-                        aria-label={`Edit schedule for day ${index + 1}`}
-                        onClick={() => changeStep(2, index)}
-                      />
-                    )}
-                  </div>
-                  <p>
-                    <strong>
-                      {label === "Schedule incomplete" && day.date
-                        ? day.date
-                        : label}
-                    </strong>
-                  </p>
-                  {guests ? <p>{guests} guests</p> : null}
-                  {day.notes && <p>{day.notes}</p>}
-                  <div className="wizard-review-heading">
-                    <h4>Selections and extras</h4>
-                    {!readOnly && !pending && (
-                      <Button
-                        variant="plain"
-                        icon="edit"
-                        size="icon"
-                        aria-label={`Edit selections for day ${index + 1}`}
-                        onClick={() => changeStep(3, index)}
-                      />
-                    )}
-                  </div>
-                  <div className="wizard-price-lines">
-                    {estimate?.lines.map((line) => (
-                      <div
-                        key={line.key}
-                        className="wizard-price-line"
-                        data-extra={line.part !== "base" || undefined}
-                      >
-                        <span>
-                          {line.name}
-                          {line.quantity > 1 &&
-                          (line.part !== "base" || line.source === "service")
-                            ? ` × ${line.quantity}`
-                            : ""}
-                          {line.source === "package" &&
-                            line.part === "base" &&
-                            pkg?.durationMinutes != null && (
-                              <small>
-                                {hoursLabel(pkg.durationMinutes)} included
-                              </small>
-                            )}
-                          {line.source === "venue" &&
-                            line.part === "base" &&
-                            normalized.venueMinutes != null && (
-                              <small>
-                                {hoursLabel(normalized.venueMinutes)} at this
-                                venue
-                              </small>
-                            )}
-                        </span>
-                        <span>
-                          {line.included
-                            ? "Included"
-                            : moneyLabel(line.amountMinor)}
-                        </span>
-                      </div>
-                    ))}
-                    {pkg?.venueId && !normalized.venueId && (
-                      <div className="wizard-price-line">
-                        <span>{model.keptVenue?.name ?? "Package venue"}</span>
-                        <span>Included</span>
-                      </div>
-                    )}
-                    {!estimate?.lines.length && (
-                      <ul className="wizard-review-unpriced">
-                        {[
-                          day.selections.package,
-                          day.selections.venue,
-                          ...day.selections.services,
-                        ].flatMap((entry) =>
-                          entry
-                            ? [
-                                <li key={entry.id}>
-                                  {entry.name} · Price on request
-                                </li>,
-                              ]
-                            : [],
-                        )}
-                      </ul>
-                    )}
-                    {model.services.map(({ entry }) => {
-                      const service = normalized.services.find(
-                        ({ serviceId }) => serviceId === entry.id,
-                      );
-
-                      const details = [
-                        service?.requestedPax != null
-                          ? `${service.requestedPax} guests`
-                          : null,
-                        service?.requestedHours != null
-                          ? hoursLabel(service.requestedHours * 60)
-                          : null,
-                        entry.notes,
-                      ].filter(Boolean);
-
-                      return (
-                        details.length > 0 && (
-                          <p key={entry.id}>
-                            {entry.name} · {details.join(" · ")}
-                          </p>
-                        )
-                      );
-                    })}
-                    <div className="wizard-price-line wizard-day-estimate">
-                      <strong>Day {index + 1} estimate</strong>
-                      <strong>
-                        {moneyLabel(estimate?.totalMinor ?? null)}
-                      </strong>
-                    </div>
-                  </div>
-                  {pkg?.venueId && normalized.venueId && (
-                    <p>{venueChangeMessage}</p>
-                  )}
-                </article>
-              );
-            })}
-            <div className="wizard-price-line wizard-grand-estimate">
-              <strong>Estimated total</strong>
-              <strong>
-                {moneyLabel(
-                  Number.isSafeInteger(estimateMinor) ? estimateMinor : null,
-                )}
-              </strong>
-            </div>
-            <p>
-              The organizer will check availability and send a quote with the
-              final price. Your request doesn’t reserve a date.
-            </p>
-          </div>
+          <BookingWizardReview
+            draft={draft}
+            models={models}
+            schedule={schedule}
+            total={Number.isSafeInteger(estimateMinor) ? estimateMinor : null}
+            readOnly={readOnly}
+            onEdit={readOnly || pending ? undefined : changeStep}
+          />
         )}
       </div>
       <footer className="wizard-footer">

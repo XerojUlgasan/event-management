@@ -358,6 +358,7 @@ async function scheduleDay(shortcut = "Tomorrow") {
 }
 
 async function chooseRequired() {
+  await click("Choose a venue");
   await selectLabel("Hilltop Pavilion");
   await click("Add service");
   await selectLabel("Styling");
@@ -377,6 +378,66 @@ const customer = {
   id: "77777777-7777-4777-8777-777777777777",
   role: "customer",
 };
+
+test("a new custom inquiry starts empty and leaves the catalog draft available", async () => {
+  profile = customer;
+  await mount();
+  await click("Inquire about this package");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await click("Close booking request");
+  await mount(false, null);
+  await click("Plan a custom event");
+
+  const name = () => document.querySelector('[name="contactName"]').value;
+
+  assert.equal(name(), "");
+  assert.ok(!document.querySelector(".ui-workspace-toggle"));
+  assert.ok(!document.querySelector(".wizard-preview-page"));
+  await enter('[name="contactName"]', "Custom guest");
+  await mount(true, null);
+  assert.equal(name(), "Custom guest");
+  await click("Close booking request");
+  await click("Plan a custom event");
+  assert.equal(name(), "");
+  await click("Close booking request");
+  await mount();
+  await click("Inquire about this package");
+  assert.equal(name(), "Ana Reyes");
+  assert.ok(document.querySelector(".wizard-preview-page"));
+});
+
+test("a legacy custom resume stays separate from a new catalog inquiry", async () => {
+  const custom = { ...context, listing: undefined };
+  const original = olderPackageInquiry(true);
+  const legacy = `salikha.storefront-inquiry.v4:${organizer.id}`;
+  browser.sessionStorage.setItem(
+    legacy,
+    JSON.stringify({ context: custom, draft: original }),
+  );
+  await mount();
+  await click("Inquire about this package");
+  assert.equal(document.querySelector('[name="contactName"]').value, "");
+  await mount(true, null);
+  assert.equal(
+    document.querySelector('[name="contactName"]').value,
+    original.fields.contactName,
+  );
+});
+
+test("removing the last selection removes the preview and its toggle", async () => {
+  await mount();
+  await startWizard();
+  await scheduleDay();
+  await click("Continue");
+  await click("Remove package");
+  assert.ok(!document.querySelector(".ui-workspace-toggle"));
+  assert.ok(!document.querySelector(".wizard-preview-page"));
+  await click("Choose a venue");
+  await selectLabel("Hilltop Pavilion");
+  assert.ok(document.querySelector(".ui-workspace-toggle"));
+  await click("Remove venue");
+  assert.ok(!document.querySelector(".ui-workspace-toggle"));
+});
 
 test("preview and full screen preserve the mounted inquiry and draft", async () => {
   await mount();
@@ -421,11 +482,12 @@ test("two days restore with shared selections and independent overrides", async 
   );
   await act(async () => shared.click());
   await click("Next day");
-  await click("Change");
+  await click("Change package");
   await selectLabel("City Wedding");
 
   if (document.querySelector('[aria-label="Change venue"]'))
     await click("Change venue");
+  else await click("Choose a venue");
 
   await selectLabel("Hilltop Pavilion");
   await click("Add service");
@@ -725,7 +787,20 @@ test("a package estimate keeps hourly extras on new days and item extras on Day 
   await scheduleDay("In a week");
   await click("Continue");
   assert.match(document.body.textContent, /Estimated|Estimate for 2 days/);
+  const scheduled = service.readStorefrontInquiryDraft(context).draft.days;
+  await click("Remove package");
+  assert.ok(
+    service
+      .readStorefrontInquiryDraft(context)
+      .draft.days.every((day) => !day.selections.package),
+  );
+  await click("Undo");
+  assert.deepEqual(
+    service.readStorefrontInquiryDraft(context).draft.days,
+    scheduled,
+  );
   await click("Review request");
+  assert.equal(document.querySelectorAll(".wizard-day-estimate").length, 2);
   assert.match(document.body.textContent, /₱72,300/);
   assert.equal(
     document.querySelectorAll(".wizard-price-line[data-extra]").length,
