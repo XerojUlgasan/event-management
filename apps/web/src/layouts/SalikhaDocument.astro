@@ -5,6 +5,7 @@ import { Icon } from "@event-management/ui";
 import "../styles/app.css";
 import "../styles/showcases/public.css";
 import "../styles/public/salikha.css";
+import "../styles/public/landing.css";
 
 interface Props {
   title: string;
@@ -23,8 +24,13 @@ const {
 } = Astro.props;
 
 const links = [
-  { href: "/organizers", label: "Browse" },
-  { href: "/for-organizers", label: "For organizers" },
+  {
+    href: Astro.url.pathname === "/" ? "#organizers" : "/organizers",
+    label: "Organizers",
+  },
+  { href: "/#catalog", label: "Event catalog" },
+  { href: "/#how-it-works", label: "How it works" },
+  { href: "/for-organizers", label: "Business tools" },
 ];
 ---
 
