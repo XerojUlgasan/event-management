@@ -14,6 +14,8 @@ import { insertIfNew, scenarioId, type SeedDb } from "./context.js";
 import type { CatalogCopy } from "./curated-catalog.js";
 import { curatedPackages } from "./package-collection.js";
 import { curatedServices } from "./service-collection.js";
+import { seedCalendar } from "./calendar.js";
+import { catalogExamples } from "./catalog-examples.js";
 import { seedVenue } from "./venues.js";
 
 const catalogSelections = [
@@ -177,19 +179,35 @@ export async function seedRolloutCatalog(
   adminId: string,
   index: number,
   now: Date,
+  calendarOnly: boolean,
 ) {
+  const examples = catalogExamples(index);
   const selection = catalogSelections[index];
+  const published = new Date(`${seedCalendar(now).start}T00:00:00+08:00`);
+
+  const publishedAt = (version: number) =>
+    new Date(published.getTime() + (version - 1) * 3600000);
+
   const owner = {
     organizer_id: organizer.id,
-    created_at: now,
-    updated_at: now,
+    created_at: published,
+    updated_at: published,
   };
 
   const services = [];
 
-  for (const [position, copy] of selection.services.entries()) {
+  const serviceCopies = [
+    ...selection.services.map((copy) => ({
+      ...copy,
+      eventType: selection.eventType,
+    })),
+    ...examples.services,
+  ];
+
+  for (const [position, copy] of serviceCopies.entries()) {
     const id = scenarioId(`rollout:service:${organizer.id}:${position}`);
-    const versionId = scenarioId(`catalog:v1:${id}`);
+    const version = position >= 2 && position < 7 ? 2 : 1;
+    const versionId = scenarioId(`catalog:v${version}:${id}`);
     const inserted = await insertIfNew(db, "services", {
       ...owner,
       id,
@@ -198,32 +216,48 @@ export async function seedRolloutCatalog(
     });
 
     if (inserted) {
-      await db
-        .insertInto("service_versions")
-        .values({
-          id: versionId,
-          service_id: id,
-          organizer_id: organizer.id,
-          version_no: 1,
-          published_at: now,
-          created_at: now,
-          event_type: selection.eventType,
-          name: copy.name,
-          description: copy.description,
-          pricing_mode: copy.rateUnit ? "rate" : "base_excess",
-          rate_unit: copy.rateUnit ?? null,
-          base_price_minor: BigInt(copy.basePriceMinor),
-          included_pax: index === 0 ? (position === 0 ? 30 : 50) : null,
-          extra_pax_rate_minor:
-            index === 0 ? BigInt(position === 0 ? 5000 : 50000) : null,
-          included_minutes: copy.includedMinutes,
-          extra_hour_rate_minor:
-            copy.extraHourRateMinor === null
-              ? null
-              : BigInt(copy.extraHourRateMinor),
-        })
-        .execute();
-      await addPhotos(db, "service", id, organizer.id, adminId, copy);
+      for (let v = 1; v <= version; v++)
+        await db
+          .insertInto("service_versions")
+          .values({
+            id: scenarioId(`catalog:v${v}:${id}`),
+            service_id: id,
+            organizer_id: organizer.id,
+            version_no: v,
+            published_at: publishedAt(v),
+            created_at: publishedAt(v),
+            event_type: copy.eventType,
+            name: copy.name,
+            description: copy.description,
+            pricing_mode: copy.rateUnit ? "rate" : "base_excess",
+            rate_unit: copy.rateUnit ?? null,
+            base_price_minor: BigInt(
+              copy.basePriceMinor - (version - v) * 10000,
+            ),
+            included_pax:
+              index === 0 && position < 2 ? (position === 0 ? 30 : 50) : null,
+            extra_pax_rate_minor:
+              index === 0 && position < 2
+                ? BigInt(position === 0 ? 5000 : 50000)
+                : null,
+            included_minutes: copy.includedMinutes,
+            extra_hour_rate_minor:
+              copy.extraHourRateMinor === null
+                ? null
+                : BigInt(copy.extraHourRateMinor),
+          })
+          .execute();
+
+      await addPhotos(
+        db,
+        "service",
+        id,
+        organizer.id,
+        adminId,
+        copy,
+        published,
+        calendarOnly,
+      );
     }
 
     services.push(
@@ -238,96 +272,146 @@ export async function seedRolloutCatalog(
 
   const venue = await seedVenue(db, {
     organizerId: organizer.id,
-    now,
+    now: published,
     venueIndex: index,
+    calendarOnly,
   });
+  const venues = [venue];
+
+  for (const [position, listing] of examples.venues.entries()) {
+    venues.push(
+      await seedVenue(db, {
+        organizerId: organizer.id,
+        now: published,
+        venueIndex: index,
+        calendarOnly,
+        listing,
+        revised: position === 0 || (index > 0 && position === 1),
+      }),
+    );
+  }
+
   await seedSampleShowcases(db, {
     organizerId: organizer.id,
     sampleIndex: selection.showcaseIndex,
+    calendarOnly,
     adminId,
+    publishedAt: published,
   });
 
-  for (const [position, copy] of selection.packages.entries()) {
+  for (const [position, example] of examples.showcases.entries()) {
+    await seedSampleShowcases(db, {
+      organizerId: organizer.id,
+      sampleIndex: selection.showcaseIndex,
+      calendarOnly,
+      adminId,
+      example: { ...example, id: `collection-${position}` },
+      publishedAt: new Date(published.getTime() + (position + 1) * 86400000),
+    });
+  }
+
+  const packages = [];
+
+  const packageCopies = [
+    ...selection.packages.map((copy) => ({
+      ...copy,
+      eventType: selection.eventType,
+    })),
+    ...examples.packages,
+  ];
+
+  for (const [position, copy] of packageCopies.entries()) {
     const id = scenarioId(`rollout:package:${organizer.id}:${position}`);
-    const versionId = scenarioId(`catalog:v1:${id}`);
+    const version = position >= 2 && position < 8 ? 2 : 1;
     const inserted = await insertIfNew(db, "packages", {
       ...owner,
       id,
       slug: catalogSlug(copy.name),
-      current_version_id: versionId,
+      current_version_id: scenarioId(`catalog:v${version}:${id}`),
     });
 
-    if (!inserted) continue;
+    if (inserted) {
+      const location =
+        position < 2
+          ? venue
+          : (venues.find(
+              (v) => (v.max_guests ?? 0) >= copy.guests && v.id !== venue.id,
+            ) ?? venues[4]);
 
-    const service = services[position];
-    await db
-      .insertInto("package_versions")
-      .values({
-        id: versionId,
-        package_id: id,
-        organizer_id: organizer.id,
-        version_no: 1,
-        published_at: now,
-        created_at: now,
-        event_type: selection.eventType,
-        name: copy.name,
-        description: copy.description,
-        price: copy.price,
-        max_guests: copy.guests,
-        venue_id: venue.id,
-        venue_version_id: venue.version_id,
-        venue_is_optional: true,
-        contents: sql<JsonValue>`${JSON.stringify(packageContentsSchema.parse(seedPackageContents()))}::jsonb`,
-        addons: sql<JsonValue>`${JSON.stringify(packageAddonsInputSchema.parse(seedPackageAddons((part) => scenarioId(`rollout:addon:${id}:${part}`), position)))}::jsonb`,
-      })
-      .execute();
-    await addPhotos(db, "package", id, organizer.id, adminId, copy);
-    const inclusion = {
-      organizer_id: organizer.id,
-      package_id: id,
-      package_version_id: versionId,
-    };
-    // The first package keeps its own terms. The others follow the service.
-    const own = index === 0 && position === 0;
+      const featured = index === 0 && position === 0;
+      const compact =
+        [6, 7, 9].includes(position) || (index === 0 && position === 10);
+      const count = position < 2 ? (featured ? 2 : 1) : compact ? 2 : 3;
 
-    await db
-      .insertInto("package_version_services")
-      .values({
-        ...inclusion,
-        service_id: service.id,
-        service_version_id: service.version_id,
-        ...(own || service.pricing_mode === "rate"
-          ? ownSeedTerms(service, own)
-          : checkedSeedTerms),
-        sort_order: 0,
-      })
-      .execute();
+      for (let v = 1; v <= version; v++) {
+        const versionId = scenarioId(`catalog:v${v}:${id}`);
+        await db
+          .insertInto("package_versions")
+          .values({
+            id: versionId,
+            package_id: id,
+            organizer_id: organizer.id,
+            version_no: v,
+            published_at: publishedAt(v + 1),
+            created_at: publishedAt(v + 1),
+            event_type: copy.eventType,
+            name: copy.name,
+            description: copy.description,
+            price: copy.price - (version - v) * 2500,
+            max_guests: copy.guests,
+            venue_id: location.id,
+            venue_version_id: location.version_id,
+            venue_is_optional: true,
+            contents: sql<JsonValue>`${JSON.stringify(packageContentsSchema.parse(seedPackageContents()))}::jsonb`,
+            addons: sql<JsonValue>`${JSON.stringify(packageAddonsInputSchema.parse(seedPackageAddons((part) => scenarioId(`rollout:addon:${id}:${part}`), position)))}::jsonb`,
+          })
+          .execute();
 
-    if (own) {
-      await db
-        .insertInto("package_version_services")
-        .values({
-          ...inclusion,
-          service_id: services[1].id,
-          service_version_id: services[1].version_id,
-          ...(services[1].pricing_mode === "rate"
-            ? ownSeedTerms(services[1], false)
-            : checkedSeedTerms),
-          sort_order: 1,
-        })
-        .execute();
+        for (let offset = 0; offset < count; offset++) {
+          const service = services[position + offset];
+          const own = featured && offset === 0;
+          await db
+            .insertInto("package_version_services")
+            .values({
+              organizer_id: organizer.id,
+              package_id: id,
+              package_version_id: versionId,
+              service_id: service.id,
+              service_version_id: service.version_id,
+              ...(own || service.pricing_mode === "rate"
+                ? ownSeedTerms(service, own)
+                : checkedSeedTerms),
+              sort_order: offset,
+            })
+            .execute();
+        }
+      }
+
+      await addPhotos(
+        db,
+        "package",
+        id,
+        organizer.id,
+        adminId,
+        copy,
+        published,
+        calendarOnly,
+      );
     }
+
+    packages.push(
+      await db
+        .selectFrom(currentCatalog("packages", "packages"))
+        .selectAll()
+        .where("id", "=", id)
+        .where("organizer_id", "=", organizer.id)
+        .where("package_type", "=", "catalog")
+        .executeTakeFirstOrThrow(),
+    );
   }
 
   const location = `${selection.city}, ${selection.province}`;
-
-  const seededPackage = await db
-    .selectFrom(currentCatalog("packages", "packages"))
-    .selectAll()
-    .where("id", "=", scenarioId(`rollout:package:${organizer.id}:0`))
-    .where("organizer_id", "=", organizer.id)
-    .where("package_type", "=", "catalog")
-    .executeTakeFirstOrThrow();
+  const seededPackage = packages[0];
 
   const includedServiceIds = new Set(
     (
@@ -342,6 +426,8 @@ export async function seedRolloutCatalog(
 
   return {
     package: seededPackage,
+    packages,
+    venues,
     includedServiceIds,
     eventType: selection.eventType,
     venue,
@@ -432,6 +518,8 @@ async function addPhotos(
   organizerId: string,
   adminId: string,
   copy: CatalogCopy,
+  createdAt: Date,
+  calendarOnly: boolean,
 ) {
   const mediaIds = [];
 
@@ -444,6 +532,8 @@ async function addPhotos(
           id: scenarioId(`rollout:catalog-photo:${id}:${file}`),
           organizerId,
           createdBy: adminId,
+          createdAt,
+          calendarOnly,
         },
         { kind, id },
       ),

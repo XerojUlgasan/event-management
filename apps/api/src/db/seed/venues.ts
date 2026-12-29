@@ -82,17 +82,24 @@ export async function seedVenue(
     organizerId,
     now,
     venueIndex,
+    listing,
+    calendarOnly,
+    revised = false,
   }: {
     organizerId: string;
     now: Date;
     venueIndex: number;
+    listing?: (typeof seedVenueListings)[number];
+    revised?: boolean;
+    calendarOnly?: boolean;
   },
 ) {
-  const venue = seedVenueListings[venueIndex];
+  const venue = listing ?? seedVenueListings[venueIndex];
   const slug = catalogSlug(venue.name);
   const id = scenarioId(`venue:${organizerId}:${slug}`);
 
-  const versionId = scenarioId(`catalog:v1:${id}`);
+  const version = revised ? 2 : 1;
+  const versionId = scenarioId(`catalog:v${version}:${id}`);
 
   const row = await db
     .insertInto("venues")
@@ -126,27 +133,28 @@ export async function seedVenue(
       .executeTakeFirstOrThrow();
   }
 
-  await db
-    .insertInto("venue_versions")
-    .values({
-      id: versionId,
-      organizer_id: organizerId,
-      venue_id: id,
-      version_no: 1,
-      created_at: now,
-      name: venue.name,
-      description: venue.description,
-      location: venue.location,
-      max_guests: venue.maxGuests,
-      fixed_price_pesos: venue.fixedPricePesos,
-      included_minutes: 8 * 60,
-      overtime_rate_minor: 250_000n,
-      setup_minutes: 120,
-      cleanup_minutes: 60,
-      house_rules: sql<JsonValue>`${JSON.stringify(seedHouseRules)}::jsonb`,
-      published_at: now,
-    })
-    .execute();
+  for (let v = 1; v <= version; v++)
+    await db
+      .insertInto("venue_versions")
+      .values({
+        id: scenarioId(`catalog:v${v}:${id}`),
+        organizer_id: organizerId,
+        venue_id: id,
+        version_no: v,
+        created_at: now,
+        name: venue.name,
+        description: venue.description,
+        location: venue.location,
+        max_guests: venue.maxGuests,
+        fixed_price_pesos: venue.fixedPricePesos - (version - v) * 1500,
+        included_minutes: 8 * 60,
+        overtime_rate_minor: 250_000n,
+        setup_minutes: 120,
+        cleanup_minutes: 60,
+        house_rules: sql<JsonValue>`${JSON.stringify(seedHouseRules)}::jsonb`,
+        published_at: new Date(now.getTime() + (v - 1) * 3600000),
+      })
+      .execute();
 
   const mediaIds: string[] = [];
 
@@ -158,6 +166,8 @@ export async function seedVenue(
       db,
       {
         file: image.file,
+        createdAt: now,
+        calendarOnly,
         id: mediaId,
         createdBy: null,
         organizerId,

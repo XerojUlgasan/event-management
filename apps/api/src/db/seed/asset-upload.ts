@@ -15,6 +15,8 @@ const assetDirectory = fileURLToPath(new URL("./assets/", import.meta.url));
 
 type SeedAsset = {
   file: string;
+  createdAt?: Date;
+  calendarOnly?: boolean;
   id: string;
   createdBy: string | null;
   organizerId: string;
@@ -33,7 +35,7 @@ async function matchesStoredAsset(key: string, bytes: Buffer) {
   return bytes.equals(existing);
 }
 
-async function ensureSeedAssetStored(
+export async function ensureSeedAssetStored(
   key: string,
   bytes: Buffer,
   mimeType: string,
@@ -54,7 +56,7 @@ async function ensureSeedAssetStored(
 /** Attach the returned ID in the same seed transaction. */
 export async function seedAssetUpload(
   db: SeedDb,
-  { file, id, createdBy, organizerId }: SeedAsset,
+  { file, id, createdBy, organizerId, createdAt, calendarOnly }: SeedAsset,
   owner?: CatalogOwner,
 ): Promise<string> {
   const path = resolve(assetDirectory, file);
@@ -91,10 +93,11 @@ export async function seedAssetUpload(
     mime_type: mimeType,
     byte_size: bytes.length,
     created_by: createdBy,
+    created_at: createdAt,
   });
 
   if (inserted) {
-    await ensureSeedAssetStored(key, bytes, mimeType, file);
+    if (!calendarOnly) await ensureSeedAssetStored(key, bytes, mimeType, file);
 
     return id;
   }
