@@ -62,6 +62,7 @@ export const uploadShowcaseMediaRouteHandler: AppRouteHandler<
     c.get("db"),
     c.get("session").user.id,
     file,
+    c.get("organizer")?.id,
   );
 
   return "status" in result

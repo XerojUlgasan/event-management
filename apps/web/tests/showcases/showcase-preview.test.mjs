@@ -35,6 +35,7 @@ test("showcase previews cap visible graphemes and thumbnails without limiting de
   const descriptionPrefix = "B".repeat(158) + ending;
 
   const item = {
+    id: "garden-id",
     slug: "garden-party",
     title: titlePrefix + " CD",
     description: descriptionPrefix + " EF",
@@ -59,7 +60,7 @@ test("showcase previews cap visible graphemes and thumbnails without limiting de
   assert.match(preview, /gallery-2\.jpg[^]*>\+9<\/span>/);
   assert.match(
     preview,
-    /class="showcase-gallery-preview" href="\/showcases\/garden-party"/,
+    /class="showcase-gallery-preview" href="\/showcases\/garden-party\?id=garden-id"/,
   );
   assert(!preview.includes("/images/gallery-3.jpg"));
 

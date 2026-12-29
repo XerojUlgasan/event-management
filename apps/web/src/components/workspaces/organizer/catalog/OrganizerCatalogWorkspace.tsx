@@ -44,6 +44,13 @@ import { CatalogMenu } from "./CatalogMenu";
 import { packageReferenceOptions } from "../../../../lib/utils/catalog/package-references";
 import { PackageEditor } from "../../../catalog/PackageEditor";
 import { ServiceEditor } from "../../../catalog/ServiceEditor";
+import type { ShowcaseRecord } from "@event-management/contracts/showcase";
+import {
+  getAdminShowcase,
+  publishShowcase,
+  unpublishShowcase,
+} from "../../../../lib/data/showcases/showcases";
+import { ShowcaseEditor } from "../../../catalog/ShowcaseEditor";
 import { VenueEditor } from "./VenueEditor";
 import "../../../../styles/workspaces/organizer/catalog.css";
 import { useWriteAccess } from "../subscription/write-access";
@@ -58,48 +65,43 @@ const categories = [
 
 type PublicationFilter = "all" | "published" | "draft";
 
-type EditableCollection = "packages" | "services" | "venues";
-
 type ListingAction = {
   id: string;
   name: string;
-  collection: EditableCollection;
+  collection: Exclude<OrganizerCatalogCollection, "showcases">;
   action: "archive" | "delete";
 };
 
 type EditorState =
-  | { collection: EditableCollection; record: null }
+  | { collection: OrganizerCatalogCollection; record: null }
   | { collection: "packages"; record: AdminPackage }
   | { collection: "services"; record: AdminService }
-  | { collection: "venues"; record: AdminVenue };
+  | { collection: "venues"; record: AdminVenue }
+  | { collection: "showcases"; record: ShowcaseRecord };
 
 const createIcons = {
   packages: "box",
   services: "spark",
   venues: "location",
+  showcases: "camera",
 } as const;
 
-const createActions: { collection: EditableCollection; label: string }[] = [
+const createActions: {
+  collection: OrganizerCatalogCollection;
+  label: string;
+}[] = [
   { collection: "packages", label: "Add package" },
   { collection: "services", label: "Add service" },
   { collection: "venues", label: "Add venue" },
+  { collection: "showcases", label: "Add showcase" },
 ];
 
-const singularLabels: Record<EditableCollection, string> = {
+const singularLabels: Record<OrganizerCatalogCollection, string> = {
   packages: "Package",
   services: "Service",
   venues: "Venue",
+  showcases: "Showcase",
 };
-
-function isEditableCollection(
-  collection: OrganizerCatalogCollection,
-): collection is EditableCollection {
-  return (
-    collection === "packages" ||
-    collection === "services" ||
-    collection === "venues"
-  );
-}
 
 export function OrganizerCatalogWorkspace({
   organizerSlug,
@@ -160,7 +162,7 @@ function OrganizerCatalogContent({
   }, [organizerSlug, revision]);
 
   async function openListing(item: OrganizerCatalogItem) {
-    if (openingKey || !isEditableCollection(item.collection)) return;
+    if (openingKey || savingAction || manageBlocked) return;
 
     setOpeningKey(listingKey(item));
 
@@ -174,6 +176,11 @@ function OrganizerCatalogContent({
         setEdit({
           collection: "services",
           record: await getAdminOrganizerService(organizerSlug, item.id),
+        });
+      } else if (item.collection === "showcases") {
+        setEdit({
+          collection: "showcases",
+          record: await getAdminShowcase(item.id, organizerSlug),
         });
       } else {
         setEdit({
@@ -191,7 +198,10 @@ function OrganizerCatalogContent({
     }
   }
 
-  function handleSaved(savedCollection: EditableCollection, created: boolean) {
+  function handleSaved(
+    savedCollection: OrganizerCatalogCollection,
+    created: boolean,
+  ) {
     setEdit(null);
     setCategory((current) =>
       !created && current === "all" ? "all" : savedCollection,
@@ -203,6 +213,34 @@ function OrganizerCatalogContent({
   const { manageBlocked } = useWriteAccess();
   const lineId = useId();
   const dialogLine = useId();
+
+  async function changeShowcasePublication(item: OrganizerCatalogItem) {
+    if (savingAction || manageBlocked || openingKey) return;
+
+    setSavingAction(true);
+
+    try {
+      const save = item.publishedAt ? unpublishShowcase : publishShowcase;
+      const saved = await save(item.id, organizerSlug);
+      setItems(
+        (current) =>
+          current?.map((row) =>
+            row.collection === "showcases" && row.id === saved.id
+              ? { ...row, publishedAt: saved.publishedAt }
+              : row,
+          ) ?? null,
+      );
+      notify(
+        saved.publishedAt
+          ? "Showcase published."
+          : "Showcase unpublished. It’s now a draft.",
+      );
+    } catch (cause) {
+      notifyError(cause, "Could not change showcase visibility. Try again.");
+    } finally {
+      setSavingAction(false);
+    }
+  }
 
   async function applyListingAction() {
     if (!confirmation || savingAction || manageBlocked) return;
@@ -275,7 +313,8 @@ function OrganizerCatalogContent({
   const phone = useCatalogPhone();
   // The server renders the filters before the browser can handle a selection.
   const initialLoad = items === null && !error && revision === 0;
-  const createBlocked = !items || !!openingKey || !!error || !!manageBlocked;
+  const createBlocked =
+    !items || !!openingKey || !!error || !!manageBlocked || savingAction;
   const reasonId = manageBlocked ? lineId : undefined;
 
   function listingActions(item: OrganizerCatalogItem) {
@@ -283,14 +322,12 @@ function OrganizerCatalogContent({
     const view =
       item.publishedAt && storefrontPublic && !manageBlocked ? (
         <ActionLink
-          variant={collection === "showcases" ? "solid" : "text"}
+          variant="text"
           href={`/o/${encodeURIComponent(organizerSlug)}/${collection}/${encodeURIComponent(item.slug)}`}
         >
           View listing<span className="sr-only"> for {item.name}</span>
         </ActionLink>
       ) : null;
-
-    if (!isEditableCollection(collection)) return view;
 
     const opening = openingKey === listingKey(item);
     const blocked = !!openingKey || savingAction || !!manageBlocked;
@@ -320,26 +357,39 @@ function OrganizerCatalogContent({
           {(close) => (
             <>
               {view}
-              {(["archive", "delete"] as const).map((action) =>
-                action === "delete" && collection === "venues" ? null : (
-                  <Button
-                    variant="plain"
-                    key={action}
-                    disabled={blocked}
-                    onClick={() => {
-                      close();
-                      setActionError("");
-                      setConfirmation({
-                        id: item.id,
-                        name: item.name,
-                        collection,
-                        action,
-                      });
-                    }}
-                  >
-                    {action === "archive" ? "Archive" : "Delete"}
-                  </Button>
-                ),
+              {collection === "showcases" ? (
+                <Button
+                  variant="plain"
+                  disabled={blocked}
+                  onClick={() => {
+                    close();
+                    void changeShowcasePublication(item);
+                  }}
+                >
+                  {item.publishedAt ? "Unpublish" : "Publish"}
+                </Button>
+              ) : (
+                (["archive", "delete"] as const).map((action) =>
+                  action === "delete" && collection === "venues" ? null : (
+                    <Button
+                      variant="plain"
+                      key={action}
+                      disabled={blocked}
+                      onClick={() => {
+                        close();
+                        setActionError("");
+                        setConfirmation({
+                          id: item.id,
+                          name: item.name,
+                          collection,
+                          action,
+                        });
+                      }}
+                    >
+                      {action === "archive" ? "Archive" : "Delete"}
+                    </Button>
+                  ),
+                )
               )}
             </>
           )}
@@ -349,7 +399,7 @@ function OrganizerCatalogContent({
   }
 
   const createButton = (
-    collection: EditableCollection,
+    collection: OrganizerCatalogCollection,
     label: string,
     close?: () => void,
   ) => (
@@ -497,7 +547,7 @@ function OrganizerCatalogContent({
                 <h2>No {categoryLabel} yet</h2>
                 {category === "showcases" && (
                   <p>
-                    Choose All to browse the rest of this workspace’s catalog.
+                    Add photos or videos of a past event to share your work.
                   </p>
                 )}
               </>
@@ -538,6 +588,15 @@ function OrganizerCatalogContent({
         >
           {actionError && <p role="alert">{actionError}</p>}
         </Dialog>
+      )}
+      {edit?.collection === "showcases" && (
+        <ShowcaseEditor
+          initial={edit.record}
+          organizerSlug={organizerSlug}
+          blockedReason={manageBlocked}
+          onClose={() => setEdit(null)}
+          onSaved={() => handleSaved("showcases", !edit.record)}
+        />
       )}
       {edit?.collection === "packages" && (
         <PackageEditor

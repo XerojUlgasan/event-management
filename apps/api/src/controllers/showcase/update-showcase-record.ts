@@ -29,7 +29,12 @@ export const updateShowcaseRecordRouteHandler: AppRouteHandler<
 > = async (c) => {
   const { id } = c.req.valid("param");
   const body = c.req.valid("json");
-  const result = await updateShowcaseRecordService(c.get("db"), id, body);
+  const result = await updateShowcaseRecordService(
+    c.get("db"),
+    id,
+    body,
+    c.get("organizer")?.id,
+  );
 
   if (!result) return c.json({ error: "Showcase not found." }, 404);
 

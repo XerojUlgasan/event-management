@@ -1,5 +1,9 @@
-import { OpenAPIHono } from "@hono/zod-openapi";
-import { requireSession, requireSystemAdmin } from "../../middleware/auth.js";
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import {
+  requireOrganizerAdmin,
+  requireSession,
+  requireSystemAdmin,
+} from "../../middleware/auth.js";
 import type { HonoEnv } from "../../types/hono.js";
 import {
   uploadShowcaseMediaRoute,
@@ -65,6 +69,73 @@ routes.openapi(deleteShowcaseRecordRoute, deleteShowcaseRecordRouteHandler);
 routes.openapi(publishShowcaseRecordRoute, publishShowcaseRecordRouteHandler);
 routes.openapi(
   unpublishShowcaseRecordRoute,
+  unpublishShowcaseRecordRouteHandler,
+);
+
+// Only organizer catalog operations use the selected membership. The legacy
+// list and delete routes stay behind the single-store guard.
+routes.use(
+  "/admin/organizer-catalog/showcase-media",
+  requireSession,
+  requireOrganizerAdmin,
+);
+routes.use(
+  "/admin/organizer-catalog/showcases",
+  requireSession,
+  requireOrganizerAdmin,
+);
+routes.use(
+  "/admin/organizer-catalog/showcases/*",
+  requireSession,
+  requireOrganizerAdmin,
+);
+
+routes.openapi(
+  createRoute({
+    ...uploadShowcaseMediaRoute,
+    path: "/admin/organizer-catalog/showcase-media",
+    tags: ["Organizer catalog"],
+  }),
+  uploadShowcaseMediaRouteHandler,
+);
+routes.openapi(
+  createRoute({
+    ...createShowcaseRecordRoute,
+    path: "/admin/organizer-catalog/showcases",
+    tags: ["Organizer catalog"],
+  }),
+  createShowcaseRecordRouteHandler,
+);
+routes.openapi(
+  createRoute({
+    ...getAdminShowcaseRecordRoute,
+    path: "/admin/organizer-catalog/showcases/{id}",
+    tags: ["Organizer catalog"],
+  }),
+  getAdminShowcaseRecordRouteHandler,
+);
+routes.openapi(
+  createRoute({
+    ...updateShowcaseRecordRoute,
+    path: "/admin/organizer-catalog/showcases/{id}",
+    tags: ["Organizer catalog"],
+  }),
+  updateShowcaseRecordRouteHandler,
+);
+routes.openapi(
+  createRoute({
+    ...publishShowcaseRecordRoute,
+    path: "/admin/organizer-catalog/showcases/{id}/publish",
+    tags: ["Organizer catalog"],
+  }),
+  publishShowcaseRecordRouteHandler,
+);
+routes.openapi(
+  createRoute({
+    ...unpublishShowcaseRecordRoute,
+    path: "/admin/organizer-catalog/showcases/{id}/unpublish",
+    tags: ["Organizer catalog"],
+  }),
   unpublishShowcaseRecordRouteHandler,
 );
 
