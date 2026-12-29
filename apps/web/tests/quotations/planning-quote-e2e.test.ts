@@ -1671,7 +1671,7 @@ test("declining requested days keeps the reason and closes the booking only afte
         ).toBeFocused();
     }
 
-    const reason = `The crew is unavailable. ${"X".repeat(475)}`;
+    const reason = `The crew is unavailable. ${suffix}`.padEnd(500, "X");
     expect(reason).toHaveLength(500);
     await decline(reason);
     await expect(declined).toHaveCount(1);
@@ -1722,6 +1722,12 @@ test("declining requested days keeps the reason and closes the booking only afte
       details.getByRole("progressbar", { name: "Booking progress" }),
     ).toHaveCount(0);
     expect((await readBooking()).status).toBe("declined");
+
+    await customer.goto("/app/events");
+    await expect(customer.getByText(reason, { exact: true })).toBeVisible();
+    expect(
+      await customer.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(viewport.width);
   } finally {
     await Promise.allSettled([
       context.request.post("/v1/auth/logout"),

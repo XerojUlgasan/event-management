@@ -395,6 +395,7 @@
   justify-items: start;
   gap: 2px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .customer-day-link {
