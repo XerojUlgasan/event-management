@@ -541,7 +541,11 @@ test("a reschedule capacity warning is amber and requires acknowledgment", async
   await page.route(queue.href, (route) =>
     route.fulfill({ headers: cors, json: { requests: [move, cancel] } }),
   );
-  await page.route(`${queue.href}/${move.id}/decision`, (route) =>
+  const decisionUrl = `${queue.href}/${move.id}/decision`;
+  const venueId = randomUUID();
+  let count = 3;
+
+  await page.route(decisionUrl, (route) =>
     route.fulfill({
       status: 409,
       headers: cors,
@@ -549,25 +553,23 @@ test("a reschedule capacity warning is amber and requires acknowledgment", async
         error: "Daily booking limit reached",
         dailyCapacity: [
           {
-            venueId: randomUUID(),
+            venueId,
             venueName: "Casa Amihan",
             date: move.proposedDate,
-            count: 3,
+            count,
             limit: 3,
-            projectedCount: 4,
-            acknowledgement: "test-warning",
+            projectedCount: count + 1,
+            acknowledgement: `test-warning-${count}`,
           },
         ],
       },
     }),
   );
   await page.goto(`/app/organizers/${organizer.id}/change-requests`);
-  await page
-    .getByRole("row", { name: /Reschedule fixture/ })
-    .getByRole("button", { name: /Approve/ })
-    .click();
-  const dialog = page.getByRole("dialog", { name: "Approve request?" });
-  const approve = dialog.getByRole("button", { name: "Approve", exact: true });
+  const review = page.getByRole("complementary", { name: "Request details" });
+  await review.getByRole("button", { name: "Approve reschedule" }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve reschedule?" });
+  const approve = dialog.getByRole("button", { name: "Approve reschedule" });
   const availability = dialog.getByRole("checkbox", {
     name: /verified the proposed date/,
   });
@@ -593,22 +595,39 @@ test("a reschedule capacity warning is amber and requires acknowledgment", async
   await expect(warning).toHaveCSS("border-top-color", "rgb(239, 210, 178)");
   await expect(warning).toHaveCSS("color", "rgb(127, 74, 0)");
   await expect(approve).toBeDisabled();
-  await dialog
-    .getByRole("checkbox", { name: /reviewed the daily booking limit warning/ })
-    .check();
+  const acknowledgement = dialog.getByRole("checkbox", {
+    name: /reviewed the daily booking limit warning/,
+  });
+
+  await acknowledgement.check();
   await expect(approve).toBeEnabled();
   await availability.uncheck();
   await expect(approve).toBeDisabled();
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
-  await page
-    .getByRole("row", { name: /Cancellation fixture/ })
-    .getByRole("button", { name: /Approve/ })
-    .click();
+  // A competing booking changes the warning before approval commits.
+  count = 4;
+  await availability.check();
+  const retry = page.waitForRequest(decisionUrl);
+  await approve.click();
+  expect((await retry).postDataJSON()).toEqual({
+    decision: "approve",
+    availabilityConfirmed: true,
+    acknowledgedDailyCapacity: ["test-warning-3"],
+  });
+  await expect(warning).toContainText("bring the total to 5");
+  await expect(acknowledgement).not.toBeChecked();
+  await expect(approve).toBeDisabled();
+  await dialog.getByRole("button", { name: "Go back" }).click();
+
+  await page.getByRole("button", { name: /Cancellation fixture/ }).click();
+  await review.getByRole("button", { name: "Approve cancellation" }).click();
+  const cancellation = page.getByRole("dialog", {
+    name: "Approve cancellation?",
+  });
   await expect(
-    dialog.getByText(/the whole booking will be cancelled/),
+    cancellation.getByText(/the entire booking will be cancelled/),
   ).toHaveCSS("color", "rgb(148, 50, 48)");
-  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(cancellation.getByRole("alert")).toHaveCount(0);
 });
 
 test("organizer decisions affect only the requested event day", async ({
@@ -633,9 +652,11 @@ test("organizer decisions affect only the requested event day", async ({
       .first();
     const days = itinerary.locator(".customer-day");
     const modal = customer.getByRole("dialog");
-    const decision = organizer.getByRole("dialog");
+    const decision = organizer.getByRole("dialog", {
+      name: /request\?$|reschedule\?$|cancellation\?$/i,
+    });
     const requests = organizer
-      .getByRole("row")
+      .getByRole("listitem")
       .filter({ hasText: booking.eventName });
 
     const pencil = (index: number) =>
@@ -694,18 +715,39 @@ test("organizer decisions affect only the requested event day", async ({
     }
     async function decide(action: "Approve" | "Decline", move = false) {
       await organizer.goto(queue);
-      await requests
-        .first()
-        .getByRole("button", { name: new RegExp(action) })
-        .click();
+      const opener = requests.first().getByRole("button").first();
+      await opener.press("Enter");
+      const review = organizer.getByRole("complementary", {
+        name: "Request details",
+      });
+      await expect(organizer.getByRole("dialog")).toHaveCount(0);
+      await expect(review).toContainText(booking.eventName);
+      await expect(
+        review.getByRole("link", { name: "View booking" }),
+      ).toHaveAttribute("href", /panel=booking&eventDayId=/);
+      const label =
+        action === "Decline"
+          ? "Decline"
+          : move
+            ? "Approve reschedule"
+            : "Approve cancellation";
+      await review.getByRole("button", { name: label, exact: true }).click();
       const button = decision.getByRole("button", {
-        name: action,
+        name: action === "Decline" ? "Decline request" : label,
         exact: true,
       });
 
       if (action === "Decline") {
         await expect(button).toBeDisabled();
-        await decision.getByLabel("Reason for declining").fill(typedReason);
+        const reason = decision.getByLabel("Reason for declining");
+        await reason.fill(typedReason);
+        const desktop = organizer.viewportSize()!;
+        await organizer.setViewportSize({ width: 390, height: 844 });
+        await expect(organizer.locator(".change-list")).toBeVisible();
+        await expect(reason).toHaveValue(typedReason);
+        await organizer.setViewportSize(desktop);
+        await expect(organizer.locator(".change-cards")).toBeVisible();
+        await expect(reason).toHaveValue(typedReason);
       }
 
       if (move) {
@@ -842,7 +884,9 @@ test("organizer decisions affect only the requested event day", async ({
     await expect(itinerary.getByText("Declined", { exact: true })).toHaveCount(
       1,
     );
-    await organizer.getByRole("button", { name: "History" }).click();
+    await organizer
+      .getByRole("button", { name: "History", exact: true })
+      .click();
     await expect(requests).toHaveCount(3);
     const finalWorkflow = await read<InquiryWorkflow>(
       await organizer.request.get(workflowUrl, { headers }),
@@ -943,10 +987,13 @@ test("customer cancellation closes a pending day change in both histories", asyn
       .filter({ hasText: booking.eventName });
     const history = itinerary.locator(".customer-change-history");
     const requests = organizer
-      .getByRole("row")
+      .getByRole("listitem")
       .filter({ hasText: booking.eventName });
     const pendingTab = organizer.getByRole("button", { name: /^Pending/ });
-    const historyTab = organizer.getByRole("button", { name: "History" });
+    const historyTab = organizer.getByRole("button", {
+      name: "History",
+      exact: true,
+    });
 
     async function noticeCounts() {
       const count = async (page: Page, requestHeaders?: typeof headers) => {
@@ -1036,8 +1083,13 @@ test("customer cancellation closes a pending day change in both histories", asyn
     await expectCustomerHistory();
 
     // The organizer's open tab is stale; its decision is refused.
-    await requests.getByRole("button", { name: /Decline request/ }).click();
-    const decision = organizer.getByRole("dialog");
+    await requests.getByRole("button", { name: /Review/ }).click();
+    await organizer
+      .getByRole("button", { name: "Decline", exact: true })
+      .click();
+    const decision = organizer.getByRole("dialog", {
+      name: /request\?$|reschedule\?$|cancellation\?$/i,
+    });
     await decision.getByLabel("Reason for declining").fill("Too late");
 
     const refused = organizer.waitForResponse((response) =>
@@ -1045,7 +1097,7 @@ test("customer cancellation closes a pending day change in both histories", asyn
     );
 
     await decision
-      .getByRole("button", { name: "Decline", exact: true })
+      .getByRole("button", { name: "Decline request", exact: true })
       .click();
     expect((await refused).status()).toBe(409);
     await expect(decision.getByRole("alert")).toBeVisible();
@@ -1075,9 +1127,23 @@ test("customer cancellation closes a pending day change in both histories", asyn
     await expect(requests).toHaveCount(2);
     await expect(requests.filter({ hasText: closedLabel })).toHaveCount(1);
     await expect(requests.filter({ hasText: "declined" })).toHaveCount(1);
+    await requests.filter({ hasText: closedLabel }).getByRole("button").click();
+    const closedReview = organizer.getByRole("complementary", {
+      name: "Request details",
+    });
+    await expect(organizer.getByRole("dialog")).toHaveCount(0);
+    await expect(closedReview.getByText(closedLabel)).toBeVisible();
     await expect(
-      requests.getByRole("button", { name: /Approve request|Decline request/ }),
+      closedReview.getByRole("button", { name: /Approve|Decline/ }),
     ).toHaveCount(0);
+    const declinedCard = requests
+      .filter({ hasText: "declined" })
+      .getByRole("button");
+    await declinedCard.press("Enter");
+    await expect(declinedCard).toHaveAttribute("aria-pressed", "true");
+    await expect(closedReview).toBeFocused();
+    await expect(closedReview).toContainText("Crew is committed");
+    await expect(closedReview).not.toContainText(closedLabel);
 
     await customer.reload();
     await history.getByText("Change request history").click();

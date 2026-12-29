@@ -428,7 +428,7 @@ test("billing refreshes the status after reading the subscription", async () => 
   globalThis.fetch = originalFetch;
 });
 
-test("change requests turn off decisions, in the list and an open dialog", async () => {
+test("change requests stay readable when decisions are blocked during confirmation", async () => {
   const { OrganizerChangeRequestsPage } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/operations/OrganizerChangeRequestsPage.tsx",
   );
@@ -476,24 +476,29 @@ test("change requests turn off decisions, in the list and an open dialog", async
     ),
   );
 
-  const approve = view.container.querySelector(".change-approve");
-
-  const confirm = () =>
-    [...document.querySelectorAll("dialog button")].find(
-      (button) => button.textContent === "Cancel",
-    )?.parentElement;
-
-  const submit = () => [...confirm().querySelectorAll("button")].at(-1);
-
+  const opener = view.container.querySelector('li button[aria-pressed="true"]');
+  const panel = document.getElementById(opener.getAttribute("aria-controls"));
+  assert.equal(panel.getAttribute("aria-label"), "Request details");
+  assert.match(panel.textContent, /Ana/);
+  assert.ok(!document.querySelector("dialog"));
+  const actions = [
+    ...document.querySelectorAll(".change-review > .change-actions button"),
+  ];
+  const [decline, approve] = actions;
+  assert.equal(actions.length, 2);
+  assert.equal(approve.textContent, "Approve cancellation");
   await React.act(async () => approve.click());
-  assert.equal(submit().disabled, false);
+  const submit = document.querySelector(
+    '.change-confirm button[type="submit"]',
+  );
+  assert.equal(submit.disabled, false);
   status = "expired";
   await React.act(async () =>
     window.dispatchEvent(new window.Event("clemora:subscription-inactive")),
   );
   await settle();
 
-  for (const control of [approve, submit()]) {
+  for (const control of [decline, approve, submit]) {
     assert.equal(control.disabled, true);
     assert.equal(
       document.getElementById(control.getAttribute("aria-describedby"))
@@ -505,8 +510,10 @@ test("change requests turn off decisions, in the list and an open dialog", async
 
   assert.notEqual(
     approve.getAttribute("aria-describedby"),
-    submit().getAttribute("aria-describedby"),
+    submit.getAttribute("aria-describedby"),
   );
+  assert.equal(opener.disabled, false);
+  assert.ok(document.querySelector(".change-review a[href*='booking-1']"));
   assert.deepEqual(writes, []);
   await view.close();
   globalThis.fetch = originalFetch;
