@@ -1,381 +1,384 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { Button, Icon } from "@event-management/ui";
-import type { OrganizerEventDay } from "../../../../lib/data/booking-requests/organizer-operations";
-import { ScheduleEventDialog } from "./ScheduleEventDialog";
-import { eventTime, hourLabel, manila, monthDates } from "./schedule-time";
+import {
+  addDays,
+  daySegments,
+  eventCount,
+  fullDate,
+  monthDay,
+  monthName,
+  weekday,
+  weekOf,
+  type ScheduleEvent,
+  type ChooseDate,
+} from "./schedule-calendar";
+import { hourLabel, manila } from "./schedule-time";
 
-const palette = ["sage", "sky", "periwinkle", "honey", "rose"];
-
-const hours = Array.from({ length: 25 }, (_, i) => hourLabel(i));
-
-function useNextDay(days: OrganizerEventDay[]) {
-  const [now, setNow] = useState(Date.now);
-  let next: OrganizerEventDay | undefined;
-  let start = Infinity;
-
-  for (const day of days) {
-    const time = Date.parse(day.startsAt);
-
-    if (time > now && time < start) {
-      next = day;
-      start = time;
-    }
-  }
-
-  useEffect(() => {
-    if (!Number.isFinite(start)) return;
-
-    // Cap the delay for months beyond the browser's maximum timeout.
-    const timer = setTimeout(
-      () => setNow(Date.now()),
-      Math.min(Math.max(0, start - Date.now()), 2147483647),
-    );
-
-    return () => clearTimeout(timer);
-  }, [start, now]);
-
-  return next?.id;
-}
-
-function groupDays(eventDays: OrganizerEventDay[]) {
-  const groups = new Map<string, ReturnType<typeof makeEvent>[]>();
-  // The endpoint orders the rows by civil date, then start time within the day.
-  eventDays.forEach((day, index) => {
-    const events = groups.get(day.day) ?? [];
-    events.push(makeEvent(day, index));
-    groups.set(day.day, events);
-  });
-
-  return groups;
-}
-
-function makeEvent(day: OrganizerEventDay, index: number) {
-  return {
-    day,
-    ...eventTime(day),
-    title: day.eventType?.trim() || "Event inquiry",
-    index,
-  };
-}
-
-export function ScheduleGrid({
-  month,
-  today,
-  jump,
-  eventDays,
-  workspaceHref,
-}: {
-  month: string;
+type GridProps = {
+  day: string;
   today: string;
-  jump?: { date: string };
-  eventDays: OrganizerEventDay[];
-  workspaceHref: string;
-}) {
-  const pan = useRef<HTMLDivElement>(null);
-  const corner = useRef<HTMLDivElement>(null);
+  selected?: ScheduleEvent;
+  choose: ChooseDate;
+  phone: boolean;
+  expanded: boolean;
+  details: ReactNode;
+  period: string[];
+  events: ScheduleEvent[];
+};
 
-  const dates = useMemo(() => monthDates(month), [month]);
+type Axis = { from: number; scale: number; ticks: number[] };
 
-  const groups = useMemo(() => groupDays(eventDays), [eventDays]);
+function DayRow({
+  day,
+  today,
+  items,
+  selected,
+  next,
+  active,
+  choose,
+  from,
+  scale,
+  ticks,
+  phone,
+  expanded,
+  details,
+}: Omit<GridProps, "period" | "events"> &
+  Axis & {
+    items: ReturnType<typeof daySegments>;
+    next?: ScheduleEvent;
+    active: boolean;
+  }) {
+  const labelFor = (e: ScheduleEvent, end: number) =>
+    [
+      e.eventType,
+      fullDate(day),
+      day !== e.day && "Continues from " + monthDay(e.day),
+      day === e.day ? e.label : "12 AM – " + hourLabel(end),
+      e.zone !== manila && e.zone,
+      e.contactName,
+      e === next && day === e.day ? "Next event" : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
 
-  const localTimes = eventDays.some(
-    (day) => day.timeZone && day.timeZone !== manila,
-  );
-
-  const next = useNextDay(eventDays);
-  const [selected, setSelected] = useState<{
-    day: OrganizerEventDay;
-    color: string;
-  }>();
-
-  const anchor = Math.max(
-    0,
-    eventDays.findIndex((day) => day.day >= today),
-  );
-
-  const nextIndex = eventDays.findIndex((day) => day.id === next);
-
-  const [view, setView] = useState({ left: 0, width: 0, slot: 76 });
-  const { left, width, slot } = view;
-  const right = left + width;
-
-  useLayoutEffect(() => {
-    const grid = pan.current!;
-    const rail = corner.current!;
-    const date =
-      jump?.date ?? (today.startsWith(month) ? today : eventDays[0].day);
-    const first = groups.get(date)?.[0];
-    let previous = 0;
-    function measure() {
-      const width = grid.clientWidth - rail.offsetWidth;
-
-      if (width <= 0) return;
-
-      const count = Math.max(
-        4,
-        Math.min(15, Math.floor(width / (width > 760 ? 62 : 51))),
-      );
-      const slot = Math.max(50, width / count);
-      const start = first
-        ? Math.max(0, Math.floor(first.start) - (count < 5 ? 0 : 1))
-        : 8;
-      const hour = previous ? grid.scrollLeft / previous : start;
-      grid.style.setProperty("--slot", slot + "px");
-
-      if (!previous) {
-        const row = grid.querySelector<HTMLElement>(
-          '[data-date="' + date + '"]',
-        );
-
-        if (row) grid.scrollTop = row.offsetTop - rail.offsetHeight;
-      }
-
-      grid.scrollLeft = hour * slot;
-      previous = slot;
-      setView({ width, slot, left: grid.scrollLeft });
-    }
-    measure();
-
-    if (typeof ResizeObserver === "undefined") return;
-
-    const observer = new ResizeObserver(measure);
-    observer.observe(grid);
-    observer.observe(rail);
-
-    return () => observer.disconnect();
-  }, [jump, month, today, eventDays, groups]);
-
-  useEffect(() => {
-    if (jump) pan.current?.focus({ preventScroll: true });
-  }, [jump]);
-
-  function step(direction: number) {
-    const distance = Math.max(2, Math.floor(width / slot) - 1) * slot;
-    pan.current?.scrollBy({
-      left: direction * distance,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-    });
-  }
+  const current = day === today;
+  const first = !current && day.endsWith("-01");
 
   return (
     <>
-      <div className="event-grid-board">
-        <div
-          ref={pan}
-          className="event-grid-pan"
-          role="region"
-          tabIndex={0}
-          aria-label="Event schedule by date and hour"
-          onScroll={(e) => {
-            const left = e.currentTarget.scrollLeft;
-            setView((view) => (view.left === left ? view : { ...view, left }));
-          }}
+      <div
+        className={
+          "day-row" +
+          (current ? " today-row" : "") +
+          (active ? " chosen-day" : "")
+        }
+        data-date={day}
+      >
+        <Button
+          variant="plain"
+          className="day-name"
+          aria-current={current ? "date" : undefined}
+          aria-label={fullDate(day) + ", " + eventCount(items.length)}
+          aria-pressed={active}
+          onClick={(event) => choose(day, undefined, event.currentTarget)}
         >
-          <div className="event-grid-canvas">
-            <div className="event-grid-axis">
-              <div className="event-grid-corner" ref={corner}>
-                Date
-              </div>
-              <div className="event-grid-hours">
-                {hours.map((hour, index) => (
-                  <span key={index}>{hour}</span>
-                ))}
-              </div>
-            </div>
-            {dates.map(({ date, number, label, weekday, weekend }) => {
-              const entries = groups.get(date);
-              const current = today === date;
+          <span className="day-caption">
+            {current ? "Today" : weekday(day)}
+          </span>
+          <strong>{first ? monthDay(day) : +day.slice(-2)}</strong>
+        </Button>
+        <div className="tracks">
+          <div className="ticks" aria-hidden="true">
+            {ticks.map((t) => (
+              <i key={t} style={{ left: (t - from) * scale + "%" }} />
+            ))}
+          </div>
+          {items.length ? (
+            items.map(({ event: e, start, end }) => {
+              const length = Math.max(0, end - start) * scale,
+                left = (start - from) * scale;
+              const continues = day > e.day;
+              const carriesOver = day < e.lastDay;
+              const isNext = e === next && !continues;
+              const on = e.id === selected?.id;
 
               return (
-                <section
-                  key={date}
-                  data-date={date}
-                  aria-label={label}
+                <div
                   className={
-                    "event-grid-day" +
-                    (current ? " event-grid-current" : "") +
-                    (weekend ? " event-grid-weekend" : "")
+                    "slot " +
+                    e.color +
+                    (on ? " selected" : "") +
+                    (left + length / 2 > 52 ? " late" : "")
+                  }
+                  key={e.id}
+                  style={
+                    {
+                      "--start": left + "%",
+                      "--length": length + "%",
+                    } as CSSProperties
                   }
                 >
-                  <div
-                    className="event-grid-date"
-                    aria-current={current ? "date" : undefined}
+                  <Button
+                    variant="plain"
+                    className="bar"
+                    data-event={e.id}
+                    data-next={isNext || undefined}
+                    data-continues={continues || undefined}
+                    data-continues-to-next-day={carriesOver || undefined}
+                    aria-label={labelFor(e, end)}
+                    title={labelFor(e, end)}
+                    aria-controls={
+                      phone && (!on || !active || !expanded)
+                        ? undefined
+                        : "schedule-details"
+                    }
+                    aria-pressed={on}
+                    aria-expanded={phone ? on && active && expanded : undefined}
+                    onClick={(event) => choose(day, e, event.currentTarget)}
                   >
-                    <b>{number}</b>
-                    <small>{current ? "Today" : weekday}</small>
-                  </div>
-                  <div className="event-grid-lanes">
-                    {!entries && (
-                      <span className="event-grid-blank">No events</span>
-                    )}
-                    {entries?.map((event) => {
-                      const { day, title, start, end, index } = event;
-                      const isNext = next === day.id;
-                      // Next has its own highlight and does not consume a pastel.
-                      const offset =
-                        index -
-                        anchor -
-                        (nextIndex >= anchor && index > nextIndex ? 1 : 0);
-                      const color =
-                        "event-grid-" +
-                        (isNext ? "sage" : palette.at(offset % palette.length));
-                      const x = (start + 0.5) * slot;
-                      const finish = (end + 0.5) * slot;
-                      const visible =
-                        Math.min(finish, right) - Math.max(x, left);
-                      // Short events must remain reachable even when their full duration is narrower than a label.
-                      const threshold = Math.min(
-                        126,
-                        (finish - x) * 0.65,
-                        width * 0.45,
-                      );
-                      const after = width > 0 && x > right - threshold;
-                      const before = width > 0 && finish < left + threshold;
-                      const name = [
-                        title,
-                        label,
-                        event.label,
-                        localTimes ? (day.timeZone ?? manila) : null,
-                        day.contactName,
-                        isNext ? "Next event" : null,
-                      ]
-                        .filter(Boolean)
-                        .join(", ");
-                      function reveal() {
-                        const grid = pan.current!;
-                        grid.scrollLeft = Math.max(0, x - slot * 0.35);
-                      }
-
-                      return (
-                        <div className="event-grid-lane" key={day.id}>
-                          <Button
-                            variant="plain"
-                            className={
-                              "event-grid-event " +
-                              color +
-                              (isNext ? " event-grid-upcoming" : "")
-                            }
-                            style={
-                              {
-                                "--start": start,
-                                "--length": end - start,
-                                "--visible": Math.max(0, visible - 7) + "px",
-                                opacity: after || before ? 0 : 1,
-                              } as CSSProperties
-                            }
-                            data-next={isNext || undefined}
-                            data-short={finish - x < 112 || undefined}
-                            data-late={start > 21 || undefined}
-                            aria-haspopup="dialog"
-                            aria-label={name}
-                            title={name}
-                            onFocus={(e) => {
-                              if (
-                                e.currentTarget.matches(":focus-visible") &&
-                                (before || after)
-                              )
-                                reveal();
-                            }}
-                            onClick={() => setSelected({ day, color })}
-                          >
-                            <span className="event-grid-label">
-                              <strong>
-                                {title}
-                                {isNext && (
-                                  <span className="event-grid-marker">
-                                    Next
-                                  </span>
-                                )}
-                              </strong>
-                              <time>
-                                {event.label}
-                                {localTimes
-                                  ? " · " + (day.timeZone ?? manila)
-                                  : ""}
-                              </time>
-                            </span>
-                          </Button>
-                          {(after || before) && (
-                            <Button
-                              variant="plain"
-                              className={"event-grid-edge " + color}
-                              tabIndex={-1}
-                              aria-label={"Reveal " + name}
-                              title={title + " · " + event.label}
-                              style={{
-                                left:
-                                  (after ? right - 6 : left + 6) - slot * 0.5,
-                                transform: after
-                                  ? "translateX(-100%)"
-                                  : undefined,
-                              }}
-                              onClick={(e) => {
-                                reveal();
-                                (
-                                  e.currentTarget
-                                    .previousElementSibling as HTMLButtonElement
-                                ).focus({ preventScroll: true });
-                              }}
-                            >
-                              {before && (
-                                <Icon
-                                  name="chevron"
-                                  size={15}
-                                  className="event-grid-prev"
-                                />
-                              )}
-                              {hourLabel(start)}
-                              {after && <Icon name="chevron" size={15} />}
-                            </Button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
+                    <span className="bar-copy">
+                      <span className="bar-title">
+                        <strong>{e.eventType}</strong>
+                        {isNext && <small>Next</small>}
+                      </span>
+                      <span className="bar-time">
+                        {continues && <Icon name="arrow" size={13} />}
+                        {hourLabel(start)} – {hourLabel(end)}
+                        {carriesOver && <Icon name="arrow" size={13} />}
+                      </span>
+                    </span>
+                  </Button>
+                </div>
               );
-            })}
-          </div>
+            })
+          ) : (
+            <Button
+              variant="plain"
+              className="empty-slot"
+              aria-label={"View " + fullDate(day) + ", no events"}
+              onClick={(event) => choose(day, undefined, event.currentTarget)}
+            >
+              No events
+            </Button>
+          )}
         </div>
       </div>
-      <div className="event-grid-footer">
-        <div className="event-grid-meta">
-          <Icon name="clock" size={15} />
-          {localTimes ? "Event local time" : "Manila time"}
-        </div>
-        <div className="event-grid-nav-hours">
-          <Button variant="plain" disabled={left < 1} onClick={() => step(-1)}>
-            <Icon name="chevron" size={15} className="event-grid-prev" />
-            Earlier hours
-          </Button>
-          <span className="event-grid-divider" />
-          <Button
-            variant="plain"
-            disabled={right >= 25 * slot - 1}
-            onClick={() => step(1)}
-          >
-            Later hours
-            <Icon name="chevron" size={15} />
-          </Button>
-        </div>
-      </div>
-      {selected && (
-        <ScheduleEventDialog
-          day={selected.day}
-          color={selected.color}
-          workspaceHref={workspaceHref}
-          onClose={() => setSelected(undefined)}
-        />
-      )}
+      {phone && active && expanded && details}
     </>
+  );
+}
+
+export function ScheduleWeek({
+  all,
+  showAll,
+  period,
+  selected,
+  day,
+  choose,
+  phone,
+  expanded,
+  details,
+  compact,
+  events,
+  today,
+  next,
+}: GridProps & {
+  all: boolean;
+  showAll: (value: boolean) => void;
+  compact: boolean;
+  next?: ScheduleEvent;
+}) {
+  const rows = period.map((date) => ({
+    date,
+    items: daySegments(events, date),
+  }));
+
+  const segments = rows.flatMap((row) => row.items);
+
+  const from = all
+    ? 0
+    : Math.min(8, ...segments.map((e) => Math.floor(e.start / 2) * 2));
+
+  const to = all
+    ? 24
+    : Math.max(20, ...segments.map((e) => Math.ceil(e.end / 2) * 2));
+
+  const scale = 100 / (to - from);
+  const step =
+    compact || phone ? (to - from <= 12 ? 3 : 4) : to - from > 18 ? 3 : 2;
+
+  const ticks = Array.from(
+    { length: Math.floor((to - from) / step) + 1 },
+    (_, i) => from + step * i,
+  );
+
+  if (ticks.at(-1) !== to) {
+    if (to - ticks[ticks.length - 1] < step * 0.7) ticks.pop();
+
+    ticks.push(to);
+  }
+
+  return (
+    <section
+      className={all ? "week all" : "week"}
+      aria-label="Event schedule by date and hour"
+    >
+      <div className="axis">
+        <span>Date</span>
+        <div className="axis-inner">
+          {ticks.map((t) => (
+            <time key={t} style={{ left: (t - from) * scale + "%" }}>
+              {hourLabel(t)}
+            </time>
+          ))}
+        </div>
+      </div>
+      {rows.map(({ date: d, items }) => (
+        <DayRow
+          key={d}
+          items={items}
+          {...{
+            today,
+            next,
+            selected,
+            choose,
+            from,
+            scale,
+            ticks,
+            phone,
+            expanded,
+            details,
+          }}
+          day={d}
+          active={day === d}
+        />
+      ))}
+      <footer className="grid-foot">
+        <span>
+          <Icon name="clock" size={15} />
+          {events.some((e) => e.zone !== manila)
+            ? "Event local time"
+            : "Manila time"}
+        </span>
+        <Button
+          variant="plain"
+          role="switch"
+          aria-checked={all}
+          className="switch"
+          onClick={() => showAll(!all)}
+        >
+          <i />
+          Show 24 hours
+        </Button>
+      </footer>
+    </section>
+  );
+}
+
+export function ScheduleMonth({
+  day,
+  today,
+  selected,
+  choose,
+  phone,
+  expanded,
+  details,
+  events,
+  period,
+}: GridProps) {
+  const firstWeek = weekOf(period[0]);
+  const length = Math.ceil((period.length + firstWeek.indexOf(period[0])) / 7);
+
+  return (
+    <section className="month" aria-label={"Calendar for " + monthName(day)}>
+      <div className="month-days">
+        {firstWeek.map((dt) => (
+          <span key={dt}>{weekday(dt)}</span>
+        ))}
+      </div>
+      {Array.from({ length }, (_, i) => {
+        const row = weekOf(addDays(firstWeek[0], 7 * i));
+
+        return (
+          <Fragment key={i}>
+            <div className="month-line">
+              {row.map((dt) => {
+                const entries = daySegments(events, dt);
+
+                return (
+                  <Button
+                    key={dt}
+                    variant="plain"
+                    className={
+                      "cell" +
+                      (dt.slice(0, 7) !== day.slice(0, 7) ? " spill" : "")
+                    }
+                    aria-current={dt === today ? "date" : undefined}
+                    aria-pressed={dt === day}
+                    aria-label={
+                      fullDate(dt) + ", " + eventCount(entries.length)
+                    }
+                    title={[
+                      fullDate(dt),
+                      ...entries.map(
+                        ({ event: e }) =>
+                          e.eventType +
+                          " · " +
+                          (e.day < dt
+                            ? "Continues from " + monthDay(e.day) + " · "
+                            : "") +
+                          e.label,
+                      ),
+                    ].join("\n")}
+                    onClick={(event) =>
+                      choose(dt, undefined, event.currentTarget)
+                    }
+                  >
+                    <span className="cell-head">
+                      <strong>{+dt.slice(-2)}</strong>
+                      {entries.length > 0 && <small>{entries.length}</small>}
+                    </span>
+                    <span className="cell-ink">
+                      {entries.map(({ event: e, start, end }) => (
+                        <span
+                          key={e.id}
+                          style={
+                            {
+                              "--offset": (start / 24) * 100 + "%",
+                              "--size": ((end - start) / 24) * 100 + "%",
+                            } as CSSProperties
+                          }
+                          className={
+                            e.color +
+                            " mini" +
+                            (e === selected ? " chosen" : "")
+                          }
+                        >
+                          <span>
+                            {dt > e.day && "→ "}
+                            {hourLabel(start)}
+                            <em> · {e.eventType}</em>
+                          </span>
+                        </span>
+                      ))}
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+            {phone && row.includes(day) && expanded && details}
+          </Fragment>
+        );
+      })}
+      <footer className="grid-foot">
+        <span>
+          <Icon name="clock" size={15} />
+          {events.some((e) => e.zone !== manila)
+            ? "Event local time"
+            : "Manila time"}
+        </span>
+        <span className="month-info">Select a date for details</span>
+      </footer>
+    </section>
   );
 }

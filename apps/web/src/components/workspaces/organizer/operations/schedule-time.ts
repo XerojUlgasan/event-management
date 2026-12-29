@@ -78,6 +78,9 @@ export function eventTime(day: OrganizerEventDay) {
   return {
     start: start.hour,
     end: overnight ? 24 : end.hour,
+    endDate: end.date,
+    endHour: end.hour,
+    range,
     label: range + (overnight ? " · " + suffix : ""),
     date: fullDate.format(startDate),
   };
