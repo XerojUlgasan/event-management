@@ -328,6 +328,7 @@ test("combines category and publication filters and shows View listing independe
     "Add package",
     "Add service",
     "Add venue",
+    "Add showcase",
   ]);
 
   await click("Add listing");
@@ -358,7 +359,13 @@ test("combines category and publication filters and shows View listing independe
     showcaseCard.querySelector("a")?.getAttribute("href"),
     `/o/${organizerSlug}/showcases/${showcaseListing.slug}`,
   );
-  assert.ok(!showcaseCard.querySelector("button"));
+  assert.ok(
+    showcaseCard.querySelector(
+      `button[aria-label="Edit ${showcaseListing.name}"]`,
+    ),
+  );
+  assert.match(showcaseCard.textContent, /Unpublish/);
+  assert.doesNotMatch(showcaseCard.textContent, /Archive|Delete/);
 
   assert.match(container.textContent, /₱12,000/);
 
@@ -378,7 +385,7 @@ test("combines category and publication filters and shows View listing independe
   await click("Venues");
   assert.deepEqual(addButtonLabels(), ["Add venue"]);
   await click("Showcases");
-  assert.deepEqual(addButtonLabels(), []);
+  assert.deepEqual(addButtonLabels(), ["Add showcase"]);
   assert.deepEqual(cardTitles(), [showcaseListing.name]);
 });
 
@@ -435,6 +442,7 @@ test("recovers from a load failure and distinguishes empty workspace add actions
     "Add package",
     "Add service",
     "Add venue",
+    "Add showcase",
   ]);
 
   await click("Packages");
@@ -460,8 +468,10 @@ test("recovers from a load failure and distinguishes empty workspace add actions
 
   await click("Showcases");
   assert.match(container.textContent, /No showcases yet/);
-  assert.deepEqual(addButtonLabels(), []);
-  assert.match(container.textContent, /Choose All to browse/);
+  assert.deepEqual(addButtonLabels(), ["Add showcase"]);
+  await click("Add showcase");
+  assert.match(document.querySelector("dialog").textContent, /Create showcase/);
+  await click("Cancel", document.querySelector("dialog"));
 });
 
 test("keeps private thumbnails and venue editing available from All and Venues", async (t) => {
@@ -1075,7 +1085,7 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
 
   const total = creators().length;
 
-  assert.equal(total, 3);
+  assert.equal(total, 4);
 
   for (const control of listControls())
     assert.equal(access.off(control), false, control.outerHTML.slice(0, 160));
@@ -1096,16 +1106,25 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
     await click("Add listing");
     await act(async () => creators()[index].click());
 
-    const editor = () => document.querySelector(".pe-studio-editor");
+    const editor = () =>
+      document.querySelector(".pe-studio-editor, .showcase-editor-dialog");
 
     const save = () =>
-      [...editor().querySelectorAll(".pes-actions button")].at(-1);
+      [
+        ...editor().querySelectorAll(
+          ".pes-actions button, .showcase-editor-footer button",
+        ),
+      ].at(-1);
 
     assert.equal(access.off(save()), false);
     await access.set("grace");
     access.blocked(save());
     await access.noWrite(save());
-    await access.noWrite(editor().querySelector('[aria-label="Cancel"]'));
+    await access.noWrite(
+      editor().querySelector(
+        '[aria-label="Cancel"], .showcase-editor-footer button',
+      ),
+    );
     assert.ok(!editor());
     await access.set("active");
   }

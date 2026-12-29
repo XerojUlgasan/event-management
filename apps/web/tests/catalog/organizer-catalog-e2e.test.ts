@@ -198,12 +198,27 @@ test("organizer selects a listing, opens the add menu and compares category card
     const status = catalog.getByRole("combobox", {
       name: "Publication status",
     });
+    const drafts = await card
+      .filter({ has: page.getByText("Draft", { exact: true }) })
+      .count();
     await status.selectOption("draft");
-    await expect(
-      catalog.getByRole("heading", { name: "No draft showcases" }),
-    ).toBeVisible();
-    await catalog.getByRole("button", { name: "Show all statuses" }).click();
-    await expect(status).toBeFocused();
+
+    if (drafts) {
+      await expect(card).toHaveCount(drafts);
+      await expect(
+        catalog
+          .getByText("Published", { exact: true })
+          .filter({ visible: true }),
+      ).toHaveCount(0);
+      await status.selectOption("all");
+    } else {
+      await expect(
+        catalog.getByRole("heading", { name: "No draft showcases" }),
+      ).toBeVisible();
+      await catalog.getByRole("button", { name: "Show all statuses" }).click();
+      await expect(status).toBeFocused();
+    }
+
     await expect(card.first()).toBeVisible();
   } finally {
     await logout(page, api);
@@ -276,7 +291,7 @@ test.describe("phone catalog", () => {
       });
       await add.tap();
       const menu = catalog.getByRole("group", { name: "Add listing options" });
-      await expect(menu.getByRole("button")).toHaveCount(3);
+      await expect(menu.getByRole("button")).toHaveCount(4);
       const anchor = (await add.boundingBox())!;
       const dropdown = (await menu.boundingBox())!;
       expect(dropdown.y).toBeGreaterThanOrEqual(anchor.y + anchor.height);
@@ -333,13 +348,16 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     await page.goto(catalogUrl);
     const categories = page.getByRole("group", { name: "Catalog categories" });
 
-    const addButtons = ["Add package", "Add service", "Add venue"].map(
-      (label) => page.getByRole("button", { name: label, exact: true }),
-    );
+    const addButtons = [
+      "Add package",
+      "Add service",
+      "Add venue",
+      "Add showcase",
+    ].map((label) => page.getByRole("button", { name: label, exact: true }));
 
-    const [addPackage, addService, addVenue] = addButtons;
+    const [addPackage, addService, addVenue, addShowcase] = addButtons;
 
-    // Toolbar actions follow the active category: all three in All, and
+    // Toolbar actions follow the active category: all four in All, and
     // only the matching create action in its own tab.
     await page
       .getByRole("button", { name: "Add listing", exact: true })
@@ -353,7 +371,10 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     await expect(addVenue!).toHaveCount(0);
     await categories.getByRole("button", { name: "Showcases" }).click();
 
-    for (const button of addButtons) await expect(button).toHaveCount(0);
+    await expect(addShowcase!).toBeVisible();
+
+    for (const button of addButtons.slice(0, 3))
+      await expect(button).toHaveCount(0);
 
     await categories.getByRole("button", { name: "Packages" }).click();
     await expect(addService!).toHaveCount(0);
@@ -1049,6 +1070,185 @@ test("package service terms persist and compare across packages", async ({
     expect((await valid).status()).toBe(201);
     await expect(editor).toBeHidden();
   } finally {
+    await logout(page, api);
+  }
+});
+
+test("organizer creates a private showcase, edits, publishes and unpublishes on mobile", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { api, organizer } = await signInOrganizer(
+    page,
+    fixtures.organizerAdminEmails.dapithapon,
+    "dapithapon-coastal-events",
+  );
+  const visitor = await browser.newContext({ baseURL });
+  const publicPage = await visitor.newPage();
+  const title = `Sunset reception ${randomUUID().slice(0, 8)}`;
+  const description = "Candlelit dinner under the palms";
+  const endpoint = "/v1/admin/organizer-catalog/showcases";
+  const card = cardFor(page, title);
+
+  try {
+    await page.goto(`/app/organizers/${organizer.id}/catalog`);
+    await page
+      .getByRole("button", { name: "Add listing", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Add showcase" }).click();
+    const editor = page.getByRole("dialog", { name: "Create showcase" });
+    const create = editor.getByRole("button", { name: "Save draft" });
+    await create.click();
+    await expect(editor.getByLabel("Title")).toBeFocused();
+    await expect(editor.getByRole("alert")).toHaveCount(3);
+    await editor.getByLabel("Title").fill(title);
+    await editor.getByLabel("Description").fill("Sunset by the sea");
+
+    async function upload(name: string, paths: string[]) {
+      const chooser = page.waitForEvent("filechooser");
+      await editor.getByRole("button", { name }).click();
+      await (await chooser).setFiles(paths);
+    }
+
+    const invalidCover = page.waitForEvent("filechooser");
+    await editor.getByRole("button", { name: "Choose cover image" }).click();
+    await (
+      await invalidCover
+    ).setFiles({
+      name: "invalid.jpg",
+      mimeType: "image/jpeg",
+      buffer: Buffer.from("invalid image"),
+    });
+    await expect(editor.getByRole("alert")).toContainText("JPEG");
+    await upload("Choose cover image", [photoPaths[0]!]);
+    await expect(editor.getByAltText("Cover preview")).toBeVisible();
+    await upload("Add gallery photos or videos", [
+      ...photoPaths,
+      fileURLToPath(
+        new URL("../../public/images/dessert.jpg", import.meta.url),
+      ),
+    ]);
+    await expect(editor.getByRole("button", { name: "Move up" })).toHaveCount(
+      3,
+    );
+    await expect(editor.getByRole("alert")).toHaveCount(0);
+
+    // A temporary API error must leave the editor intact for a single retry.
+    const createUrl = new URL(endpoint, api).href;
+    const retry = Promise.withResolvers<void>();
+    await page.route(createUrl, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+
+      await retry.promise;
+      await route.fulfill({ status: 503, json: { error: "Please retry." } });
+    });
+    await create.click();
+
+    try {
+      await expect(
+        editor.getByRole("button", { name: /Saving/ }),
+      ).toBeDisabled();
+      await expect(
+        editor.getByRole("button", { name: "Cancel" }),
+      ).toBeDisabled();
+    } finally {
+      retry.resolve();
+    }
+
+    await expect(editor.getByRole("alert")).toBeVisible();
+    await expect(editor.getByLabel("Title")).toHaveValue(title);
+    await page.unroute(createUrl);
+    const creating = written(page, "POST", endpoint);
+    await create.click();
+    const created = await creating;
+    expect(created.status()).toBe(201);
+    const draft = await created.json();
+    expect(draft.publishedAt).toBeNull();
+    expect(draft.media).toHaveLength(3);
+    await expect(card).toContainText("Draft");
+    const publicUrl = new URL(
+      `showcase-records/${draft.slug}?id=${draft.id}`,
+      api,
+    );
+    const mediaUrl = new URL(draft.coverUrl, api);
+    const standalone = `/showcases/${draft.slug}?id=${draft.id}`;
+    const storefront = `/o/${organizer.slug}/showcases/${draft.slug}`;
+
+    for (const url of [publicUrl.href, mediaUrl.href, storefront, standalone])
+      expect((await visitor.request.get(url)).status()).toBe(404);
+
+    const edit = page.getByRole("dialog", { name: "Edit showcase" });
+    await card.getByRole("button", { name: `Edit ${title}` }).click();
+    await expect(edit.getByLabel("Title")).toHaveValue(title);
+    await edit.getByLabel("Description").fill(description);
+    await edit.getByRole("button", { name: "Move up" }).nth(1).click();
+    await edit.getByRole("button", { name: "Save changes" }).click();
+    await expect(card).toContainText(description);
+    await page.reload();
+    await page.getByRole("button", { name: "Showcases", exact: true }).click();
+    await expect(card).toContainText(description);
+    await showActions(card);
+    await expect(card.getByRole("link", { name: /View listing/ })).toHaveCount(
+      0,
+    );
+    await card.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(card).toContainText("Published");
+    const published = await visitor.request.get(publicUrl.href);
+    expect(published.status()).toBe(200);
+    expect((await published.json()).media[0].id).toBe(draft.media[1].id);
+    expect((await visitor.request.get(mediaUrl.href)).status()).toBe(200);
+    await publicPage.goto(standalone);
+    await expect(
+      publicPage.getByRole("heading", { name: title }),
+    ).toBeVisible();
+    await publicPage.goto(storefront);
+    await expect(
+      publicPage.getByRole("heading", { name: title }),
+    ).toBeVisible();
+    await expect(publicPage.getByText(description)).toBeVisible();
+    await expect(
+      publicPage.getByRole("button", { name: "Plan a custom event" }),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const row = page
+      .getByRole("group", { name: "Listings", exact: true })
+      .getByRole("button")
+      .filter({ hasText: title });
+    await expect(row).toBeVisible();
+    const detail = page
+      .getByRole("group", { name: "Listings", exact: true })
+      .getByRole("article");
+
+    if ((await row.getAttribute("aria-expanded")) === "false")
+      await row.click();
+
+    await detail.getByRole("button", { name: `Edit ${title}` }).click();
+    await expect(edit.getByLabel("Description")).toHaveValue(description);
+    await edit.getByLabel("Description").fill("Discard this edit");
+    // With a second row of photos the gallery must scroll behind the footer.
+    await edit.getByRole("button", { name: "Cancel" }).click({ timeout: 4000 });
+    await expect(edit).toBeHidden();
+    await expect(detail).toContainText(description);
+    await showActions(detail);
+    await expect(
+      detail.getByRole("link", { name: /View listing/ }),
+    ).toHaveAttribute("href", storefront);
+    await detail.getByRole("button", { name: "Unpublish" }).click();
+    await expect(row).toContainText("Draft");
+    await page.reload();
+    await page
+      .getByRole("combobox", { name: "Category", exact: true })
+      .selectOption("showcases");
+    await expect(row).toContainText("Draft");
+
+    for (const url of [publicUrl.href, mediaUrl.href, storefront, standalone])
+      expect((await visitor.request.get(url)).status()).toBe(404);
+  } finally {
+    await visitor.close();
     await logout(page, api);
   }
 });

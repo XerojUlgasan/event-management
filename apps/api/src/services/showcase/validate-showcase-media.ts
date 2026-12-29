@@ -7,11 +7,13 @@ export async function lockAndValidateShowcaseMedia(
   db: Transaction<DB>,
   { coverMediaId, mediaIds }: CreateShowcaseRecord,
   recordId?: string,
+  organizerId?: string,
 ) {
   const assets = await lockShowcaseMediaData(
     db,
     [coverMediaId, ...mediaIds],
     recordId,
+    organizerId,
   );
 
   const byId = new Map(assets.map((asset) => [asset.id, asset]));

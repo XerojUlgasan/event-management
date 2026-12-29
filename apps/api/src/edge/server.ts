@@ -99,6 +99,18 @@ const bodyLimits: Partial<
   ],
   showcase: [
     {
+      path: "/admin/organizer-catalog/showcase-media",
+      maxSize: MAX_VIDEO_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
+    },
+    {
+      path: "/admin/organizer-catalog/showcases",
+      maxSize: CATALOG_JSON_BODY_LIMIT_BYTES,
+    },
+    {
+      path: "/admin/organizer-catalog/showcases/*",
+      maxSize: CATALOG_JSON_BODY_LIMIT_BYTES,
+    },
+    {
       path: "/admin/showcase-media",
       maxSize: MAX_VIDEO_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
     },

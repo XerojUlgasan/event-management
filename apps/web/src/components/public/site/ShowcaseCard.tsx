@@ -19,7 +19,7 @@ export function ShowcaseCard({ item }: { item: ShowcaseRecord }) {
   return (
     <ShowcaseCover
       title={item.title}
-      href={`/showcases/${item.slug}`}
+      href={`/showcases/${item.slug}?id=${item.id}`}
       image={showcaseMediaSrc(item.coverUrl)}
       mediaLabel={countLabel(item.media)}
     />

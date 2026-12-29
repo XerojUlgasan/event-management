@@ -20,7 +20,10 @@ export const getAdminShowcaseRecordRouteHandler: AppRouteHandler<
   typeof getAdminShowcaseRecordRoute
 > = async (c) => {
   const { id } = c.req.valid("param");
-  const dto = await showcaseDto(c.get("db"), { id });
+  const dto = await showcaseDto(c.get("db"), {
+    id,
+    organizerId: c.get("organizer")?.id,
+  });
 
   if (!dto) return c.json({ error: "Showcase not found." }, 404);
 

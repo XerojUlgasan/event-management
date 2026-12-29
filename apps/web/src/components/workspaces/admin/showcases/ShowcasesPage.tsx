@@ -9,7 +9,7 @@ import {
   useNotifications,
 } from "@event-management/ui";
 import { CatalogCard, CatalogCardActions } from "../../../catalog/CatalogCard";
-import { ShowcaseEditor } from "./ShowcaseEditor";
+import { ShowcaseEditor } from "../../../catalog/ShowcaseEditor";
 import {
   getAdminShowcases,
   publishShowcase,

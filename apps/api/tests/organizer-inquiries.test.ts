@@ -406,6 +406,171 @@ test("directory and catalog return only the selected organizer's published listi
   assert.equal((await request("/organizers/missing/catalog")).status, 404);
 });
 
+test("Node and Edge document the organizer showcase routes", async () => {
+  const { app: edge } = await import("../src/edge/server.js");
+  const base = "/v1/admin/organizer-catalog";
+
+  for (const server of [app, edge]) {
+    const response = await server.request("/openapi.json");
+    assert.equal(response.status, 200);
+    const { paths } = await response.json();
+
+    for (const [path, method] of [
+      ["showcase-media", "post"],
+      ["showcases", "post"],
+      ["showcases/{id}", "get"],
+      ["showcases/{id}", "patch"],
+      ["showcases/{id}/publish", "post"],
+      ["showcases/{id}/unpublish", "post"],
+    ] as const) {
+      assert.ok(paths[`${base}/${path}`]?.[method], `${method} ${path}`);
+    }
+
+    assert.ok(!paths[`${base}/showcases/{id}`]?.delete);
+  }
+});
+
+test("organizer showcase drafts, edits, publication and media stay scoped to their owner", async (t) => {
+  const base = "/admin/organizer-catalog/showcases";
+  async function asset(owner: string, prefix = "showcase-media") {
+    const result = await pool.query(
+      `insert into media_assets (organizer_id, kind, source, storage_key, mime_type, byte_size)
+       values ($1, 'image', 'upload', $2, 'image/png', 100) returning id`,
+      [owner, `${prefix}/${randomUUID()}`],
+    );
+
+    return result.rows[0].id as string;
+  }
+
+  const cover = await asset(alphaId);
+  const photo = await asset(alphaId);
+  const other = await asset(betaId);
+  const privatePhoto = await asset(alphaId, "catalog-media");
+  t.after(async () => {
+    await pool.query("delete from media_assets where id = $1", [photo]);
+    await pool.query(
+      "delete from showcase_records where cover_media_id = any($1::uuid[])",
+      [[cover, other]],
+    );
+    await pool.query("delete from media_assets where id = any($1::uuid[])", [
+      [cover, other, privatePhoto],
+    ]);
+  });
+
+  const body = {
+    title: "An evening garden reception",
+    description: "Family celebration",
+    coverMediaId: cover,
+    mediaIds: [photo],
+  };
+  assert.equal((await request(base, undefined, body)).status, 401);
+  assert.equal((await request(base, buyer, body)).status, 403);
+  assert.equal((await request(base, platformAdmin, body)).status, 403);
+
+  for (const invalid of [other, privatePhoto]) {
+    assert.equal(
+      (await request(base, alphaAdmin, { ...body, coverMediaId: invalid }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (await request(base, alphaAdmin, { ...body, mediaIds: [invalid] }))
+        .status,
+      400,
+    );
+  }
+
+  const created = await request(base, alphaAdmin, body);
+  assert.equal(created.status, 201);
+  const draft = await created.json();
+  const path = `${base}/${draft.id}`;
+  const detail = `/showcase-records/${draft.slug}?id=${draft.id}`;
+  assert.equal(draft.publishedAt, null);
+  assert.equal(draft.media[0].id, photo);
+  assert.equal((await request(detail)).status, 404);
+  assert.equal((await request(draft.coverUrl.replace("/v1", ""))).status, 404);
+  assert.equal((await request(path, alphaAdmin)).status, 200);
+  assert.equal((await request(path, betaAdmin)).status, 404);
+  assert.equal(
+    (await request(base, alphaAdmin, { ...body, title: "Another reception" }))
+      .status,
+    409,
+  );
+
+  const edit = {
+    ...body,
+    description: "Dinner at dusk",
+    expectedUpdatedAt: draft.updatedAt,
+  };
+  assert.equal((await request(path, betaAdmin, edit, "PATCH")).status, 404);
+  assert.equal(
+    (await request(path, alphaAdmin, { ...edit, mediaIds: [other] }, "PATCH"))
+      .status,
+    400,
+  );
+  assert.equal((await request(path, alphaAdmin, edit, "PATCH")).status, 200);
+  assert.equal((await request(path, alphaAdmin, edit, "PATCH")).status, 409);
+
+  const second = await request(base, betaAdmin, {
+    ...body,
+    coverMediaId: other,
+    mediaIds: [],
+  });
+  assert.equal(second.status, 201);
+  const sameTitle = await second.json();
+  assert.equal(sameTitle.slug, draft.slug);
+  assert.equal(
+    (
+      await request(
+        `${base}/${sameTitle.id}/publish`,
+        betaAdmin,
+        undefined,
+        "POST",
+      )
+    ).status,
+    200,
+  );
+  assert.equal((await request(detail)).status, 404);
+  assert.equal(
+    (await request(`${path}/publish`, betaAdmin, undefined, "POST")).status,
+    404,
+  );
+  assert.equal(
+    (await request(`${path}/publish`, alphaAdmin, undefined, "POST")).status,
+    200,
+  );
+  const published = await (await request(detail)).json();
+  assert.equal(published.id, draft.id);
+  assert.equal(published.description, edit.description);
+  assert.ok(published.publishedAt);
+  assert.equal(
+    (await request(`${path}/unpublish`, betaAdmin, undefined, "POST")).status,
+    404,
+  );
+  assert.equal(
+    (await request(`${path}/unpublish`, alphaAdmin, undefined, "POST")).status,
+    200,
+  );
+  assert.equal((await request(detail)).status, 404);
+  assert.equal(
+    (await request(`/showcase-records/${sameTitle.slug}?id=${sameTitle.id}`))
+      .status,
+    200,
+  );
+
+  const result = await pool.query(
+    `select organizer_id, description, published_at from showcase_records where id = $1`,
+    [draft.id],
+  );
+  assert.deepEqual(result.rows, [
+    {
+      organizer_id: alphaId,
+      description: edit.description,
+      published_at: null,
+    },
+  ]);
+});
+
 test("organizer catalog returns package service terms and standalone pricing", async () => {
   await insertPackageServiceFixture(db, {
     organizer_id: alphaId,

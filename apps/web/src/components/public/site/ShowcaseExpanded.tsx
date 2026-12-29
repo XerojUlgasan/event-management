@@ -23,11 +23,11 @@ function previewText(text: string, maxLength: number) {
 }
 
 export function ShowcaseExpanded({ item }: { item: ShowcaseRecord }) {
-  const detailHref = `/showcases/${item.slug}`;
+  const detailHref = `/showcases/${item.slug}?id=${item.id}`;
   const title = previewText(item.title, MAX_SHOWCASE_PREVIEW_TITLE_LENGTH);
 
   return (
-    <article className="showcase-expanded" id={item.slug}>
+    <article className="showcase-expanded" id={item.id}>
       <a
         className="showcase-expanded-cover"
         href={detailHref}

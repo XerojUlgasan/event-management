@@ -5,7 +5,10 @@ import { loadShowcase } from "../../lib/server/catalog/load-showcases";
 
 let unavailable = false;
 
-const item = await loadShowcase(Astro.params.slug ?? "").catch(() => {
+const item = await loadShowcase(
+  Astro.params.slug ?? "",
+  Astro.url.searchParams.get("id"),
+).catch(() => {
   unavailable = true;
 
   return null;

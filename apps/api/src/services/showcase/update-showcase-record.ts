@@ -24,19 +24,25 @@ export async function updateShowcaseRecordService(
   db: Kysely<DB>,
   id: string,
   content: UpdateShowcaseRecord,
+  organizerId?: string,
 ) {
   try {
     let removedMediaIds: string[] = [];
 
     const outcome = await db.transaction().execute(async (trx) => {
-      const current = await lockShowcaseRecordData(trx, id);
+      const current = await lockShowcaseRecordData(trx, id, organizerId);
 
       if (!current) return notFound();
 
       if (current.updated_at.toISOString() !== content.expectedUpdatedAt)
         return stale();
 
-      const invalid = await lockAndValidateShowcaseMedia(trx, content, id);
+      const invalid = await lockAndValidateShowcaseMedia(
+        trx,
+        content,
+        id,
+        organizerId,
+      );
 
       if (invalid) return invalid;
 
