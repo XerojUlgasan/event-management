@@ -23,6 +23,7 @@ model User {
   mediaAssets MediaAsset[]
   quotations BookingQuotation[] @relation("QuotationCreator")
   quotationResponses BookingQuotation[] @relation("QuotationResponder")
+  quotationAutoConfirms BookingQuotation[] @relation("QuotationAutoConfirmer")
   changedQuotationReviews EventDayQuotationReview[] @relation("QuotationReviewEditor")
   resolvedQuotationReviews EventDayQuotationReview[] @relation("QuotationReviewer")
   auditEvents AuditEvent[]
@@ -509,6 +510,7 @@ model BookingRequest {
   conversation Conversation? @relation("BookingRequestConversation")
   eventDays EventDay[]
   quotations BookingQuotation[]
+  payments BookingPayment[]
   checklistItems EventChecklistItem[]
   customerRequirements EventCustomerRequirement[]
 
@@ -656,6 +658,11 @@ model BookingQuotation {
   terms String?
   previousQuotationId String? @map("previous_quotation_id") @db.Uuid
   downPaymentMinor BigInt? @map("down_payment_minor")
+  downPaymentRequired Boolean @default(false) @map("down_payment_required")
+  autoConfirmBy String? @map("auto_confirm_by") @db.Uuid
+  autoConfirmer User? @relation("QuotationAutoConfirmer", fields: [autoConfirmBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  payments BookingPayment[]
+  credits BookingQuotationCredit[]
   expiryDays Int? @default(7) @map("expiry_days")
   customerResponse String? @map("customer_response")
   responseMessage String? @map("response_message")
@@ -681,7 +688,58 @@ model BookingQuotation {
   @@index([previousQuotationId])
   @@index([createdBy])
   @@index([respondedBy])
+  @@index([autoConfirmBy])
   @@map("booking_quotations")
+}
+
+// Payment immutability, the pending-checkout partial index and RLS live in SQL.
+model BookingPayment {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  bookingRequestId String @map("booking_request_id") @db.Uuid
+  bookingQuotationId String @map("booking_quotation_id") @db.Uuid
+  amountMinor BigInt @map("amount_minor")
+  currency CurrencyCode
+  status BookingPaymentStatus @default(pending)
+  reviewReason String? @map("review_reason")
+  xenditSessionId String? @unique @map("xendit_session_id")
+  xenditPaymentId String? @unique @map("xendit_payment_id")
+  xenditBusinessId String? @map("xendit_business_id")
+  checkoutUrl String? @map("checkout_url")
+  checkoutExpiresAt DateTime @map("checkout_expires_at") @db.Timestamptz(6)
+  paidAt DateTime? @map("paid_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  booking BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "booking_payments_booking_fkey")
+  quotation BookingQuotation @relation(fields: [bookingRequestId, bookingQuotationId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction, map: "booking_payments_quotation_fkey")
+  credits BookingQuotationCredit[]
+
+  @@unique([bookingRequestId, id], map: "booking_payments_booking_id_key")
+  @@index([bookingRequestId, bookingQuotationId], map: "booking_payments_quotation_idx")
+  @@index([organizerId, bookingRequestId], map: "booking_payments_organizer_booking_idx")
+  @@map("booking_payments")
+}
+
+model BookingQuotationCredit {
+  bookingRequestId String @map("booking_request_id") @db.Uuid
+  bookingQuotationId String @map("booking_quotation_id") @db.Uuid
+  bookingPaymentId String @map("booking_payment_id") @db.Uuid
+  amountMinor BigInt @map("amount_minor")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  quotation BookingQuotation @relation(fields: [bookingRequestId, bookingQuotationId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction, map: "booking_quotation_credits_quotation_fkey")
+  payment BookingPayment @relation(fields: [bookingRequestId, bookingPaymentId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction, map: "booking_quotation_credits_payment_fkey")
+
+  @@id([bookingQuotationId, bookingPaymentId])
+  @@index([bookingRequestId, bookingPaymentId], map: "booking_quotation_credits_payment_idx")
+  @@map("booking_quotation_credits")
+}
+
+enum BookingPaymentStatus {
+  pending
+  paid
+  expired
+  canceled
+
+  @@map("booking_payment_status")
 }
 
 model EventDayQuotation {

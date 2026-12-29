@@ -247,30 +247,55 @@ const value = z
     "Use at most two decimal places",
   );
 
-export const sendQuotationSchema = z.strictObject({
-  requestId: id,
-  days: z
-    .array(
-      z.strictObject({
-        eventDayId: id,
-        expectedDraftRevision: id,
-        expectedPendingReviewIds: uniqueIds,
-      }),
-    )
-    .min(1)
-    .refine(
-      (days) => new Set(days.map((d) => d.eventDayId)).size === days.length,
-      "Each day must appear once",
-    ),
-  terms: draftFields.terms,
-  expiryDays,
-  downPayment: z
-    .discriminatedUnion("type", [
-      z.strictObject({ type: z.literal("percentage"), value: value.max(100) }),
-      z.strictObject({ type: z.literal("fixed"), value }),
-    ])
-    .nullable(),
-});
+export const sendQuotationSchema = z
+  .strictObject({
+    requestId: id,
+    days: z
+      .array(
+        z.strictObject({
+          eventDayId: id,
+          expectedDraftRevision: id,
+          expectedPendingReviewIds: uniqueIds,
+        }),
+      )
+      .min(1)
+      .refine(
+        (days) => new Set(days.map((d) => d.eventDayId)).size === days.length,
+        "Each day must appear once",
+      ),
+    terms: draftFields.terms,
+    expiryDays,
+    // A down payment on a newly sent quotation must be paid before confirmation.
+    downPayment: z
+      .discriminatedUnion("type", [
+        z.strictObject({
+          type: z.literal("percentage"),
+          value: value.max(100),
+        }),
+        z.strictObject({ type: z.literal("fixed"), value }),
+      ])
+      .nullable(),
+    autoConfirm: z.boolean().optional(),
+    // Applies the booking's earlier verified payments. The amount the organizer
+    // previewed must still match.
+    previousPaymentMinor: amount.positive().optional(),
+  })
+  .superRefine(({ downPayment, expiryDays, autoConfirm }, ctx) => {
+    if (downPayment && expiryDays === null)
+      ctx.addIssue({
+        code: "custom",
+        path: ["expiryDays"],
+        message:
+          "Set how long the quotation is valid to require a down payment",
+      });
+
+    if (autoConfirm && !downPayment)
+      ctx.addIssue({
+        code: "custom",
+        path: ["autoConfirm"],
+        message: "Automatic confirmation needs a required down payment",
+      });
+  });
 
 const customerResponse = z.enum(["accepted", "declined", "changes_requested"]);
 
@@ -345,6 +370,30 @@ export const quotationItemSchema = z.discriminatedUnion("type", [
   z.strictObject({ ...sentItemFields, ...itemReferences[4] }),
 ]);
 
+export const quotationPaymentSchema = z.strictObject({
+  // Sent with a down payment that must be paid before confirmation.
+  required: z.boolean(),
+  autoConfirm: z.boolean(),
+  // Earlier verified payments the organizer applied to this version.
+  appliedCreditMinor: amount,
+  // Verified payments made for this version.
+  paidMinor: amount,
+  // Still to collect before the booking can be confirmed.
+  dueMinor: amount,
+  // Booking total left after the down payment and payments.
+  balanceMinor: amount,
+  // Payments above the total, for the organizer to review. Nothing is refunded.
+  excessMinor: amount,
+  // Verified payments on this booking that do not count toward this version.
+  unappliedMinor: amount,
+  canPay: z.boolean(),
+});
+
+export const bookingCheckoutSchema = z.strictObject({
+  checkoutUrl: z.url(),
+  expiresAt: timestamp,
+});
+
 // Public quotation contains no organizer review snapshots or actor identities.
 export const quotationSchema = z.strictObject({
   id,
@@ -383,6 +432,7 @@ export const bookingQuotationSchema = quotationSchema
       )
       .min(1),
     downPaymentMinor: amount.nullable(),
+    payment: quotationPaymentSchema,
     expiryDays,
     expiresAt: timestamp.nullable(),
     customerResponse: customerResponse.nullable(),
@@ -398,6 +448,10 @@ export const bookingQuotationSchema = quotationSchema
   );
 
 export type BookingQuotation = z.infer<typeof bookingQuotationSchema>;
+
+export type QuotationPayment = z.infer<typeof quotationPaymentSchema>;
+
+export type BookingCheckout = z.infer<typeof bookingCheckoutSchema>;
 
 export const quotationHistorySchema = z
   .strictObject({

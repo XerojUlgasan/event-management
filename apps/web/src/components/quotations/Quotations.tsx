@@ -18,6 +18,7 @@ import type {
 import { MAX_QUOTATION_REASON_LENGTH } from "@event-management/contracts/quotations";
 import {
   getQuotations,
+  payDownPayment,
   respondToQuotation,
 } from "../../lib/data/quotations/quotations";
 import { formatEnPhDateTime } from "../../lib/utils/formatting/dates";
@@ -30,6 +31,7 @@ import {
 import { QuotationDayRow } from "./QuotationDayRow";
 import { QuoteLine } from "./QuoteLine";
 import { groupedQuotationLines } from "./quotation-lines";
+import { quotationPaymentLines } from "./quotation-payment-lines";
 import "../../styles/quotations/quotations.css";
 import "../../styles/quotations/booking-summary.css";
 
@@ -322,10 +324,14 @@ function Offer({
   const [action, setAction] = useState<Action>();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [error, fail] = useState("");
+  const [paymentError, setPaymentError] = useState("");
+  const payment = q.payment;
+  const awaitingDeposit = payment?.required && payment.dueMinor > 0;
   const [now, update] = useState(Date.now);
   useEffect(() => {
-    if (!q.expiresAt || !q.canRespond) return;
+    if (!q.expiresAt || (!q.canRespond && !awaitingDeposit)) return;
 
     const delay = Date.parse(q.expiresAt) - Date.now();
 
@@ -334,15 +340,16 @@ function Offer({
     const timer = setTimeout(() => update(Date.now()), delay + 1);
 
     return () => clearTimeout(timer);
-  }, [q.expiresAt, q.canRespond]);
+  }, [q.expiresAt, q.canRespond, awaitingDeposit]);
   const outdated = q.status === "outdated";
   const expired =
     !outdated &&
     !!q.expiresAt &&
     Date.parse(q.expiresAt) <= now &&
-    !q.customerResponse;
+    (!q.customerResponse || (!!awaitingDeposit && !q.withdrawnAt));
   const old = q.status === "superseded";
   const ready = !old && !outdated && !expired && q.canRespond;
+  const canPay = !admin && !old && !outdated && !expired && payment?.canPay;
 
   const state = (() => {
     if (old) return "Previous version";
@@ -382,6 +389,28 @@ function Offer({
       fail("");
     }
   }
+  async function checkout() {
+    if (!canPay || paying) return;
+
+    setPaying(true);
+    setPaymentError("");
+
+    try {
+      const { checkoutUrl } = await payDownPayment(q.id);
+      const destination = new URL(checkoutUrl);
+
+      if (destination.protocol !== "https:")
+        throw new Error("The checkout link is unavailable.");
+
+      window.location.assign(destination.href);
+    } catch (cause) {
+      setPaymentError(
+        cause instanceof Error ? cause.message : "Could not open checkout.",
+      );
+      setPaying(false);
+    }
+  }
+
   async function respond() {
     if (!action || busy) return;
 
@@ -521,7 +550,11 @@ function Offer({
             <p>This quotation has expired. A new version is needed.</p>
           ) : q.canWithdraw ? (
             <p>
-              Quotation accepted. The organizer confirms the booking separately.
+              {awaitingDeposit
+                ? "Quotation accepted. The booking is awaiting the down payment."
+                : payment?.autoConfirm
+                  ? "Down payment covered. The booking is awaiting automatic confirmation."
+                  : "Quotation accepted. The organizer confirms the booking separately."}
             </p>
           ) : state === "Unavailable" ? (
             <p>
@@ -534,21 +567,7 @@ function Offer({
           title={`Booking total · ${q.days.length} ${q.days.length === 1 ? "day" : "days"}`}
           className="booking-side-summary"
           items={[
-            {
-              id: "payment",
-              label: "Down payment",
-              value:
-                q.downPaymentMinor === null
-                  ? "None required"
-                  : formatQuotationMoney(q.downPaymentMinor),
-            },
-            {
-              id: "balance",
-              label: "Remaining balance",
-              value: formatQuotationMoney(
-                q.totalAmountMinor - (q.downPaymentMinor ?? 0),
-              ),
-            },
+            ...quotationPaymentLines(q),
             {
               id: "validity",
               label: "Valid until",
@@ -574,10 +593,24 @@ function Offer({
                   Decline
                 </Button>
               </div>
-            ) : !admin && q.canWithdraw ? (
-              <Button variant="secondary" onClick={() => setAction("withdraw")}>
-                Withdraw approval
-              </Button>
+            ) : !admin && (canPay || q.canWithdraw) ? (
+              <div className="quotation-customer-actions">
+                {canPay && (
+                  <Button pending={paying} onClick={() => void checkout()}>
+                    Pay down payment
+                  </Button>
+                )}
+                {paymentError && <p role="alert">{paymentError}</p>}
+                {q.canWithdraw && (
+                  <Button
+                    variant="secondary"
+                    disabled={paying}
+                    onClick={() => setAction("withdraw")}
+                  >
+                    Withdraw approval
+                  </Button>
+                )}
+              </div>
             ) : null)
           }
         >
@@ -614,12 +647,13 @@ function Offer({
             <p>
               Accept {formatQuotationMoney(q.totalAmountMinor)} for all{" "}
               {q.days.length} event days?{" "}
-              {q.downPaymentMinor
-                ? "The required down payment is " +
-                  formatQuotationMoney(q.downPaymentMinor) +
-                  "."
-                : "No down payment is required."}{" "}
-              This does not take payment or reserve dates.
+              {payment?.required
+                ? payment.dueMinor > 0
+                  ? `The down payment still due is ${formatQuotationMoney(payment.dueMinor)}. You can pay after accepting.`
+                  : payment.autoConfirm
+                    ? "Your previous payment covers the deposit. Accepting will automatically confirm the booking if it is ready."
+                    : "Your previous payment covers the deposit. The organizer confirms the booking after you accept."
+                : "The organizer confirms the booking after you accept."}
             </p>
           ) : action === "withdraw" ? (
             <p>

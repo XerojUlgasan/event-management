@@ -259,6 +259,7 @@ const notOrganizer: Record<string, string[]> = {
     "POST /v1/booking-requests/:bookingId/days/:dayId/change-requests",
     "POST /v1/booking-requests/:id/days/:dayId/requested-change",
     "POST /v1/messages/conversation/messages",
+    "POST /v1/quotations/:id/payment",
     "POST /v1/quotations/:id/response",
   ],
   "customer new business, checked by its service": [

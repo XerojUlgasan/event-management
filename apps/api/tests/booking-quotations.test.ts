@@ -23,6 +23,7 @@ import {
   bookingQuotationSchema,
   quotationPreparationSchema,
   type QuotationItemInput,
+  type SendQuotationInput,
 } from "@event-management/contracts/quotations";
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
 import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-service-terms";
@@ -934,6 +935,10 @@ async function deliver(
     items: QuotationItemInput[],
     dayId: string,
   ) => QuotationItemInput[] = (items) => items,
+  payment: Pick<
+    SendQuotationInput,
+    "downPayment" | "expiryDays" | "autoConfirm" | "previousPaymentMinor"
+  > = { downPayment: null, expiryDays: null },
 ) {
   const days = [];
   const state = await workflow(bookingId);
@@ -1000,8 +1005,7 @@ async function deliver(
           requestId: randomUUID(),
           days,
           terms: null,
-          expiryDays: null,
-          downPayment: { type: "percentage", value: 25 },
+          ...payment,
         }),
         200,
       )
@@ -1039,15 +1043,165 @@ async function confirm(bookingId: string, quotationId: string, status = 200) {
   return status === 200 ? confirmationStateSchema.parse(result) : result;
 }
 
+async function recordPaidDownPayment(
+  bookingId: string,
+  quotationId: string,
+  amount: number,
+) {
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO booking_payments (
+       organizer_id, booking_request_id, booking_quotation_id, amount_minor,
+       currency, status, checkout_expires_at, paid_at, xendit_payment_id
+     )
+     SELECT organizer_id, id, $2, $3, 'PHP', 'paid',
+       clock_timestamp() + interval '15 minutes', clock_timestamp(), $4
+     FROM booking_requests WHERE id = $1
+     RETURNING id`,
+    [bookingId, quotationId, amount, randomUUID()],
+  );
+
+  return rows[0]!.id;
+}
+
+test("verified captures are recorded once and a superseded checkout cannot confirm the booking", async () => {
+  const { bookingId } = await fixture();
+  const terms = {
+    expiryDays: 7 as const,
+    downPayment: { type: "fixed" as const, value: 2_000 },
+    autoConfirm: true,
+  };
+  const original = await deliver(bookingId, undefined, [], undefined, terms);
+  await answer(original.id, "accepted");
+  await read(
+    await call(`/quotations/${original.id}/payment`, "POST", {}, otherCookie),
+    404,
+  );
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO booking_payments (
+       organizer_id, booking_request_id, booking_quotation_id, amount_minor,
+       currency, checkout_expires_at, xendit_business_id
+     )
+     SELECT organizer_id, id, $2, 200000, 'PHP',
+       clock_timestamp() + interval '15 minutes', 'booking-payments-test'
+     FROM booking_requests WHERE id = $1
+     RETURNING id`,
+    [bookingId, original.id],
+  );
+  const reference = rows[0]!.id;
+  const revised = await deliver(bookingId, undefined, [], undefined, terms);
+  await answer(revised.id, "accepted");
+
+  const providerPayment = {
+    reference_id: reference,
+    payment_id: randomUUID(),
+    business_id: "booking-payments-test",
+    currency: "PHP",
+    type: "PAY",
+    status: "SUCCEEDED",
+    capture_method: "AUTOMATIC",
+    request_amount: 2_000,
+    captures: [
+      {
+        capture_id: randomUUID(),
+        capture_amount: 2_000,
+        capture_timestamp: new Date().toISOString(),
+      },
+    ],
+  };
+  const { applyBookingPaymentUpdate, autoConfirmPaidBooking } =
+    await import("../src/services/booking-payments/fulfill.js");
+
+  async function apply(verified: typeof providerPayment) {
+    await db
+      .transaction()
+      .execute((trx) =>
+        applyBookingPaymentUpdate(
+          trx,
+          "payment.capture",
+          providerPayment.business_id,
+          providerPayment,
+          verified,
+        ),
+      );
+    await autoConfirmPaidBooking(db, reference);
+  }
+
+  await apply({ ...providerPayment, request_amount: 2_001 });
+  const bookingPayment = async () =>
+    (
+      await pool.query(
+        "SELECT status, review_reason FROM booking_payments WHERE id = $1",
+        [reference],
+      )
+    ).rows[0];
+
+  assert.deepEqual(await bookingPayment(), {
+    status: "pending",
+    review_reason: null,
+  });
+  await apply(providerPayment);
+  await apply(providerPayment);
+  assert.deepEqual(await bookingPayment(), {
+    status: "paid",
+    review_reason: "superseded",
+  });
+  const state = await workflow(bookingId);
+  assert.ok(state.days.every(({ status }) => status === "requested"));
+  await confirm(bookingId, revised.id, 409);
+});
+
+test("explicit credit covers a lower revised deposit and confirms once after acceptance", async () => {
+  const { bookingId } = await fixture();
+  const first = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7,
+    downPayment: { type: "fixed", value: 2_000 },
+  });
+  await answer(first.id, "accepted");
+  const receipt = await recordPaidDownPayment(bookingId, first.id, 200_000);
+
+  const revised = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7,
+    downPayment: { type: "fixed", value: 1_500 },
+    autoConfirm: true,
+    previousPaymentMinor: 200_000,
+  });
+  assert.equal(revised.payment.appliedCreditMinor, 200_000);
+  assert.equal(revised.payment.dueMinor, 0);
+  assert.equal(
+    revised.payment.balanceMinor,
+    revised.totalAmountMinor - 200_000,
+  );
+  assert.equal(revised.payment.canPay, false);
+  assert.notEqual(revised.customerResponse, "accepted");
+  const awaiting = await workflow(bookingId);
+  assert.ok(awaiting.days.every(({ status }) => status === "requested"));
+
+  await answer(revised.id, "accepted");
+  const confirmed = await workflow(bookingId);
+  assert.ok(confirmed.days.every(({ status }) => status === "scheduled"));
+  const { rows } = await pool.query(
+    "SELECT booking_quotation_id, amount_minor FROM booking_payments WHERE id = $1",
+    [receipt],
+  );
+  assert.equal(rows[0]?.booking_quotation_id, first.id);
+  assert.equal(Number(rows[0]?.amount_minor), 200_000);
+});
+
 test("one booking confirmation schedules both days and concurrent retries deliver once", async () => {
   const { bookingId, friday, saturday } = await fixture();
-  const quotation = await deliver(bookingId);
+  const quotation = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7,
+    downPayment: { type: "percentage", value: 25 },
+  });
   assert.equal(quotation.totalAmountMinor, 1_100_000);
   assert.equal(quotation.downPaymentMinor, 275_000);
 
   await confirm(bookingId, quotation.id, 409);
   const accepted = await answer(quotation.id, "accepted");
   assert.equal(accepted.quotation.canWithdraw, true);
+  assert.equal(accepted.quotation.payment.dueMinor, 275_000);
+  await confirm(bookingId, quotation.id, 409);
+  await recordPaidDownPayment(bookingId, quotation.id, 275_000);
   const [first, second] = await Promise.all([
     confirm(bookingId, quotation.id),
     confirm(bookingId, quotation.id),
@@ -3223,7 +3377,10 @@ test("a package update that disallows requested extras keeps the old version", a
   assert.deepEqual(
     updatedDay.services
       .filter(({ serviceId }) => serviceId === sound.id)
-      .map(({ requestedPax, requestedHours }) => [requestedPax, requestedHours]),
+      .map(({ requestedPax, requestedHours }) => [
+        requestedPax,
+        requestedHours,
+      ]),
     [[80, 5]],
   );
   assert.equal((await preparation(bookingId, friday)).draft, null);

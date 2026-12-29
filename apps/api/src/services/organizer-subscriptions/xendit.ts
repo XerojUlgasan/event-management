@@ -71,6 +71,7 @@ export async function createXenditSession(
     checkout_expires_at: Date;
   },
   returnPath: string,
+  description: string,
 ) {
   const webOrigin = URL.parse(config.WEB_ORIGIN?.split(",")[0]?.trim() ?? "");
   const returnUrl =
@@ -87,7 +88,7 @@ export async function createXenditSession(
       currency: payment.currency,
       country: "PH",
       capture_method: "AUTOMATIC",
-      description: "SALIKHA Starter — one month",
+      description,
       expires_at: payment.checkout_expires_at.toISOString(),
       success_return_url: returnUrl,
       cancel_return_url: returnUrl,

@@ -9,6 +9,7 @@ import { selectSubmittedBookings } from "../../data/booking-requests/select-subm
 import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
+import { organizerAllows } from "../../data/subscriptions/access.js";
 import type { DB } from "../../db/types.js";
 import { serviceError } from "../../utils/service-result.js";
 import { loadInquiryWorkflow } from "../booking-requests/inquiry-workflow.js";
@@ -124,7 +125,7 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
     alreadyConfirmed,
   );
   const blockers: Array<{
-    kind: "day" | "planning" | "quote" | "review";
+    kind: "day" | "planning" | "quote" | "review" | "payment";
     eventDayId: string | null;
     message: string;
   }> = [];
@@ -176,6 +177,22 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
         eventDayId: null,
         message:
           "The booking has changed. Review all days and send an updated quotation for acceptance.",
+      });
+
+    // Manual and automatic confirmation share this gate.
+    if (
+      currentQuotation?.customerResponse === "accepted" &&
+      !currentQuotation.withdrawnAt &&
+      currentQuotation.payment.dueMinor > 0
+    )
+      blockers.push({
+        kind: "payment",
+        eventDayId: null,
+        message:
+          currentQuotation.expiresAt &&
+          Date.parse(currentQuotation.expiresAt) <= Date.now()
+            ? "The down payment was not completed before the quotation expired. Send an updated quotation."
+            : "Wait for the customer to pay the down payment.",
       });
   }
 
@@ -316,4 +333,33 @@ export function confirmInquiry(
 
     return saved.state;
   });
+}
+
+// Runs after a covered acceptance or a verified payment, for organizers who
+// opted in. Anything still blocking leaves the booking for manual confirmation.
+export async function autoConfirmBooking(db: Kysely<DB>, quotationId: string) {
+  const quote = await db
+    .selectFrom("booking_quotations as q")
+    .innerJoin("booking_requests as b", "b.id", "q.booking_request_id")
+    .select(["q.auto_confirm_by", "b.id as bookingId", "b.organizer_id"])
+    .where("q.id", "=", quotationId)
+    .where("q.status", "=", "sent")
+    .executeTakeFirst();
+
+  if (
+    !quote?.auto_confirm_by ||
+    !(await organizerAllows(db, quote.organizer_id, "manage"))
+  )
+    return;
+
+  await confirmInquiry(
+    db,
+    {
+      organizerId: quote.organizer_id,
+      bookingId: quote.bookingId,
+      actorId: quote.auto_confirm_by,
+      inquiryOnly: false,
+    },
+    { quotationId },
+  );
 }

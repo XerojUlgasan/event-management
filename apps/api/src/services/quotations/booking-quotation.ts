@@ -11,6 +11,11 @@ import {
   matchesLegacyQuotationRevisions,
 } from "./daily-quotation.js";
 import { quotationDto } from "./review-quotation.js";
+import {
+  MIN_CHECKOUT_WINDOW_MS,
+  quotationDeadline,
+} from "../booking-payments/deadline.js";
+import { quotationMoney } from "../booking-payments/summary.js";
 
 export async function bookingQuotationDto(db: Database, id: string) {
   const header = await db
@@ -85,10 +90,7 @@ export async function bookingQuotationDto(db: Database, id: string) {
     !confirmed &&
     header.customer_response === null &&
     (await matchesBookingPlan(db, header.booking_request_id, id, false));
-  const expiresAt =
-    header.expiry_days === null
-      ? null
-      : new Date(header.sent_at.getTime() + header.expiry_days * 86400000);
+  const expiresAt = quotationDeadline(header);
 
   if (expiresAt && expiresAt.getTime() <= Date.now()) current = false;
 
@@ -99,6 +101,18 @@ export async function bookingQuotationDto(db: Database, id: string) {
 
   if (total > BigInt(Number.MAX_SAFE_INTEGER))
     throw new Error("Quotation total outside supported range");
+
+  const money = await quotationMoney(db, header, Number(total));
+  const canPay = Boolean(
+    money.dueMinor > 0 &&
+    open &&
+    !confirmed &&
+    header.customer_response === "accepted" &&
+    header.withdrawn_at === null &&
+    expiresAt &&
+    expiresAt.getTime() - Date.now() >= MIN_CHECKOUT_WINDOW_MS &&
+    (await matchesBookingPlan(db, header.booking_request_id, id, true)),
+  );
 
   return bookingQuotationSchema.parse({
     id: header.id,
@@ -119,6 +133,12 @@ export async function bookingQuotationDto(db: Database, id: string) {
       header.down_payment_minor === null
         ? null
         : Number(header.down_payment_minor),
+    payment: {
+      required: header.down_payment_required,
+      autoConfirm: header.auto_confirm_by !== null,
+      ...money,
+      canPay,
+    },
     expiryDays: header.expiry_days,
     expiresAt: expiresAt?.toISOString() ?? null,
     customerResponse: header.customer_response,

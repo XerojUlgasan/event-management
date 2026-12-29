@@ -22,7 +22,7 @@ export const confirmationStateSchema = z
     readOnly: z.boolean(),
     blockers: z.array(
       z.strictObject({
-        kind: z.enum(["day", "planning", "quote", "review"]),
+        kind: z.enum(["day", "planning", "quote", "review", "payment"]),
         eventDayId: id.nullable(),
         message: z.string(),
       }),

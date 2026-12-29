@@ -867,6 +867,8 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await revisionEditor
       .getByLabel("Reason for this day’s revision")
       .fill("Venue changed");
+    // This scenario checks organizer confirmation without collecting payment.
+    await revisionEditor.getByLabel("Require down payment").uncheck();
 
     const issued = page.waitForResponse(
       (r) =>

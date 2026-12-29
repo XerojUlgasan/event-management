@@ -37,6 +37,13 @@ test("booking progress follows day decisions, the active quote, and final confir
   assert.equal(bookingProgress(now, decided, state(null)), 3);
   assert.equal(bookingProgress(now, decided, state("changes_requested")), 2);
   assert.equal(bookingProgress(now, decided, state("accepted")), 4);
+  assert.equal(
+    bookingProgress(now, decided, {
+      ...state("accepted"),
+      blockers: [{ kind: "payment" }],
+    }),
+    "Awaiting down payment",
+  );
   assert.equal(bookingProgress(now, scheduled, state("accepted", true)), 5);
   assert.equal(
     bookingProgress(now, undefined, undefined, "declined"),
