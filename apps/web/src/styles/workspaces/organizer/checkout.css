@@ -1,0 +1,213 @@
+.organizer-checkout .business {
+  display: grid;
+}
+.organizer-checkout .fields {
+  margin-top: var(--section-space);
+  display: grid;
+  gap: 18px;
+}
+.organizer-checkout .fields legend {
+  margin-bottom: 17px;
+}
+.organizer-checkout .ui-field {
+  font-weight: 550;
+  font-size: 14px;
+  gap: 7px;
+}
+.organizer-checkout .ui-field input {
+  font-size: 16px;
+  font-weight: 400;
+  height: 48px;
+  font-family: inherit;
+}
+.organizer-checkout .input-group {
+  padding: 0;
+  gap: 0;
+}
+.organizer-checkout .input-group input {
+  padding: 0 12px;
+  height: 46px;
+}
+.organizer-checkout .prefix {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 13px;
+  height: 46px;
+  border-right: 1px solid var(--rule);
+  font-size: 15px;
+  font-weight: 450;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+.organizer-checkout .ui-field-description,
+.organizer-checkout .ui-field-error {
+  font-size: 13px;
+}
+.organizer-checkout .privacy,
+.organizer-checkout .payment-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--quiet);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.organizer-checkout .privacy {
+  margin-top: 17px;
+}
+.organizer-checkout .payment-note {
+  justify-content: center;
+  text-align: center;
+  margin: 1px 0 0;
+}
+.organizer-checkout .permit {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: 143px;
+  padding: 22px var(--pad);
+  background: var(--brand);
+  color: var(--text-on-accent);
+  border-radius: var(--radius-catalog-card) var(--radius-catalog-card) 0 0;
+  container-type: inline-size;
+  gap: 10px;
+}
+.organizer-checkout .permit-engraving {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+.organizer-checkout .permit-seal {
+  order: 2;
+  margin-left: auto;
+  margin-right: -8px;
+  color: var(--pine-100);
+  width: clamp(78px, 29cqi, 112px);
+  transform: rotate(10deg);
+}
+.organizer-checkout .identity {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.organizer-checkout .permit-label {
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--pine-100);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.organizer-checkout .identity strong {
+  display: block;
+  font: 550 clamp(26px, 9cqi, 34px)/1.17 var(--font-serif);
+  letter-spacing: -0.03em;
+  margin: 8px 0 6px;
+}
+.organizer-checkout .identity strong.long {
+  font-size: 21px;
+}
+.organizer-checkout .identity span {
+  color: var(--pine-100);
+  font-size: 14px;
+}
+.organizer-checkout .failure {
+  color: var(--status-danger-text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.organizer-checkout .checkpoint {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  font-size: 17px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+.organizer-checkout .symbol {
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--pine-100);
+  color: var(--brand);
+  flex: none;
+}
+.organizer-checkout .unavailable {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (min-width: 700px) and (max-width: 920px) {
+  .organizer-checkout .permit {
+    min-height: 127px;
+    gap: 2px;
+  }
+  .organizer-checkout .permit-label {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+  .organizer-checkout .payment-note {
+    font-size: 12px;
+  }
+
+  .organizer-checkout .identity strong {
+    font-size: 24px;
+  }
+}
+@media (max-width: 699px) {
+  .organizer-checkout .fields {
+    gap: 16px;
+  }
+  .organizer-checkout .fields legend {
+    margin-bottom: 14px;
+  }
+  .organizer-checkout .permit {
+    min-height: 116px;
+    padding-block: 15px;
+  }
+  .organizer-checkout .privacy {
+    align-items: flex-start;
+  }
+  .organizer-checkout .privacy svg {
+    margin-top: 2px;
+  }
+}
+@media (max-width: 375px) {
+  .organizer-checkout .permit {
+    gap: 4px;
+  }
+  .organizer-checkout .identity strong {
+    font-size: 23px;
+  }
+  .organizer-checkout .permit-label {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+}
+
+.organizer-checkout .ui-price-card-action .cl-action-link {
+  width: 100%;
+  border-radius: var(--radius-control);
+  min-height: 50px;
+  justify-content: center;
+}
+@media (min-width: 700px) {
+  .organizer-checkout .checkpoint {
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .organizer-checkout[data-compact] .permit {
+    padding-block: 10px;
+    min-height: 118px;
+  }
+  .organizer-checkout[data-compact] .permit-seal {
+    width: 94px;
+  }
+}

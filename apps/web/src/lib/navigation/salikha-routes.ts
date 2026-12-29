@@ -13,7 +13,7 @@ export type OrganizerSetupLocation = {
   returningFromPayment?: boolean;
 };
 
-export function organizerSetupDialogHref({
+export function organizerCheckoutHref({
   organizerId,
   preferredPlan,
   returningFromPayment,
@@ -37,9 +37,9 @@ export function organizerSetupLocation(params: URLSearchParams) {
   };
 }
 
-export const organizerStartPath = organizerSetupDialogHref();
+export const organizerStartPath = organizerCheckoutHref();
 
-export const starterSetupPath = organizerSetupDialogHref({
+export const starterSetupPath = organizerCheckoutHref({
   preferredPlan: "starter",
 });
 
@@ -48,7 +48,7 @@ export function legacyStarterSetupPath(path: string, params: URLSearchParams) {
     return null;
 
   return params.get("return") === "payment"
-    ? organizerSetupDialogHref({ returningFromPayment: true })
+    ? organizerCheckoutHref({ returningFromPayment: true })
     : starterSetupPath;
 }
 
