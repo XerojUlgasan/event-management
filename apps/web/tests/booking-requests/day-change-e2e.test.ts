@@ -339,9 +339,12 @@ test("organizer decisions affect only the requested event day", async ({
       .first();
     const days = itinerary.locator(".customer-day");
     const modal = customer.getByRole("dialog");
-    const decision = organizer.getByRole("dialog");
+    const decision = organizer.getByRole("dialog", {
+      name: /request\?$|reschedule\?$|cancellation\?$/i,
+    });
     const requests = organizer
       .getByRole("row")
+      .or(organizer.getByRole("listitem"))
       .filter({ hasText: booking.eventName });
 
     const pencil = (index: number) =>
@@ -400,12 +403,21 @@ test("organizer decisions affect only the requested event day", async ({
     }
     async function decide(action: "Approve" | "Decline", move = false) {
       await organizer.goto(queue);
-      await requests
-        .first()
-        .getByRole("button", { name: new RegExp(action) })
-        .click();
+      const opener = requests.first().getByRole("button").first();
+      await opener.press("Enter");
+      const review = organizer.locator(".change-review");
+      await expect(
+        review.getByRole("link", { name: "View booking" }),
+      ).toHaveAttribute("href", /panel=booking&eventDayId=/);
+      const label =
+        action === "Decline"
+          ? "Decline"
+          : move
+            ? "Approve reschedule"
+            : "Approve cancellation";
+      await review.getByRole("button", { name: label, exact: true }).click();
       const button = decision.getByRole("button", {
-        name: action,
+        name: action === "Decline" ? "Decline request" : label,
         exact: true,
       });
 
@@ -650,6 +662,7 @@ test("customer cancellation closes a pending day change in both histories", asyn
     const history = itinerary.locator(".customer-change-history");
     const requests = organizer
       .getByRole("row")
+      .or(organizer.getByRole("listitem"))
       .filter({ hasText: booking.eventName });
     const pendingTab = organizer.getByRole("button", { name: /^Pending/ });
     const historyTab = organizer.getByRole("button", { name: "History" });
@@ -740,8 +753,13 @@ test("customer cancellation closes a pending day change in both histories", asyn
     await expectCustomerHistory();
 
     // The organizer's open tab is stale; its decision is refused.
-    await requests.getByRole("button", { name: /Decline request/ }).click();
-    const decision = organizer.getByRole("dialog");
+    await requests.getByRole("button", { name: /Review/ }).click();
+    await organizer
+      .getByRole("button", { name: "Decline", exact: true })
+      .click();
+    const decision = organizer.getByRole("dialog", {
+      name: /request\?$|reschedule\?$|cancellation\?$/i,
+    });
     await decision.getByLabel("Reason for declining").fill("Too late");
 
     const refused = organizer.waitForResponse((response) =>
@@ -749,7 +767,7 @@ test("customer cancellation closes a pending day change in both histories", asyn
     );
 
     await decision
-      .getByRole("button", { name: "Decline", exact: true })
+      .getByRole("button", { name: "Decline request", exact: true })
       .click();
     expect((await refused).status()).toBe(409);
     await expect(decision.getByRole("alert")).toBeVisible();
@@ -776,9 +794,14 @@ test("customer cancellation closes a pending day change in both histories", asyn
     await expect(requests).toHaveCount(2);
     await expect(requests.filter({ hasText: closedLabel })).toHaveCount(1);
     await expect(requests.filter({ hasText: "declined" })).toHaveCount(1);
+    await requests.filter({ hasText: closedLabel }).getByRole("button").click();
+    const closedReview = organizer.getByRole("dialog");
+    await expect(closedReview.getByText(closedLabel)).toBeVisible();
     await expect(
-      requests.getByRole("button", { name: /Approve request|Decline request/ }),
+      closedReview.getByRole("button", { name: /Approve|Decline/ }),
     ).toHaveCount(0);
+    await organizer.keyboard.press("Escape");
+    await expect(closedReview).toHaveCount(0);
 
     await customer.reload();
     await history.getByText("Change request history").click();

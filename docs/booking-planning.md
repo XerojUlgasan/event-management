@@ -15,7 +15,7 @@ Use the pencil on a confirmed day to request a new date or cancellation. The day
 
 ## Organizers
 
-Open **Change requests** to review pending requests. Use the check mark to approve or the X to decline. For a reschedule request, approval keeps the original venue, package and services. Before approving a move, verify availability for the new date, crew, venue and services. Approval releases the original slot and confirms the replacement day or records the cancellation. Declining keeps the original schedule. Cancelling the final active day cancels the booking. Other days keep their own schedules. Review past decisions in **History**.
+Open **Change requests** to review pending requests. Select a row to open the review panel. On a phone, tap a request to expand it. Compare the dates, then choose **Approve reschedule**, **Approve cancellation** or **Decline**. Confirm the decision or go back. Customers can see the reason you give when declining. For a reschedule request, approval keeps the original venue, package and services. Before approving a move, verify availability for the new date, crew, venue and services. Approval releases the original slot and confirms the replacement day or records the cancellation. Declining keeps the original schedule. Cancelling the final active day cancels the booking. Other days keep their own schedules. Review past decisions in **History**.
 
 Open the customer's conversation in **Messages** and select **Event details**.
 

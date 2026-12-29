@@ -1,43 +1,138 @@
 import "../../../../styles/workspaces/organizer/change-requests.css";
 import {
-  useId,
   useEffect,
+  useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type Dispatch,
   type SetStateAction,
 } from "react";
 import {
-  dayChangeDeclineReasonMaxLength,
-  dayChangeDeclineReasonSchema,
-} from "@event-management/contracts/booking-requests";
-import {
-  Avatar,
   Button,
-  Dialog,
-  FormField,
+  DataTable,
+  Drawer,
   Icon,
-  Input,
+  Select,
   Tabs,
-  Textarea,
+  type DataTableColumn,
 } from "@event-management/ui";
+import type { DayChangeRequest } from "../../../../lib/data/booking-requests/change-requests";
+import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
 import {
-  decideDayChange,
-  type DayChangeRequest,
-} from "../../../../lib/data/booking-requests/change-requests";
-import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
-
-import {
-  bookingEventDayTime,
+  bookingDate,
   closedDayChangeLabel,
 } from "../../../booking-requests/BookingRequestDisplay";
-import { useWriteAccess } from "../subscription/write-access";
+import {
+  ChangeRequestReview,
+  RequestCustomer,
+  RequestOutcome,
+  requestType,
+} from "./ChangeRequestReview";
 
-function dateLabel(date: string) {
-  return new Intl.DateTimeFormat("en", {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(new Date(`${date}T00:00:00Z`));
+const phoneQuery = "(max-width: 679px)";
+
+const isPhone = () => window.matchMedia(phoneQuery).matches;
+
+function subscribeToWidth(listener: () => void) {
+  const query = window.matchMedia(phoneQuery);
+  query.addEventListener("change", listener);
+
+  return () => query.removeEventListener("change", listener);
+}
+
+function RequestDates({ request }: { request: DayChangeRequest }) {
+  return (
+    <span className="change-row-dates">
+      <time dateTime={request.date}>{bookingDate(request.date)}</time>
+      {request.proposedDate && (
+        <>
+          <Icon name="arrow" size={16} />
+          <time dateTime={request.proposedDate}>
+            {bookingDate(request.proposedDate)}
+          </time>
+        </>
+      )}
+    </span>
+  );
+}
+
+function RequestKind({ request }: { request: DayChangeRequest }) {
+  return (
+    <span className={`change-kind ${request.kind}`}>
+      {requestType(request)}
+    </span>
+  );
+}
+
+function RequestTable({
+  rows,
+  history,
+  onOpen,
+}: {
+  rows: DayChangeRequest[];
+  history: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const columns: DataTableColumn<DayChangeRequest>[] = [
+    {
+      key: "customer",
+      header: "Customer & event",
+      cell: (request) => (
+        <Button
+          variant="plain"
+          className="change-open"
+          aria-haspopup="dialog"
+          aria-label={`Review ${requestType(request).toLowerCase()} request from ${request.customerName} for ${bookingDate(request.date)}`}
+          onClick={() => onOpen(request.id)}
+        >
+          <RequestCustomer request={request} />
+        </Button>
+      ),
+    },
+    {
+      key: "type",
+      header: "Request type",
+      cell: (request) => <RequestKind request={request} />,
+    },
+    {
+      key: "dates",
+      header: "Event date",
+      cell: (request) => <RequestDates request={request} />,
+    },
+    {
+      key: "summary",
+      header: history ? "Outcome" : "Submitted",
+      cell: (request) => (
+        <span className="change-row-end">
+          {history ? (
+            <span>
+              <RequestOutcome request={request} />
+              {request.status === "closed" && (
+                <small>{closedDayChangeLabel}</small>
+              )}
+            </span>
+          ) : (
+            <time dateTime={request.createdAt}>
+              {formatEnPhDate(new Date(request.createdAt), request.timeZone)}
+            </time>
+          )}
+          <Icon name="chevron" size={17} />
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <DataTable
+      label="Change requests"
+      className="change-table"
+      rows={rows}
+      rowKey={(request) => request.id}
+      columns={columns}
+      minWidth={0}
+    />
+  );
 }
 
 export function OrganizerChangeRequestsPage({
@@ -56,343 +151,208 @@ export function OrganizerChangeRequestsPage({
   loading: boolean;
 }) {
   const [tab, setTab] = useState("pending");
-  const [selected, setSelected] = useState<DayChangeRequest | null>(null);
-  const [decision, setDecision] = useState<"approve" | "decline" | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState("");
+  const [kind, setKind] = useState("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<DayChangeRequest | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const decided = useRef(false);
+  const reviewId = useId();
 
-  // The decided row leaves the list, so its button cannot take focus back.
-  useEffect(() => {
-    if (selected || !decided.current) return;
-
-    decided.current = false;
-    heading.current?.focus();
-  }, [selected]);
+  const phone = useSyncExternalStore(subscribeToWidth, isPhone, () => false);
 
   const pending = requests.filter((request) => request.status === "pending");
 
-  const rows = requests.filter((request) =>
-    tab === "pending"
-      ? request.status === "pending"
-      : request.status !== "pending",
+  const history = tab === "history";
+
+  const rows = requests.filter(
+    (request) =>
+      (history ? request.status !== "pending" : request.status === "pending") &&
+      (kind === "all" || request.kind === kind),
   );
 
-  function close() {
-    if (!busy) {
-      setSelected(null);
-      setDecision(null);
-      setConfirmed(false);
-      setReason("");
-      setActionError("");
-    }
+  const selected = rows.find((request) => request.id === selectedId);
+
+  // The decided row leaves the list, so its button cannot take focus back.
+  useEffect(() => {
+    if (receipt) heading.current?.focus();
+  }, [receipt]);
+
+  function select(id: string | null) {
+    setReceipt(null);
+    setSelectedId(id);
   }
-  const { manageBlocked } = useWriteAccess();
-  const pageLine = useId();
-  const dialogLine = useId();
 
-  async function submit() {
-    if (
-      manageBlocked ||
-      !selected ||
-      !decision ||
-      busy ||
-      (decision === "decline" &&
-        !dayChangeDeclineReasonSchema.safeParse(reason).success) ||
-      (decision === "approve" && selected.kind === "reschedule" && !confirmed)
-    )
-      return;
-
-    setBusy(true);
-    setActionError("");
-
-    try {
-      const updated = await decideDayChange(
-        slug,
-        selected.id,
-        decision === "decline"
-          ? { decision, declineReason: reason.trim() }
-          : {
-              decision,
-              availabilityConfirmed:
-                selected.kind === "reschedule" ? confirmed : undefined,
-            },
-      );
-      setRequests((current) =>
-        current.map((request) =>
-          request.id === updated.id ? updated : request,
-        ),
-      );
-      decided.current = true;
-      setSelected(null);
-      setDecision(null);
-      setConfirmed(false);
-      setReason("");
-    } catch {
-      setActionError("Could not update this request. Please try again.");
-    } finally {
-      setBusy(false);
-    }
+  function changeTab(value: string, id: string | null = null) {
+    setTab(value);
+    setKind("all");
+    select(id);
   }
+
+  function onDecided(updated: DayChangeRequest) {
+    setRequests((current) =>
+      current.map((request) => (request.id === updated.id ? updated : request)),
+    );
+    setSelectedId(null);
+    setReceipt(updated);
+  }
+
+  const review = selected && (
+    <ChangeRequestReview
+      key={selected.id}
+      request={selected}
+      slug={slug}
+      workspaceHref={workspaceHref}
+      onDecided={onDecided}
+    />
+  );
 
   return (
     <section className="change-requests">
-      <header>
-        <h1 ref={heading} tabIndex={-1}>
-          Change requests
-        </h1>
-        <p>Review requests to cancel or reschedule an event day.</p>
-      </header>
-      <Tabs
-        aria-label="Change request status"
-        active={tab}
-        onChange={setTab}
-        items={[
-          { value: "pending", label: "Pending", count: pending.length },
-          { value: "history", label: "History" },
-        ]}
-      />
-      {loading ? (
-        <p>Loading change requests…</p>
-      ) : error ? (
-        <p role="alert">
-          {error}{" "}
-          <Button variant="link" onClick={() => window.location.reload()}>
-            Retry
-          </Button>
-        </p>
-      ) : rows.length === 0 ? (
-        <p>No {tab === "pending" ? "pending requests" : "request history"}.</p>
-      ) : (
-        <div
-          className="change-request-table"
-          role="table"
-          aria-label="Change requests"
+      <h1 ref={heading} tabIndex={-1}>
+        Change requests
+      </h1>
+      <div className="change-tools">
+        <Tabs
+          aria-label="Change request status"
+          active={tab}
+          onChange={(value) => changeTab(value)}
+          items={[
+            {
+              value: "pending",
+              label: "Pending",
+              count: loading || error ? undefined : pending.length,
+            },
+            { value: "history", label: "History" },
+          ]}
+        />
+        <Select
+          aria-label="Request type"
+          name="kind"
+          value={kind}
+          disabled={loading || !!error}
+          onChange={(event) => {
+            setKind(event.target.value);
+            select(null);
+          }}
         >
-          <div className="change-request-head" role="row">
-            <span role="columnheader">Customer</span>
-            <span role="columnheader">Event day</span>
-            <span role="columnheader">Request</span>
-            <span role="columnheader">Actions</span>
-          </div>
-          {rows.map((request) => (
-            <div className="change-request-row" role="row" key={request.id}>
-              <div className="change-request-customer" role="cell">
-                <Avatar
-                  initials={request.customerName
-                    .trim()
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((part) => part[0])
-                    .join("")
-                    .toUpperCase()}
-                />
-                <span>
-                  <strong>{request.customerName}</strong>
-                  <small>{request.eventType || "Event"}</small>
-                </span>
-              </div>
-              <div className="change-request-day" role="cell">
-                <strong>{dateLabel(request.date)}</strong>
-                <small>
-                  {request.startsAt
-                    ? `${bookingEventDayTime(request, request.timeZone)} · ${request.timeZone}`
-                    : "Time not set"}
-                </small>
-              </div>
-              <div className="change-request-kind" role="cell">
-                <strong>
-                  {request.kind === "cancel" ? "Cancellation" : "Reschedule"}
-                </strong>
-                <small>
-                  {request.proposedDate
-                    ? `Proposed: ${dateLabel(request.proposedDate)}`
-                    : "Requested"}
-                  {request.status !== "pending" &&
-                    ` · ${
-                      request.status === "closed"
-                        ? closedDayChangeLabel
-                        : request.status
-                    }`}
-                </small>
-              </div>
-              <div className="change-request-actions" role="cell">
-                {request.status === "pending" && (
-                  <>
-                    <Button
-                      variant="plain"
-                      size="icon"
-                      className="change-approve"
-                      disabled={!!manageBlocked}
-                      aria-describedby={manageBlocked ? pageLine : undefined}
-                      aria-label={`Approve request from ${request.customerName}`}
-                      onClick={() => {
-                        setSelected(request);
-                        setDecision("approve");
-                      }}
-                    >
-                      <Icon name="check" />
-                    </Button>
-                    <Button
-                      variant="plain"
-                      size="icon"
-                      className="change-decline"
-                      disabled={!!manageBlocked}
-                      aria-describedby={manageBlocked ? pageLine : undefined}
-                      aria-label={`Decline request from ${request.customerName}`}
-                      onClick={() => {
-                        setSelected(request);
-                        setDecision("decline");
-                      }}
-                    >
-                      <Icon name="close" />
-                    </Button>
-                  </>
-                )}
-                <details
-                  onBlur={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget))
-                      event.currentTarget.open = false;
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.currentTarget.open = false;
-                      event.currentTarget.querySelector("summary")?.focus();
-                    }
-                  }}
-                >
-                  <summary
-                    aria-label={`More actions for ${request.customerName}`}
-                  >
-                    <Icon name="more" />
-                  </summary>
-                  <div>
-                    <Button
-                      variant="plain"
-                      onClick={() => {
-                        setSelected(request);
-                        setDecision(null);
-                      }}
-                    >
-                      Request details
-                    </Button>
-                    <a
-                      href={organizerBookingHref(
-                        workspaceHref,
-                        request.bookingId,
-                        "booking",
-                        request.eventDayId,
-                      )}
-                    >
-                      View booking
-                    </a>
-                  </div>
-                </details>
-              </div>
-            </div>
-          ))}
+          <option value="all">All types</option>
+          <option value="reschedule">Reschedule</option>
+          <option value="cancel">Cancellation</option>
+        </Select>
+      </div>
+      {receipt && (
+        <div className="change-receipt" role="status">
+          <Icon name="check" size={18} />
+          <span>
+            {requestType(receipt)} {receipt.status} for {receipt.customerName}.
+          </span>
+          <Button
+            variant="link"
+            onClick={() => changeTab("history", receipt.id)}
+          >
+            View in History
+          </Button>
+          <Button
+            variant="plain"
+            size="icon"
+            aria-label="Dismiss"
+            onClick={() => {
+              setReceipt(null);
+              heading.current?.focus();
+            }}
+          >
+            <Icon name="close" size={17} />
+          </Button>
         </div>
       )}
-      {manageBlocked && <p id={pageLine}>{manageBlocked}</p>}
-      {selected && (
-        <Dialog
-          className="change-request-dialog"
-          title={
-            decision
-              ? `${decision === "approve" ? "Approve" : "Decline"} request?`
-              : "Request details"
-          }
-          onClose={close}
-          actions={
-            decision ? (
-              <>
-                <Button variant="secondary" disabled={busy} onClick={close}>
-                  Cancel
-                </Button>
-                {manageBlocked && <p id={dialogLine}>{manageBlocked}</p>}
-                <Button
-                  variant={
-                    decision === "decline" || selected.kind === "cancel"
-                      ? "danger"
-                      : "primary"
-                  }
-                  aria-describedby={manageBlocked ? dialogLine : undefined}
-                  disabled={
-                    !!manageBlocked ||
-                    busy ||
-                    (decision === "decline" &&
-                      !dayChangeDeclineReasonSchema.safeParse(reason)
-                        .success) ||
-                    (decision === "approve" &&
-                      selected.kind === "reschedule" &&
-                      !confirmed)
-                  }
-                  pending={busy}
-                  onClick={() => void submit()}
-                >
-                  {decision === "approve" ? "Approve" : "Decline"}
-                </Button>
-              </>
-            ) : undefined
-          }
-        >
-          <p>
-            {selected.customerName} requested{" "}
-            {selected.kind === "cancel" ? "cancellation" : "rescheduling"} for{" "}
-            {dateLabel(selected.date)}
-            {selected.proposedDate
-              ? ` to ${dateLabel(selected.proposedDate)}`
-              : ""}
-            .
-          </p>
-          {decision === "approve" && selected.kind === "reschedule" && (
-            <label className="change-request-check">
-              <Input
-                variant="plain"
-                type="checkbox"
-                checked={confirmed}
-                onChange={(event) => setConfirmed(event.target.checked)}
-              />
-              <span>
-                I have verified the proposed date, crew, venue and services are
-                available.
-              </span>
-            </label>
-          )}
-          {decision === "decline" && (
+      {loading || error || !rows.length ? (
+        <div className="change-empty" role={error ? "alert" : "status"}>
+          {loading ? (
             <>
-              <p>The original day will stay booked.</p>
-              <FormField
-                label="Reason for declining"
-                description={`The customer will see this. ${reason.length}/${dayChangeDeclineReasonMaxLength} characters`}
-              >
-                {(field) => (
-                  <Textarea
-                    {...field}
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                    maxLength={dayChangeDeclineReasonMaxLength}
-                    required
-                    disabled={busy}
-                  />
-                )}
-              </FormField>
+              <Icon name="spinner" />
+              <h2>Loading change requests…</h2>
             </>
-          )}
-          {decision === "approve" && selected.kind === "cancel" && (
+          ) : error ? (
             <>
-              <p>This will release the booked slot for this day.</p>
-              <p className="change-request-warning">
-                If this is the last active day, the whole booking will be
-                cancelled.
+              <Icon name="alert" />
+              <h2>{error}</h2>
+              <Button
+                variant="secondary"
+                onClick={() => window.location.reload()}
+              >
+                Retry
+              </Button>
+            </>
+          ) : kind !== "all" ? (
+            <>
+              <h2>No matching requests</h2>
+              <Button variant="secondary" onClick={() => setKind("all")}>
+                Show all types
+              </Button>
+            </>
+          ) : history ? (
+            <>
+              <Icon name="clock" />
+              <h2>No request history yet</h2>
+              <p>Approved, declined and closed requests will appear here.</p>
+            </>
+          ) : (
+            <>
+              <Icon name="check" />
+              <h2>No pending requests.</h2>
+              <p>
+                New requests to reschedule or cancel an event day will appear
+                here.
               </p>
             </>
           )}
-          {actionError && <p role="alert">{actionError}</p>}
-        </Dialog>
+        </div>
+      ) : phone ? (
+        <ul
+          className="change-list"
+          aria-label={history ? "Request history" : "Pending requests"}
+        >
+          {rows.map((request) => {
+            const open = selected === request;
+
+            return (
+              <li key={request.id}>
+                <Button
+                  variant="plain"
+                  className="change-toggle"
+                  aria-expanded={open}
+                  aria-controls={open ? reviewId : undefined}
+                  onClick={() => select(open ? null : request.id)}
+                >
+                  <RequestCustomer request={request} />
+                  <span className="change-mobile-meta">
+                    <RequestKind request={request} />
+                    <RequestOutcome request={request} />
+                  </span>
+                  <RequestDates request={request} />
+                  {request.status === "closed" && !open && (
+                    <small>{closedDayChangeLabel}</small>
+                  )}
+                  <Icon className="change-pointer" name="chevron" size={17} />
+                </Button>
+                {open && <div id={reviewId}>{review}</div>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <>
+          <RequestTable rows={rows} history={history} onOpen={select} />
+          {selected && (
+            <Drawer
+              className="change-drawer"
+              title={`${requestType(selected)} request`}
+              status={<RequestOutcome request={selected} />}
+              onClose={() => select(null)}
+            >
+              {review}
+            </Drawer>
+          )}
+        </>
       )}
     </section>
   );
