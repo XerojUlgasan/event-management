@@ -1,10 +1,12 @@
 import { request } from "../../http/request";
 import type {
   OrganizerOverviewData,
+  OrganizerEventDay,
+  OrganizerWeek,
+  OverviewAttention,
   OverviewQuery,
 } from "@event-management/contracts/organizer-overview";
 import type { BookingQuotation } from "@event-management/contracts/quotations";
-import type { EventDayStatus } from "@event-management/contracts/booking-requests";
 import type { ChatThread, ChatMessage } from "../messages/conversations";
 import type {
   InquiryAttention,
@@ -15,6 +17,8 @@ import type {
   InquiryReply,
 } from "@event-management/contracts/inquiry-desk";
 import type { BookingRequest } from "./requests";
+
+export type { OrganizerEventDay };
 
 export type OrganizerQuotation = {
   id: string;
@@ -36,19 +40,6 @@ export type OrganizerQuotationDetail = OrganizerQuotation &
     conversationId: string | null;
     previousVersion: BookingQuotation["version"] | null;
   };
-
-export type OrganizerEventDay = {
-  id: string;
-  inquiryId: string;
-  canPrepare: boolean;
-  eventType: string | null;
-  contactName: string | null;
-  day: string;
-  startsAt: string;
-  endsAt: string;
-  timeZone: string | null;
-  status: EventDayStatus;
-};
 
 function operation<T>(
   scope: { "X-Organizer-Id": string } | { "X-Organizer-Slug": string },
@@ -191,4 +182,13 @@ export const getOrganizerSchedule = (slug: string, month: string) =>
   operation<{ eventDays: OrganizerEventDay[] }>(
     { "X-Organizer-Slug": slug },
     `/schedule?month=${encodeURIComponent(month)}-01`,
+  );
+
+export const getOrganizerWeek = (slug: string) =>
+  operation<OrganizerWeek>({ "X-Organizer-Slug": slug }, "/overview/week");
+
+export const getOverviewAttention = (slug: string) =>
+  operation<OverviewAttention>(
+    { "X-Organizer-Slug": slug },
+    "/overview/attention",
   );

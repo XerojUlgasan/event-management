@@ -5,16 +5,19 @@ import { eventPreparationEligible } from "../../data/booking-requests/event-prep
 export async function listOrganizerScheduleService(
   db: Kysely<DB>,
   organizerId: string,
-  month: string,
+  start: string,
+  period: "week" | "month" = "month",
 ) {
+  const length =
+    period === "week" ? sql`interval '7 days'` : sql`interval '1 month'`;
   const rows = await db
     .selectFrom("event_days as e")
     .innerJoin("booking_requests as b", "b.id", "e.booking_request_id")
     .where("b.organizer_id", "=", organizerId)
     .where("b.submitted_at", "is not", null)
     .where("e.status", "=", "scheduled")
-    .where("e.event_date", ">=", sql<Date>`${month}::date`)
-    .where("e.event_date", "<", sql<Date>`${month}::date + interval '1 month'`)
+    .where("e.event_date", ">=", sql<Date>`${start}::date`)
+    .where("e.event_date", "<", sql<Date>`${start}::date + ${length}`)
     .select([
       "e.id",
       "b.id as inquiryId",

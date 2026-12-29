@@ -1,197 +1,260 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Button, Dialog, Icon } from "@event-management/ui";
+import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
 import {
-  Button,
-  Icon,
-  Panel,
-  Select,
-  Tabs,
-  useNotifications,
-} from "@event-management/ui";
-import {
-  overviewQuery,
-  type OrganizerOverviewData,
-  type OverviewQuery,
-} from "@event-management/contracts/organizer-overview";
-import { getOrganizerOverview } from "../../../../lib/data/booking-requests/organizer-operations";
-import { formatEnPh } from "../../../../lib/utils/formatting/dates";
-import { ActivityGrid, Breakdown, Trend } from "./OverviewCharts";
-import { LatestRecords } from "./LatestRecords";
-import "../../../../styles/workspaces/organizer/overview.css";
+  getOrganizerInquiry,
+  getOrganizerWeek,
+  getOverviewAttention,
+  type OrganizerEventDay,
+} from "../../../../lib/data/booking-requests/organizer-operations";
+import { InquiryDetails } from "../operations/InquiryDetails";
+import { useOperation } from "../operations/use-operation";
+import { OrganizerReports } from "./OrganizerReports";
+import { NeedsAttention } from "./NeedsAttention";
+import { dateLabel, NextEvent, WeekSchedule } from "./WeekSchedule";
+import "../../../../styles/workspaces/organizer/organizer-home.css";
 
-const periods = {
-  day: "24h",
-  week: "1 week",
-  month: "1 month",
-  year: "1 year",
-};
+type Workspace = { organizerId: string; slug: string; canQuote: boolean };
 
-const headings = {
-  bookings: ["Bookings", "Booked items"],
-  packages: ["Package bookings", "Booked packages"],
-  events: ["Scheduled events", "Event types"],
-  venues: ["Venue bookings", "Booked venues"],
-  services: ["Service bookings", "Booked services"],
-};
-
-function periodTitle(start: string, period: OverviewQuery["period"]) {
-  const date = new Date(start + "T00:00:00Z");
-  const options = { timeZone: "UTC", year: "numeric" } as const;
-
-  if (period === "week") {
-    const end = new Date(date);
-    end.setUTCDate(date.getUTCDate() + 6);
-
-    return new Intl.DateTimeFormat("en-PH", {
-      ...options,
-      month: "short",
-      day: "numeric",
-    }).formatRange(date, end);
-  }
-
-  if (period === "day")
-    return formatEnPh(date, { ...options, month: "short", day: "numeric" });
-
-  if (period === "month")
-    return formatEnPh(date, { ...options, month: "long" });
-
-  return formatEnPh(date, options);
-}
-
-export function OrganizerOverview({
-  slug,
-  workspaceHref,
-}: {
-  slug: string;
+type Props = Workspace & {
   workspaceHref: string;
+  requests: DayChangeRequest[];
+  requestLoading: boolean;
+  requestError: string;
+  reloadRequests: () => void;
+};
+
+function EventDetails({
+  organizerId,
+  slug,
+  canQuote,
+  event,
+  close,
+  refresh,
+}: Workspace & {
+  event: OrganizerEventDay;
+  close: () => void;
+  refresh: () => void;
 }) {
-  const [category, setCategory] =
-    useState<OverviewQuery["category"]>("bookings");
-  const [period, setPeriod] = useState<OverviewQuery["period"]>("day");
-  const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<{
-    key: string;
-    data?: OrganizerOverviewData;
-  }>();
-  const { notifyError } = useNotifications();
-  const key = [slug, category, period, retry].join("/");
-  const data = result?.key === key ? result.data : undefined;
-  const [active, setActive] = useState<number | null>(null);
-  useEffect(() => {
-    let current = true;
-    setActive(null);
-    getOrganizerOverview(slug, { category, period })
-      .then((response) => {
-        if (current) setResult({ key, data: response });
-      })
-      .catch((error) => {
-        if (!current) return;
+  const inquiry = useOperation(
+    () => getOrganizerInquiry(organizerId, event.inquiryId),
+    event.inquiryId,
+    true,
+  );
 
-        setResult({ key });
-        notifyError(error, "Could not load overview.");
-      });
+  const changed = useRef(false);
 
-    return () => {
-      current = false;
-    };
-  }, [slug, category, period, key, notifyError]);
-  const title = category[0].toUpperCase() + category.slice(1);
+  if (!inquiry.data)
+    return (
+      <Dialog title="Event details" onClose={close}>
+        {inquiry.error ? (
+          <div role="alert">
+            <p>Couldn’t load event details.</p>
+            <Button variant="secondary" onClick={inquiry.reload}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <p role="status">Loading event details…</p>
+        )}
+      </Dialog>
+    );
 
   return (
-    <div className="organizer-overview">
-      <header>
-        <div className="overview-heading">
-          <h1>Overview</h1>
-          {data && (
-            <small>
-              <Icon name="calendar" size={16} />
-              {periodTitle(data.start, period)}
-            </small>
-          )}
-        </div>
-        <div className="overview-controls">
-          <div className="overview-category">
-            <Icon name="filter" size={16} />
-            <Select
-              name="category"
-              variant="plain"
-              aria-label="Category"
-              value={category}
-              onChange={(e) =>
-                setCategory(overviewQuery.shape.category.parse(e.target.value))
-              }
-            >
-              {overviewQuery.shape.category.options.map((value) => (
-                <option key={value} value={value}>
-                  {value[0].toUpperCase() + value.slice(1)}
-                </option>
-              ))}
-            </Select>
-            <Icon name="chevron" size={15} />
-          </div>
-          <Tabs
-            variant="segmented"
-            aria-label="Time range"
-            active={period}
-            items={overviewQuery.shape.period.options.map((value) => ({
-              value,
-              label: periods[value],
-            }))}
-            onChange={(value) =>
-              setPeriod(overviewQuery.shape.period.parse(value))
-            }
-          />
-        </div>
+    <InquiryDetails
+      organizerId={organizerId}
+      organizerSlug={slug}
+      inquiry={inquiry.data}
+      initialEventDayId={event.id}
+      canQuote={canQuote}
+      onChange={() => {
+        changed.current = true;
+        inquiry.reload();
+      }}
+      onClose={() => {
+        close();
+
+        if (changed.current) refresh();
+      }}
+    />
+  );
+}
+
+export function OrganizerOverview(props: Props) {
+  const {
+    slug,
+    workspaceHref,
+    requestLoading,
+    requestError,
+    requests,
+    reloadRequests,
+  } = props;
+  const [selected, select] = useState<OrganizerEventDay>();
+  const [reports, showReports] = useState(false);
+
+  const week = useOperation(() => getOrganizerWeek(slug), slug, true);
+
+  const inbox = useOperation(() => getOverviewAttention(slug), slug, true);
+
+  const data = week.data;
+
+  const pending = requests.filter((item) => item.status === "pending");
+
+  const error = !!(inbox.error || requestError || week.error);
+  const fresh =
+    data &&
+    !data.hasBookings &&
+    !pending.length &&
+    !requestLoading &&
+    !error &&
+    inbox.data?.total === 0;
+
+  const next = data?.eventDays.find((e) => e.id === data.nextDayId);
+
+  const refresh = () => {
+    week.reload();
+    inbox.reload();
+    reloadRequests();
+  };
+
+  useEffect(() => {
+    const load = () => {
+      week.reload();
+      inbox.reload();
+    };
+
+    window.addEventListener("focus", load);
+
+    return () => window.removeEventListener("focus", load);
+  }, [week.reload, inbox.reload]);
+
+  return (
+    <div className="organizer-home">
+      <header className="home-title">
+        <h1>Overview</h1>
+        {data && (
+          <time dateTime={data.today}>
+            <Icon name="calendar" size={17} />
+            {dateLabel(data.today, "full")}
+          </time>
+        )}
       </header>
-      {data ? (
-        <>
-          <div className="overview-charts">
-            <Trend
-              title={headings[category][0]}
-              data={data}
-              period={period}
-              active={active}
-              onActive={setActive}
-            />
-            <Breakdown
-              title={headings[category][1]}
-              groups={data.breakdown}
-              unit={category === "bookings" ? "items" : category}
-            />
-          </div>
-          <div className="overview-details">
-            <LatestRecords
-              category={category}
-              period={period}
-              rows={data.latest}
-              workspaceHref={workspaceHref}
-            />
-            <ActivityGrid
-              data={data}
-              period={period}
-              active={active}
-              onActive={setActive}
-            />
-          </div>
-        </>
-      ) : result?.key === key ? (
-        <Panel role="alert">
-          Could not load overview.{" "}
-          <Button variant="secondary" onClick={() => setRetry((n) => n + 1)}>
+      {error && (
+        <div className="home-error" role="alert">
+          <span>
+            Couldn’t load{" "}
+            {[
+              week.error && "the schedule and monthly totals",
+              requestError && "change requests",
+              inbox.error && "replies and follow-ups",
+            ]
+              .filter(Boolean)
+              .join(" or ")}
+            .
+          </span>
+          <Button variant="link" onClick={refresh}>
             Try again
           </Button>
-        </Panel>
-      ) : (
-        <div role="status" className="overview-loading">
-          <span className="sr-only">Loading {title.toLowerCase()}…</span>
-          <div className="overview-charts" aria-hidden="true">
-            <Panel />
-            <Panel />
-          </div>
-          <div className="overview-details" aria-hidden="true">
-            <Panel />
-            <Panel />
-          </div>
         </div>
+      )}
+      {!data && !week.error ? (
+        <div className="home-loading" role="status">
+          <span className="sr-only">Loading overview…</span>
+          <div />
+          <div />
+        </div>
+      ) : fresh ? (
+        <section className="home-card home-new">
+          <Icon name="box" size={36} />
+          <div>
+            <h2>Get ready for your first inquiry</h2>
+            <p>
+              Review your packages and services so customers know what they can
+              book.
+            </p>
+            <a href={workspaceHref + "/catalog"}>
+              Open catalog <Icon name="arrowUpRight" size={16} />
+            </a>
+          </div>
+        </section>
+      ) : (
+        <div
+          className={
+            "home-grid" +
+            (!next ? " home-no-feature" : "") +
+            (data && data.eventDays.length <= 1 ? " home-quiet" : "") +
+            (!data ? " home-no-week" : "")
+          }
+        >
+          {next && data && (
+            <NextEvent
+              event={next}
+              week={data}
+              open={select}
+              workspaceHref={workspaceHref}
+            />
+          )}
+          <NeedsAttention
+            workspaceHref={workspaceHref}
+            pending={pending}
+            inbox={inbox.data}
+            loading={requestLoading || (!inbox.data && !inbox.error)}
+            incomplete={!!(requestError || inbox.error)}
+          />
+          {data && (
+            <>
+              <WeekSchedule
+                key={data.today}
+                week={data}
+                open={select}
+                workspaceHref={workspaceHref}
+              />
+              <section className="home-card home-month">
+                <header>
+                  <h2>{dateLabel(data.today, "month")}</h2>
+                  <Button
+                    variant="plain"
+                    className="home-link"
+                    aria-haspopup="dialog"
+                    onClick={() => showReports(true)}
+                  >
+                    Reports <Icon name="chart" size={15} />
+                  </Button>
+                </header>
+                <dl>
+                  {(
+                    [
+                      [data.month.requests, "Booking requests"],
+                      [data.month.scheduled, "Scheduled event days"],
+                    ] as const
+                  ).map(([count, label]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{count.toLocaleString("en-PH")}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            </>
+          )}
+        </div>
+      )}
+      {selected && (
+        <EventDetails
+          {...props}
+          event={selected}
+          close={() => select(undefined)}
+          refresh={refresh}
+        />
+      )}
+      {reports && (
+        <Dialog
+          title="Reports"
+          className="home-reports"
+          onClose={() => showReports(false)}
+        >
+          <OrganizerReports slug={slug} workspaceHref={workspaceHref} />
+        </Dialog>
       )}
     </div>
   );
