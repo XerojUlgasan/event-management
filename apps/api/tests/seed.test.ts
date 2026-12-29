@@ -19,6 +19,7 @@ import { catalogSlug } from "@event-management/contracts/catalog-slug";
 import fixtures from "../../../scripts/salikha-fixtures.json" with { type: "json" };
 import { seedAssetUpload } from "../src/db/seed/asset-upload.js";
 import { startSeedStorage } from "./helpers/seed-storage.js";
+import { seedCalendar } from "../src/db/seed/calendar.js";
 import { scenarioId } from "../src/db/seed/context.js";
 import { hasCatalogMediaReferenceData } from "../src/data/catalog-media/has-catalog-media-reference.js";
 import { listStaleCatalogMediaData } from "../src/data/catalog-media/list-stale-catalog-media.js";
@@ -97,7 +98,11 @@ after(async () => {
   await storage?.close();
 });
 
-async function runSeed(target: string, args: string[] = []) {
+async function runSeed(
+  target: string,
+  args: string[] = [],
+  clock = new Date().toISOString(),
+) {
   const preload = new URL("./helpers/seed-r2-preload.ts", import.meta.url);
   await promisify(execFile)("pnpm", ["db:seed", ...args], {
     cwd: workspaceDirectory,
@@ -108,7 +113,7 @@ async function runSeed(target: string, args: string[] = []) {
       SEED_TEST_R2_ORIGIN: storage.origin,
       S3_API_URL: `${storage.origin}/cdn-cgi/local/r2/s3`,
       SUPABASE_DB_URL: testDatabaseUrl(target),
-      SEED_CLOCK: "2026-10-31T00:00:00Z",
+      SEED_CLOCK: clock,
       FIREBASE_PROJECT_ID: "",
       FIREBASE_CLIENT_EMAIL: "",
       FIREBASE_PRIVATE_KEY: "",
@@ -117,6 +122,78 @@ async function runSeed(target: string, args: string[] = []) {
     },
   });
 }
+
+const expectedCounts = {
+  users: 14,
+  organizers: 3,
+  organizer_memberships: 3,
+  business_information: 3,
+  organizer_subscriptions: 3,
+  organizer_subscription_payments: 12,
+  packages: 36,
+  package_versions: 54,
+  package_version_services: 135,
+  services: 45,
+  service_versions: 60,
+  venues: 15,
+  venue_versions: 20,
+  showcase_records: 12,
+  media_assets: 321,
+  booking_requests: 60,
+  booking_request_status_history: 138,
+  inquiry_workflows: 42,
+  inquiry_consultations: 24,
+  event_days: 84,
+  event_days_package: 66,
+  event_days_venue: 24,
+  event_days_services: 180,
+  event_day_change_requests: 18,
+  booking_quotations: 48,
+  event_days_quotations: 66,
+  event_days_quotations_items: 264,
+  event_days_quotation_reviews: 15,
+  booking_payments: 24,
+  booking_quotation_credits: 6,
+  inquiry_event_briefs: 27,
+  event_checklist_items: 108,
+  event_customer_requirements: 54,
+  event_timeline_items: 162,
+  conversations: 60,
+  messages: 600,
+  message_images: 36,
+  notifications: 270,
+  audit_events: 360,
+  sessions: 0,
+  background_jobs: 0,
+  notification_emails: 0,
+  xendit_webhook_events: 0,
+} satisfies Record<keyof DB, number>;
+
+test("seed uses adjacent Manila calendar months across leap days and year boundaries", () => {
+  for (const [clock, start, today, end] of [
+    ["2028-01-31T16:00:00Z", "2028-01-01", "2028-02-01", "2028-03-31"],
+    ["2028-02-29T15:59:59Z", "2028-01-01", "2028-02-29", "2028-03-31"],
+    ["2026-12-31T15:59:59Z", "2026-11-01", "2026-12-31", "2027-01-31"],
+    ["2026-12-31T16:00:00Z", "2026-12-01", "2027-01-01", "2027-02-28"],
+    ["2027-01-31T15:59:59Z", "2026-12-01", "2027-01-31", "2027-02-28"],
+  ]) {
+    const c = seedCalendar(new Date(clock));
+    assert.deepEqual([c.start, c.today, c.end], [start, today, end]);
+    const months = new Set<string>();
+
+    for (let i = 0; i < 60; i++) {
+      const first = c.eventDate(i, 0);
+      const second = c.eventDate(i, 1);
+      assert.ok(first >= start && first < second && second <= end);
+      assert.ok(c.submittedAt(i) >= new Date(`${start}T00:00:00+08:00`));
+      assert.ok(c.submittedAt(i) < new Date(`${first}T09:00:00+08:00`));
+      assert.ok(c.submittedAt(i) < new Date(clock));
+      months.add(first.slice(0, 7));
+    }
+
+    assert.equal(months.size, 3);
+  }
+});
 
 const tables = [
   "users",
@@ -174,9 +251,9 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
     .selectAll()
     .orderBy("slug")
     .execute();
-  assert.equal(seededVenues.length, 3);
+  assert.equal(seededVenues.length, 15);
   assert.equal(new Set(seededVenues.map((venue) => venue.location)).size, 3);
-  assert.equal(new Set(seededVenues.map((venue) => venue.max_guests)).size, 3);
+  assert.equal(new Set(seededVenues.map((venue) => venue.max_guests)).size, 7);
   const checksums = new Set<string>();
 
   for (const venue of seededVenues) {
@@ -220,7 +297,10 @@ test("venue seed sets prices, streams organizer-owned photos, and preserves edit
 
   assert.equal(checksums.size, 6);
 
-  const [venue] = seededVenues;
+  const venue = seededVenues.find((v) =>
+    seedVenueListings.some((example) => example.name === v.name),
+  )!;
+
   const thumbnailId = venue.thumbnail_media_id;
   assert.ok(thumbnailId);
 
@@ -499,7 +579,99 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     assert.equal(storage.writes, originalWrites);
     await rolloutPool.query("DELETE FROM organizers");
 
-    await runSeed(rolloutDatabase);
+    const february = "2028-01-31T16:00:00Z";
+    const march = "2028-03-15T04:00:00Z";
+    await runSeed(rolloutDatabase, [], february);
+    const totals: Record<string, number> = {};
+
+    for (const table of Object.keys(expectedCounts)) {
+      totals[table] = (
+        await rolloutPool.query(`SELECT count(*)::int AS n FROM ${table}`)
+      ).rows[0].n;
+    }
+
+    assert.deepEqual(totals, expectedCounts);
+    const dates = await rolloutPool.query(
+      `SELECT DISTINCT to_char(event_date,'YYYY-MM') AS month FROM event_days ORDER BY 1`,
+    );
+    assert.deepEqual(
+      dates.rows.map((r) => r.month),
+      ["2028-01", "2028-02", "2028-03"],
+    );
+    const pairs = await rolloutPool.query(
+      `SELECT organizer_id,customer_id,count(*)::int AS n FROM booking_requests GROUP BY 1,2`,
+    );
+    assert.equal(pairs.rowCount, 30);
+    assert.ok(pairs.rows.every((r) => r.n === 2));
+    const states = await rolloutPool.query(
+      `SELECT status,count(*)::int AS n FROM booking_requests GROUP BY 1`,
+    );
+    assert.deepEqual(
+      Object.fromEntries(states.rows.map((r) => [r.status, r.n])),
+      {
+        accepted: 27,
+        under_review: 12,
+        needs_details: 9,
+        declined: 6,
+        cancelled: 6,
+      },
+    );
+    const changes = await rolloutPool.query(
+      `SELECT status,count(*)::int AS n FROM event_day_change_requests GROUP BY 1`,
+    );
+    assert.deepEqual(
+      Object.fromEntries(changes.rows.map((r) => [r.status, r.n])),
+      { approved: 3, declined: 9, pending: 6 },
+    );
+    const coverage = await rolloutPool.query(
+      `SELECT count(distinct event_type)::int AS n FROM booking_requests`,
+    );
+    assert.equal(coverage.rows[0].n, 7);
+    const invalid = await rolloutPool.query(`
+      SELECT 'credit' AS issue,c.booking_payment_id AS id FROM booking_quotation_credits c
+      JOIN booking_payments p ON p.id=c.booking_payment_id
+      JOIN booking_quotations q ON q.id=c.booking_quotation_id
+      WHERE p.status<>'paid' OR p.amount_minor<>c.amount_minor OR p.booking_request_id<>q.booking_request_id
+        OR q.previous_quotation_id IS DISTINCT FROM p.booking_quotation_id OR p.paid_at>c.created_at
+      UNION ALL
+      SELECT 'payment',p.id FROM booking_payments p JOIN booking_quotations q ON q.id=p.booking_quotation_id
+      WHERE NOT q.down_payment_required OR q.customer_response IS DISTINCT FROM 'accepted'
+        OR p.amount_minor<>q.down_payment_minor OR p.created_at<q.responded_at
+        OR p.checkout_url IS NOT NULL OR p.xendit_session_id IS NOT NULL
+      UNION ALL
+      SELECT 'booking',b.id FROM booking_requests b WHERE b.status IS DISTINCT FROM
+        (SELECT h.status FROM booking_request_status_history h WHERE h.booking_request_id=b.id ORDER BY created_at DESC LIMIT 1)
+      UNION ALL
+      SELECT 'schedule',d.id FROM event_days d JOIN booking_requests b ON d.booking_request_id=b.id
+      WHERE d.event_date<>(d.starts_at AT TIME ZONE 'Asia/Manila')::date OR d.starts_at<b.submitted_at
+        OR d.starts_at>=d.ends_at OR d.ends_at>='2028-04-01T00:00:00+08:00'
+      UNION ALL
+      SELECT 'preparation',b.event_day_id FROM inquiry_event_briefs b JOIN event_days d ON b.event_day_id=d.id
+      WHERE b.confirmed_at>=d.starts_at
+        OR (SELECT count(*) FROM event_checklist_items WHERE booking_id=b.booking_request_id)<>6
+        OR (SELECT count(*) FROM event_customer_requirements WHERE booking_id=b.booking_request_id)<>3
+        OR (SELECT count(*) FROM event_timeline_items WHERE event_day_id=d.id AND scheduled_at>=d.starts_at AND scheduled_at<d.ends_at)<>6
+      UNION ALL
+      SELECT 'conversation',c.id FROM conversations c WHERE c.updated_at<(SELECT max(created_at) FROM messages WHERE conversation_id=c.id)
+      UNION ALL
+      SELECT 'message image',i.id FROM message_images i JOIN messages m ON m.id=i.message_id
+        WHERE i.storage_key<>'messages/'||m.conversation_id||'/'||i.id||'.jpg'
+    `);
+    assert.deepEqual(invalid.rows, []);
+
+    for (const row of (
+      await rolloutPool.query(
+        "SELECT storage_key,byte_size,content_hash FROM message_images",
+      )
+    ).rows) {
+      const bytes = storage.objects.get(row.storage_key)?.bytes;
+      assert.ok(bytes);
+      assert.equal(bytes.length, row.byte_size);
+      assert.equal(
+        createHash("sha256").update(bytes).digest("hex"),
+        row.content_hash,
+      );
+    }
 
     // Every seeded listing carries the structured data the public pages show.
     const incomplete = (
@@ -539,11 +711,11 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     `);
     assert.deepEqual(packageCounts.rows, [
       {
-        packages: 6,
-        priced: 6,
-        photos: 18,
-        service_inclusions: 7,
-        item_inclusions: 12,
+        packages: 36,
+        priced: 36,
+        photos: 108,
+        service_inclusions: 87,
+        item_inclusions: 72,
       },
     ]);
 
@@ -614,10 +786,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     ]);
 
     for (const [table, versions, mediaColumn, count] of [
-      ["packages", "package_versions", "thumbnail_media_id", 2],
-      ["services", "service_versions", "thumbnail_media_id", 2],
-      ["venues", "venue_versions", "thumbnail_media_id", 1],
-      ["showcase_records", null, "cover_media_id", 1],
+      ["packages", "package_versions", "thumbnail_media_id", 12],
+      ["services", "service_versions", "thumbnail_media_id", 15],
+      ["venues", "venue_versions", "thumbnail_media_id", 5],
+      ["showcase_records", null, "cover_media_id", 4],
     ] as const) {
       const catalog = await rolloutPool.query(`
         SELECT row.organizer_id, count(*)::int AS count
@@ -685,14 +857,14 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         (SELECT count(*)::int FROM booking_request_status_history h
           LEFT JOIN booking_requests b ON b.id = h.booking_request_id
           WHERE ((h.status = 'under_review' AND h.changed_by = b.customer_id AND h.created_at = b.submitted_at)
-            OR (h.status = b.status AND EXISTS (SELECT 1 FROM organizer_memberships a
+            OR (h.status = 'cancelled' AND h.changed_by=b.customer_id) OR (h.status IN (b.status,'needs_details') AND EXISTS (SELECT 1 FROM organizer_memberships a
               WHERE a.organizer_id = b.organizer_id AND a.user_id = h.changed_by))) IS NOT TRUE) AS invalid_history,
         (SELECT count(*)::int FROM notifications n
           LEFT JOIN booking_request_status_history h ON h.id = n.source_event_id
           JOIN booking_requests b ON b.id = COALESCE(h.booking_request_id, n.source_event_id)
             AND b.organizer_id = n.organizer_id
           WHERE (n.type = 'booking_request_created' AND n.source_event_id = b.id
-            AND n.payload = jsonb_build_object('bookingRequestId', b.id)
+            AND n.payload - 'organizerId' = jsonb_build_object('bookingRequestId', b.id)
             AND EXISTS (SELECT 1 FROM organizer_memberships a
               WHERE a.organizer_id = b.organizer_id AND a.user_id = n.recipient_user_id))
             OR (n.type = 'booking_status_updated' AND h.id IS NOT NULL AND n.recipient_user_id = b.customer_id
@@ -705,31 +877,32 @@ test("standard seed provisions and preserves the three-organizer rollout", async
           WHERE brief.booking_request_id <> b.id OR brief.organizer_id <> b.organizer_id
             OR h.booking_request_id <> b.id OR q.event_day_id <> d.id OR h.status NOT IN ('sent', 'outdated')
             OR h.customer_response IS DISTINCT FROM 'accepted' OR h.withdrawn_at IS NOT NULL
-            OR d.status <> 'scheduled') AS invalid_briefs
+            OR (d.status<>'scheduled' AND NOT (d.status='cancelled' AND h.status='outdated'
+             AND EXISTS(SELECT 1 FROM event_day_change_requests r WHERE r.event_day_id=d.id AND r.status='approved' AND r.kind='cancel')))) AS invalid_briefs
     `);
     assert.deepEqual(integrity.rows, [
       {
-        bookings: 11,
-        days: 13,
-        venues: 0,
-        packages: 13,
-        services: 26,
-        history: 17,
-        briefs: 3,
-        scheduled: 3,
-        reviews: 0,
-        quotes: 3,
-        headers: 3,
-        accepted_headers: 3,
-        messages: 26,
-        notifications: 23,
-        linked_threads: 11,
+        bookings: 60,
+        days: 84,
+        venues: 24,
+        packages: 66,
+        services: 180,
+        history: 138,
+        briefs: 27,
+        scheduled: 24,
+        reviews: 15,
+        quotes: 66,
+        headers: 48,
+        accepted_headers: 27,
+        messages: 600,
+        notifications: 270,
+        linked_threads: 60,
         incomplete: 0,
         invalid_messages: 0,
         foreign_selections: 0,
         foreign_items: 0,
         invalid_history: 0,
-        booking_notifications: 17,
+        booking_notifications: 105,
         invalid_briefs: 0,
       },
     ]);
@@ -748,10 +921,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         AND a.action = 'booking_request.submitted_manual'
       WHERE a.action IN ('booking_request.submitted_manual', 'booking_request.submitted_storefront')
     `);
-    assert.equal(submissions.rowCount, 11);
+    assert.equal(submissions.rowCount, 60);
     assert.equal(
       new Set(submissions.rows.map((row) => row.booking_id)).size,
-      11,
+      60,
     );
 
     for (const { id, booking_id, submission_key } of submissions.rows) {
@@ -793,10 +966,10 @@ test("standard seed provisions and preserves the three-organizer rollout", async
         AND a.organizer_id = b.organizer_id AND a.actor_id = q.created_by
         AND a.entity_type = 'quotation' AND a.metadata @> jsonb_build_object(
           'bookingRequestId', b.id, 'version', q.version)
-      WHERE q.status IN ('sent', 'outdated')
+      WHERE q.status <> 'draft'
       GROUP BY q.id
     `);
-    assert.equal(deliveries.rowCount, 3);
+    assert.equal(deliveries.rowCount, 46);
 
     for (const delivery of deliveries.rows) {
       assert.equal(delivery.messages, 1, `quote ${delivery.id} messages`);
@@ -820,7 +993,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       JOIN event_days d ON d.id = q.event_day_id
       JOIN booking_requests b ON b.id = d.booking_request_id
       JOIN organizers o ON o.id = b.organizer_id
-      WHERE h.status IN ('sent', 'outdated') GROUP BY q.id, o.slug, d.status
+      WHERE h.status IN ('sent', 'outdated') AND NOT h.down_payment_required AND h.customer_response='accepted' GROUP BY q.id, o.slug, d.status
     `);
     const expectedTotals = new Map([
       ["styled-by-amac:scheduled", null],
@@ -881,51 +1054,64 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       JOIN event_days_quotations section ON section.id = brief.quotation_id
       JOIN messages delivery ON delivery.conversation_id = c.id AND delivery.quotation_id = section.booking_quotation_id
       JOIN messages agreement ON agreement.conversation_id = c.id AND agreement.sender_id = c.customer_id
-        AND agreement.body = 'I agree to quotation version 1 for the booking.'
+        AND agreement.body = 'I agree to quotation version ' || (SELECT version FROM booking_quotations WHERE id=section.booking_quotation_id) || ' for the booking.'
         AND agreement.created_at > delivery.created_at AND agreement.created_at < brief.confirmed_at
       JOIN messages confirmation ON confirmation.conversation_id = c.id
         AND confirmation.sender_id = brief.confirmed_by AND confirmation.inquiry_milestone = 'booking_confirmed'
         AND confirmation.created_at = brief.confirmed_at
     `);
-    assert.equal(confirmedInMessages.rowCount, 3);
+    assert.equal(confirmedInMessages.rowCount, 27);
 
     const pinnedSelections = await rolloutPool.query(`
       SELECT b.event_day_id FROM inquiry_event_briefs b
       JOIN event_days_package p ON p.event_day_id = b.event_day_id
       JOIN package_versions pkg ON pkg.id = p.package_version_id AND pkg.package_id = p.package_id
       JOIN venue_versions venue ON venue.id = pkg.venue_version_id AND venue.venue_id = pkg.venue_id
-      WHERE pkg.version_no = 1 AND venue.version_no = 1
+      WHERE pkg.version_no >= 1 AND venue.version_no >= 1
         AND NOT EXISTS (
           SELECT FROM event_days_services s
           LEFT JOIN service_versions service ON service.id = s.service_version_id
-            AND service.service_id = s.service_id AND service.version_no = 1
+            AND service.service_id = s.service_id AND service.version_no >= 1
           WHERE s.event_day_id = b.event_day_id AND service.id IS NULL
         )
     `);
-    assert.equal(pinnedSelections.rowCount, 3);
+    assert.equal(pinnedSelections.rowCount, 27);
 
     const { rows: multiDay } = await rolloutPool.query(`
       SELECT count(*) FILTER (WHERE d.status = 'scheduled')::int AS scheduled,
         count(*) FILTER (WHERE d.status = 'requested' AND d.decision_at IS NULL)::int AS undecided,
-        (SELECT h.status FROM booking_quotations h WHERE h.booking_request_id = d.booking_request_id) AS quotation
+        (SELECT h.status FROM booking_quotations h WHERE h.booking_request_id = d.booking_request_id ORDER BY version DESC LIMIT 1) AS quotation
       FROM event_days d WHERE d.status IN ('requested', 'scheduled')
       GROUP BY d.booking_request_id HAVING count(*) = 2
       ORDER BY scheduled DESC
     `);
     assert.deepEqual(multiDay, [
+      ...Array.from({ length: 6 }, () => ({
+        scheduled: 2,
+        undecided: 0,
+        quotation: "sent",
+      })),
       { scheduled: 1, undecided: 1, quotation: "outdated" },
-      { scheduled: 0, undecided: 2, quotation: null },
+      ...Array.from({ length: 8 }, () => ({
+        scheduled: 0,
+        undecided: 2,
+        quotation: null,
+      })),
     ]);
 
     const snapshot = async () => {
-      const rows = [];
+      // Include trigger modes so a successful refresh and a failed one must
+      // both leave every original protection intact.
+      const rows = [
+        (
+          await rolloutPool.query(`
+          SELECT tgrelid, tgname, tgenabled FROM pg_trigger
+          WHERE NOT tgisinternal ORDER BY tgrelid, tgname
+        `)
+        ).rows,
+      ];
 
-      for (const table of [
-        ...tables,
-        "organizers",
-        "organizer_memberships",
-        "business_information",
-      ]) {
+      for (const table of Object.keys(expectedCounts)) {
         rows.push(
           (
             await rolloutPool.query(
@@ -949,7 +1135,7 @@ test("standard seed provisions and preserves the three-organizer rollout", async
     // A second run of an untouched rollout succeeds without duplicates.
     const firstRun = await snapshot();
     const afterFirstWrites = storage.writes;
-    await runSeed(rolloutDatabase);
+    await runSeed(rolloutDatabase, [], february);
     assert.deepEqual(await snapshot(), firstRun);
     assert.equal(storage.writes, afterFirstWrites);
 
@@ -999,15 +1185,146 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       "UPDATE booking_requests SET notes = 'Edited booking fixture' WHERE id = (SELECT id FROM booking_requests ORDER BY id LIMIT 1)",
     );
 
+    const captured = async () =>
+      (
+        await rolloutPool.query(`
+        SELECT b.id,b.notes,b.status,b.customer_id,b.organizer_id,d.id AS day_id,d.status AS day_status,
+          q.id AS quote_id,p.id AS payment_id,p.amount_minor,p.status AS payment_status
+        FROM booking_requests b JOIN event_days d ON d.booking_request_id=b.id
+        LEFT JOIN booking_quotations q ON q.booking_request_id=b.id
+        LEFT JOIN booking_payments p ON p.booking_quotation_id=q.id ORDER BY b.id,d.id,q.id,p.id`)
+      ).rows;
+
+    // Fixture 6 has two requested dates. Add an independent day to the
+    // same booking to catch an update scoped only by booking or organizer.
+    const owner = scenarioId(`rollout:account:${fixtures.customerEmails[6]}`);
+    const multiBooking = scenarioId(
+      `rollout:inquiry:${testOrganizerId}:${owner}`,
+    );
+    const otherDay = randomUUID();
+    await rolloutPool.query(
+      `INSERT INTO event_days(id,booking_request_id,event_date,status)
+      VALUES ($1,$2,'2035-07-15','requested')`,
+      [otherDay, multiBooking],
+    );
+
+    const other = async () =>
+      (
+        await rolloutPool.query("SELECT * FROM event_days WHERE id=$1", [
+          otherDay,
+        ])
+      ).rows;
+
+    const unrelated = await other();
+    const identities = await captured();
+
+    const readState = async () =>
+      (
+        await rolloutPool.query(
+          "SELECT id, read_at FROM notifications ORDER BY id",
+        )
+      ).rows;
+
+    const reads = await readState();
+
+    // An ordinary trigger on the same table must still run during rotation.
+    // A privileged replication setting or a blanket trigger bypass breaks this.
+    await rolloutPool.query(`
+      CREATE TABLE seed_payment_updates (id uuid PRIMARY KEY);
+      CREATE FUNCTION track_seed_payment_update() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          INSERT INTO public.seed_payment_updates VALUES (NEW.id) ON CONFLICT DO NOTHING;
+          RETURN NEW;
+        END $$;
+      CREATE TRIGGER track_seed_payment_update AFTER UPDATE ON booking_payments
+        FOR EACH ROW EXECUTE FUNCTION track_seed_payment_update();
+    `);
+    await runSeed(rolloutDatabase, [], march);
+    assert.equal(
+      (await rolloutPool.query("SELECT id FROM seed_payment_updates")).rowCount,
+      expectedCounts.booking_payments,
+    );
+    assert.deepEqual(await captured(), identities);
+    assert.deepEqual(await readState(), reads);
+    assert.deepEqual(await other(), unrelated);
+    assert.deepEqual(
+      (
+        await rolloutPool.query(
+          `SELECT DISTINCT to_char(event_date,'YYYY-MM') AS month FROM event_days WHERE id<>$1 ORDER BY 1`,
+          [otherDay],
+        )
+      ).rows.map((r) => r.month),
+      ["2028-02", "2028-03", "2028-04"],
+    );
+    const stale = await rolloutPool.query(
+      `
+      SELECT 'schedule' AS issue FROM event_days d JOIN booking_requests b ON b.id=d.booking_request_id
+      WHERE d.id<>$1 AND ((d.starts_at AT TIME ZONE 'Asia/Manila')::date<>d.event_date
+       OR d.starts_at<b.submitted_at OR b.submitted_at<'2028-02-01T00:00:00+08:00'
+       OR (d.decision_at IS NOT NULL AND d.decision_snapshot<>public.event_day_decision_scope(d.id)))
+      UNION ALL SELECT 'quote' FROM event_days_quotations q JOIN event_days d ON d.id=q.event_day_id
+        WHERE q.day_snapshot->>'eventDate'<>d.event_date::text
+          OR (q.day_snapshot->>'startsAt')::timestamptz<>d.starts_at OR (q.day_snapshot->>'endsAt')::timestamptz<>d.ends_at
+      UNION ALL SELECT 'payment' FROM booking_payments p JOIN booking_quotations q ON q.id=p.booking_quotation_id
+        WHERE p.created_at<q.responded_at OR p.created_at<'2028-02-01T00:00:00+08:00' OR p.paid_at<p.created_at
+      UNION ALL SELECT 'timeline' FROM event_timeline_items i JOIN event_days d ON i.event_day_id=d.id
+        WHERE i.scheduled_at<d.starts_at OR i.scheduled_at>=d.ends_at
+      UNION ALL SELECT 'notification' FROM notifications n, jsonb_array_elements_text(n.payload->'dates') dt
+        WHERE n.type='booking_confirmed' AND NOT EXISTS (SELECT FROM event_days d
+          WHERE d.booking_request_id=(n.payload->>'bookingRequestId')::uuid AND d.event_date=dt::date)
+      UNION ALL SELECT 'message' FROM messages m JOIN conversations c ON c.id=m.conversation_id
+        WHERE m.body ~ '[0-9]{4}-[0-9]{2}-[0-9]{2}' AND NOT EXISTS
+          (SELECT FROM event_days d WHERE d.booking_request_id=c.booking_request_id AND m.body LIKE '%'||d.event_date::text||'%')
+      UNION ALL SELECT 'subscription' FROM organizer_subscriptions WHERE expires_at<='2028-03-15T04:00:00Z'
+    `,
+      [otherDay],
+    );
+    assert.deepEqual(stale.rows, []);
+    await assert.rejects(
+      rolloutPool.query(
+        "UPDATE booking_payments SET paid_at=paid_at+interval '1 day' WHERE status='paid'",
+      ),
+      /immutable/,
+    );
     const beforeRetry = await snapshot();
-    await runSeed(rolloutDatabase);
+    await runSeed(rolloutDatabase, [], march);
     assert.deepEqual(await snapshot(), beforeRetry);
+    assert.equal(storage.writes, afterFirstWrites);
+
+    // Tomorrow's first requested date overlaps today's second date.
+    const tomorrow = "2028-03-16T04:00:00Z";
+    const moved = seedCalendar(new Date(tomorrow));
+    assert.equal(
+      moved.eventDate(6, 0),
+      seedCalendar(new Date(march)).eventDate(6, 1),
+    );
+    await runSeed(rolloutDatabase, [], tomorrow);
+    const shifted = await rolloutPool.query(
+      "SELECT event_date::text AS day FROM event_days WHERE booking_request_id=$1 AND id<>$2 ORDER BY event_date",
+      [multiBooking, otherDay],
+    );
+    assert.deepEqual(
+      shifted.rows.map((row) => row.day),
+      [moved.eventDate(6, 0), moved.eventDate(6, 1)],
+    );
+    assert.deepEqual(await other(), unrelated);
+    const december = "2028-12-15T04:00:00Z";
+    await rolloutPool.query("UPDATE event_days SET event_date=$1 WHERE id=$2", [
+      seedCalendar(new Date(december)).eventDate(6, 0),
+      otherDay,
+    ]);
+    const occupied = await snapshot();
+    await assert.rejects(
+      runSeed(rolloutDatabase, [], december),
+      /requested day conflicts with the seed calendar/,
+    );
+    assert.deepEqual(await snapshot(), occupied);
     assert.equal(storage.writes, afterFirstWrites);
 
     const collision = await rolloutPool.query(
       `
       UPDATE booking_requests SET customer_id = (SELECT id FROM users WHERE email = $2)
-      WHERE organizer_id = $1 AND customer_id = (SELECT id FROM users WHERE email = $3)
+      WHERE id = (SELECT id FROM booking_requests WHERE organizer_id = $1 AND customer_id = (SELECT id FROM users WHERE email = $3) ORDER BY id LIMIT 1)
       RETURNING id
     `,
       [testOrganizerId, fixtures.customerEmails[1], fixtures.customerEmails[0]],
@@ -1040,7 +1357,7 @@ test("rollout organizers stay subscribed across reruns and renewal", async (t) =
           AT TIME ZONE 'Asia/Manila' AS matches_payment
       FROM organizers o
       LEFT JOIN organizer_subscriptions s ON s.organizer_id = o.id
-      LEFT JOIN organizer_subscription_payments p ON p.subscription_id = s.id
+      LEFT JOIN organizer_subscription_payments p ON p.subscription_id = s.id AND p.status='paid'
       ORDER BY o.id, p.paid_at`)
     ).rows;
 

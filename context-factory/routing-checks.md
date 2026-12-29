@@ -19,7 +19,7 @@ Every row starts with [mandatory impact analysis](README.md#mandatory-impact-ana
 | Booking status/schema/migration review | Review → API structure/database + affected contracts. Trace status writes through routes, middleware, persistence, and callers. Use QA for authorized isolated proof. |
 | Narrow TypeScript bug | Owning area + Implement. Reproduce the bug and run a focused regression check. No unrelated framework work. |
 | Change account responsibility or scheduling permissions | API → auth/sessions + verification; add frontend for affected screens. Trace the existing role, membership, and record checks. Confirm intended access and test permission boundaries. |
-| Seed one table | QA → seed-one-table + seed source; API → database. Follow the fixture ownership and constraints in source. Verify an insert-only rerun in a disposable DB with local R2. |
+| Seed one table | QA → seed-one-table + seed source; API → database. Follow fixture ownership and constraints in source. On a disposable database, verify a same-date rerun and a month change. Check local R2 objects when media is affected. |
 | Browser journey | QA → Playwright browser tests → test room fixtures. Check automatic discovery and the target website. Distinguish API login from browser sign-in and real-time delivery. Setup alone creates no test cases. |
 | Write or change a DOM test | QA → DOM tests. Compare booleans or text, never elements. Run the affected file while editing and the full related script before pushing. |
 | Repository guide edit | Task router → affected area or workflow → incoming references. Run both guidance checks and walk affected routing scenarios. |

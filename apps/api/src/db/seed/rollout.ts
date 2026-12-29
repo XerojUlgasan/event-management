@@ -2,6 +2,8 @@ import { sql } from "kysely";
 import fixtures from "../../../../../scripts/salikha-fixtures.json" with { type: "json" };
 import { hashPassword } from "../../utils/password.js";
 import { initialOrganizerId } from "../client.js";
+import { refreshSeedDates } from "./refresh-dates.js";
+import { seedCalendar } from "./calendar.js";
 import { seedBusinessInformation } from "./business-information.js";
 import { scenarioId, seedClock, type SeedDb } from "./context.js";
 import { seedRolloutCatalog } from "./rollout-catalog.js";
@@ -53,7 +55,12 @@ const customerNames = [
   "Bea Ramos",
 ];
 
-async function seedAccount(db: SeedDb, account: Account) {
+async function seedAccount(
+  db: SeedDb,
+  account: Account,
+  createdAt: Date,
+  calendarOnly: boolean,
+) {
   // The fixture email is part of the stable account ID.
   const id = scenarioId(`rollout:account:${account.email}`);
   const columns = ["id", "email", "role", "display_name"] as const;
@@ -70,11 +77,19 @@ async function seedAccount(db: SeedDb, account: Account) {
     return { ...stored, inserted: false };
   }
 
-  const password_hash = await hashPassword(fixtures.password);
+  const password_hash = calendarOnly
+    ? null
+    : await hashPassword(fixtures.password);
 
   const inserted = await db
     .insertInto("users")
-    .values({ ...account, id, password_hash })
+    .values({
+      ...account,
+      id,
+      password_hash,
+      created_at: createdAt,
+      updated_at: createdAt,
+    })
     .onConflict((conflict) => conflict.doNothing())
     .returning(columns)
     .executeTakeFirst();
@@ -93,24 +108,49 @@ export async function seedRollout(db: SeedDb) {
     db,
   );
 
-  const platformAdmin = await seedAccount(db, {
-    email: platformAdminEmail,
-    display_name: "SALIKHA Platform Admin",
-    role: "super_admin",
-  });
+  const now = seedClock();
+  // Only the first pass creates missing rows or writes to storage.
+  const accounts = await writeRollout(db, now, false);
+
+  if (accounts.existing)
+    await refreshSeedDates(db, async () => {
+      await writeRollout(db, now, true);
+    });
+
+  return accounts.logins;
+}
+
+async function writeRollout(db: SeedDb, now: Date, calendarOnly: boolean) {
+  let existing = false;
+  const createdAt = new Date(`${seedCalendar(now).start}T00:00:00+08:00`);
+  const platformAdmin = await seedAccount(
+    db,
+    {
+      email: platformAdminEmail,
+      display_name: "SALIKHA Platform Admin",
+      role: "super_admin",
+    },
+    createdAt,
+    calendarOnly,
+  );
   const admins = [];
 
   // Check account/organizer collisions before committing any object writes.
   for (const organizer of organizers) {
     const { id, slug, name } = organizer;
-    const admin = await seedAccount(db, {
-      email: organizer.adminEmail,
-      display_name: organizer.adminName,
-      role: "admin",
-    });
+    const admin = await seedAccount(
+      db,
+      {
+        email: organizer.adminEmail,
+        display_name: organizer.adminName,
+        role: "admin",
+      },
+      createdAt,
+      calendarOnly,
+    );
     await db
       .insertInto("organizers")
-      .values({ id, slug, name, published_at: new Date() })
+      .values({ id, slug, name, published_at: createdAt })
       .onConflict((conflict) => conflict.doNothing())
       .execute();
 
@@ -135,7 +175,12 @@ export async function seedRollout(db: SeedDb) {
     if (admin.inserted) {
       await db
         .insertInto("organizer_memberships")
-        .values({ organizer_id: id, user_id: admin.id, role: "admin" })
+        .values({
+          organizer_id: id,
+          user_id: admin.id,
+          role: "admin",
+          created_at: createdAt,
+        })
         .execute();
     } else if (!assigned) {
       throw new Error(
@@ -143,7 +188,9 @@ export async function seedRollout(db: SeedDb) {
       );
     }
 
-    await seedSubscription(db, id);
+    if (!admin.inserted) existing = true;
+
+    if (!calendarOnly) await seedSubscription(db, id, now);
 
     admins.push({ ...admin, organizer: stored.slug });
   }
@@ -152,15 +199,19 @@ export async function seedRollout(db: SeedDb) {
 
   for (const [index, name] of customerNames.entries()) {
     customers.push(
-      await seedAccount(db, {
-        email: customerEmails[index],
-        display_name: name,
-        role: "customer",
-      }),
+      await seedAccount(
+        db,
+        {
+          email: customerEmails[index],
+          display_name: name,
+          role: "customer",
+        },
+        createdAt,
+        calendarOnly,
+      ),
     );
   }
 
-  const now = seedClock();
   const catalogs = [];
 
   for (const [index, organizer] of organizers.entries()) {
@@ -170,28 +221,64 @@ export async function seedRollout(db: SeedDb) {
       admins[index].id,
       index,
       now,
+      calendarOnly,
     );
-    await seedBusinessInformation(db, organizer.id, catalog.profile);
+
+    if (!calendarOnly)
+      await seedBusinessInformation(
+        db,
+        organizer.id,
+        catalog.profile,
+        createdAt,
+      );
 
     catalogs.push(catalog);
   }
 
-  // Ana has inquiries with two organizers, which makes cross-tenant checks observable.
-  for (const [index, customer] of [...customers, customers[0]].entries()) {
+  // Before the expansion there was only one inquiry per pair. Add preparation
+  // to untouched original bookings once, without restoring later deletions.
+  const expanded = await db
+    .selectFrom("booking_requests")
+    .select("id")
+    .where(
+      "id",
+      "=",
+      scenarioId(
+        `rollout:inquiry:${organizers[0].id}:${customers[0].id}:repeat`,
+      ),
+    )
+    .executeTakeFirst();
+
+  // Two distinct inquiries for each customer and organizer pair.
+  for (
+    let index = 0;
+    index < customers.length * organizers.length * 2;
+    index++
+  ) {
+    const customer = customers[index % customers.length];
     const organizerIndex = index % organizers.length;
     await seedRolloutInquiry(db, {
       organizerId: organizers[organizerIndex].id,
       adminId: admins[organizerIndex].id,
       customer,
       catalog: catalogs[organizerIndex],
+      upgradeOriginal: !expanded,
+      calendarOnly,
       index,
       now,
     });
   }
 
-  return [
-    { email: platformAdmin.email, role: platformAdmin.role },
-    ...admins.map(({ email, role, organizer }) => ({ email, role, organizer })),
-    ...customers.map(({ email, role }) => ({ email, role })),
-  ];
+  return {
+    existing,
+    logins: [
+      { email: platformAdmin.email, role: platformAdmin.role },
+      ...admins.map(({ email, role, organizer }) => ({
+        email,
+        role,
+        organizer,
+      })),
+      ...customers.map(({ email, role }) => ({ email, role })),
+    ],
+  };
 }
