@@ -17,6 +17,7 @@ import type {
 import type { BookingRequest } from "./requests";
 
 export type OrganizerQuotation = {
+  dayCount: number;
   id: string;
   inquiryId: string;
   eventDayId: string;
@@ -32,7 +33,10 @@ export type OrganizerQuotation = {
 };
 
 export type OrganizerQuotationDetail = OrganizerQuotation &
-  Pick<BookingQuotation, "supersededAt" | "days"> & {
+  Pick<
+    BookingQuotation,
+    "supersededAt" | "days" | "expiresAt" | "downPaymentMinor" | "payment"
+  > & {
     conversationId: string | null;
     previousVersion: BookingQuotation["version"] | null;
   };
@@ -170,10 +174,11 @@ export const replyToOrganizerThread = (
   );
 
 export const getOrganizerQuotations = (slug: string, cursor?: string) =>
-  operation<{ quotations: OrganizerQuotation[]; nextCursor: string | null }>(
-    { "X-Organizer-Slug": slug },
-    `/quotations${cursorQuery(cursor)}`,
-  );
+  operation<{
+    quotations: OrganizerQuotation[];
+    nextCursor: string | null;
+    totalBookings: number;
+  }>({ "X-Organizer-Slug": slug }, `/quotations${cursorQuery(cursor)}`);
 
 export const getOrganizerQuotation = (slug: string, id: string) =>
   operation<OrganizerQuotationDetail>(

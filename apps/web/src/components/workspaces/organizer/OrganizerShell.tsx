@@ -164,6 +164,7 @@ function OrganizerShellContent({
         <SubscriptionNotice organizerId={organizer.id} />
         {!isOverview &&
           section !== "calendar" &&
+          section !== "quotations" &&
           section !== "change-requests" &&
           section !== "preparation" && (
             <PageHeader

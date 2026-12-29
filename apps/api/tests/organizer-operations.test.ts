@@ -572,6 +572,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     id: sent.id,
     inquiryId,
     eventDayId,
+    dayCount: 1,
     eventDate: requestedDate,
     eventType: input.eventType,
     contactName: input.contactName,
@@ -581,6 +582,14 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     currency: "PHP",
     sentAt: replacementSent.toISOString(),
     expiredAt: null,
+  };
+  const earliest = {
+    ...summary,
+    id: original.id,
+    version: 1,
+    status: "superseded",
+    amountMinor: 100000,
+    sentAt: originalSent.toISOString(),
   };
   assert.deepEqual(list.quotations, [
     summary,
@@ -592,22 +601,10 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       amountMinor: 87450,
       sentAt: firstSent.toISOString(),
     },
+    earliest,
   ]);
-  assert.ok(list.nextCursor);
-  const next = `${quotePath}?limit=2&cursor=${encodeURIComponent(list.nextCursor)}`;
-  const earliest = {
-    ...summary,
-    id: original.id,
-    version: 1,
-    status: "superseded",
-    amountMinor: 100000,
-    sentAt: originalSent.toISOString(),
-  };
-  assert.deepEqual(await call(next, 200, secondAdmin), {
-    quotations: [earliest],
-    nextCursor: null,
-  });
-  await call(next, 400, firstAdmin);
+  assert.equal(list.totalBookings, 1);
+  assert.equal(list.nextCursor, null);
   assert.deepEqual((await call(quotePath, 200, firstAdmin)).quotations, []);
   const currentPath = `${quotePath}/${sent.id}`;
 
@@ -629,8 +626,25 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     amountMinor: price,
   });
 
+  const noDeposit = (balanceMinor: number) => ({
+    expiresAt: null,
+    downPaymentMinor: null,
+    payment: {
+      required: false,
+      autoConfirm: false,
+      appliedCreditMinor: 0,
+      paidMinor: 0,
+      dueMinor: 0,
+      balanceMinor,
+      excessMinor: 0,
+      unappliedMinor: 0,
+      canPay: false,
+    },
+  });
+
   const currentDetail = {
     ...summary,
+    ...noDeposit(summary.amountMinor),
     conversationId,
     previousVersion: 2,
     revisionReason: reason,
@@ -674,6 +688,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     ),
     {
       ...list.quotations[1],
+      ...noDeposit(87450),
       conversationId: null,
       previousVersion: 1,
       revisionReason: "Apply the planning discount",
@@ -697,6 +712,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     ),
     {
       ...earliest,
+      ...noDeposit(earliest.amountMinor),
       conversationId: null,
       previousVersion: null,
       revisionReason: null,
