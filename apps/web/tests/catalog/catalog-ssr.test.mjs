@@ -909,3 +909,102 @@ test("venue detail shows access, house rules and an overtime estimate", () => {
   ])
     assert.match(html, pattern);
 });
+
+test("landing previews keep each organizer’s links and cap offerings at five", async () => {
+  const { landingPreview } = await server.ssrLoadModule(
+    "/src/lib/services/catalog/landing-preview.ts",
+  );
+
+  const catalogs = ["first", "second"].map((slug) => ({
+    organizer: { slug, name: slug },
+    items: ["packages", "services", "venues", "showcases"].flatMap(
+      (collection) =>
+        Array.from({ length: 6 }, (_, i) => ({
+          collection,
+          name: "Listing " + i,
+          slug: "listing-" + i,
+          maxGuests: 24,
+          pricePesos: 20000,
+        })),
+    ),
+  }));
+
+  for (const { collection, entries } of landingPreview(catalogs)) {
+    assert.equal(entries.length, collection === "showcases" ? 3 : 5);
+    assert.equal(
+      new Set(entries.map((item) => item.href)).size,
+      entries.length,
+    );
+    entries.forEach((entry, index) => {
+      const slug = index % 2 ? "second" : "first";
+      assert.equal(entry.organizer, slug);
+      assert.ok(entry.href.startsWith(`/o/${slug}/${collection}/`));
+    });
+  }
+});
+
+test("a storefront with a single category keeps organizer details and never advertises missing packages", async () => {
+  const { OrganizerStorefront } = await server.ssrLoadModule(
+    "/src/components/public/site/OrganizerStorefront.tsx",
+  );
+  const organizer = {
+    slug: "local-events",
+    name: "Local Events",
+    id: "local-events",
+  };
+  const props = {
+    catalog: {
+      organizer,
+      items: [
+        {
+          collection: "venues",
+          slug: "courtyard",
+          name: "Courtyard",
+          maxGuests: 80,
+        },
+      ],
+    },
+    details: {
+      introduction: "An outdoor space.",
+      primaryContact: { type: "email", value: "events@example.test" },
+      serviceArea: "Quezon City",
+      inquiryHours: "Weekdays",
+      socialLinks: [
+        { label: "Portfolio", url: "https://example.test/portfolio" },
+      ],
+      officeAddress: "The courtyard",
+    },
+    listing: null,
+    unavailable: false,
+    resume: false,
+  };
+  const html = render(OrganizerStorefront, props);
+  assert.match(html, /Explore our venues/);
+  assert.match(html, /href="#venues"/);
+  assert.match(html, /href="\/o\/local-events\/venues\/courtyard"/);
+  assert.doesNotMatch(html, /View packages|All packages|Our work/);
+  assert.equal(html.split("An outdoor space.").length, 2);
+  const footer = html.slice(html.indexOf("<footer"));
+
+  for (const text of [
+    "organizer-contact",
+    "events@example.test",
+    "Weekdays",
+    "Quezon City",
+    "Portfolio",
+    "The courtyard",
+  ])
+    assert.ok(footer.includes(text), text);
+
+  const empty = render(OrganizerStorefront, {
+    ...props,
+    catalog: { organizer, items: [] },
+    details: null,
+  });
+  assert.doesNotMatch(
+    empty,
+    /organizer-contact|Our catalog|Our work|href="#about"/,
+  );
+  assert.match(empty, /Plan a custom event/);
+  assert.match(empty, /Explore SALIKHA organizers/);
+});
