@@ -25,7 +25,12 @@ import {
   decideDayChange,
   type DayChangeRequest,
 } from "../../../../lib/data/booking-requests/change-requests";
+import {
+  dailyCapacityWarning,
+  type DailyCapacityAdvisory,
+} from "@event-management/contracts/daily-capacity";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
+import { ApiError } from "../../../../lib/http/request";
 
 import {
   bookingEventDayTime,
@@ -61,6 +66,8 @@ export function OrganizerChangeRequestsPage({
   const [confirmed, setConfirmed] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [capacity, setCapacity] = useState<DailyCapacityAdvisory[]>([]);
+  const [capacityAck, setCapacityAck] = useState(false);
   const [actionError, setActionError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const decided = useRef(false);
@@ -87,6 +94,8 @@ export function OrganizerChangeRequestsPage({
       setDecision(null);
       setConfirmed(false);
       setReason("");
+      setCapacity([]);
+      setCapacityAck(false);
       setActionError("");
     }
   }
@@ -102,7 +111,10 @@ export function OrganizerChangeRequestsPage({
       busy ||
       (decision === "decline" &&
         !dayChangeDeclineReasonSchema.safeParse(reason).success) ||
-      (decision === "approve" && selected.kind === "reschedule" && !confirmed)
+      (decision === "approve" &&
+        selected.kind === "reschedule" &&
+        !confirmed) ||
+      (decision === "approve" && capacity.length > 0 && !capacityAck)
     )
       return;
 
@@ -119,6 +131,13 @@ export function OrganizerChangeRequestsPage({
               decision,
               availabilityConfirmed:
                 selected.kind === "reschedule" ? confirmed : undefined,
+              ...(capacity.length
+                ? {
+                    acknowledgedDailyCapacity: capacity.map(
+                      (advisory) => advisory.acknowledgement,
+                    ),
+                  }
+                : {}),
             },
       );
       setRequests((current) =>
@@ -130,9 +149,15 @@ export function OrganizerChangeRequestsPage({
       setSelected(null);
       setDecision(null);
       setConfirmed(false);
+      setCapacity([]);
+      setCapacityAck(false);
       setReason("");
-    } catch {
-      setActionError("Could not update this request. Please try again.");
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.dailyCapacity?.length) {
+        setCapacity(cause.dailyCapacity);
+        setCapacityAck(false);
+        setActionError("");
+      } else setActionError("Could not update this request. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -328,7 +353,10 @@ export function OrganizerChangeRequestsPage({
                         .success) ||
                     (decision === "approve" &&
                       selected.kind === "reschedule" &&
-                      !confirmed)
+                      !confirmed) ||
+                    (decision === "approve" &&
+                      capacity.length > 0 &&
+                      !capacityAck)
                   }
                   pending={busy}
                   onClick={() => void submit()}
@@ -348,6 +376,28 @@ export function OrganizerChangeRequestsPage({
               : ""}
             .
           </p>
+          {decision === "approve" &&
+            capacity.map((advisory) => (
+              <div key={advisory.acknowledgement} role="alert">
+                <p className="change-request-warning">
+                  {dailyCapacityWarning(advisory)}
+                </p>
+              </div>
+            ))}
+          {decision === "approve" && capacity.length > 0 && (
+            <label className="change-request-check">
+              <Input
+                variant="plain"
+                type="checkbox"
+                checked={capacityAck}
+                onChange={(event) => setCapacityAck(event.target.checked)}
+              />
+              <span>
+                I reviewed the daily booking limit warning and want to approve
+                this move anyway.
+              </span>
+            </label>
+          )}
           {decision === "approve" && selected.kind === "reschedule" && (
             <label className="change-request-check">
               <Input

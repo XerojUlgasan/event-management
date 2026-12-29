@@ -13,6 +13,11 @@ import {
   venueExcessMinutes,
 } from "@event-management/contracts/booking-day-choices";
 import {
+  dailyCapacityWarning,
+  unacknowledgedAdvisories,
+  type DailyCapacityAdvisory,
+} from "@event-management/contracts/daily-capacity";
+import {
   inquiryPlanningScope,
   noInquiryPlanning,
   type EventDayPlan,
@@ -22,6 +27,10 @@ import {
 import { sql, type Selectable, type Transaction } from "kysely";
 import type { BookingRequests, DB, JsonObject } from "../../db/types.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
+import {
+  loadDailyCapacityAdvisories,
+  venueIdsForProposedPlan,
+} from "../../data/booking-requests/daily-capacity.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageServiceTerms } from "../packages/package-service-card.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
@@ -611,8 +620,12 @@ async function savePlan(
       previous.packageVersionId === pkg?.version_id
         ? packageServiceById
         : new Map(
-            (await loadPackageServices(trx, previous.packageVersionId ? [previous.packageVersionId] : []))
-              .map((service) => [service.service_id, service]),
+            (
+              await loadPackageServices(
+                trx,
+                previous.packageVersionId ? [previous.packageVersionId] : [],
+              )
+            ).map((service) => [service.service_id, service]),
           );
 
     const serviceSnapshot = (
@@ -623,7 +636,8 @@ async function savePlan(
 
       const included = includedServices.get(item.serviceId);
 
-      const s = included ?? services.find((entry) => entry.id === item.serviceId);
+      const s =
+        included ?? services.find((entry) => entry.id === item.serviceId);
 
       const terms = included && packageServiceTerms(included);
 
@@ -754,7 +768,15 @@ export async function applyInquiryDayAction(
   actorId: string,
   action: DayAction,
   at: string,
-): Promise<PrivateUpdate | { error: string; status: 400 | 404 | 409 } | null> {
+): Promise<
+  | PrivateUpdate
+  | {
+      error: string;
+      status: 400 | 404 | 409;
+      dailyCapacity?: DailyCapacityAdvisory[];
+    }
+  | null
+> {
   const eventDayId = "eventDayId" in action ? action.eventDayId : null;
 
   const previous = eventDayId
@@ -943,6 +965,36 @@ ${action.reason}`,
     case "move_day": {
       if (previous?.status !== "scheduled" && previous?.status !== "postponed")
         return dayError("Only scheduled or postponed days can be moved", 409);
+
+      const proposedVenueIds = await venueIdsForProposedPlan(
+        trx,
+        booking.organizer_id,
+        {
+          venueId: action.day.venueId ?? null,
+          packageId: action.day.packageId ?? null,
+        },
+        previous,
+      );
+      const advisories = await loadDailyCapacityAdvisories(trx, {
+        organizerId: booking.organizer_id,
+        bookingId: booking.id,
+        targets: proposedVenueIds.map((venueId) => ({
+          venueId,
+          date: action.day.date,
+        })),
+        lock: true,
+        trx,
+      });
+      const unacknowledged = unacknowledgedAdvisories(
+        advisories,
+        action.acknowledgedDailyCapacity,
+      );
+
+      if (unacknowledged.length)
+        return {
+          ...dayError(dailyCapacityWarning(unacknowledged[0]!), 409),
+          dailyCapacity: advisories,
+        };
 
       const result = await savePlan(
         trx,

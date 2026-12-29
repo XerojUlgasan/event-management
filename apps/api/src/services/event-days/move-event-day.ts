@@ -1,9 +1,18 @@
+import {
+  dailyCapacityWarning,
+  unacknowledgedAdvisories,
+} from "@event-management/contracts/daily-capacity";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
+import {
+  loadDailyCapacityAdvisories,
+  venueIdsForStoredDay,
+} from "../../data/booking-requests/daily-capacity.js";
 import { sql, type Kysely } from "kysely";
 import { createEventDayData } from "../../data/event-days/create-event-day.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
 import type { DB } from "../../db/types.js";
 import {
+  EventDayError,
   lockExisting,
   one,
   validateSchedule,
@@ -18,6 +27,30 @@ export async function moveEventDayService(
   return db.transaction().execute(async (trx) => {
     const day = await lockExisting(trx, id);
     const schedule = validateSchedule(input, day.time_zone);
+    const booking = await trx
+      .selectFrom("booking_requests")
+      .select("organizer_id")
+      .where("id", "=", day.booking_request_id)
+      .executeTakeFirstOrThrow();
+    const venueIds = await venueIdsForStoredDay(trx, id);
+    const advisories = await loadDailyCapacityAdvisories(trx, {
+      organizerId: booking.organizer_id,
+      bookingId: day.booking_request_id,
+      targets: venueIds.map((venueId) => ({ venueId, date: schedule.day })),
+      lock: true,
+      trx,
+    });
+    const unacknowledged = unacknowledgedAdvisories(
+      advisories,
+      input.acknowledgedDailyCapacity,
+    );
+
+    if (unacknowledged.length)
+      throw new EventDayError(
+        dailyCapacityWarning(unacknowledged[0]!),
+        409,
+        advisories,
+      );
     const replacement = await createEventDayData(
       trx,
       day.booking_request_id,

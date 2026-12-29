@@ -24,6 +24,7 @@ type DecideChange =
   | {
       decision: "approve";
       availabilityConfirmed?: boolean;
+      acknowledgedDailyCapacity?: string[];
     }
   | { decision: "decline"; declineReason: string };
 
@@ -181,7 +182,11 @@ export async function decideDayChangeRequest(
   input: DecideChange,
 ): Promise<
   | { request: DayChangeRequest }
-  | { error: string; status: 400 | 403 | 404 | 409 }
+  | {
+      error: string;
+      status: 400 | 403 | 404 | 409;
+      dailyCapacity?: import("@event-management/contracts/daily-capacity").DailyCapacityAdvisory[];
+    }
 > {
   return db.transaction().execute(async (trx) => {
     const query = selectDayChangeRequests(trx)
@@ -276,6 +281,7 @@ export async function decideDayChangeRequest(
         action = {
           kind: "move_day",
           eventDayId: original.id,
+          acknowledgedDailyCapacity: input.acknowledgedDailyCapacity,
           day: {
             date,
             ...times,

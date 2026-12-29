@@ -1,3 +1,4 @@
+import { registerDailyCapacityRoutes } from "./daily-capacity.js";
 import { registerInquiryConfirmationRoutes } from "./inquiry-confirmation.js";
 import {
   overviewQuery,
@@ -92,6 +93,7 @@ for (const path of [
   "conversations/*",
   "quotations",
   "quotations/*",
+  "venues/*",
 ])
   routes.use(`/organizer-operations/${path}`, requireOrganizerInquiryMember);
 
@@ -484,6 +486,7 @@ registerInquiryQuotationRoutes(routes);
 registerInquiryWorkflowRoutes(routes);
 
 registerInquiryConfirmationRoutes(routes);
+registerDailyCapacityRoutes(routes);
 registerEventPreparationRoutes(routes);
 
 export default routes;

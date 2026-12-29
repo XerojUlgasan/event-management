@@ -55,6 +55,13 @@ import {
   localInput,
   zonedInstant,
 } from "../../../../lib/utils/event-days/event-day-time";
+import {
+  dailyCapacityWarning,
+  isOverDailyLimit,
+  type DailyCapacityAdvisory,
+  type DailyCapacityStatus,
+} from "@event-management/contracts/daily-capacity";
+import { getVenueDailyCapacity } from "../../../../lib/data/booking-requests/daily-capacity";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
 import { focusPlanningControl } from "./planning-focus";
 import { useWriteAccess } from "../subscription/write-access";
@@ -106,6 +113,7 @@ export function InquiryDayEditor({
   move,
   state,
   pending,
+  capacityAdvisories,
   feedback,
   onSave,
   onUseLatestVersion,
@@ -119,6 +127,7 @@ export function InquiryDayEditor({
   move: boolean;
   state: InquiryWorkflow;
   pending: boolean;
+  capacityAdvisories?: DailyCapacityAdvisory[];
   feedback: ReactNode;
   onSave: (action: InquiryWorkflowAction) => void;
   onUseLatestVersion?: (input: UseLatestDaySelectionVersionInput) => void;
@@ -180,6 +189,10 @@ export function InquiryDayEditor({
   const [guests, setGuests] = useState(String(day?.guestCount ?? ""));
   const [dirty, setDirty] = useState(false);
   const [dateRequired, setDateRequired] = useState(false);
+  const [capacityStatuses, setCapacityStatuses] = useState<
+    DailyCapacityStatus[]
+  >([]);
+  const [capacityAck, setCapacityAck] = useState(false);
 
   const [discard, setDiscard] = useState<{ proceed: () => void }>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -266,6 +279,77 @@ export function InquiryDayEditor({
     : originalPackage
       ? day?.packageVenueMaxGuests
       : packageVenue?.maxGuests;
+
+  const capacityVenueIds = [
+    ...new Set(
+      [separateVenue ? venue.id : null, packageVenueId].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  ];
+  const capacityVenueKey = capacityVenueIds.join(",");
+
+  useEffect(() => {
+    if (!date || !capacityVenueKey) {
+      setCapacityStatuses([]);
+
+      return;
+    }
+
+    let current = true;
+    const venueIds = capacityVenueKey.split(",");
+
+    Promise.all(
+      venueIds.map((venueId) =>
+        getVenueDailyCapacity(organizerId, venueId, date, inquiryId).catch(
+          () => null,
+        ),
+      ),
+    ).then((results) => {
+      if (current)
+        setCapacityStatuses(
+          results.filter((status): status is DailyCapacityStatus =>
+            Boolean(status),
+          ),
+        );
+    });
+
+    return () => {
+      current = false;
+    };
+  }, [date, capacityVenueKey, inquiryId, organizerId]);
+
+  const visibleCapacityStatuses = capacityStatuses.filter(
+    (status) => status.date === date,
+  );
+  const serverCapacity = (capacityAdvisories ?? []).filter(
+    (advisory) =>
+      advisory.date === date && capacityVenueIds.includes(advisory.venueId),
+  );
+  const fetchedAdvisories: DailyCapacityAdvisory[] =
+    visibleCapacityStatuses.flatMap((status) =>
+      status.limit !== null && status.acknowledgement
+        ? [
+            {
+              ...status,
+              limit: status.limit,
+              acknowledgement: status.acknowledgement,
+            },
+          ]
+        : [],
+    );
+  const overCapacity = move
+    ? (serverCapacity.length ? serverCapacity : fetchedAdvisories).filter(
+        isOverDailyLimit,
+      )
+    : [];
+  const overCapacityKey = overCapacity
+    .map((advisory) => advisory.acknowledgement)
+    .join("|");
+
+  useEffect(() => {
+    setCapacityAck(false);
+  }, [overCapacityKey]);
 
   const addons = (
     pkg?.addons ??
@@ -469,7 +553,26 @@ export function InquiryDayEditor({
         return;
       }
 
-      onSave({ kind: "move_day", eventDayId: day.id, day: parsed.data });
+      if (overCapacity.length && !capacityAck) {
+        setError(
+          "Review the daily booking limit warning before moving this day.",
+        );
+
+        return;
+      }
+
+      onSave({
+        kind: "move_day",
+        eventDayId: day.id,
+        day: parsed.data,
+        ...(overCapacity.length
+          ? {
+              acknowledgedDailyCapacity: overCapacity.map(
+                (advisory) => advisory.acknowledgement,
+              ),
+            }
+          : {}),
+      });
 
       return;
     }
@@ -770,6 +873,43 @@ export function InquiryDayEditor({
                 this day.
               </p>
             )}
+            {visibleCapacityStatuses
+              .filter((status) => status.limit !== null)
+              .map((status) => (
+                <p
+                  key={status.venueId}
+                  role="status"
+                  className="planning-muted"
+                >
+                  {status.venueName ?? "Venue"}: {status.count} of{" "}
+                  {status.limit} booked on {label(status.date)}
+                  {status.projectedCount > status.count &&
+                    ` · saving brings it to ${status.projectedCount}`}
+                  .
+                </p>
+              ))}
+            {move &&
+              overCapacity.map((advisory) => (
+                <div
+                  key={advisory.acknowledgement}
+                  role="alert"
+                  className="planning-decision planning-decision-warning"
+                >
+                  <p>{dailyCapacityWarning(advisory)}</p>
+                  <label className="planning-capacity-ack">
+                    <Input
+                      variant="plain"
+                      type="checkbox"
+                      checked={capacityAck}
+                      onChange={(event) => setCapacityAck(event.target.checked)}
+                    />
+                    <span>
+                      I reviewed the daily booking limit warning and want to
+                      move this day anyway.
+                    </span>
+                  </label>
+                </div>
+              ))}
           </>
         )}
         {kind === "package" &&

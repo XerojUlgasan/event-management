@@ -56,7 +56,11 @@ export async function decideDayChange(
   slug: string,
   requestId: string,
   input:
-    | { decision: "approve"; availabilityConfirmed?: boolean }
+    | {
+        decision: "approve";
+        availabilityConfirmed?: boolean;
+        acknowledgedDailyCapacity?: string[];
+      }
     | { decision: "decline"; declineReason: string },
 ) {
   const result = await request<RequestResult>(

@@ -15,3 +15,12 @@ export function jsonError<S extends ContentfulStatusCode>(
 ) {
   return c.json({ error: message }, status);
 }
+
+export function jsonDailyCapacityError<S extends ContentfulStatusCode>(
+  c: Context,
+  message: string,
+  status: S,
+  dailyCapacity: readonly unknown[],
+) {
+  return c.json({ error: message, dailyCapacity }, status);
+}

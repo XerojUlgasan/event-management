@@ -11,7 +11,10 @@ import {
   listDayChangeRequests,
 } from "../../services/booking-requests/day-change-requests.js";
 import type { HonoEnv } from "../../types/hono.js";
-import { jsonError } from "../../utils/service-result.js";
+import {
+  jsonDailyCapacityError,
+  jsonError,
+} from "../../utils/service-result.js";
 import {
   dayChangeResponse,
   dayChangesResponse,
@@ -57,6 +60,10 @@ export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
             z.strictObject({
               decision: z.literal("approve"),
               availabilityConfirmed: z.boolean().optional(),
+              acknowledgedDailyCapacity: z
+                .array(z.string().trim().min(1).max(300))
+                .max(1000)
+                .optional(),
             }),
             z.strictObject({
               decision: z.literal("decline"),
@@ -76,7 +83,15 @@ export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
         c.req.valid("json"),
       );
 
-      if ("error" in result) return jsonError(c, result.error, result.status);
+      if ("error" in result)
+        return result.dailyCapacity?.length
+          ? jsonDailyCapacityError(
+              c,
+              result.error,
+              result.status,
+              result.dailyCapacity,
+            )
+          : jsonError(c, result.error, result.status);
 
       return c.json({ request: result.request }, 200);
     },

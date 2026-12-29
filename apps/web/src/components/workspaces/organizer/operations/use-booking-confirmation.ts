@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { overLimitAdvisories } from "@event-management/contracts/daily-capacity";
 import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
 import {
   confirmInquiry,
@@ -23,6 +24,7 @@ export function useBookingConfirmation({
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState("");
   const [pending, setPending] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const submitting = useRef(false);
   const key = JSON.stringify([organizerId, inquiryId, refreshVersion, attempt]);
@@ -63,6 +65,14 @@ export function useBookingConfirmation({
     };
   }, [organizerId, inquiryId, enabled, key, loading, pending]);
 
+  const advisoryKey = (data?.dailyCapacity ?? [])
+    .map((advisory) => advisory.acknowledgement)
+    .join("|");
+
+  useEffect(() => {
+    setAcknowledged(false);
+  }, [advisoryKey]);
+
   function retry() {
     setError("");
     setAttempt((value) => value + 1);
@@ -86,17 +96,36 @@ export function useBookingConfirmation({
 
     try {
       const quotationId = data.currentQuotation.id;
+      const over = overLimitAdvisories(data.dailyCapacity ?? []);
       const result = await confirmInquiry(organizerId, inquiryId, {
         quotationId,
+        ...(over.length && acknowledged
+          ? {
+              acknowledgedDailyCapacity: over.map(
+                (advisory) => advisory.acknowledgement,
+              ),
+            }
+          : {}),
       });
 
-      if (
-        result.bookingRequestId !== inquiryId ||
-        result.confirmed?.quotation.id !== quotationId
-      )
+      if (result.bookingRequestId !== inquiryId)
         throw new Error(
           "Confirmation response does not match this booking and quotation.",
         );
+
+      if (result.confirmed?.quotation.id !== quotationId) {
+        // The server recomputed the daily limit and requires review of the
+        // current warning before anything is scheduled.
+        if (overLimitAdvisories(result.dailyCapacity ?? []).length) {
+          setData(result);
+
+          return;
+        }
+
+        throw new Error(
+          "Confirmation response does not match this booking and quotation.",
+        );
+      }
 
       setData(result);
       onConfirmed();
@@ -113,5 +142,14 @@ export function useBookingConfirmation({
     }
   }
 
-  return { data, error, loading, pending, confirm, retry };
+  return {
+    data,
+    error,
+    loading,
+    pending,
+    acknowledged,
+    setAcknowledged,
+    confirm,
+    retry,
+  };
 }

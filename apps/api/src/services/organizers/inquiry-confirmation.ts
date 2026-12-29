@@ -1,10 +1,20 @@
 import {
+  unacknowledgedAdvisories,
+  type DailyCapacityAdvisory,
+} from "@event-management/contracts/daily-capacity";
+import {
   confirmationStateSchema,
   type ConfirmInquiryInput,
 } from "@event-management/contracts/inquiry-confirmation";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { touchBookingRevisionData } from "../../data/booking-requests/booking-revision.js";
+import {
+  loadDailyCapacityAdvisories,
+  loadDailyCapacityStatus,
+  venueIdsForStoredDay,
+  type DailyCapacityTarget,
+} from "../../data/booking-requests/daily-capacity.js";
 import { selectSubmittedBookings } from "../../data/booking-requests/select-submitted-bookings.js";
 import { hasBookingSubmissionSource } from "../../data/booking-requests/submission-source.js";
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
@@ -58,7 +68,24 @@ async function findBooking(db: Database, viewer: Viewer, lock: boolean) {
     : serviceError("Organizer management access required", 403);
 }
 
-async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
+async function capacityTargets(
+  trx: Transaction<DB>,
+  days: readonly { id: string; date: string }[],
+): Promise<DailyCapacityTarget[]> {
+  const targets: DailyCapacityTarget[] = [];
+
+  for (const day of days)
+    for (const venueId of await venueIdsForStoredDay(trx, day.id))
+      targets.push({ venueId, date: day.date });
+
+  return targets;
+}
+
+async function loadReview(
+  trx: Transaction<DB>,
+  viewer: Viewer,
+  lockedAdvisories?: DailyCapacityAdvisory[],
+) {
   const workflow = await loadInquiryWorkflow(trx, {
     organizerId: viewer.organizerId,
     bookingId: viewer.bookingId,
@@ -179,12 +206,23 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
       });
   }
 
+  const dailyCapacity =
+    lockedAdvisories ??
+    (!readOnly && blockers.length === 0
+      ? await loadDailyCapacityAdvisories(trx, {
+          organizerId: viewer.organizerId,
+          bookingId: viewer.bookingId,
+          targets: await capacityTargets(trx, days),
+        })
+      : []);
+
   const state = confirmationStateSchema.parse({
     bookingRequestId: viewer.bookingId,
     timeZone: workflow.bookingTimeZone,
     canConfirm: !readOnly && blockers.length === 0,
     readOnly,
     blockers,
+    dailyCapacity,
     currentQuotation: currentQuotation ?? null,
     confirmed:
       brief && confirmedQuotation
@@ -197,6 +235,50 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
   });
 
   return { state, workflow, days };
+}
+
+export async function getVenueDailyCapacity(
+  db: Kysely<DB>,
+  input: {
+    organizerId: string;
+    actorId: string;
+    venueId: string;
+    date: string;
+    bookingId: string | null;
+  },
+) {
+  const manager = await db
+    .selectFrom("organizer_memberships")
+    .select("role")
+    .where("organizer_id", "=", input.organizerId)
+    .where("user_id", "=", input.actorId)
+    .where(activeOrganizerManager("organizer_memberships"))
+    .executeTakeFirst();
+
+  if (!manager)
+    return serviceError("Organizer management access required", 403);
+
+  let bookingId = input.bookingId;
+
+  if (bookingId) {
+    const booking = await db
+      .selectFrom("booking_requests")
+      .select("id")
+      .where("id", "=", bookingId)
+      .where("organizer_id", "=", input.organizerId)
+      .executeTakeFirst();
+
+    if (!booking) bookingId = null;
+  }
+
+  const status = await loadDailyCapacityStatus(db, {
+    organizerId: input.organizerId,
+    venueId: input.venueId,
+    date: input.date,
+    bookingId,
+  });
+
+  return status ?? serviceError("Venue not found", 404);
 }
 
 export function getInquiryConfirmation(db: Kysely<DB>, viewer: Viewer) {
@@ -254,6 +336,20 @@ export function confirmInquiry(
           "Only an open booking can be confirmed",
         409,
       );
+
+    const advisories = await loadDailyCapacityAdvisories(trx, {
+      organizerId: viewer.organizerId,
+      bookingId: booking.id,
+      targets: await capacityTargets(trx, review.days),
+      lock: true,
+      trx,
+    });
+
+    if (
+      unacknowledgedAdvisories(advisories, input.acknowledgedDailyCapacity)
+        .length
+    )
+      return { ...review.state, dailyCapacity: advisories };
 
     await trx
       .updateTable("event_days")

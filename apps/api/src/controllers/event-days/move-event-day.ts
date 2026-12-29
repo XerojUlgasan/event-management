@@ -1,6 +1,9 @@
 import { findManagedEventDay } from "../../data/organizers/admin-organizer-access.js";
 import { createRoute } from "@hono/zod-openapi";
-import { jsonError } from "../../utils/service-result.js";
+import {
+  jsonDailyCapacityError,
+  jsonError,
+} from "../../utils/service-result.js";
 import * as service from "../../services/event-days/move-event-day.js";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { body } from "../booking-requests/http.js";
@@ -36,6 +39,13 @@ export const moveEventDayRouteHandler: AppRouteHandler<
   } catch (e) {
     const error = errorResponse(e);
 
-    return jsonError(c, error.message, error.status);
+    return error.dailyCapacity?.length
+      ? jsonDailyCapacityError(
+          c,
+          error.message,
+          error.status,
+          error.dailyCapacity,
+        )
+      : jsonError(c, error.message, error.status);
   }
 };

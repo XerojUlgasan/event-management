@@ -545,17 +545,22 @@ export async function saveInquiryWorkflow(
       .then((result) => result.rows[0]!);
 
     const update:
-      PrivateUpdate | { error: string; status: 400 | 404 | 409 } | null =
-      dayAction
-        ? await applyInquiryDayAction(
-            trx,
-            booking,
-            state,
-            actorId,
-            action,
-            now.toISOString(),
-          )
-        : applyAction(target.bookingId, loaded, action, now.toISOString());
+      | PrivateUpdate
+      | {
+          error: string;
+          status: 400 | 404 | 409;
+          dailyCapacity?: import("@event-management/contracts/daily-capacity").DailyCapacityAdvisory[];
+        }
+      | null = dayAction
+      ? await applyInquiryDayAction(
+          trx,
+          booking,
+          state,
+          actorId,
+          action,
+          now.toISOString(),
+        )
+      : applyAction(target.bookingId, loaded, action, now.toISOString());
 
     if (!update) return loadHistory(trx, target, loaded);
 
@@ -716,7 +721,10 @@ export function useLatestDaySelectionVersion(
       if (problems.length) return conflict(problems.join(" "));
 
       const addonIds = new Set(
-        packageAddonsSchema.parse(latest.addons).filter(({ unit }) => unit !== "guest").map(({ id }) => id),
+        packageAddonsSchema
+          .parse(latest.addons)
+          .filter(({ unit }) => unit !== "guest")
+          .map(({ id }) => id),
       );
 
       const selection = await trx

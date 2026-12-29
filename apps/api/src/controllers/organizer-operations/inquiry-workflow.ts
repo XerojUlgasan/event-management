@@ -8,7 +8,10 @@ import {
   saveInquiryWorkflow,
 } from "../../services/booking-requests/inquiry-workflow.js";
 import type { HonoEnv } from "../../types/hono.js";
-import { jsonError } from "../../utils/service-result.js";
+import {
+  jsonDailyCapacityError,
+  jsonError,
+} from "../../utils/service-result.js";
 import { body, errors, json } from "../booking-requests/http.js";
 
 const path = "/organizer-operations/inquiries/{id}/workflow";
@@ -85,7 +88,15 @@ export function registerInquiryWorkflowRoutes(routes: OpenAPIHono<HonoEnv>) {
         c.req.valid("json"),
       );
 
-      if ("error" in result) return jsonError(c, result.error, result.status);
+      if ("error" in result)
+        return "dailyCapacity" in result && result.dailyCapacity?.length
+          ? jsonDailyCapacityError(
+              c,
+              result.error,
+              result.status,
+              result.dailyCapacity,
+            )
+          : jsonError(c, result.error, result.status);
 
       c.header("Cache-Control", "private, no-store");
 
