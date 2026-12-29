@@ -1,6 +1,9 @@
 import type { InquiryCatalogPreview } from "@event-management/contracts/inquiry-desk";
 import type { QuotationItem } from "@event-management/contracts/quotations";
-import { formatPesosFromMinor } from "../../lib/utils/formatting/money";
+import {
+  formatPesosFromMinor,
+  formatSignedPesosFromMinor,
+} from "../../lib/utils/formatting/money";
 import { InquiryCatalogThumbnail } from "../booking-requests/InquiryCatalogThumbnail";
 import "../../styles/quotations/quotations.css";
 
@@ -38,6 +41,7 @@ export function QuotationItems({
                 ? "quotation-summary-line quotation-summary-extra"
                 : "quotation-summary-line"
             }
+            data-item-type={item.type}
             key={item.id}
           >
             <div className="quotation-summary-identity">
@@ -78,9 +82,9 @@ export function QuotationItems({
               </div>
             </div>
             <strong>
-              {formatPesosFromMinor(
-                item.type === "discount" ? -item.amountMinor : item.amountMinor,
-              )}
+              {item.type === "discount"
+                ? formatSignedPesosFromMinor(-item.amountMinor)
+                : formatPesosFromMinor(item.amountMinor)}
             </strong>
           </li>
         ))}

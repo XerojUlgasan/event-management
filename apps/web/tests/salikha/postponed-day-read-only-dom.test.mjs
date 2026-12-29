@@ -154,6 +154,7 @@ test("postponed event days only offer move or cancel and outdated organizer quot
         );
         const outdated = {
           id: "outdated-version",
+          dayCount: 1,
           inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
           eventDayId: "c3fa0d6a-3d28-453d-adcc-c9863b225489",
           eventDate: "2099-03-01",
@@ -173,10 +174,25 @@ test("postponed event days only offer move or cancel and outdated organizer quot
           const { pathname } = new URL(url);
 
           if (pathname === "/v1/organizer-operations/quotations")
-            return Response.json({ quotations: [outdated], nextCursor: null });
+            return Response.json({
+              quotations: [outdated],
+              totalBookings: 1,
+              nextCursor: null,
+            });
 
           if (pathname === `/v1/organizer-operations/quotations/${outdated.id}`)
-            return Response.json({ ...outdated, days: [] });
+            return Response.json({
+              ...outdated,
+              days: [],
+              downPaymentMinor: 50000,
+              payment: {
+                required: true,
+                paidMinor: 0,
+                appliedCreditMinor: 0,
+                dueMinor: 50000,
+                balanceMinor: 100000,
+              },
+            });
 
           assert.fail(`Unexpected request ${pathname}`);
         };
@@ -194,15 +210,20 @@ test("postponed event days only offer move or cancel and outdated organizer quot
         assert.match(container.textContent, /Version 4.*Outdated/);
         assert.match(container.textContent, /Event dates changed/);
 
-        const openQuote = container.querySelector(
-          'button[aria-label^="View version 4"]',
+        const receipt = container.querySelector(
+          'aside[aria-label="Quotation details"]',
         );
-        assert.ok(openQuote, "Outdated history should remain openable");
-        await act(async () => openQuote.click());
-
-        const drawer = container.querySelector("dialog");
-        assert.match(drawer.textContent, /Quotation version 4.*Outdated/);
-        assert.match(drawer.textContent, /Event dates changed/);
+        assert.ok(receipt);
+        assert.ok(!container.querySelector("dialog"));
+        assert.match(
+          receipt.textContent,
+          /Event dates changed on Dec 23, 2026/,
+        );
+        assert.match(
+          receipt.textContent,
+          /Quoted down payment.*After down payment/,
+        );
+        assert.doesNotMatch(receipt.textContent, /Down payment due/);
       },
     );
   } finally {

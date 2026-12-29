@@ -294,6 +294,7 @@ routes.openapi(
 );
 
 const quotationSummarySchema = z.object({
+  dayCount: z.int().positive(),
   id: z.uuid(),
   inquiryId: z.uuid(),
   eventDayId: z.uuid(),
@@ -320,6 +321,7 @@ routes.openapi(
       200: success(
         z.object({
           quotations: z.array(quotationSummarySchema),
+          totalBookings: z.int().nonnegative(),
           nextCursor: z.string().nullable(),
         }),
         "Organizer quotations",
@@ -352,6 +354,9 @@ routes.openapi(
           previousVersion: bookingQuotationSchema.shape.version.nullable(),
           supersededAt: z.iso.datetime().nullable(),
           expiredAt: bookingQuotationSchema.shape.expiredAt,
+          expiresAt: bookingQuotationSchema.shape.expiresAt,
+          downPaymentMinor: bookingQuotationSchema.shape.downPaymentMinor,
+          payment: bookingQuotationSchema.shape.payment,
           days: bookingQuotationSchema.shape.days,
         }),
         "Saved organizer quotation version",
