@@ -22,6 +22,8 @@ import {
 } from "./daily-quotation.js";
 import { draftItem } from "./prepare-quotation.js";
 import { bookingQuotationDto } from "./booking-quotation.js";
+import { listBookingReceiptsData } from "../../data/quotations/booking-payments.js";
+import { sumMinor } from "../booking-payments/summary.js";
 
 class MissingConversation extends Error {}
 
@@ -274,6 +276,20 @@ export async function sendQuotationService(
           400,
         );
 
+      const receipts =
+        input.previousPaymentMinor === undefined
+          ? []
+          : await listBookingReceiptsData(trx, bookingId);
+
+      if (
+        input.previousPaymentMinor !== undefined &&
+        sumMinor(receipts) !== input.previousPaymentMinor
+      )
+        return serviceError(
+          "Payments on this booking changed. Refresh before sending",
+          409,
+        );
+
       // A removed or replaced day cannot be included in the next version.
       await trx
         .deleteFrom("event_days_quotations")
@@ -285,6 +301,21 @@ export async function sendQuotationService(
         )
         .execute();
       const now = new Date();
+
+      // Freeze the applied receipts while the header is still a draft.
+      if (receipts.length)
+        await trx
+          .insertInto("booking_quotation_credits")
+          .values(
+            receipts.map((receipt) => ({
+              booking_request_id: bookingId,
+              booking_quotation_id: header.id,
+              booking_payment_id: receipt.id,
+              amount_minor: receipt.amount_minor,
+            })),
+          )
+          .execute();
+
       await trx
         .updateTable("booking_quotations")
         .set({ status: "superseded", superseded_at: now, updated_at: now })
@@ -300,6 +331,8 @@ export async function sendQuotationService(
           terms: input.terms,
           expiry_days: input.expiryDays,
           down_payment_minor: downPayment === null ? null : String(downPayment),
+          down_payment_required: downPayment !== null,
+          auto_confirm_by: input.autoConfirm ? actor : null,
         })
         .where("id", "=", header.id)
         .where("status", "=", "draft")

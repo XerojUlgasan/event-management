@@ -7,6 +7,8 @@ import type { ColumnType } from "kysely";
 
 export type BackgroundJobStatus = "completed" | "failed" | "pending" | "running";
 
+export type BookingPaymentStatus = "canceled" | "expired" | "paid" | "pending";
+
 export type BookingStatus = "accepted" | "cancelled" | "declined" | "needs_details" | "under_review";
 
 export type CatalogEventType = "Birthday" | "Christening" | "Corporate" | "Debut" | "Graduation" | "Other" | "Wedding";
@@ -104,13 +106,41 @@ export interface BackgroundJobs {
   updated_at: Generated<Timestamp>;
 }
 
+export interface BookingPayments {
+  amount_minor: Int8;
+  booking_quotation_id: string;
+  booking_request_id: string;
+  checkout_expires_at: Timestamp;
+  checkout_url: string | null;
+  created_at: Generated<Timestamp>;
+  currency: CurrencyCode;
+  id: Generated<string>;
+  organizer_id: string;
+  paid_at: Timestamp | null;
+  review_reason: string | null;
+  status: Generated<BookingPaymentStatus>;
+  xendit_business_id: string | null;
+  xendit_payment_id: string | null;
+  xendit_session_id: string | null;
+}
+
+export interface BookingQuotationCredits {
+  amount_minor: Int8;
+  booking_payment_id: string;
+  booking_quotation_id: string;
+  booking_request_id: string;
+  created_at: Generated<Timestamp>;
+}
+
 export interface BookingQuotations {
+  auto_confirm_by: string | null;
   booking_request_id: string;
   created_at: Generated<Timestamp>;
   created_by: string;
   currency: Generated<CurrencyCode>;
   customer_response: string | null;
   down_payment_minor: Int8 | null;
+  down_payment_required: Generated<boolean>;
   expired_at: Timestamp | null;
   expiry_days: Generated<number | null>;
   id: Generated<string>;
@@ -635,6 +665,8 @@ export interface XenditWebhookEvents {
 export interface DB {
   audit_events: AuditEvents;
   background_jobs: BackgroundJobs;
+  booking_payments: BookingPayments;
+  booking_quotation_credits: BookingQuotationCredits;
   booking_quotations: BookingQuotations;
   booking_request_status_history: BookingRequestStatusHistory;
   booking_requests: BookingRequests;

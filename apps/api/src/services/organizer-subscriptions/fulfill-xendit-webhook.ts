@@ -3,35 +3,16 @@ import { recordXenditWebhook } from "../../data/webhooks/record-xendit-webhook.j
 import type { DB } from "../../db/types.js";
 import { starterPlan } from "./plans.js";
 import { getXenditPayment, getXenditSession } from "./xendit.js";
-
-type ObjectValue = Record<string, unknown>;
-
-const object = (value: unknown): ObjectValue | undefined =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as ObjectValue)
-    : undefined;
-
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function capture(value: ObjectValue) {
-  if (!Array.isArray(value.captures) || value.captures.length !== 1)
-    return null;
-
-  const item = object(value.captures[0]);
-
-  if (
-    !item ||
-    typeof item.capture_timestamp !== "string" ||
-    !/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/i.test(item.capture_timestamp)
-  )
-    return null;
-
-  const at = new Date(item.capture_timestamp);
-
-  if (Number.isNaN(at.getTime())) return null;
-
-  return { at, amount: item.capture_amount, id: item.capture_id };
-}
+import {
+  object,
+  readXenditPaymentEvent,
+  verifyXenditCapture,
+  type ObjectValue,
+} from "./xendit-events.js";
+import {
+  applyBookingPaymentUpdate,
+  autoConfirmPaidBooking,
+} from "../booking-payments/fulfill.js";
 
 // Philippine civil time is UTC+08:00. Clamp the date before restoring the time.
 function addMonths(date: Date, months: number) {
@@ -51,47 +32,14 @@ async function applyPaymentUpdate(
   db: Transaction<DB>,
   event: unknown,
   businessId: unknown,
-  data: ObjectValue | undefined,
+  value: ObjectValue | undefined,
   verifiedPayment?: ObjectValue,
 ) {
-  if (
-    event !== "payment.capture" &&
-    event !== "payment_session.completed" &&
-    event !== "payment_session.expired" &&
-    event !== "payment_session.canceled"
-  )
-    return;
+  const update = readXenditPaymentEvent(event, businessId, value);
 
-  if (
-    !data ||
-    typeof data.reference_id !== "string" ||
-    !uuid.test(data.reference_id)
-  )
-    return;
+  if (!update) return;
 
-  const sessionEvent = event !== "payment.capture";
-
-  if (
-    typeof businessId !== "string" ||
-    !businessId ||
-    (data.business_id !== undefined && data.business_id !== businessId)
-  )
-    return;
-
-  if (
-    sessionEvent &&
-    (data.session_type !== "PAY" ||
-      data.mode !== "PAYMENT_LINK" ||
-      typeof data.payment_session_id !== "string" ||
-      !data.payment_session_id ||
-      data.status !==
-        (event === "payment_session.completed"
-          ? "COMPLETED"
-          : event === "payment_session.expired"
-            ? "EXPIRED"
-            : "CANCELED"))
-  )
-    return;
+  const { data, referenceId, sessionEvent } = update;
 
   // Lock subscription first, in the same order as checkout.
   const subscription = await db
@@ -106,7 +54,7 @@ async function applyPaymentUpdate(
       "subscription.organizer_id",
       "subscription.plan_code",
     ])
-    .where("payment.id", "=", data.reference_id)
+    .where("payment.id", "=", referenceId)
     .forUpdate("subscription")
     .executeTakeFirst();
 
@@ -115,7 +63,7 @@ async function applyPaymentUpdate(
   const payment = await db
     .selectFrom("organizer_subscription_payments")
     .selectAll()
-    .where("id", "=", data.reference_id)
+    .where("id", "=", referenceId)
     .executeTakeFirst();
 
   if (
@@ -168,65 +116,26 @@ async function applyPaymentUpdate(
     return;
   }
 
-  if (
-    typeof data.payment_id !== "string" ||
-    !data.payment_id ||
-    (payment.xendit_payment_id && payment.xendit_payment_id !== data.payment_id)
-  )
-    return;
+  const captured = await verifyXenditCapture(
+    update,
+    {
+      referenceId: payment.id,
+      amount: payment.amount_centavos / 100,
+      currency: payment.currency,
+      paymentId: payment.xendit_payment_id,
+    },
+    verifiedPayment,
+  );
 
-  const verified =
-    verifiedPayment ?? object(await getXenditPayment(data.payment_id));
-
-  if (!verified) return;
-
-  const captured = capture(verified);
-
-  if (
-    !captured ||
-    captured.amount !== payment.amount_centavos / 100 ||
-    typeof captured.id !== "string" ||
-    !captured.id ||
-    verified.payment_id !== data.payment_id ||
-    verified.reference_id !== payment.id ||
-    verified.business_id !== businessId ||
-    verified.type !== "PAY" ||
-    verified.status !== "SUCCEEDED" ||
-    verified.capture_method !== "AUTOMATIC" ||
-    verified.currency !== payment.currency ||
-    verified.request_amount !== payment.amount_centavos / 100
-  )
-    return;
-
-  if (event === "payment.capture") {
-    const callbackCapture = capture(data);
-
-    if (
-      !callbackCapture ||
-      callbackCapture.id !== captured.id ||
-      callbackCapture.at.getTime() !== captured.at.getTime() ||
-      callbackCapture.amount !== captured.amount ||
-      data.type !== verified.type ||
-      data.status !== verified.status ||
-      data.capture_method !== verified.capture_method ||
-      data.currency !== verified.currency ||
-      data.request_amount !== verified.request_amount ||
-      data.payment_request_id !== verified.payment_request_id
-    )
-      return;
-  } else if (
-    data.payment_request_id &&
-    data.payment_request_id !== verified.payment_request_id
-  )
-    return;
+  if (!captured) return;
 
   await db
     .updateTable("organizer_subscription_payments")
     .set({
       status: "paid",
       paid_at: captured.at,
-      xendit_payment_id: data.payment_id,
-      xendit_business_id: businessId,
+      xendit_payment_id: captured.paymentId,
+      xendit_business_id: update.businessId,
       xendit_session_id:
         payment.xendit_session_id ??
         (sessionEvent ? String(data.payment_session_id) : null),
@@ -372,10 +281,19 @@ export async function processXenditWebhook(
       payload.business_id,
       object(payload.data),
     );
+    // Booking payments are separate records; each handler ignores the other's.
+    await applyBookingPaymentUpdate(
+      trx,
+      payload.event,
+      payload.business_id,
+      object(payload.data),
+    );
     await trx
       .updateTable("xendit_webhook_events")
       .set({ processed_at: new Date() })
       .where("id", "=", id)
       .execute();
   });
+  // Also on a replay, so a provider retry can finish an interrupted confirmation.
+  await autoConfirmPaidBooking(db, object(payload.data)?.reference_id);
 }

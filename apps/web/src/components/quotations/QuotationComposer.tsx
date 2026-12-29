@@ -223,7 +223,16 @@ export function QuotationComposer({
     paymentValue: referenceOffer
       ? money(referenceOffer.downPaymentMinor)
       : "20",
-    expiry: referenceOffer ? String(referenceOffer.expiryDays ?? "") : "7",
+    // Opting in and applying earlier money are decided for each send.
+    autoConfirm: false,
+    applyPrevious: false,
+    // A required down payment needs a deadline.
+    expiry: referenceOffer
+      ? String(
+          referenceOffer.expiryDays ??
+            (referenceOffer.downPaymentMinor !== null ? 7 : ""),
+        )
+      : "7",
     terms: referenceOffer?.terms ?? "",
   });
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -424,6 +433,13 @@ export function QuotationComposer({
   const canSend =
     prepared && decisionsReady && !undecided.length && !blockers.length;
 
+  const previousPayment = referenceOffer?.payment;
+  const received = previousPayment
+    ? previousPayment.appliedCreditMinor +
+      previousPayment.paidMinor +
+      previousPayment.unappliedMinor
+    : 0;
+
   const grandTotal = days.reduce(
     (sum, day) => sum + total(states[day.id]?.items ?? []),
     0,
@@ -616,6 +632,9 @@ export function QuotationComposer({
         downPayment: requiredPayment
           ? { type: paymentType, value: parsed! / 100 }
           : null,
+        ...(requiredPayment && settings.autoConfirm && { autoConfirm: true }),
+        ...(settings.applyPrevious &&
+          received > 0 && { previousPaymentMinor: received }),
       };
 
       const serialized = JSON.stringify(body);
@@ -1128,6 +1147,7 @@ export function QuotationComposer({
             dayCount={days.length}
             total={grandTotal}
             due={due}
+            received={received}
             busy={busy}
             blockers={[
               ...undecided.map(({ id, date }) => ({

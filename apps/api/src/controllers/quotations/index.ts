@@ -1,4 +1,4 @@
-import { OpenAPIHono } from "@hono/zod-openapi";
+import { OpenAPIHono, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import { createMiddleware } from "hono/factory";
 import { requireSession } from "../../middleware/auth.js";
@@ -23,9 +23,13 @@ import {
 } from "./send-quotation.js";
 
 import { createRoute } from "@hono/zod-openapi";
-import { quotationResponseSchema } from "@event-management/contracts/quotations";
+import {
+  bookingCheckoutSchema,
+  quotationResponseSchema,
+} from "@event-management/contracts/quotations";
+import { startBookingCheckout } from "../../services/booking-payments/checkout.js";
 import { respondQuotationService } from "../../services/quotations/respond-quotation.js";
-import { body, errors } from "../booking-requests/http.js";
+import { body, errors, json } from "../booking-requests/http.js";
 import { quoteResult } from "./responses.js";
 import { idParams } from "./schemas.js";
 
@@ -79,6 +83,37 @@ routes.openapi(
     return "message" in result
       ? jsonError(c, result.message, result.status)
       : c.json({ quotation: result }, 200);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "post",
+    path: "/quotations/{id}/payment",
+    tags: ["Quotations"],
+    request: { params: idParams },
+    responses: {
+      200: {
+        content: json(bookingCheckoutSchema),
+        description: "Hosted checkout for the unpaid down payment",
+      },
+      ...errors,
+      503: {
+        content: json(z.object({ error: z.string() })),
+        description: "Online payment is unavailable",
+      },
+    },
+  }),
+  async (c) => {
+    const result = await startBookingCheckout(
+      c.get("db"),
+      c.req.valid("param").id,
+      c.get("session").user.id,
+    );
+
+    return "message" in result
+      ? jsonError(c, result.message, result.status)
+      : c.json(result, 200);
   },
 );
 
