@@ -188,30 +188,50 @@ test("grid stacks scheduled events and jumps within the loaded month", async (t)
     '[aria-label="Event schedule by date and hour"]',
   );
   assert.equal(grid.querySelectorAll(".day-row").length, 7);
-  assert.equal(grid.querySelectorAll(".bar").length, 2);
+  assert.equal(grid.querySelectorAll(".bar").length, 3);
   const busy = grid.querySelector('[data-date="2026-12-06"]');
   assert.equal(busy.querySelectorAll(".slot").length, 2);
   const wedding = button(/^Wedding,/);
-  assert.equal(
-    wedding.parentElement.style.getPropertyValue("--start"),
-    "87.5%",
+  const tail = grid.querySelector('[data-date="2026-12-07"] .bar');
+  assert.ok(tail);
+  assert.equal(tail.dataset.event, wedding.dataset.event);
+  assert.match(document.body.textContent, /2 events this week/);
+  assert.ok(
+    Math.abs(
+      parseFloat(wedding.parentElement.style.getPropertyValue("--start")) -
+        (100 * 22) / 24,
+    ) < 0.001,
   );
-  assert.equal(
-    wedding.parentElement.style.getPropertyValue("--length"),
-    "12.5%",
+  assert.ok(
+    Math.abs(
+      parseFloat(wedding.parentElement.style.getPropertyValue("--length")) -
+        (100 * 2) / 24,
+    ) < 0.001,
+  );
+  assert.equal(tail.parentElement.style.getPropertyValue("--start"), "0%");
+  assert.ok(
+    Math.abs(
+      parseFloat(tail.parentElement.style.getPropertyValue("--length")) -
+        100 / 24,
+    ) < 0.001,
   );
   assert.match(wedding.getAttribute("aria-label"), /10 PM – 1 AM · next day/);
+  assert.match(wedding.textContent, /10 PM – 12 AM/);
+  assert.match(tail.textContent, /12 AM – 1 AM/);
   assert.equal(
-    grid.querySelector('[data-date="2026-12-07"] .tracks').textContent,
+    grid.querySelector('[data-date="2026-12-08"] .tracks').textContent,
     "No events",
   );
   await act(async () => button(/^Jump to date/).click());
   assert.ok(document.querySelector(".picker"));
+  assert.equal(requests[1].month, "2026-11-01");
+  await reply(requests[1], []);
+  assert.ok(button(/December 7, 2026, 1 scheduled event/));
   await act(async () => button(/December 6, 2026, 2 scheduled events/).click());
   assert.ok(!document.querySelector("dialog"));
-  assert.equal(grid.querySelectorAll(".bar").length, 2);
+  assert.equal(grid.querySelectorAll(".bar").length, 3);
   await act(async () => button(/^Today$/).click());
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
 });
 
 test("the opening month and Today share the Manila date at the month boundary", async (t) => {
@@ -345,7 +365,7 @@ test("empty month offers return to today and reloads the current month", async (
 
   assert.match(document.body.textContent, /2 events this month/);
   assert.equal(document.querySelectorAll(".cell").length, 35);
-  assert.equal(document.querySelectorAll(".mini").length, 2);
+  assert.equal(document.querySelectorAll(".mini").length, 3);
   await act(async () => button(/^Next month$/).click());
 
   for (const r of requests.slice(4)) await reply(r, []);
@@ -407,4 +427,53 @@ test("returning to a loaded week while Month is pending waits for fresh events",
   await reply(requests.at(-1), [later]);
   assert.ok(button(/^Reception,/));
   assert.equal(requests.at(-1).month, "2026-12-01");
+});
+
+test("a Saturday overnight continues into a new week and month with one booking", async (t) => {
+  const requests = mockSchedule(t, false, new Date("2026-11-01T00:30:00Z"));
+  await render();
+  assert.deepEqual(
+    requests.map((r) => r.month),
+    ["2026-10-01", "2026-11-01"],
+  );
+  const party = {
+    ...overnight,
+    day: "2026-10-31",
+    eventType: "Countdown party",
+    startsAt: "2026-10-31T11:00:00Z",
+    endsAt: "2026-10-31T17:00:00Z",
+    canPrepare: true,
+  };
+  const midnight = { ...party, id: "midnight", endsAt: "2026-10-31T16:00:00Z" };
+  await reply(requests[0], [party, midnight]);
+  await reply(requests[1], []);
+  assert.match(document.body.textContent, /1 event this week/);
+  assert.equal(document.querySelectorAll(".bar").length, 1);
+  const tail = button(/^Countdown party, Sunday, November 1/);
+  assert.equal(tail.closest("[data-date]").dataset.date, "2026-11-01");
+  assert.match(tail.textContent, /12 AM – 1 AM/);
+  assert.equal(tail.parentElement.style.getPropertyValue("--start"), "0%");
+  await act(async () => tail.click());
+  const panel = document.querySelector("#schedule-details");
+  assert.match(panel.textContent, /Saturday, October 31, 2026/);
+  assert.match(panel.textContent, /7 PM6 hr1 AM/);
+  assert.match(panel.textContent, /Ends Nov 1/);
+  assert.match(
+    panel.querySelector('a[href*="/preparation/"]').href,
+    /day=overnight$/,
+  );
+  assert.ok(!panel.querySelector(".other"));
+  await act(async () => button(/^Month$/).click());
+
+  for (const request of requests.slice(2))
+    await reply(
+      request,
+      request.month === "2026-10-01" ? [party, midnight] : [],
+    );
+
+  assert.match(document.body.textContent, /1 event this month/);
+  const cell = button(/^Sunday, November 1, 2026, 1 event$/);
+  assert.equal(cell.getAttribute("aria-pressed"), "true");
+  assert.match(cell.textContent, /12 AM/);
+  assert.equal(document.querySelectorAll(".mini").length, 1);
 });

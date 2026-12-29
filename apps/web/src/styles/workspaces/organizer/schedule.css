@@ -478,8 +478,20 @@
   .selected .bar-time {
     color: var(--pine-100);
   }
-  .bar-time b {
-    font-weight: 700;
+  .bar-time svg {
+    display: inline-block;
+    margin-inline: 3px;
+    vertical-align: -2px;
+  }
+  .bar[data-continues],
+  .bar[data-continues]:after {
+    border-top-left-radius: 1px;
+    border-bottom-left-radius: 1px;
+  }
+  .bar[data-continues-to-next-day],
+  .bar[data-continues-to-next-day]:after {
+    border-top-right-radius: 1px;
+    border-bottom-right-radius: 1px;
   }
   .month .cell-ink {
     grid-template-columns: minmax(0, 1fr);

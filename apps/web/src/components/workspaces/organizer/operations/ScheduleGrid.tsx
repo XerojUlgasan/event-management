@@ -2,6 +2,7 @@ import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { Button, Icon } from "@event-management/ui";
 import {
   addDays,
+  daySegments,
   eventCount,
   fullDate,
   monthDay,
@@ -42,15 +43,20 @@ function DayRow({
   expanded,
   details,
 }: Omit<GridProps, "period" | "events"> &
-  Axis & { items: ScheduleEvent[]; next?: ScheduleEvent; active: boolean }) {
-  const labelFor = (e: ScheduleEvent) =>
+  Axis & {
+    items: ReturnType<typeof daySegments>;
+    next?: ScheduleEvent;
+    active: boolean;
+  }) {
+  const labelFor = (e: ScheduleEvent, end: number) =>
     [
       e.eventType,
-      fullDate(e.day),
-      e.label,
+      fullDate(day),
+      day !== e.day && "Continues from " + monthDay(e.day),
+      day === e.day ? e.label : "12 AM – " + hourLabel(end),
       e.zone !== manila && e.zone,
       e.contactName,
-      e === next ? "Next event" : null,
+      e === next && day === e.day ? "Next event" : null,
     ]
       .filter(Boolean)
       .join(", ");
@@ -88,9 +94,12 @@ function DayRow({
             ))}
           </div>
           {items.length ? (
-            items.map((e) => {
-              const length = Math.max(0, e.end - e.start) * scale,
-                left = (e.start - from) * scale;
+            items.map(({ event: e, start, end }) => {
+              const length = Math.max(0, end - start) * scale,
+                left = (start - from) * scale;
+              const continues = day > e.day;
+              const carriesOver = day < e.lastDay;
+              const isNext = e === next && !continues;
               const on = e.id === selected?.id;
 
               return (
@@ -113,33 +122,29 @@ function DayRow({
                     variant="plain"
                     className="bar"
                     data-event={e.id}
-                    data-next={e === next || undefined}
-                    aria-label={labelFor(e)}
-                    title={labelFor(e)}
+                    data-next={isNext || undefined}
+                    data-continues={continues || undefined}
+                    data-continues-to-next-day={carriesOver || undefined}
+                    aria-label={labelFor(e, end)}
+                    title={labelFor(e, end)}
                     aria-controls={
-                      phone && (!on || !expanded)
+                      phone && (!on || !active || !expanded)
                         ? undefined
                         : "schedule-details"
                     }
                     aria-pressed={on}
-                    aria-expanded={phone ? on && expanded : undefined}
+                    aria-expanded={phone ? on && active && expanded : undefined}
                     onClick={(event) => choose(day, e, event.currentTarget)}
                   >
                     <span className="bar-copy">
                       <span className="bar-title">
                         <strong>{e.eventType}</strong>
-                        {e === next && <small>Next</small>}
+                        {isNext && <small>Next</small>}
                       </span>
                       <span className="bar-time">
-                        {e.range}
-                        {e.overnight && (
-                          <b>
-                            {" "}
-                            {e.endDate === addDays(e.day, 1)
-                              ? "+1"
-                              : monthDay(e.endDate)}
-                          </b>
-                        )}
+                        {continues && <Icon name="arrow" size={13} />}
+                        {hourLabel(start)} – {hourLabel(end)}
+                        {carriesOver && <Icon name="arrow" size={13} />}
                       </span>
                     </span>
                   </Button>
@@ -183,16 +188,24 @@ export function ScheduleWeek({
   compact: boolean;
   next?: ScheduleEvent;
 }) {
+  const rows = period.map((date) => ({
+    date,
+    items: daySegments(events, date),
+  }));
+
+  const segments = rows.flatMap((row) => row.items);
+
   const from = all
     ? 0
-    : Math.min(8, ...events.map((e) => Math.floor(e.start / 2) * 2));
+    : Math.min(8, ...segments.map((e) => Math.floor(e.start / 2) * 2));
 
   const to = all
     ? 24
-    : Math.max(20, ...events.map((e) => Math.ceil(e.end / 2) * 2));
+    : Math.max(20, ...segments.map((e) => Math.ceil(e.end / 2) * 2));
 
   const scale = 100 / (to - from);
-  const step = compact || phone ? (to - from <= 12 ? 3 : 4) : all ? 3 : 2;
+  const step =
+    compact || phone ? (to - from <= 12 ? 3 : 4) : to - from > 18 ? 3 : 2;
 
   const ticks = Array.from(
     { length: Math.floor((to - from) / step) + 1 },
@@ -220,10 +233,10 @@ export function ScheduleWeek({
           ))}
         </div>
       </div>
-      {period.map((d) => (
+      {rows.map(({ date: d, items }) => (
         <DayRow
           key={d}
-          items={events.filter((e) => e.day === d)}
+          items={items}
           {...{
             today,
             next,
@@ -290,7 +303,7 @@ export function ScheduleMonth({
           <Fragment key={i}>
             <div className="month-line">
               {row.map((dt) => {
-                const entries = events.filter((e) => e.day === dt);
+                const entries = daySegments(events, dt);
 
                 return (
                   <Button
@@ -307,7 +320,15 @@ export function ScheduleMonth({
                     }
                     title={[
                       fullDate(dt),
-                      ...entries.map((e) => e.eventType + " · " + e.label),
+                      ...entries.map(
+                        ({ event: e }) =>
+                          e.eventType +
+                          " · " +
+                          (e.day < dt
+                            ? "Continues from " + monthDay(e.day) + " · "
+                            : "") +
+                          e.label,
+                      ),
                     ].join("\n")}
                     onClick={(event) =>
                       choose(dt, undefined, event.currentTarget)
@@ -318,13 +339,13 @@ export function ScheduleMonth({
                       {entries.length > 0 && <small>{entries.length}</small>}
                     </span>
                     <span className="cell-ink">
-                      {entries.map((e) => (
+                      {entries.map(({ event: e, start, end }) => (
                         <span
                           key={e.id}
                           style={
                             {
-                              "--offset": (e.start / 24) * 100 + "%",
-                              "--size": ((e.end - e.start) / 24) * 100 + "%",
+                              "--offset": (start / 24) * 100 + "%",
+                              "--size": ((end - start) / 24) * 100 + "%",
                             } as CSSProperties
                           }
                           className={
@@ -334,7 +355,8 @@ export function ScheduleMonth({
                           }
                         >
                           <span>
-                            {hourLabel(e.start)}
+                            {dt > e.day && "→ "}
+                            {hourLabel(start)}
                             <em> · {e.eventType}</em>
                           </span>
                         </span>

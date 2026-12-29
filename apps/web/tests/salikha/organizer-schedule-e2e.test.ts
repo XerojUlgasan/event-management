@@ -227,6 +227,101 @@ test("organizer can follow a busy date across hours and return from event detail
   }
 });
 
+test("an overnight booking occupies both dates and keeps its details on the selected row", async ({
+  page,
+}) => {
+  const { api, organizer } = await signIn(page);
+
+  try {
+    const day = "2026-12-31";
+    await page.clock.setFixedTime(new Date("2026-12-30T04:00:00Z"));
+    await page.route("**/organizer-operations/schedule?*", (route) => {
+      const month = new URL(route.request().url()).searchParams.get("month");
+
+      return route.fulfill({
+        json: {
+          eventDays:
+            month === "2026-12-01"
+              ? [
+                  {
+                    id: "party",
+                    inquiryId: "new-year",
+                    day,
+                    timeZone: "Asia/Manila",
+                    status: "scheduled",
+                    canPrepare: true,
+                    startsAt: day + "T19:00:00+08:00",
+                    endsAt: "2027-01-01T01:00:00+08:00",
+                    eventType: "Countdown party",
+                    contactName: "Test contact",
+                  },
+                ]
+              : [],
+        },
+      });
+    });
+    await page.goto("/app/organizers/" + organizer.id + "/calendar");
+    const first = page.getByRole("button", {
+      name: /^Countdown party, Thursday, December 31/,
+    });
+    const tail = page.getByRole("button", {
+      name: /^Countdown party, Friday, January 1/,
+    });
+    const details = page.getByRole("complementary", {
+      name: "Schedule details",
+    });
+
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(
+        page.getByText("1 event this week", { exact: true }),
+      ).toBeVisible();
+      await expect(first).toContainText("7 PM – 12 AM");
+      await expect(tail).toContainText("12 AM – 1 AM");
+
+      for (const bar of [first, tail]) {
+        const label = bar.locator(".bar-time");
+        await expect
+          .poll(() =>
+            label.evaluate(
+              (el) =>
+                el.getBoundingClientRect().height /
+                parseFloat(getComputedStyle(el).lineHeight),
+            ),
+          )
+          .toBeLessThan(1.2);
+      }
+
+      await first.click();
+      await expect(details).toContainText("Ends Jan 1");
+      const inquiry = details.getByRole("link", { name: "Open inquiry" });
+      const href = await inquiry.getAttribute("href");
+      await tail.click();
+      await expect(inquiry).toHaveAttribute("href", href!);
+      await expect(
+        details.getByRole("link", { name: "Open timeline" }),
+      ).toHaveAttribute("href", /day=party$/);
+      await expect(details.getByText("6 hr")).toBeVisible();
+      await expect(first).toHaveAttribute("aria-pressed", "true");
+      await expect(tail).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Next event", exact: true }),
+      ).toHaveCount(0);
+
+      if (width === 390) {
+        await expect(
+          page.locator('[data-date="2027-01-01"] + #schedule-details'),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(tail).toBeFocused();
+      }
+    }
+  } finally {
+    await page.request.post(new URL("auth/logout", api).href);
+  }
+});
+
 test("overview keeps all event rows and panels in place when focusing busy and empty dates", async ({
   page,
 }) => {

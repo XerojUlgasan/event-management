@@ -7,6 +7,7 @@ import {
   duration,
   formatDay,
   monthDay,
+  occupies,
   type ChooseDate,
   type ScheduleEvent,
 } from "./schedule-calendar";
@@ -85,19 +86,19 @@ function EventInfo({
 }
 
 function RelatedEvents({
+  day,
   selected,
   events,
   choose,
 }: {
+  day: string;
   selected: ScheduleEvent;
   events: ScheduleEvent[];
   choose: ChooseDate;
 }) {
-  const sameDay = events.filter(
-    (e) => e.day === selected.day && e !== selected,
-  );
+  const sameDay = events.filter((e) => occupies(e, day) && e !== selected);
 
-  const following = events.find((e) => e.day > selected.day);
+  const following = events.find((e) => e.day > day);
 
   const others = sameDay.length ? sameDay : following ? [following] : [];
 
@@ -105,11 +106,7 @@ function RelatedEvents({
 
   return (
     <section className="also">
-      <h3>
-        {sameDay.length
-          ? "Also on " + monthDay(selected.day)
-          : "Following event"}
-      </h3>
+      <h3>{sameDay.length ? "Also on " + monthDay(day) : "Following event"}</h3>
       {others.map((e) => {
         const overlap =
           Math.min(e.endMs, selected.endMs) -
@@ -120,7 +117,7 @@ function RelatedEvents({
             variant="plain"
             key={e.id}
             className={"other " + e.color}
-            onClick={() => choose(e.day, e)}
+            onClick={() => choose(sameDay.length ? day : e.day, e)}
           >
             <i />
             <span>
@@ -145,6 +142,7 @@ export function ScheduleEventDetails({
   selected,
   choose,
   entries,
+  periodStart,
   phone,
   collapse,
   week,
@@ -156,6 +154,7 @@ export function ScheduleEventDetails({
   selected?: ScheduleEvent;
   choose: ChooseDate;
   entries: ScheduleEvent[];
+  periodStart: string;
   phone: boolean;
   collapse: () => void;
   week: boolean;
@@ -172,7 +171,15 @@ export function ScheduleEventDetails({
   const later = selected ? entries[i + 1] : entries.find((e) => e.day > day);
 
   const jump = (event?: ScheduleEvent) => {
-    if (event) choose(event.day, event);
+    if (event)
+      choose(
+        occupies(event, day)
+          ? day
+          : entries.includes(event) && event.day < periodStart
+            ? periodStart
+            : event.day,
+        event,
+      );
   };
 
   const next = events.find((e) => e.day > day);
@@ -249,7 +256,7 @@ export function ScheduleEventDetails({
           </div>
         )}
       </div>
-      {selected && <RelatedEvents {...{ selected, events, choose }} />}
+      {selected && <RelatedEvents {...{ day, selected, events, choose }} />}
       {!week && (
         <Button className="day-link" variant="plain" onClick={viewWeek}>
           View week of {monthDay(day)} <Icon name="arrow" size={16} />

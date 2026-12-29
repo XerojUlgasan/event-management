@@ -42,7 +42,12 @@ export function calendarPeriod(day: string, week: boolean) {
   const first = weekOf(days[0])[0],
     last = weekOf(days[days.length - 1])[6];
   const months = [
-    ...new Set([first.slice(0, 7), day.slice(0, 7), last.slice(0, 7)]),
+    // Include a Saturday night booking when Sunday is the first of a month.
+    ...new Set([
+      addDays(first, -1).slice(0, 7),
+      day.slice(0, 7),
+      last.slice(0, 7),
+    ]),
   ];
 
   return { days, months };
@@ -80,10 +85,30 @@ export function scheduleEvent(day: OrganizerEventDay) {
     startMs: Date.parse(day.startsAt),
     endMs: Date.parse(day.endsAt),
     overnight: time.endDate !== day.day,
+    // Midnight belongs to the exclusive end of the preceding time slot.
+    lastDay:
+      time.endDate > day.day && time.endHour === 0
+        ? addDays(time.endDate, -1)
+        : time.endDate,
   };
 }
 
 export type ScheduleEvent = ReturnType<typeof scheduleEvent>;
+
+export function occupies(event: ScheduleEvent, day: string) {
+  return event.day <= day && event.lastDay >= day;
+}
+
+// Only the bar is split. The panel and destination links use the original event.
+export function daySegments(events: ScheduleEvent[], day: string) {
+  return events
+    .filter((event) => occupies(event, day))
+    .map((event) => ({
+      event,
+      start: event.day === day ? event.start : 0,
+      end: event.endDate === day ? event.endHour : 24,
+    }));
+}
 
 export type ChooseDate = (
   date: string,

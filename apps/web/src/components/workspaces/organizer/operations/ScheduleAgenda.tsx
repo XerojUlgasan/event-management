@@ -11,6 +11,7 @@ import {
   eventCount,
   monthName,
   moveMonth,
+  occupies,
   scheduleEvent,
   type ChooseDate,
   type ScheduleEvent,
@@ -89,11 +90,13 @@ export function ScheduleAgenda({
 
   const events = useMemo(() => data?.map(scheduleEvent) ?? [], [data]);
 
-  const entries = events.filter((e) => period.includes(e.day));
+  const entries = events.filter(
+    (e) => e.day <= period[period.length - 1] && e.lastDay >= period[0],
+  );
 
   const next = useNextEvent(entries);
 
-  const onDay = entries.filter((e) => e.day === selection.anchor);
+  const onDay = entries.filter((e) => occupies(e, selection.anchor));
 
   const selected = selection.auto
     ? (next ?? entries[0])
@@ -101,7 +104,12 @@ export function ScheduleAgenda({
       onDay.find((e) => e.startMs > Date.now()) ??
       onDay[0]);
 
-  const day = selected?.day ?? selection.anchor;
+  const day =
+    selection.auto && selected
+      ? selected.day < period[0]
+        ? period[0]
+        : selected.day
+      : selection.anchor;
 
   useLayoutEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
@@ -124,7 +132,7 @@ export function ScheduleAgenda({
       const el = returnTo.current?.isConnected
         ? returnTo.current
         : (section.current?.querySelector<HTMLElement>(
-            ".bar[aria-pressed=true],.cell[aria-pressed=true]",
+            ".chosen-day .bar[aria-pressed=true],.cell[aria-pressed=true]",
           ) ??
           section.current?.querySelector<HTMLElement>(
             ".day-name[aria-pressed=true]",
@@ -208,6 +216,7 @@ export function ScheduleAgenda({
         week,
         workspaceHref,
         events,
+        periodStart: period[0],
       }}
       viewWeek={() => toggleMode("Week", true)}
     />

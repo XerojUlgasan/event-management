@@ -1,7 +1,14 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Button, Icon, MonthCalendar } from "@event-management/ui";
 import { loadScheduleMonths } from "../../../../lib/services/booking-requests/organizer-schedule";
-import { monthDay, monthName, type ScheduleEvent } from "./schedule-calendar";
+import {
+  monthDay,
+  monthName,
+  moveMonth,
+  scheduleEvent,
+  addDays,
+  type ScheduleEvent,
+} from "./schedule-calendar";
 import { useOperation } from "./use-operation";
 
 type DateProps = {
@@ -49,18 +56,32 @@ function DatePicker({
 }: DateProps & { close: (restore: boolean) => void }) {
   const [month, setMonth] = useState(day.slice(0, 7));
   const box = useRef<HTMLElement>(null);
-  const loaded = months.includes(month);
+
+  const missing = [moveMonth(month + "-01", -1).slice(0, 7), month].filter(
+    (key) => !months.includes(key),
+  );
+
+  const loaded = missing.length === 0;
 
   const extra = useOperation(
     () =>
-      loaded ? Promise.resolve([]) : loadScheduleMonths(organizerSlug, [month]),
-    organizerSlug + ":" + month + ":" + loaded,
+      loaded ? Promise.resolve([]) : loadScheduleMonths(organizerSlug, missing),
+    organizerSlug + ":" + missing.join(","),
   );
 
   const counts: Record<string, number> = {};
 
-  for (const event of loaded ? events : (extra.data ?? []))
-    counts[event.day] = (counts[event.day] ?? 0) + 1;
+  for (const event of [...events, ...(extra.data ?? []).map(scheduleEvent)]) {
+    const first = month + "-01";
+
+    for (
+      let day = event.day < first ? first : event.day;
+      day <= event.lastDay && day.startsWith(month);
+      day = addDays(day, 1)
+    ) {
+      counts[day] = (counts[day] ?? 0) + 1;
+    }
+  }
 
   useLayoutEffect(() => {
     const element = box.current!;
