@@ -56,6 +56,16 @@
     padding: 0;
     gap: 0;
   }
+  .day-lines .quotation-summary-identity {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .day-lines .quotation-summary-identity > svg {
+    margin-top: 0.16em;
+    color: var(--accent-hover);
+  }
   .day-lines .quotation-summary-identity strong {
     font-weight: 400;
   }
@@ -407,8 +417,8 @@
   .quotation-summary-line {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: 7px;
+    align-items: start;
+    gap: 12px;
     font-size: 12.5px;
     color: var(--text-secondary);
     padding: 3px 0;
@@ -670,14 +680,6 @@
     font: inherit;
     font-weight: 650;
     color: var(--accent-hover);
-  }
-  .clock {
-    display: inline-block;
-    white-space: nowrap;
-  }
-  .clock:before {
-    content: "· ";
-    color: var(--text-muted);
   }
 
   @container (min-width:620px) {
@@ -999,12 +1001,6 @@
     }
     .date-limit {
       max-width: 150px;
-    }
-    .clock {
-      display: block;
-    }
-    .clock:before {
-      content: "";
     }
   }
 
