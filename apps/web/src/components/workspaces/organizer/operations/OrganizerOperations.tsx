@@ -11,7 +11,6 @@ import {
   type ReactNode,
   type SubmitEvent,
 } from "react";
-import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import type {
   InquiryCatalogItem,
   InquiryFilter,
@@ -42,7 +41,6 @@ import {
   getOrganizerConversationInbox,
   getOrganizerQuotation,
   getOrganizerQuotations,
-  getOrganizerSchedule,
   getOrganizerThread,
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
@@ -1298,35 +1296,6 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
   );
 }
 
-function Schedule({ organizerSlug, workspaceHref }: Scope) {
-  const today = calendarDateInTimeZone(new Date(), "Asia/Manila");
-
-  const [month, setMonth] = useState(() => today.slice(0, 7));
-
-  const operation = useOperation(
-    () => getOrganizerSchedule(organizerSlug, month),
-    `${organizerSlug}:${month}`,
-  );
-
-  return (
-    <ScheduleAgenda
-      month={month}
-      today={today}
-      workspaceHref={workspaceHref}
-      eventDays={operation.data?.eventDays}
-      error={operation.error}
-      retry={operation.reload}
-      onMonthChange={(value) => {
-        if (value === month) return;
-
-        setMonth(value);
-        // A rapid return to the previous month still needs a fresh result.
-        operation.reload();
-      }}
-    />
-  );
-}
-
 function OrganizerSchedule(scope: Scope) {
   const [ready, setReady] = useState(false);
 
@@ -1334,7 +1303,7 @@ function OrganizerSchedule(scope: Scope) {
   useEffect(() => setReady(true), []);
 
   return ready ? (
-    <Schedule {...scope} />
+    <ScheduleAgenda {...scope} />
   ) : (
     <Panel>
       <p className="ui-month-calendar-status" role="status">
