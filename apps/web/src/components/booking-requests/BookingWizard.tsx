@@ -11,7 +11,8 @@ import {
   Dialog,
   Icon,
   Input,
-  NativeDialog,
+  WorkspaceDialog,
+  type WorkspaceDialogHandle,
   Select,
 } from "@event-management/ui";
 import {
@@ -23,7 +24,7 @@ import {
   type InquiryDay,
   type InquiryDraft,
 } from "../../lib/services/salikha/storefront-intent";
-import { formatEnPh } from "../../lib/utils/formatting/dates";
+import { formatEnPh, formatClockTime } from "../../lib/utils/formatting/dates";
 import { maxInquiryDates } from "../../lib/utils/booking-requests/booking-dates";
 import {
   BookingWizardInformation,
@@ -35,6 +36,7 @@ import {
   scheduleLabel,
   type Day,
 } from "./BookingWizardSchedule";
+import { BookingPreview } from "./BookingPreview";
 import { BookingWizardChoices } from "./BookingWizardChoices";
 import {
   bookingWizardDay,
@@ -55,7 +57,7 @@ const titles = [
   "Tell us about your event",
   "How many event days?",
   "Set your schedule",
-  "Choose your package, venue, or services",
+  "Your selections",
   "Review your booking request",
 ];
 
@@ -106,6 +108,7 @@ export function BookingWizard({
   onChange,
   items,
   organizerName,
+  organizerSlug,
   onClose,
   initialReview,
   readOnly,
@@ -118,6 +121,7 @@ export function BookingWizard({
   onChange: (draft: InquiryDraft) => void;
   items: readonly StorefrontListing[];
   organizerName: string;
+  organizerSlug: string;
   onClose: () => void;
   initialReview?: boolean;
   readOnly?: boolean;
@@ -135,7 +139,8 @@ export function BookingWizard({
   const [focusVersion, setFocusVersion] = useState(0);
   const [confirmShared, setConfirmShared] = useState(false);
   const reviewDraft = useRef<InquiryDraft | null>(null);
-  const root = useRef<HTMLDialogElement>(null);
+  const workspace = useRef<WorkspaceDialogHandle>(null);
+  const [preview, setPreview] = useState<StorefrontListing>();
   const heading = useRef<HTMLHeadingElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -198,20 +203,6 @@ export function BookingWizard({
   }
 
   useLayoutEffect(() => {
-    const dialog = root.current;
-    const trigger =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    dialog?.showModal();
-
-    return () => {
-      dialog?.close();
-      trigger?.focus();
-    };
-  }, []);
-
-  useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
 
     heading.current?.focus({ preventScroll: true });
@@ -227,6 +218,7 @@ export function BookingWizard({
 
   function go(target: number, edit = false) {
     setIssue("");
+    setPreview(undefined);
     setEditingReview(edit);
     setStep(target);
 
@@ -245,6 +237,16 @@ export function BookingWizard({
     });
   }
   function updateChoice(choice: InquiryDay) {
+    const before = days[currentIndex].selections;
+    const after = choice.selections;
+
+    if (
+      before.package?.id !== after.package?.id ||
+      before.venue?.id !== after.venue?.id ||
+      before.services.length !== after.services.length
+    )
+      setPreview(undefined);
+
     setIssue("");
     saveDays(
       days.map((day, index) => {
@@ -263,11 +265,13 @@ export function BookingWizard({
       return;
     }
 
+    setPreview(undefined);
     setChoiceDay(0);
     onChange({ ...draft, applyToAll: false });
   }
   function applyShared() {
     setConfirmShared(false);
+    setPreview(undefined);
     setChoiceDay(0);
     onChange({
       ...draft,
@@ -279,6 +283,7 @@ export function BookingWizard({
   }
   function selectChoiceDay(index: number) {
     setIssue("");
+    setPreview(undefined);
     setChoiceDay(index);
 
     if (scroll.current) scroll.current.scrollTop = 0;
@@ -338,6 +343,7 @@ export function BookingWizard({
         return fail(dayError(schedule[missing], schedule, missing));
       }
 
+      setPreview(undefined);
       setChoiceDay(0);
 
       const allSelected = models.every(({ error }) => !error);
@@ -411,6 +417,7 @@ export function BookingWizard({
           reviewDraft.current.fields.eventType,
         ),
       );
+      setPreview(undefined);
       setChoiceDay(0);
       go(4);
 
@@ -455,33 +462,42 @@ export function BookingWizard({
     ((!editingReview && choiceDay < days.length - 1) ||
       models.some(({ error }, index) => index !== choiceDay && error));
 
+  const home =
+    currentModel.packageItem ??
+    currentModel.venueItem ??
+    currentModel.services[0]?.item;
+  const shown = preview ?? home;
+  function inspect(item: StorefrontListing) {
+    setPreview(item);
+    workspace.current?.showSidebar();
+  }
+
   return createPortal(
-    <NativeDialog
-      ref={root}
+    <WorkspaceDialog
+      ref={workspace}
+      title="Booking request"
+      labelledBy={title}
+      icon="clipboard"
+      context={organizerName}
       className="booking-wizard"
-      aria-labelledby={title}
-      onCancel={(event) => {
-        if (event.target !== event.currentTarget) return;
-
-        event.preventDefault();
-
-        if (!pending) onClose();
-      }}
-    >
-      <header className="wizard-bar">
-        <div>
-          <strong>Booking request</strong>
-          <span>{organizerName}</span>
-        </div>
-        <Button
-          variant="plain"
-          size="icon"
-          icon="close"
-          aria-label="Close booking request"
-          disabled={pending}
-          onClick={onClose}
+      mainClassName="wizard-main"
+      onClose={onClose}
+      closeLabel="Close booking request"
+      initialFocus={heading}
+      busy={pending}
+      sidebarLabel="Preview"
+      returnLabel="Request"
+      sidebarIcon="eye"
+      sidebar={
+        <BookingPreview
+          item={shown}
+          home={home}
+          organizerSlug={organizerSlug}
+          model={currentModel}
+          onBack={() => setPreview(undefined)}
         />
-      </header>
+      }
+    >
       <nav aria-label="Booking progress">
         <ol className="wizard-progress">
           {steps.map((label, index) => (
@@ -495,7 +511,7 @@ export function BookingWizard({
                 <span>
                   {index < step ? <Icon name="check" size={15} /> : index + 1}
                 </span>
-                {label}
+                <em>{label}</em>
               </Button>
             </li>
           ))}
@@ -640,6 +656,33 @@ export function BookingWizard({
         )}
         {step === 3 && (
           <>
+            <div className="wizard-facts">
+              <span>
+                <Icon name="calendar" size={16} />
+                {shared && days.length > 1
+                  ? days.length + " days"
+                  : formatEnPh(new Date(currentDay.date + "T00:00:00Z"), {
+                      timeZone: "UTC",
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+              </span>
+              {schedule[currentIndex].startTime &&
+                (!shared || days.length === 1) && (
+                  <span>
+                    <Icon name="clock" size={16} />
+                    {formatClockTime(schedule[currentIndex].startTime)}
+                  </span>
+                )}
+              {currentModel.normalized.guestCount != null && (
+                <span>
+                  <Icon name="users" size={16} />
+                  {currentModel.normalized.guestCount} guests
+                </span>
+              )}
+            </div>
             {days.length > 1 && (
               <label className="wizard-share">
                 <Input
@@ -698,6 +741,8 @@ export function BookingWizard({
                 items={items}
                 day={currentDay}
                 model={currentModel}
+                onPreview={inspect}
+                activeId={shown?.id}
                 onChange={updateChoice}
                 issue={issue}
                 sharedItems={shared && days.length > 1}
@@ -941,7 +986,7 @@ export function BookingWizard({
           {step === 3 && !selectionStatus && (
             <div className="wizard-estimate" role="status">
               <small>
-                Estimate{days.length > 1 ? ` for ${days.length} days` : ""}
+                Estimated total{days.length > 1 ? ` · ${days.length} days` : ""}
               </small>
               <strong>
                 {moneyLabel(
@@ -989,7 +1034,7 @@ export function BookingWizard({
           )}
         </div>
       </footer>
-    </NativeDialog>,
+    </WorkspaceDialog>,
     document.body,
   );
 }

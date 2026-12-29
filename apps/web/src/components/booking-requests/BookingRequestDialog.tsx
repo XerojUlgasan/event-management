@@ -165,6 +165,7 @@ export function BookingRequestDialog({
   const [signIn, setSignIn] = useState(false);
   const [error, setError] = useState("");
   const [catalog, setCatalog] = useState<readonly StorefrontListing[]>();
+  const [catalogSlug, setCatalogSlug] = useState("");
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [catalogRetry, retryCatalog] = useState(0);
   const [wizardKey, resetWizard] = useState(0);
@@ -218,7 +219,10 @@ export function BookingRequestDialog({
 
       const result = await getStorefrontCatalog(organizer.slug);
 
-      if (active) setCatalog(result.items);
+      if (active) {
+        setCatalogSlug(organizer.slug);
+        setCatalog(result.items);
+      }
     })().catch(() => {
       if (active) setCatalogFailed(true);
     });
@@ -345,6 +349,7 @@ export function BookingRequestDialog({
           key={wizardKey}
           draft={toWizard(draft)}
           items={catalog ?? []}
+          organizerSlug={catalogSlug}
           organizerName={organizerName ?? "SALIKHA"}
           onClose={close}
           pending={pending}

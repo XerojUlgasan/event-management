@@ -456,6 +456,7 @@ export function StorefrontInquiry({
             if (!draft.attempt && !busy.current) save(next);
           }}
           items={items}
+          organizerSlug={context.organizerSlug}
           organizerName={context.organizerName}
           error={error}
           pending={pending}

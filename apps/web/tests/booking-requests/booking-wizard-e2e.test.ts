@@ -357,7 +357,7 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
 
   await expect(
     page
-      .locator(".booking-wizard")
+      .locator(".booking-wizard .ui-workspace-side")
       .getByRole("heading", { name: reception.name }),
   ).toBeVisible();
   await expect(
@@ -397,6 +397,7 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
     page.getByRole("spinbutton", { name: "Additional hours", exact: true }),
   ).toHaveValue("2");
 
+  await page.getByRole("button", { name: "Change venue" }).click();
   const own = page.getByRole("radio", { name: /^Choose my own venue/ });
   await own.check();
   await page.getByRole("radio", { name: new RegExp(alternate.name) }).check();
@@ -410,6 +411,7 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
       "The organizer will review the price for your venue change.",
     ),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Change venue" }).click();
   await page.getByRole("radio", { name: /^Use the package/ }).check();
   await expect(venueHours).toHaveCount(0);
   await own.check();
@@ -419,6 +421,7 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
     .getByRole("radio", { name: new RegExp(packageVenue.name) })
     .click();
   await expect(venueHours).toHaveCount(0);
+  await page.getByRole("button", { name: "Change venue" }).click();
   await own.check();
   await page.getByRole("radio", { name: new RegExp(alternate.name) }).check();
   await page.getByLabel(`Additional guests for ${booth.name}`).fill("10");
@@ -512,12 +515,14 @@ test("service-only submission after removing a package accepts capped default gu
     await page.getByRole("button", { name: "Continue" }).click();
     await scheduleDay(page, "Tomorrow");
     await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Change package" }).click();
     await page
       .getByRole("button", { name: "Remove package", exact: true })
       .click();
     await page
       .getByRole("spinbutton", { name: "Guests", exact: true })
       .fill("150");
+    await page.getByRole("button", { name: "Add service" }).click();
     await page
       .getByRole("checkbox", { name: new RegExp(dessert.name) })
       .check();
@@ -662,4 +667,79 @@ test("marketplace service and storefront venue estimates carry their own quantit
       await context.close();
     }
   }
+});
+
+test("listing preview, full screen and mobile keep the same inquiry", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const path = `/o/${slug}/packages/dapithapon-collection-birthday-playroom-party`;
+  await openPackageWizard(page, path, "Inquire about this package");
+  const dialog = page.locator("dialog.booking-wizard");
+  const preview = dialog.getByRole("complementary", { name: "Preview" });
+
+  const button = (name: string | RegExp) =>
+    dialog.getByRole("button", { name, exact: typeof name === "string" });
+
+  const packageTitle = preview.getByRole("heading", {
+    name: /Birthday Playroom Party/,
+  });
+  await expect(packageTitle).toBeVisible();
+  await expect(preview).toContainText("34 guests included");
+  await expect(preview.getByRole("spinbutton")).toHaveCount(0);
+  await expect(preview.getByRole("button", { name: /Inquire/ })).toHaveCount(0);
+  const original = page.url();
+  const loads: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) loads.push(frame.url());
+  });
+  await button("Continue").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Tell us about your event" }),
+  ).toBeVisible();
+  await dialog.getByRole("radio", { name: "Birthday" }).check();
+  await dialog.getByLabel("Contact name").fill("Mika Reyes");
+  await dialog.getByLabel("Phone number").fill("09170000000");
+  await button("Continue").click();
+  await button("Continue").click();
+  await scheduleDay(page, "In a week", "15:00");
+  await button("Continue").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Your selections" }),
+  ).toBeVisible();
+  await expect(dialog.locator(".wizard-estimate")).toContainText("₱48,500");
+  await button("Increase Additional guests").click();
+  await expect(dialog.locator(".wizard-estimate")).toContainText("₱49,150");
+  await button(/View .*Live Acoustic Duo/).click();
+  await expect(
+    preview.getByRole("heading", { name: /Live Acoustic Duo/ }),
+  ).toBeVisible();
+  await expect(preview).toContainText("Included in package");
+  await button("Full screen").click();
+  await expect(dialog).toHaveAttribute("data-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(button("Full screen")).toBeVisible();
+  await button("Preview").click();
+  await expect(preview).toBeHidden();
+  await button(/View Dapithapon Courtyard/).click();
+  await expect(
+    preview.getByRole("heading", { name: "Dapithapon Courtyard" }),
+  ).toBeVisible();
+  await button("Back to package").click();
+  await expect(packageTitle).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(preview).toBeHidden();
+  await button("Preview").click();
+  await expect(packageTitle).toBeVisible();
+  await button("Request").click();
+  await expect(
+    dialog.getByRole("spinbutton", { name: "Additional guests", exact: true }),
+  ).toHaveValue("1");
+  await button("Review request").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Review your booking request" }),
+  ).toBeVisible();
+  await expect(dialog).toContainText("₱49,150");
+  await expect(page).toHaveURL(original);
+  expect(loads).toEqual([]);
 });

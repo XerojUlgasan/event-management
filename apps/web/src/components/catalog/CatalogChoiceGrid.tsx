@@ -1,4 +1,5 @@
 import {
+  Button,
   CatalogThumbnail,
   Icon,
   Input,
@@ -23,6 +24,7 @@ export function CatalogChoiceGrid({
   name,
   choices,
   onSelect,
+  onPreview,
   invalid,
   describedBy,
   role,
@@ -31,6 +33,7 @@ export function CatalogChoiceGrid({
   type: "radio" | "checkbox";
   name: string;
   choices: CatalogChoice[];
+  onPreview?: (id: string) => void;
   onSelect: (id: string, checked: boolean) => void;
   invalid?: boolean;
   describedBy?: string;
@@ -68,6 +71,16 @@ export function CatalogChoiceGrid({
               {choice.subline && <small>{choice.subline}</small>}
             </span>
           </label>
+          {onPreview && (
+            <Button
+              variant="plain"
+              className="choice-inspect"
+              icon="eye"
+              aria-label={"Preview " + choice.name}
+              title={"Preview " + choice.name}
+              onClick={() => onPreview(choice.id)}
+            />
+          )}
         </div>
       ))}
     </div>

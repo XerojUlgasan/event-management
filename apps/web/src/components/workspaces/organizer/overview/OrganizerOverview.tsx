@@ -7,6 +7,7 @@ import {
   getOverviewAttention,
   type OrganizerEventDay,
 } from "../../../../lib/data/booking-requests/organizer-operations";
+import { OrganizerEventChat } from "../operations/OrganizerOperations";
 import { InquiryDetails } from "../operations/InquiryDetails";
 import { useOperation } from "../operations/use-operation";
 import { OrganizerReports } from "./OrganizerReports";
@@ -65,6 +66,17 @@ function EventDetails({
       organizerId={organizerId}
       organizerSlug={slug}
       inquiry={inquiry.data}
+      chat={
+        inquiry.data.conversationId && (
+          <OrganizerEventChat
+            organizerId={organizerId}
+            organizerSlug={slug}
+            canQuote={canQuote}
+            inquiry={inquiry.data}
+            onChange={inquiry.reload}
+          />
+        )
+      }
       initialEventDayId={event.id}
       canQuote={canQuote}
       onChange={() => {

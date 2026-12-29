@@ -424,6 +424,7 @@ test("customer estimate, Planning and first quotation agree for both venue choic
         await wizard.getByLabel("Apply to all event days").uncheck();
         await wizard.getByRole("button", { name: /^Day 2/ }).click();
         await setQuantity(wizard, `Additional guests for ${booth.name}`, "0");
+        await button("Change venue").click();
         await wizard
           .getByRole("radio", { name: /^Choose my own venue/ })
           .check();
@@ -551,7 +552,15 @@ test("customer estimate, Planning and first quotation agree for both venue choic
       await admin
         .getByRole("button", { name: "Event details", exact: true })
         .click();
+      const chat = admin
+        .getByRole("dialog", { name: "Event details" })
+        .getByRole("complementary", { name: "Chat" });
+      await expect(chat.getByRole("log")).toBeVisible();
+      const draft = chat.getByRole("textbox", { name: "Reply" });
+      await draft.fill("Checking event details");
       await admin.getByRole("tab", { name: "Planning", exact: true }).click();
+      await expect(draft).toHaveValue("Checking event details");
+      await draft.clear();
 
       for (const [index, eventDay] of booking.eventDays.entries()) {
         await planning
