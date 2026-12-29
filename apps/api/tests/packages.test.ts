@@ -3379,14 +3379,38 @@ test("rate conversion and concurrent package inclusion cannot both succeed", asy
       adminCookie,
     ),
   ]);
-  assert.ok(
-    (conversion.status === 200 && inclusion.status === 400) ||
-      (conversion.status === 409 && inclusion.status === 201),
-    `conversion ${conversion.status}, inclusion ${inclusion.status}`,
+  const links = await pool.query(
+    "select package_id, service_version_id from package_version_services where service_id = $1",
+    [service.id],
   );
 
-  if (conversion.status === 409)
-    assert.match((await conversion.json()).error, new RegExp(packageName));
+  if (conversion.status === 200) {
+    // The locking read can lose the old join or see the newer service version.
+    if (inclusion.status === 400) {
+      const rejected = await read(inclusion, 400);
+      assert.equal(
+        rejected.error,
+        "services.0.serviceId: An included service is unavailable",
+      );
+    } else {
+      const rejected = await read(inclusion, 409);
+      assert.equal(rejected.error, "Service changed. Refresh and try again");
+    }
+
+    assert.equal(await versionCount(service.id), 2);
+    assert.deepEqual(links.rows, []);
+  } else {
+    const created = await read(inclusion, 201);
+    const conflict = await read(conversion, 409);
+    assert.equal(conflict.code, "PACKAGES_AFFECTED");
+    assert.deepEqual(conflict.packages, [
+      { id: created.id, name: packageName },
+    ]);
+    assert.equal(await versionCount(service.id), 1);
+    assert.deepEqual(links.rows, [
+      { package_id: created.id, service_version_id: service.serviceVersionId },
+    ]);
+  }
 
   const included = await createService({
     name: `Regular ${randomUUID()}`,
