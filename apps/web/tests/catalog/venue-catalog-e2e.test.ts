@@ -62,6 +62,9 @@ test("organizer creates, publishes and updates a venue with photos", async ({
       exact: true,
     });
 
+    await page
+      .getByRole("button", { name: "Add listing", exact: true })
+      .click();
     await expect(addVenue).toBeEnabled();
 
     for (const label of ["Packages", "Services", "Showcases"]) {
@@ -135,6 +138,8 @@ test("organizer creates, publishes and updates a venue with photos", async ({
     await expect(card).toContainText("₱12,500");
     await expect(card).toContainText("Up to 120 guests");
     const listingPath = `/o/${organizer!.slug}/venues/${venue.slug}`;
+    const more = card.getByRole("button", { name: `More actions for ${name}` });
+    await more.click();
     await expect(
       card.getByRole("link", { name: /View listing/ }),
     ).toHaveAttribute("href", listingPath);
@@ -234,6 +239,8 @@ test("organizer creates, publishes and updates a venue with photos", async ({
     await editor.getByRole("button", { name: "Draft", exact: true }).click();
     await update();
     await expect(card).toContainText("Draft");
+    await more.click();
+    await expect(card.getByRole("button", { name: "Archive" })).toBeVisible();
     await expect(card.getByRole("link", { name: /View listing/ })).toHaveCount(
       0,
     );
@@ -263,6 +270,11 @@ test("organizer creates, publishes and updates a venue with photos", async ({
 
     // The same venue also opens for editing from All, not only from Venues.
     await category("All").click();
+    await page
+      .getByRole("group", { name: "Listings", exact: true })
+      .getByRole("button")
+      .filter({ hasText: name })
+      .click();
     await edit.click();
     await expect(field("Guest capacity")).toHaveValue("140");
     await expect(field("Venue rate")).toHaveValue("15000");

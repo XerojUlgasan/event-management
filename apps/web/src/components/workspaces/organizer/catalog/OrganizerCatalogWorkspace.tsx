@@ -1,12 +1,10 @@
 import { useId, useEffect, useRef, useState } from "react";
 import {
   ActionLink,
-  Badge,
   Button,
   Dialog,
-  FormField,
   notificationErrorMessage,
-  Panel,
+  PageHeader,
   Select,
   Tabs,
   useNotifications,
@@ -34,14 +32,15 @@ import {
 } from "../../../../lib/data/catalog/organizer-catalog";
 import type { AdminPackage } from "../../../../lib/data/catalog/packages";
 import type { AdminService } from "../../../../lib/data/catalog/services";
-import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
+
 import { ApiError } from "../../../../lib/http/request";
+import { organizerListingPrice } from "../../../../lib/utils/catalog/organizer-catalog";
 import {
-  capacityLabel,
-  organizerListingPrice,
-  serviceListingLabels,
-} from "../../../../lib/utils/catalog/organizer-catalog";
-import { CatalogCard, CatalogCardMenu } from "../../../catalog/CatalogCard";
+  CatalogListings,
+  listingKey,
+  useCatalogPhone,
+} from "./CatalogListings";
+import { CatalogMenu } from "./CatalogMenu";
 import { packageReferenceOptions } from "../../../../lib/utils/catalog/package-references";
 import { PackageEditor } from "../../../catalog/PackageEditor";
 import { ServiceEditor } from "../../../catalog/ServiceEditor";
@@ -73,6 +72,12 @@ type EditorState =
   | { collection: "packages"; record: AdminPackage }
   | { collection: "services"; record: AdminService }
   | { collection: "venues"; record: AdminVenue };
+
+const createIcons = {
+  packages: "box",
+  services: "spark",
+  venues: "location",
+} as const;
 
 const createActions: { collection: EditableCollection; label: string }[] = [
   { collection: "packages", label: "Add package" },
@@ -157,7 +162,7 @@ function OrganizerCatalogContent({
   async function openListing(item: OrganizerCatalogItem) {
     if (openingKey || !isEditableCollection(item.collection)) return;
 
-    setOpeningKey(`${item.collection}/${item.id}`);
+    setOpeningKey(listingKey(item));
 
     try {
       if (item.collection === "packages") {
@@ -248,10 +253,6 @@ function OrganizerCatalogContent({
     }
   }
 
-  const visibleCreateActions = createActions.filter(
-    ({ collection }) => category === "all" || category === collection,
-  );
-
   const categoryItems =
     category === "all"
       ? items
@@ -271,61 +272,173 @@ function OrganizerCatalogContent({
         ].toLowerCase();
   const resultCount = visible?.length ?? 0;
 
-  return (
-    <Panel
-      as="section"
-      aria-label="Catalog listings"
-      className="organizer-catalog"
-    >
-      <div className="organizer-catalog-toolbar">
-        <Tabs
-          className="organizer-catalog-tabs"
-          aria-label="Catalog categories"
-          active={category}
-          onChange={setCategory}
-          items={categories}
-        />
-        {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
-        {visibleCreateActions.length > 0 && (
-          <div className="organizer-catalog-toolbar-actions">
-            {visibleCreateActions.map(({ collection, label }) => (
-              <Button
-                key={collection}
-                icon="plus"
-                disabled={!items || !!openingKey || !!error || !!manageBlocked}
-                aria-describedby={manageBlocked ? lineId : undefined}
-                onClick={() => setEdit({ collection, record: null })}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="organizer-catalog-filters">
-        <FormField label="Publication status">
-          {(field) => (
-            <Select
-              {...field}
-              ref={statusControl}
-              value={publication}
-              onChange={(event) =>
-                setPublication(event.target.value as PublicationFilter)
-              }
-            >
-              <option value="all">All statuses</option>
-              <option value="published">Published</option>
-              <option value="draft">Draft</option>
-            </Select>
+  const phone = useCatalogPhone();
+  // The server renders the filters before the browser can handle a selection.
+  const initialLoad = items === null && !error && revision === 0;
+  const createBlocked = !items || !!openingKey || !!error || !!manageBlocked;
+  const reasonId = manageBlocked ? lineId : undefined;
+
+  function listingActions(item: OrganizerCatalogItem) {
+    const collection = item.collection;
+    const view =
+      item.publishedAt && storefrontPublic && !manageBlocked ? (
+        <ActionLink
+          variant={collection === "showcases" ? "solid" : "text"}
+          href={`/o/${encodeURIComponent(organizerSlug)}/${collection}/${encodeURIComponent(item.slug)}`}
+        >
+          View listing<span className="sr-only"> for {item.name}</span>
+        </ActionLink>
+      ) : null;
+
+    if (!isEditableCollection(collection)) return view;
+
+    const opening = openingKey === listingKey(item);
+    const blocked = !!openingKey || savingAction || !!manageBlocked;
+
+    return (
+      <>
+        <Button
+          icon={opening ? "spinner" : "edit"}
+          aria-label={opening ? `Opening ${item.name}` : `Edit ${item.name}`}
+          aria-busy={opening}
+          aria-disabled={opening}
+          disabled={
+            (!!openingKey && !opening) || savingAction || !!manageBlocked
+          }
+          aria-describedby={reasonId}
+          onClick={() => void openListing(item)}
+        >
+          {opening
+            ? "Opening…"
+            : `Edit ${singularLabels[collection].toLowerCase()}`}
+        </Button>
+        <CatalogMenu
+          listingName={item.name}
+          describedBy={reasonId}
+          disabled={blocked}
+        >
+          {(close) => (
+            <>
+              {view}
+              {(["archive", "delete"] as const).map((action) =>
+                action === "delete" && collection === "venues" ? null : (
+                  <Button
+                    variant="plain"
+                    key={action}
+                    disabled={blocked}
+                    onClick={() => {
+                      close();
+                      setActionError("");
+                      setConfirmation({
+                        id: item.id,
+                        name: item.name,
+                        collection,
+                        action,
+                      });
+                    }}
+                  >
+                    {action === "archive" ? "Archive" : "Delete"}
+                  </Button>
+                ),
+              )}
+            </>
           )}
-        </FormField>
-        <p className="organizer-catalog-count" role="status">
-          {error
-            ? ""
-            : !visible
-              ? "Loading catalog…"
-              : `${resultCount} ${resultCount === 1 ? "listing" : "listings"}`}
-        </p>
+        </CatalogMenu>
+      </>
+    );
+  }
+
+  const createButton = (
+    collection: EditableCollection,
+    label: string,
+    close?: () => void,
+  ) => (
+    <Button
+      key={collection}
+      variant={close ? "plain" : "primary"}
+      icon={close ? createIcons[collection] : "plus"}
+      disabled={createBlocked}
+      aria-describedby={reasonId}
+      onClick={() => {
+        close?.();
+        setEdit({ collection, record: null });
+      }}
+    >
+      {label}
+    </Button>
+  );
+
+  return (
+    <section aria-label="Catalog listings" className="organizer-catalog">
+      <PageHeader
+        className="organizer-catalog-heading"
+        title="Catalog"
+        description={
+          <span role="status">
+            {error
+              ? ""
+              : !visible
+                ? "Loading catalog…"
+                : `${resultCount} ${resultCount === 1 ? "listing" : "listings"}`}
+          </span>
+        }
+        actions={
+          category === "all" ? (
+            <CatalogMenu disabled={createBlocked} describedBy={reasonId}>
+              {(close) =>
+                createActions.map(({ collection, label }) =>
+                  createButton(collection, label, close),
+                )
+              }
+            </CatalogMenu>
+          ) : (
+            createActions
+              .filter(({ collection }) => collection === category)
+              .map(({ collection, label }) => createButton(collection, label))
+          )
+        }
+      />
+      {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
+      <div className="organizer-catalog-filters">
+        {phone ? (
+          <Select
+            aria-label="Category"
+            disabled={initialLoad}
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+          >
+            {categories.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {value === "all" ? "All categories" : label}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <Tabs
+            className="organizer-catalog-tabs"
+            aria-label="Catalog categories"
+            active={category}
+            onChange={setCategory}
+            items={
+              initialLoad
+                ? categories.map((item) => ({ ...item, disabled: true }))
+                : categories
+            }
+          />
+        )}
+        <Select
+          aria-label="Publication status"
+          disabled={initialLoad}
+          ref={statusControl}
+          value={publication}
+          onChange={(event) =>
+            setPublication(event.target.value as PublicationFilter)
+          }
+        >
+          <option value="all">All statuses</option>
+          <option value="published">Published</option>
+          <option value="draft">Draft</option>
+        </Select>
       </div>
       {(!storefrontPublic || manageBlocked) &&
         visible?.some(({ publishedAt }) => publishedAt) &&
@@ -353,117 +466,12 @@ function OrganizerCatalogContent({
       ) : (
         visible &&
         (visible.length ? (
-          <div className="pe-cards organizer-catalog-grid">
-            {visible.map((item) => {
-              const price = organizerListingPrice(item);
-              const capacity = capacityLabel(item.maxGuests, item.collection);
-              const published = Boolean(item.publishedAt);
-              const key = `${item.collection}/${item.id}`;
-              const opening = openingKey === key;
-              const collection = item.collection;
-              const canEdit = isEditableCollection(collection);
-              const canView = published && storefrontPublic && !manageBlocked;
-
-              const listingActions = canEdit
-                ? (["archive", "delete"] as const)
-                    .filter(
-                      (action) =>
-                        action === "archive" || collection !== "venues",
-                    )
-                    .map((action) => ({
-                      label: action === "archive" ? "Archive" : "Delete",
-                      onSelect: () => {
-                        setActionError("");
-                        setConfirmation({
-                          id: item.id,
-                          name: item.name,
-                          collection,
-                          action,
-                        });
-                      },
-                    }))
-                : [];
-
-              return (
-                <CatalogCard
-                  variant="organizer-catalog"
-                  key={key}
-                  image={
-                    item.imageUrl ? catalogMediaSrc(item.imageUrl) : undefined
-                  }
-                  eyebrow={catalogCollections[item.collection]}
-                  title={item.name}
-                  description={item.description}
-                  metadata={[
-                    ...(item.location
-                      ? [{ label: "Location", value: item.location }]
-                      : []),
-                    ...(capacity
-                      ? [{ label: "Capacity", value: capacity }]
-                      : []),
-                    ...(price ? [{ label: "Price", value: price }] : []),
-                    ...(item.collection === "services" &&
-                    serviceListingLabels(item).excess
-                      ? [
-                          {
-                            label: "Extra rates",
-                            value: serviceListingLabels(item).excess!,
-                          },
-                        ]
-                      : []),
-                  ]}
-                  action={
-                    <div className="organizer-catalog-card-footer">
-                      <Badge tone={published ? "success" : "neutral"}>
-                        {published ? "Published" : "Draft"}
-                      </Badge>
-                      {(canView || canEdit) && (
-                        <div className="organizer-catalog-card-actions">
-                          {canView && (
-                            <ActionLink
-                              href={`/o/${encodeURIComponent(organizerSlug)}/${item.collection}/${encodeURIComponent(item.slug)}`}
-                            >
-                              View listing
-                              <span className="sr-only"> for {item.name}</span>
-                            </ActionLink>
-                          )}
-                          {canEdit && (
-                            <Button
-                              variant="secondary"
-                              aria-label={
-                                opening
-                                  ? `Opening ${item.name}`
-                                  : `Edit ${item.name}`
-                              }
-                              aria-busy={opening}
-                              aria-disabled={opening}
-                              disabled={
-                                (!!openingKey && !opening) || !!manageBlocked
-                              }
-                              aria-describedby={
-                                manageBlocked ? lineId : undefined
-                              }
-                              onClick={() => void openListing(item)}
-                            >
-                              {opening ? "Opening…" : "Edit"}
-                            </Button>
-                          )}
-                          <CatalogCardMenu
-                            describedBy={manageBlocked ? lineId : undefined}
-                            name={item.name}
-                            actions={listingActions}
-                            disabled={
-                              !!openingKey || savingAction || !!manageBlocked
-                            }
-                          />
-                        </div>
-                      )}
-                    </div>
-                  }
-                />
-              );
-            })}
-          </div>
+          <CatalogListings
+            items={visible}
+            all={category === "all"}
+            phone={phone}
+            actions={listingActions}
+          />
         ) : (
           <div className="organizer-catalog-state">
             {categoryItems?.length ? (
@@ -600,6 +608,6 @@ function OrganizerCatalogContent({
           onSaved={() => handleSaved("venues", !edit.record)}
         />
       )}
-    </Panel>
+    </section>
   );
 }
