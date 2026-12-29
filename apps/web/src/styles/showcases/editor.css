@@ -57,11 +57,13 @@
   min-height: 0;
 }
 
-.showcase-editor-textarea {
-  width: 100%;
-  resize: vertical;
-  min-height: 84px;
-  font-family: inherit;
+.pes-form .showcase-editor-fields {
+  padding: 0;
+  gap: 0;
+}
+
+.pes-form .showcase-editor-fields .pe-field + .pe-field {
+  margin-top: 1.25rem;
 }
 
 .showcase-editor-footer {
@@ -77,26 +79,28 @@
 
 /* ── pe-field — mirrors the package editor pattern ──────────────────────── */
 
-.showcase-editor-dialog .pe-field {
+.showcase-editor-fields .pe-field {
   display: flex;
   flex-direction: column;
   gap: var(--field-gap, 6px);
 }
-.showcase-editor-dialog .pe-field label {
+.showcase-editor-dialog .ui-field > span,
+.showcase-media-label {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
 }
-.showcase-editor-dialog .pe-field-hint {
+.showcase-editor-dialog .ui-field-description,
+.showcase-editor-fields .pe-field-hint {
   font-size: 12px;
   color: var(--text-muted);
 }
-.showcase-editor-dialog .pe-field-hint-inline {
+.showcase-editor-fields .pe-field-hint-inline {
   font-size: 12px;
   font-weight: 400;
   color: var(--text-muted);
 }
-.showcase-editor-dialog .pe-field-error {
+.showcase-editor-fields .pe-field-error {
   font-size: 13px;
   color: var(--status-danger-text);
 }
@@ -199,6 +203,22 @@
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.pes-form .showcase-editor-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+}
+
+.pes-form .showcase-editor-gallery-actions .icon-button {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .showcase-editor-gallery-actions,
+  .showcase-editor-gallery-add {
+    transition: none;
+  }
 }
 
 @media (max-width: 520px) {

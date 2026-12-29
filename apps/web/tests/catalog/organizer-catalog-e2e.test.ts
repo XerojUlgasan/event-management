@@ -151,13 +151,23 @@ test("organizer selects a listing, opens the add menu and compares category card
       .click();
     await expect(menu).toBeHidden();
 
-    for (const type of ["Package", "Service", "Venue"]) {
+    for (const type of ["Package", "Service", "Venue", "Showcase"]) {
       await add.click();
       await menu
         .getByRole("button", { name: `Add ${type.toLowerCase()}` })
         .click();
       const dialog = page.getByRole("dialog", { name: `${type} editor` });
       await expect(dialog).toBeVisible();
+      await page.setViewportSize({ width: 320, height: 680 });
+      const actions = dialog.locator(".pes-actions").getByRole("button");
+      await expect(actions).toHaveCount(3);
+
+      for (const action of await actions.all()) {
+        await expect(action).toBeInViewport({ ratio: 1 });
+        expect((await action.boundingBox())!.width).toBeGreaterThanOrEqual(40);
+      }
+
+      await page.setViewportSize({ width: 1440, height: 1000 });
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(add).toBeFocused();
@@ -1099,13 +1109,34 @@ test("organizer creates a private showcase, edits, publishes and unpublishes on 
       .getByRole("button", { name: "Add listing", exact: true })
       .click();
     await page.getByRole("button", { name: "Add showcase" }).click();
-    const editor = page.getByRole("dialog", { name: "Create showcase" });
+    const editor = page.getByRole("dialog", { name: "Showcase editor" });
+    const preview = editor.getByRole("complementary", { name: "Live preview" });
+    const discard = editor.getByRole("button", { name: "Discard" });
+    await expect(
+      editor.getByRole("heading", { name: "New showcase" }),
+    ).toBeVisible();
+    await expect(editor.getByLabel("Title")).toBeFocused();
+    await expect(discard).toBeDisabled();
+    await expect(preview.getByText("No cover image yet")).toBeVisible();
+    await expect(
+      preview.getByRole("heading", { name: "Untitled showcase" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(`/app/organizers/${organizer.id}/catalog`);
+    const desktopBox = await editor.boundingBox();
+    expect(desktopBox!.width).toBeGreaterThan(1400);
+    expect(desktopBox!.height).toBe(1000);
+    expect((await preview.boundingBox())!.x).toBeGreaterThan(
+      (await editor.getByLabel("Title").boundingBox())!.x,
+    );
     const create = editor.getByRole("button", { name: "Save draft" });
     await create.click();
     await expect(editor.getByLabel("Title")).toBeFocused();
     await expect(editor.getByRole("alert")).toHaveCount(3);
     await editor.getByLabel("Title").fill(title);
     await editor.getByLabel("Description").fill("Sunset by the sea");
+    await expect(preview.getByRole("heading", { name: title })).toBeVisible();
+    await expect(preview.getByText("Sunset by the sea")).toBeVisible();
+    await expect(editor.getByRole("status")).toHaveText("Unsaved changes");
 
     async function upload(name: string, paths: string[]) {
       const chooser = page.waitForEvent("filechooser");
@@ -1123,8 +1154,33 @@ test("organizer creates a private showcase, edits, publishes and unpublishes on 
       buffer: Buffer.from("invalid image"),
     });
     await expect(editor.getByRole("alert")).toContainText("JPEG");
-    await upload("Choose cover image", [photoPaths[0]!]);
+    const uploading = Promise.withResolvers<void>();
+    const mediaEndpoint = new URL("admin/organizer-catalog/showcase-media", api)
+      .href;
+    await page.route(mediaEndpoint, async (route) => {
+      await uploading.promise;
+      await route.continue();
+    });
+
+    try {
+      await upload("Choose cover image", [photoPaths[0]!]);
+      await expect(editor.getByText("Uploading…")).toBeVisible();
+      await expect(create).toBeDisabled();
+      await expect(discard).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(editor).toBeVisible();
+    } finally {
+      uploading.resolve();
+    }
+
     await expect(editor.getByAltText("Cover preview")).toBeVisible();
+    await page.unroute(mediaEndpoint);
+    const cover = preview.getByRole("img", { name: title });
+    await expect
+      .poll(() =>
+        cover.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
     await upload("Add gallery photos or videos", [
       ...photoPaths,
       fileURLToPath(
@@ -1135,6 +1191,13 @@ test("organizer creates a private showcase, edits, publishes and unpublishes on 
       3,
     );
     await expect(editor.getByRole("alert")).toHaveCount(0);
+    const photos = preview
+      .getByRole("region", { name: "Gallery" })
+      .locator("img");
+    await expect(photos).toHaveCount(3);
+    const firstPhoto = await photos.first().getAttribute("src");
+    const secondPhoto = await photos.nth(1).getAttribute("src");
+    expect(firstPhoto).not.toBe(secondPhoto);
 
     // A temporary API error must leave the editor intact for a single retry.
     const createUrl = new URL(endpoint, api).href;
@@ -1154,6 +1217,8 @@ test("organizer creates a private showcase, edits, publishes and unpublishes on 
       await expect(
         editor.getByRole("button", { name: "Cancel" }),
       ).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(editor).toBeVisible();
     } finally {
       retry.resolve();
     }
@@ -1180,11 +1245,26 @@ test("organizer creates a private showcase, edits, publishes and unpublishes on 
     for (const url of [publicUrl.href, mediaUrl.href, storefront, standalone])
       expect((await visitor.request.get(url)).status()).toBe(404);
 
-    const edit = page.getByRole("dialog", { name: "Edit showcase" });
+    const edit = editor;
     await card.getByRole("button", { name: `Edit ${title}` }).click();
+    await expect(
+      edit.getByRole("heading", { name: "Edit showcase" }),
+    ).toBeVisible();
     await expect(edit.getByLabel("Title")).toHaveValue(title);
+    await expect(discard).toBeDisabled();
+    await edit.getByLabel("Title").fill("Temporary title");
+    await edit.getByRole("button", { name: "Move up" }).nth(1).click();
+    await expect(photos.first()).toHaveAttribute("src", secondPhoto!);
+    await edit.getByRole("button", { name: "Remove cover image" }).click();
+    await expect(preview.getByText("No cover image yet")).toBeVisible();
+    await discard.click();
+    await expect(cover).toBeVisible();
+    await expect(preview.getByRole("heading", { name: title })).toBeVisible();
+    await expect(photos.first()).toHaveAttribute("src", firstPhoto!);
+    await expect(discard).toBeDisabled();
     await edit.getByLabel("Description").fill(description);
     await edit.getByRole("button", { name: "Move up" }).nth(1).click();
+    await expect(photos.first()).toHaveAttribute("src", secondPhoto!);
     await edit.getByRole("button", { name: "Save changes" }).click();
     await expect(card).toContainText(description);
     await page.reload();
@@ -1229,7 +1309,16 @@ test("organizer creates a private showcase, edits, publishes and unpublishes on 
     await detail.getByRole("button", { name: `Edit ${title}` }).click();
     await expect(edit.getByLabel("Description")).toHaveValue(description);
     await edit.getByLabel("Description").fill("Discard this edit");
-    // With a second row of photos the gallery must scroll behind the footer.
+    await expect(preview.getByText("Discard this edit")).toBeVisible();
+    await expect(edit.getByText("Published", { exact: true })).toBeVisible();
+    expect((await preview.boundingBox())!.y).toBeGreaterThan(
+      (await edit.getByLabel("Description").boundingBox())!.y,
+    );
+    await preview.scrollIntoViewIfNeeded();
+    await expect(preview.getByText("Discard this edit")).toBeInViewport();
+    await discard.click();
+    await expect(edit.getByLabel("Description")).toHaveValue(description);
+    await expect(preview.getByText(description)).toBeVisible();
     await edit.getByRole("button", { name: "Cancel" }).click({ timeout: 4000 });
     await expect(edit).toBeHidden();
     await expect(detail).toContainText(description);

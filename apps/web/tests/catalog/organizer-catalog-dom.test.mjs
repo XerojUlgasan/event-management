@@ -470,8 +470,70 @@ test("recovers from a load failure and distinguishes empty workspace add actions
   assert.match(container.textContent, /No showcases yet/);
   assert.deepEqual(addButtonLabels(), ["Add showcase"]);
   await click("Add showcase");
-  assert.match(document.querySelector("dialog").textContent, /Create showcase/);
-  await click("Cancel", document.querySelector("dialog"));
+  const editor = document.querySelector('dialog[aria-label="Showcase editor"]');
+  assert.match(editor.textContent, /New showcase/);
+  const preview = editor.querySelector('[aria-label="Live preview"]');
+  await typeField("Title", "Garden dinner", editor);
+  assert.match(preview.textContent, /Garden dinner/);
+  await click("Discard", editor);
+  assert.match(preview.textContent, /Untitled showcase/);
+  await click("Cancel", editor);
+});
+
+test("admin keeps the compact showcase dialog and its own update endpoint", async (t) => {
+  const { ShowcasesPage } = await server.ssrLoadModule(
+    "/src/components/workspaces/admin/showcases/ShowcasesPage.tsx",
+  );
+  const item = {
+    id: showcaseListing.id,
+    title: showcaseListing.name,
+    description: showcaseListing.description,
+    coverMediaId: "cover",
+    coverUrl: "/v1/showcase-media/cover",
+    coverMimeType: "image/jpeg",
+    publishedAt,
+    updatedAt: publishedAt,
+    media: [],
+  };
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    if (request.method === "GET")
+      return Response.json({ showcases: [item], nextCursor: null });
+
+    writes.push([
+      request.method,
+      new URL(url).pathname,
+      JSON.parse(request.body),
+    ]);
+
+    return Response.json(item);
+  });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(createElement(Provider, null, createElement(ShowcasesPage))),
+  );
+  await click("Edit ↗");
+  const dialog = document.querySelector("dialog.showcase-editor-dialog");
+  assert.ok(dialog);
+  assert.ok(!dialog.querySelector('[aria-label="Live preview"]'));
+  await typeField("Title", "Admin update", dialog);
+  await click("Save changes", dialog);
+  assert.deepEqual(writes, [
+    [
+      "PATCH",
+      `/v1/admin/showcase-records/${item.id}`,
+      {
+        title: "Admin update",
+        description: item.description,
+        coverMediaId: item.coverMediaId,
+        mediaIds: [],
+        expectedUpdatedAt: item.updatedAt,
+      },
+    ],
+  ]);
+  assert.ok(!document.querySelector("dialog[open]"));
 });
 
 test("keeps private thumbnails and venue editing available from All and Venues", async (t) => {
@@ -1106,25 +1168,16 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
     await click("Add listing");
     await act(async () => creators()[index].click());
 
-    const editor = () =>
-      document.querySelector(".pe-studio-editor, .showcase-editor-dialog");
+    const editor = () => document.querySelector(".pe-studio-editor");
 
     const save = () =>
-      [
-        ...editor().querySelectorAll(
-          ".pes-actions button, .showcase-editor-footer button",
-        ),
-      ].at(-1);
+      [...editor().querySelectorAll(".pes-actions button")].at(-1);
 
     assert.equal(access.off(save()), false);
     await access.set("grace");
     access.blocked(save());
     await access.noWrite(save());
-    await access.noWrite(
-      editor().querySelector(
-        '[aria-label="Cancel"], .showcase-editor-footer button',
-      ),
-    );
+    await access.noWrite(editor().querySelector('[aria-label="Cancel"]'));
     assert.ok(!editor());
     await access.set("active");
   }

@@ -9,7 +9,7 @@ import "../../styles/catalog/studio-editor.css";
  * Full-screen listing editor: the form card on the left and a live customer
  * preview on the right.
  */
-export function CatalogStudioEditor<T extends { name: string }>({
+export function CatalogStudioEditor<T>({
   initial,
   entity,
   isNew = false,
@@ -21,6 +21,7 @@ export function CatalogStudioEditor<T extends { name: string }>({
   renderFields,
   renderPreview,
   gallery,
+  uploading = false,
   blockedReason,
   badge,
   onDiscard,
@@ -33,10 +34,13 @@ export function CatalogStudioEditor<T extends { name: string }>({
   onClose: () => void;
   onSaved: () => void;
   onSave: (content: T) => Promise<void>;
-  validate?: (content: T) => string | undefined;
+  /** Return a message for the header, or false for errors shown on the fields. */
+  validate?: (content: T) => string | false | undefined;
   renderFields: (content: T, setContent: (next: T) => void) => ReactNode;
   renderPreview?: (content: T) => ReactNode;
   gallery?: CatalogGallery;
+  /** A separate media field must finish before editing or closing. */
+  uploading?: boolean;
   /** Why saving is off. Fields keep their values but cannot change. */
   blockedReason?: string;
   badge?: ReactNode;
@@ -85,12 +89,12 @@ export function CatalogStudioEditor<T extends { name: string }>({
   };
 
   const save = async () => {
-    if (blockedReason) return;
+    if (blockedReason || busy || uploading || gallery?.uploading) return;
 
     const problem = validate?.(content);
 
-    if (problem) {
-      setError(problem);
+    if (problem === false || problem) {
+      setError(problem || "");
 
       return;
     }
@@ -122,10 +126,11 @@ export function CatalogStudioEditor<T extends { name: string }>({
       aria-label={`${entity[0].toUpperCase()}${entity.slice(1)} editor`}
       onCancel={(event) => {
         event.preventDefault();
-        cancel();
+
+        if (!busy && !uploading) cancel();
       }}
     >
-      <fieldset disabled={busy} className="pe-editor-fields">
+      <fieldset disabled={busy || uploading} className="pe-editor-fields">
         <div className="pes-scroll">
           <header className="pes-header">
             <Button
