@@ -80,6 +80,7 @@ function OrganizerShellContent({
   const [name, setName] = useState(organizer.name);
   const [requests, setRequests] = useState<DayChangeRequest[]>([]);
   const [requestError, setRequestError] = useState("");
+  const [requestRevision, setRequestRevision] = useState(0);
   const [requestLoading, setRequestLoading] = useState(true);
 
   useEffect(() => {
@@ -112,7 +113,12 @@ function OrganizerShellContent({
       active = false;
       window.removeEventListener("focus", load);
     };
-  }, [organizer.slug, organizer.role, organizer.setupRequired]);
+  }, [
+    organizer.slug,
+    organizer.role,
+    organizer.setupRequired,
+    requestRevision,
+  ]);
 
   const base = organizerWorkspaceHref(organizer.id);
   const isOverview = section === "overview";
@@ -164,6 +170,8 @@ function OrganizerShellContent({
         <SubscriptionNotice organizerId={organizer.id} />
         {!isOverview &&
           section !== "calendar" &&
+          section !== "catalog" &&
+          section !== "quotations" &&
           section !== "change-requests" &&
           section !== "preparation" && (
             <PageHeader
@@ -199,6 +207,12 @@ function OrganizerShellContent({
           <OrganizerOverview
             key={organizer.id}
             slug={organizer.slug}
+            organizerId={organizer.id}
+            canQuote={!inquiryOnly && !organizer.setupRequired}
+            requests={requests}
+            requestLoading={requestLoading}
+            requestError={requestError}
+            reloadRequests={() => setRequestRevision((value) => value + 1)}
             workspaceHref={base}
           />
         ) : section === "change-requests" ? (

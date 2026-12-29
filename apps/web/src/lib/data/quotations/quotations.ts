@@ -1,4 +1,5 @@
 import type {
+  BookingCheckout,
   BookingQuotation,
   QuotationResponseInput,
   QuotationDraft,
@@ -44,6 +45,9 @@ export const getQuotations = (
 
 export const getQuotation = (id: string) =>
   request<{ quotation: BookingQuotation }>(quote(id));
+
+export const payDownPayment = (id: string) =>
+  request<BookingCheckout>(quote(id) + "/payment", {});
 
 export const respondToQuotation = (id: string, body: QuotationResponseInput) =>
   request<{ quotation: BookingQuotation }>(quote(id) + "/response", body);

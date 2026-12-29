@@ -5,6 +5,7 @@ import type { DB } from "../../db/types.js";
 import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
 import { serviceError } from "../../utils/service-result.js";
 import { bookingQuotationDto } from "./booking-quotation.js";
+import { reconcileBookingCheckouts } from "../booking-payments/fulfill.js";
 
 const positionSchema = z.object({ version: z.number().int().positive() });
 
@@ -15,6 +16,18 @@ export async function listQuotationService(
   customer: boolean,
   input: { limit: number; cursor?: string; quotationId?: string },
 ) {
+  if (customer) {
+    const owned = await db
+      .selectFrom("booking_requests")
+      .select("id")
+      .where("id", "=", bookingId)
+      .where("submitted_at", "is not", null)
+      .where("customer_id", "=", actor)
+      .executeTakeFirst();
+
+    if (owned) await reconcileBookingCheckouts(db, owned.id);
+  }
+
   return db
     .transaction()
     .setIsolationLevel("repeatable read")

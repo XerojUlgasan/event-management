@@ -7,10 +7,16 @@ export async function seedBusinessInformation(
   db: SeedDb,
   organizerId: string,
   profile: BusinessInformation,
+  createdAt: Date,
 ) {
   await db
     .insertInto("business_information")
-    .values({ id: 1, organizer_id: organizerId, information: profile })
+    .values({
+      id: 1,
+      organizer_id: organizerId,
+      information: profile,
+      updated_at: createdAt,
+    })
     .onConflict((conflict) =>
       conflict
         .columns(["organizer_id", "id"])

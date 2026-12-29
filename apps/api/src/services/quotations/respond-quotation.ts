@@ -8,6 +8,7 @@ import {
   bookingQuotationDto,
   quotationWasConfirmed,
 } from "./booking-quotation.js";
+import { autoConfirmBooking } from "../organizers/inquiry-confirmation.js";
 
 export async function respondQuotationService(
   db: Kysely<DB>,
@@ -15,7 +16,7 @@ export async function respondQuotationService(
   actor: string,
   input: QuotationResponseInput,
 ) {
-  return db.transaction().execute(async (trx) => {
+  const response = await db.transaction().execute(async (trx) => {
     const existing = await trx
       .selectFrom("booking_quotations as q")
       .innerJoin("booking_requests as b", "b.id", "q.booking_request_id")
@@ -93,4 +94,28 @@ export async function respondQuotationService(
 
     return result;
   });
+
+  // An applied earlier payment can already cover the down payment.
+  if (
+    "message" in response ||
+    input.action !== "accepted" ||
+    !response.payment.autoConfirm ||
+    response.payment.dueMinor > 0
+  )
+    return response;
+
+  try {
+    await autoConfirmBooking(db, id);
+  } catch {
+    // The answer is saved; the organizer can still confirm by hand.
+    console.error("Could not confirm the accepted booking automatically");
+
+    return response;
+  }
+
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .setAccessMode("read only")
+    .execute(async (trx) => (await bookingQuotationDto(trx, id)) ?? response);
 }

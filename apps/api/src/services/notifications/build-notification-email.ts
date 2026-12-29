@@ -67,6 +67,20 @@ async function statusReason(db: Kysely<DB>, eventId: string) {
   return event?.reason ?? null;
 }
 
+// Show what is still owed, so an applied payment is not billed twice.
+function quotationDownPayment({
+  currency,
+  downPaymentMinor,
+  payment,
+}: NonNullable<Awaited<ReturnType<typeof bookingQuotationDto>>>) {
+  const paidMinor = payment.appliedCreditMinor + payment.paidMinor;
+
+  if (!paidMinor)
+    return downPaymentMinor === null ? null : money(downPaymentMinor, currency);
+
+  return `${money(payment.dueMinor, currency)} to pay (${money(paidMinor, currency)} already paid)`;
+}
+
 async function quotationFields(db: Kysely<DB>, id: string) {
   const quote = await bookingQuotationDto(db, id);
 
@@ -221,10 +235,7 @@ export async function buildNotificationEmail(
           date,
           total,
           version,
-          downPayment:
-            quote.downPaymentMinor === null
-              ? null
-              : money(quote.downPaymentMinor, quote.currency),
+          downPayment: quotationDownPayment(quote),
           validUntil:
             quote.expiresAt &&
             shortDateAt(quote.expiresAt, booking.time_zone ?? "Asia/Manila"),

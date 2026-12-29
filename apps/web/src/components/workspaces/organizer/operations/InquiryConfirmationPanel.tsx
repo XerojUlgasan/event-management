@@ -12,6 +12,7 @@ import {
 } from "@event-management/ui";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { QuotationDayRow } from "../../../quotations/QuotationDayRow";
+import { quotationPaymentLines } from "../../../quotations/quotation-payment-lines";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { formatQuotationMoney } from "../../../../lib/utils/formatting/money";
 import type { useBookingConfirmation } from "./use-booking-confirmation";
@@ -86,7 +87,10 @@ export default function InquiryConfirmationPanel({
                       ? "Booking confirmed"
                       : data.canConfirm
                         ? "Ready to confirm"
-                        : "Not ready to confirm"}
+                        : quotation?.payment?.required &&
+                            quotation.payment.dueMinor > 0
+                          ? "Awaiting down payment"
+                          : "Not ready to confirm"}
                 </h2>
                 {accepted && <Badge tone="success">Customer accepted</Badge>}
               </div>
@@ -205,16 +209,7 @@ export default function InquiryConfirmationPanel({
             <PriceSummaryCard
               title={`Booking total · ${quotation.days.length} ${quotation.days.length === 1 ? "day" : "days"}`}
               className="booking-side-summary"
-              items={[
-                {
-                  id: "payment",
-                  label: booked ? "Down payment" : "Down payment due",
-                  value:
-                    quotation.downPaymentMinor === null
-                      ? "None required"
-                      : formatQuotationMoney(quotation.downPaymentMinor),
-                },
-              ]}
+              items={quotationPaymentLines(quotation)}
               action={
                 !booked &&
                 !closed && (
@@ -233,10 +228,9 @@ export default function InquiryConfirmationPanel({
                     </Button>
                     {manageBlocked && <p id={lineId}>{manageBlocked}</p>}
                     <p className="planning-muted">
-                      {quotation.downPaymentMinor
-                        ? "Check that you received the down payment first. "
-                        : ""}
-                      The customer can’t withdraw after this.
+                      {quotation.payment?.autoConfirm
+                        ? "Clemora confirms automatically once the down payment is verified and the booking is ready."
+                        : "The customer can’t withdraw after this."}
                     </p>
                   </>
                 )

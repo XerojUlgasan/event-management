@@ -263,16 +263,30 @@ async function uploadThumbnail(scope = document) {
 }
 
 const addButtonLabels = () =>
-  [
-    ...container.querySelectorAll(".organizer-catalog-toolbar-actions button"),
-  ].map((button) => button.textContent.trim());
+  [...container.querySelectorAll(".organizer-catalog-heading button")]
+    .filter((button) => !button.closest("[hidden]"))
+    .map((button) => button.textContent.trim());
+
+const listingRows = () => [
+  ...container.querySelectorAll(".organizer-catalog-row"),
+];
+
+async function selectListing(item) {
+  const row = listingRows().find(
+    (button) => button.querySelector("strong").textContent === item.name,
+  );
+
+  assert.ok(row, `Missing listing ${item.name}`);
+  await act(async () => row.click());
+  assert.equal(row.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(cardTitles(), [item.name]);
+}
 
 async function selectPublication(value) {
-  const select = container.querySelector("select");
-  assert.equal(
-    document.getElementById(select.getAttribute("aria-labelledby")).textContent,
-    "Publication status",
+  const select = container.querySelector(
+    'select[aria-label="Publication status"]',
   );
+  assert.ok(select);
   await act(async () => {
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -297,19 +311,36 @@ test("combines category and publication filters and shows View listing independe
     }),
   );
   await mount(true);
-  assert.deepEqual(cardTitles(), [
-    packageListing.name,
-    serviceListing.name,
-    publishedVenue.name,
-    showcaseListing.name,
-  ]);
+  assert.deepEqual(cardTitles(), [packageListing.name]);
+  assert.deepEqual(
+    listingRows().map((row) => row.querySelector("strong").textContent),
+    [
+      packageListing.name,
+      serviceListing.name,
+      publishedVenue.name,
+      showcaseListing.name,
+    ],
+  );
+  assert.deepEqual(addButtonLabels(), ["Add listing"]);
+  await click("Add listing");
   assert.deepEqual(addButtonLabels(), [
+    "Add listing",
     "Add package",
     "Add service",
     "Add venue",
   ]);
 
+  await click("Add listing");
+  assert.deepEqual(addButtonLabels(), ["Add listing"]);
+
   for (const item of [packageListing, serviceListing, publishedVenue]) {
+    await selectListing(item);
+
+    if (item.collection === "venues") {
+      assert.match(container.textContent, /Davao City/);
+      assert.match(container.textContent, /Up to 120 guests/);
+    }
+
     const card = cardByTitle(item.name);
     assert.equal(
       card.querySelector("a")?.getAttribute("href"),
@@ -321,6 +352,7 @@ test("combines category and publication filters and shows View listing independe
     );
   }
 
+  await selectListing(showcaseListing);
   const showcaseCard = cardByTitle(showcaseListing.name);
   assert.equal(
     showcaseCard.querySelector("a")?.getAttribute("href"),
@@ -329,7 +361,6 @@ test("combines category and publication filters and shows View listing independe
   assert.ok(!showcaseCard.querySelector("button"));
 
   assert.match(container.textContent, /₱12,000/);
-  assert.match(container.textContent, /Davao City.*Up to 120 guests/);
 
   await selectPublication("draft");
   assert.match(container.textContent, /No draft listings/);
@@ -338,7 +369,10 @@ test("combines category and publication filters and shows View listing independe
   assert.match(container.textContent, /No draft packages/);
   await click("Show all statuses");
   assert.deepEqual(cardTitles(), [packageListing.name]);
-  assert.ok(document.activeElement === container.querySelector("select"));
+  assert.ok(
+    document.activeElement ===
+      container.querySelector('select[aria-label="Publication status"]'),
+  );
   await click("Services");
   assert.deepEqual(addButtonLabels(), ["Add service"]);
   await click("Venues");
@@ -346,6 +380,28 @@ test("combines category and publication filters and shows View listing independe
   await click("Showcases");
   assert.deepEqual(addButtonLabels(), []);
   assert.deepEqual(cardTitles(), [showcaseListing.name]);
+});
+
+test("filters and Add listing become interactive when the initial catalog arrives", async (t) => {
+  const response = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", () => response.promise);
+  await mount(true);
+
+  const controls = () => [
+    ...container.querySelectorAll(
+      ".organizer-catalog-filters :is(button,select), button[aria-label='Add listing']",
+    ),
+  ];
+
+  assert.match(container.textContent, /Loading catalog/);
+  assert.equal(controls().length, 7);
+  assert.ok(controls().every((control) => control.disabled));
+  await act(async () =>
+    response.resolve(Response.json({ items: [serviceListing] })),
+  );
+  assert.ok(controls().every((control) => !control.disabled));
+  await click("Services");
+  assert.deepEqual(addButtonLabels(), ["Add service"]);
 });
 
 test("recovers from a load failure and distinguishes empty workspace add actions per tab", async (t) => {
@@ -363,7 +419,7 @@ test("recovers from a load failure and distinguishes empty workspace add actions
   );
 
   for (const button of container.querySelectorAll(
-    ".organizer-catalog-toolbar-actions button",
+    ".organizer-catalog-heading button",
   )) {
     assert.equal(button.disabled, true);
   }
@@ -372,7 +428,10 @@ test("recovers from a load failure and distinguishes empty workspace add actions
   await click("Retry");
   assert.match(container.textContent, /No listings yet/);
   assert.ok(!container.querySelector('[role="alert"]'));
+  assert.deepEqual(addButtonLabels(), ["Add listing"]);
+  await click("Add listing");
   assert.deepEqual(addButtonLabels(), [
+    "Add listing",
     "Add package",
     "Add service",
     "Add venue",
@@ -440,6 +499,7 @@ test("keeps private thumbnails and venue editing available from All and Venues",
   );
 
   // Edit from All tab
+  await selectListing(venue);
   await click(`Edit ${venue.name}`);
   await click("Save changes");
   assert.equal(document.querySelector(".pe-error")?.textContent, undefined);
@@ -552,6 +612,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
   assert.match(container.textContent, /No listings yet/);
 
   // Create package
+  await click("Add listing");
   await click("Add package");
   const pkgDialog = document.querySelector("dialog");
   await typeField("Package name", "Sunset Package", pkgDialog);
@@ -565,6 +626,7 @@ test("creates a package and a service via setup dialog and organizer endpoints a
 
   // Create service
   await click("All");
+  await click("Add listing");
   await click("Add service");
   const svcDialog = document.querySelector("dialog");
   await typeField("Service name", "Acoustic Duo", svcDialog);
@@ -707,6 +769,7 @@ test("edits package and service, recovers inline on failed save, retries without
   assert.ok(cardByTitle("Updated Reception"));
 
   // Cancel service edit leaves saved card intact
+  await selectListing(serviceListing);
   await click(`Edit ${serviceListing.name}`);
   const svcNameInput = document.querySelector("input[data-editor-name]");
   await act(async () => {
@@ -815,11 +878,9 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
   });
 
   async function choose(item, label) {
+    await selectListing(item);
     const card = cardByTitle(item.name);
-    const menu = card.querySelector("summary");
-
-    assert.ok(menu);
-    await act(async () => menu.click());
+    await click(`More actions for ${item.name}`, card);
     await click(label, card);
     const dialog = document.querySelector("dialog[open]");
 
@@ -830,7 +891,9 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
   }
 
   await mount(true);
-  const venueActions = cardByTitle(venue.name).querySelector("details");
+  await selectListing(venue);
+  await click(`More actions for ${venue.name}`);
+  const venueActions = cardByTitle(venue.name).querySelector('[role="group"]');
 
   assert.ok(venueActions);
   assert.deepEqual(
@@ -842,7 +905,9 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
   await click("Cancel", await choose(packageListing, "Archive"));
   assert.equal(writes.length, 0);
   await click("Archive", await choose(packageListing, "Archive"));
-  assert.ok(!cardByTitle(packageListing.name));
+  assert.ok(
+    !listingRows().some((row) => row.textContent.includes(packageListing.name)),
+  );
 
   const confirmService = await choose(serviceListing, "Delete");
 
@@ -858,10 +923,12 @@ test("uses organizer scope for catalog removal and displays reference conflicts"
   assert.ok(confirmService.contains(conflictAlerts[0]));
   assert.ok(cardByTitle(serviceListing.name));
   await click("Delete", confirmService);
-  assert.ok(!cardByTitle(serviceListing.name));
+  assert.ok(
+    !listingRows().some((row) => row.textContent.includes(serviceListing.name)),
+  );
 
   await click("Archive", await choose(venue, "Archive"));
-  assert.ok(!cardByTitle(venue.name));
+  assert.ok(!listingRows().some((row) => row.textContent.includes(venue.name)));
   assert.deepEqual(writes, [
     [
       "POST",
@@ -995,14 +1062,15 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
 
   const creators = () => [
     ...container.querySelectorAll(
-      ".organizer-catalog-toolbar-actions > button",
+      '.organizer-catalog-heading [role="group"] button',
     ),
   ];
 
   const listControls = () => [
+    find('button[aria-label="Add listing"]'),
     ...creators(),
     find('button[aria-label^="Edit "]'),
-    find('summary[aria-label^="More actions"]'),
+    find('button[aria-label^="More actions"]'),
   ];
 
   const total = creators().length;
@@ -1019,11 +1087,13 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
 
   for (const control of listControls()) access.blocked(control);
 
+  await access.noWrite(listControls()[0]);
   await access.noWrite(creators()[0]);
   assert.ok(!find(".pe-studio-editor"));
   await access.set("active");
 
   for (let index = 0; index < total; index++) {
+    await click("Add listing");
     await act(async () => creators()[index].click());
 
     const editor = () => document.querySelector(".pe-studio-editor");
@@ -1040,9 +1110,10 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
     await access.set("active");
   }
 
-  const menuItem = [...find(".pe-actions-menu").querySelectorAll("button")].at(
-    -1,
-  );
+  await click(`More actions for ${packageListing.name}`);
+  const menuItem = [
+    ...find('article [role="group"]').querySelectorAll("button"),
+  ].at(-1);
 
   await act(async () => menuItem.click());
 

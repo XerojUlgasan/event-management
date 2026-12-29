@@ -59,6 +59,16 @@ const logout = (page: Page, api: URL) =>
 const cardFor = (page: Page, name: string) =>
   page.locator("article").filter({ has: page.getByRole("heading", { name }) });
 
+const selectListing = (page: Page, name: string) =>
+  page
+    .getByRole("group", { name: "Listings", exact: true })
+    .getByRole("button")
+    .filter({ hasText: name })
+    .click();
+
+const showActions = (card: Locator) =>
+  card.getByRole("button", { name: /^More actions for / }).click();
+
 const written = (page: Page, method: "POST" | "PUT" | "GET", path: string) =>
   page.waitForResponse(
     (response: Response) =>
@@ -93,6 +103,191 @@ async function addPhotos(editor: Locator, name: string) {
     strip.getByRole("button", { name: `Photo 2: ${name} photo 2` }),
   ).toBeVisible();
 }
+
+test("organizer selects a listing, opens the add menu and compares category cards", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { api, organizer } = await signInOrganizer(
+    page,
+    fixtures.organizerAdminEmails.amac,
+    "styled-by-amac",
+  );
+
+  try {
+    await page.goto(`/app/organizers/${organizer.id}/catalog`);
+    const catalog = page.getByRole("region", { name: "Catalog listings" });
+    await expect(
+      page.getByRole("heading", { name: "Catalog", exact: true }),
+    ).toHaveCount(1);
+    const rows = catalog.getByRole("group", { name: "Listings", exact: true });
+    const card = catalog.getByRole("article");
+    const second = rows.getByRole("button").nth(1);
+    await second.click();
+    await expect(second).toHaveAttribute("aria-pressed", "true");
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole("heading")).toHaveText(
+      await second.locator("strong").innerText(),
+    );
+    expect((await rows.boundingBox())!.x).toBeLessThan(
+      (await card.boundingBox())!.x,
+    );
+
+    const add = catalog.getByRole("button", {
+      name: "Add listing",
+      exact: true,
+    });
+    const menu = catalog.getByRole("group", { name: "Add listing options" });
+    await add.press("ArrowDown");
+    await expect(menu.getByRole("button").first()).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(menu.getByRole("button").last()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(add).toBeFocused();
+    await add.click();
+    await catalog
+      .getByRole("heading", { name: "Catalog", exact: true })
+      .click();
+    await expect(menu).toBeHidden();
+
+    for (const type of ["Package", "Service", "Venue"]) {
+      await add.click();
+      await menu
+        .getByRole("button", { name: `Add ${type.toLowerCase()}` })
+        .click();
+      const dialog = page.getByRole("dialog", { name: `${type} editor` });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(add).toBeFocused();
+    }
+
+    const tabs = catalog.getByRole("group", { name: "Catalog categories" });
+
+    for (const name of ["Packages", "Services", "Venues", "Showcases"]) {
+      await tabs.getByRole("button", { name, exact: true }).click();
+      await expect(rows).toBeHidden();
+      await expect(card.first()).toBeVisible();
+
+      const dimensions = await card.evaluateAll((cards: HTMLElement[]) =>
+        cards.map((el) => {
+          const media = el
+            .querySelector(".ui-listing-card-media")!
+            .getBoundingClientRect();
+          const title = el.querySelector("h2")!.getBoundingClientRect();
+
+          return {
+            height: el.offsetHeight,
+            width: el.offsetWidth,
+            sideBySide: media.right <= title.left,
+          };
+        }),
+      );
+
+      expect(
+        dimensions.every(
+          (d) =>
+            d.sideBySide &&
+            d.height === dimensions[0]!.height &&
+            d.width === dimensions[0]!.width,
+        ),
+      ).toBe(true);
+    }
+
+    const status = catalog.getByRole("combobox", {
+      name: "Publication status",
+    });
+    await status.selectOption("draft");
+    await expect(
+      catalog.getByRole("heading", { name: "No draft showcases" }),
+    ).toBeVisible();
+    await catalog.getByRole("button", { name: "Show all statuses" }).click();
+    await expect(status).toBeFocused();
+    await expect(card.first()).toBeVisible();
+  } finally {
+    await logout(page, api);
+  }
+});
+
+test.describe("phone catalog", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("tapping a listing title opens just that row, then collapses it", async ({
+    page,
+  }) => {
+    const { api, organizer } = await signInOrganizer(
+      page,
+      fixtures.organizerAdminEmails.amac,
+      "styled-by-amac",
+    );
+
+    try {
+      await page.goto(`/app/organizers/${organizer.id}/catalog`);
+      const catalog = page.getByRole("region", { name: "Catalog listings" });
+      const category = catalog.getByRole("combobox", {
+        name: "Category",
+        exact: true,
+      });
+      const status = catalog.getByRole("combobox", {
+        name: "Publication status",
+      });
+      const rows = catalog.getByRole("group", {
+        name: "Listings",
+        exact: true,
+      });
+      const titles = rows
+        .getByRole("button")
+        .filter({ has: page.locator("strong") });
+      const detail = rows.getByRole("article");
+      await expect(titles.first()).toHaveAttribute("aria-expanded", "true");
+      await titles.first().locator("strong").tap();
+      await expect(detail).toHaveCount(0);
+      await titles.last().locator("strong").tap();
+      await expect(detail).toHaveCount(1);
+      await expect(detail).toBeInViewport({ ratio: 0.99 });
+      await titles.last().locator("strong").tap();
+      await expect(detail).toHaveCount(0);
+      await category.selectOption("packages");
+      await titles.first().locator("strong").tap();
+      await expect(titles.first()).toHaveAttribute("aria-expanded", "true");
+      await titles.nth(1).locator("strong").tap();
+      await expect(titles.first()).toHaveAttribute("aria-expanded", "false");
+      await expect(titles.nth(1)).toHaveAttribute("aria-expanded", "true");
+      await expect(detail).toHaveCount(1);
+      await titles.nth(1).locator("strong").tap();
+      await expect(detail).toHaveCount(0);
+
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        const left = (await category.boundingBox())!;
+        const right = (await status.boundingBox())!;
+        expect(Math.abs(left.width - right.width)).toBeLessThan(1);
+        expect(left.height).toBe(right.height);
+        expect(left.height).toBeGreaterThanOrEqual(44);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      }
+
+      await category.selectOption("all");
+      const add = catalog.getByRole("button", {
+        name: "Add listing",
+        exact: true,
+      });
+      await add.tap();
+      const menu = catalog.getByRole("group", { name: "Add listing options" });
+      await expect(menu.getByRole("button")).toHaveCount(3);
+      const anchor = (await add.boundingBox())!;
+      const dropdown = (await menu.boundingBox())!;
+      expect(dropdown.y).toBeGreaterThanOrEqual(anchor.y + anchor.height);
+      expect(dropdown.x + dropdown.width).toBeLessThanOrEqual(320);
+      await add.tap();
+      await expect(menu).toBeHidden();
+    } finally {
+      await logout(page, api);
+    }
+  });
+});
 
 test("organizer creates, edits, cancels and recovers a package from Organizer Catalog", async ({
   page,
@@ -146,6 +341,10 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
 
     // Toolbar actions follow the active category: all three in All, and
     // only the matching create action in its own tab.
+    await page
+      .getByRole("button", { name: "Add listing", exact: true })
+      .click();
+
     for (const button of addButtons) await expect(button).toBeEnabled();
 
     await categories.getByRole("button", { name: "Services" }).click();
@@ -260,6 +459,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     await expect(card).toContainText("Published");
 
     const listingPath = `/o/${organizer.slug}/packages/${createdPackage.slug}`;
+    await showActions(card);
     const viewListing = card.getByRole("link", { name: /View listing/ });
     await expect(viewListing).toHaveAttribute("href", listingPath);
     await viewListing.click();
@@ -306,6 +506,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
     // Edit in place: saved values load, a simulated failed save (page-scoped
     // route) keeps them for recovery, then the retry saves.
     await page.goto(catalogUrl);
+    await selectListing(page, name);
     const edit = page.getByRole("button", { name: `Edit ${name}` });
     const loaded = written(page, "GET", packagePath);
     await edit.click();
@@ -437,6 +638,7 @@ test("organizer creates and edits an hourly service from Organizer Catalog", asy
     await page.reload();
     await categories.getByRole("button", { name: "Services" }).click();
     const listingPath = `/o/${organizer.slug}/services/${createdService.slug}`;
+    await showActions(cardFor(page, name));
     await expect(
       cardFor(page, name).getByRole("link", { name: /View listing/ }),
     ).toHaveAttribute("href", listingPath);
@@ -517,8 +719,10 @@ test("the seeded hourly service is labelled and quoted per hour", async ({
 
   try {
     await page.goto(`/app/organizers/${organizer.id}/catalog`);
+    await selectListing(page, serviceName);
     const card = cardFor(page, serviceName);
     await expect(card).toContainText("₱5,500 / hour");
+    await showActions(card);
     const href = await card
       .getByRole("link", { name: /View listing/ })
       .getAttribute("href");

@@ -1,9 +1,16 @@
 import { registerDailyCapacityRoutes } from "./daily-capacity.js";
 import { registerInquiryConfirmationRoutes } from "./inquiry-confirmation.js";
 import {
+  organizerEventDaySchema,
+  organizerWeekSchema,
+  overviewAttentionSchema,
   overviewQuery,
   overviewSchema,
 } from "@event-management/contracts/organizer-overview";
+import {
+  getOrganizerWeek,
+  getOverviewAttention,
+} from "../../services/organizers/overview-today.js";
 import { getOrganizerOverview } from "../../services/organizers/overview.js";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
@@ -97,7 +104,13 @@ for (const path of [
 ])
   routes.use(`/organizer-operations/${path}`, requireOrganizerInquiryMember);
 
-for (const path of ["overview", "schedule", "subscription", "subscription/*"])
+for (const path of [
+  "overview",
+  "overview/*",
+  "schedule",
+  "subscription",
+  "subscription/*",
+])
   routes.use(`/organizer-operations/${path}`, requireOrganizerAdmin);
 
 routes.post(
@@ -106,6 +119,46 @@ routes.post(
 );
 
 registerInquiryDeskRoutes(routes);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/organizer-operations/overview/week",
+    tags: ["Organizer operations"],
+    responses: {
+      ...errors,
+      200: success(organizerWeekSchema, "Weekly schedule and monthly totals"),
+    },
+  }),
+  async (c) => {
+    c.header("Cache-Control", "private, no-store");
+
+    return c.json(
+      await getOrganizerWeek(c.get("db"), c.get("organizer").id),
+      200,
+    );
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: "/organizer-operations/overview/attention",
+    tags: ["Organizer operations"],
+    responses: {
+      ...errors,
+      200: success(overviewAttentionSchema, "Actionable inquiries"),
+    },
+  }),
+  async (c) => {
+    c.header("Cache-Control", "private, no-store");
+
+    return c.json(
+      await getOverviewAttention(c.get("db"), c.get("organizer").id),
+      200,
+    );
+  },
+);
 
 routes.openapi(
   createRoute({
@@ -243,6 +296,7 @@ routes.openapi(
 );
 
 const quotationSummarySchema = z.object({
+  dayCount: z.int().positive(),
   id: z.uuid(),
   inquiryId: z.uuid(),
   eventDayId: z.uuid(),
@@ -269,6 +323,7 @@ routes.openapi(
       200: success(
         z.object({
           quotations: z.array(quotationSummarySchema),
+          totalBookings: z.int().nonnegative(),
           nextCursor: z.string().nullable(),
         }),
         "Organizer quotations",
@@ -301,6 +356,9 @@ routes.openapi(
           previousVersion: bookingQuotationSchema.shape.version.nullable(),
           supersededAt: z.iso.datetime().nullable(),
           expiredAt: bookingQuotationSchema.shape.expiredAt,
+          expiresAt: bookingQuotationSchema.shape.expiresAt,
+          downPaymentMinor: bookingQuotationSchema.shape.downPaymentMinor,
+          payment: bookingQuotationSchema.shape.payment,
           days: bookingQuotationSchema.shape.days,
         }),
         "Saved organizer quotation version",
@@ -336,20 +394,7 @@ routes.openapi(
       ...errors,
       200: success(
         z.object({
-          eventDays: z.array(
-            z.object({
-              id: z.uuid(),
-              inquiryId: z.uuid(),
-              day: z.string(),
-              startsAt: z.string(),
-              endsAt: z.string(),
-              timeZone: z.string().nullable(),
-              eventType: z.string().nullable(),
-              contactName: z.string().nullable(),
-              status: z.string(),
-              canPrepare: z.boolean(),
-            }),
-          ),
+          eventDays: z.array(organizerEventDaySchema),
         }),
         "Organizer event days",
       ),

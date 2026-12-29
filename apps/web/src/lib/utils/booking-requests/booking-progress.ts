@@ -68,7 +68,14 @@ export function bookingProgress(
   )
     return 2;
 
-  if (offer.customerResponse === "accepted") return 4;
+  if (offer.customerResponse === "accepted") {
+    if (confirmation?.blockers.some(({ kind }) => kind === "payment"))
+      return offer.expiresAt && Date.parse(offer.expiresAt) <= now
+        ? 2
+        : "Awaiting down payment";
+
+    return 4;
+  }
 
   if (
     offer.customerResponse ||

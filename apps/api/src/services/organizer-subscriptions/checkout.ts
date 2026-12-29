@@ -168,6 +168,7 @@ export async function startOrganizerCheckout(
       purpose === "onboarding"
         ? `/app/organizers?setup=1&organizerId=${encodeURIComponent(organizerId)}&return=payment`
         : `/app/organizers/${encodeURIComponent(organizerId)}/billing`,
+      "SALIKHA Starter — one month",
     );
   } catch (error) {
     if (
