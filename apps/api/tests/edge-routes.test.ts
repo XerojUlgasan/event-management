@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { dailyCapacityAcknowledgement } from "@event-management/contracts/daily-capacity";
 import { confirmInquirySchema } from "@event-management/contracts/inquiry-confirmation";
 import { createBookingRequestSchema } from "@event-management/contracts/booking-requests";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
@@ -261,11 +262,26 @@ test("message image reads and multipart send caps agree in Node and Edge paths",
   );
 });
 
-test("confirmation uses a small day-scoped body in both runtime path formats", () => {
+test("whole-booking confirmation with a capacity acknowledgement fits both runtime paths", () => {
   const confirmation = confirmInquirySchema.parse({
-    eventDayId: randomUUID(),
     quotationId: randomUUID(),
+    acknowledgedDailyCapacity: [
+      dailyCapacityAcknowledgement({
+        venueId: randomUUID(),
+        date: "2027-04-10",
+        count: 3,
+        limit: 3,
+        projectedCount: 4,
+      }),
+    ],
   });
+  assert.equal(
+    confirmInquirySchema.safeParse({
+      ...confirmation,
+      eventDayId: randomUUID(),
+    }).success,
+    false,
+  );
   assert.equal(
     confirmInquirySchema.safeParse({
       ...confirmation,
