@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ActionLink, Badge, Button, Icon } from "@event-management/ui";
 import type {
   OrganizerQuotation as Version,
@@ -30,6 +30,52 @@ const sentDate = (value: string) =>
     year: "numeric",
     timeZone: zone,
   });
+
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+
+const expiryUnits = [
+  ["year", 365 * day],
+  ["month", 30 * day],
+  ["week", 7 * day],
+  ["day", day],
+  ["hour", hour],
+  ["minute", minute],
+] as const;
+
+const relativeTime = new Intl.RelativeTimeFormat("en-PH");
+
+function Expiry({ value }: { value: string }) {
+  const [now, setNow] = useState(Date.now);
+  const remaining = Date.parse(value) - now;
+  const duration = Math.abs(remaining);
+
+  const index = expiryUnits.findIndex(([, size]) => duration >= size);
+
+  const [unit, size] = expiryUnits[index] ?? ["second", 1000];
+
+  const count = Math.trunc(remaining / size);
+
+  useEffect(() => {
+    // A month can start before the next whole week, and a year before the next month.
+    const nextUnit = expiryUnits[index - 1]?.[1] ?? Infinity;
+    const delay =
+      remaining > 0
+        ? (duration % size) + 1
+        : Math.min(size - (duration % size), nextUnit - duration);
+
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(delay, hour));
+
+    return () => clearTimeout(timer);
+  }, [duration, index, remaining, size]);
+
+  return (
+    <time dateTime={value} aria-live="off">
+      {count === 0 ? "now" : relativeTime.format(count, unit)}
+    </time>
+  );
+}
 
 const title = (quote: Version) => quote.eventType || "Event inquiry";
 
@@ -354,18 +400,11 @@ export function QuotationReceipt({
 }) {
   const old = quote.status !== "sent";
 
-  const reasons = [
-    ...new Set(quote.days.map((day) => day.revisionReason).filter(Boolean)),
-  ];
-
   const revision = quote.expiredAt
     ? `Event dates changed on ${date(quote.expiredAt)}.`
     : quote.supersededAt
       ? `${replacedBy ? "Replaced by version " + replacedBy : "Superseded"} on ${date(quote.supersededAt)}.`
-      : reasons.join(" ") ||
-        (quote.previousVersion
-          ? `Revision of version ${quote.previousVersion}`
-          : null);
+      : null;
 
   return (
     <>
@@ -402,16 +441,7 @@ export function QuotationReceipt({
             <dt>{old ? "Original expiry" : "Expiry"}</dt>
             <dd className="date-limit">
               {quote.expiresAt ? (
-                <time dateTime={quote.expiresAt}>
-                  {date(quote.expiresAt)}{" "}
-                  <span className="clock">
-                    {formatEnPh(new Date(quote.expiresAt), {
-                      timeStyle: "short",
-                      timeZone: zone,
-                    })}{" "}
-                    PHT
-                  </span>
-                </time>
+                <Expiry value={quote.expiresAt} />
               ) : (
                 "No expiry"
               )}

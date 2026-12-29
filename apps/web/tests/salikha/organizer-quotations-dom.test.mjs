@@ -161,7 +161,11 @@ function detail(quotation, fields = {}) {
   };
 }
 
-test("groups bookings and keeps delayed responses out of the inline receipt", async () => {
+test("groups bookings and keeps delayed responses out of the inline receipt", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-09T05:00:00.000Z"),
+  });
   let resolveDelayed;
   let sentOpens = 0;
   let legacyOpens = 0;
@@ -205,6 +209,43 @@ test("groups bookings and keeps delayed responses out of the inline receipt", as
                 ...savedDay,
                 totalAmountMinor: 80000,
                 revisionReason: "Updated guest count",
+                items: [
+                  {
+                    id: "service-line",
+                    type: "service",
+                    serviceId: "music",
+                    name: "Live Acoustic Duo",
+                    description: "Long service description",
+                    totalHours: 2,
+                    quantity: 2,
+                    unitPriceMinor: 25000,
+                    amountMinor: 50000,
+                    sortOrder: 0,
+                  },
+                  {
+                    id: "guest-line",
+                    type: "service",
+                    serviceId: "music",
+                    part: "guests",
+                    name: "Extra guests",
+                    description: "Long add-on description",
+                    quantity: 4,
+                    unitPriceMinor: 5000,
+                    amountMinor: 20000,
+                    sortOrder: 1,
+                  },
+                  {
+                    id: "hour-line",
+                    type: "service",
+                    serviceId: "music",
+                    part: "hours",
+                    name: "Extra hour",
+                    quantity: 1,
+                    unitPriceMinor: 10000,
+                    amountMinor: 10000,
+                    sortOrder: 2,
+                  },
+                ],
               },
               {
                 ...savedDay,
@@ -319,13 +360,27 @@ test("groups bookings and keeps delayed responses out of the inline receipt", as
   assert.equal(receipt().querySelectorAll("details[open]").length, 2);
   assert.match(
     receipt().textContent,
-    /Version 3.*Dec 11, 2026.*2:30 PM PHT.*Day 1.*₱800.00.*Day 2.*₱700.00/,
+    /Version 3.*Expiryin 2 days.*Day 1.*₱800.00.*Day 2.*₱700.00/,
   );
   assert.match(
     receipt().textContent,
     /Down payment received.*−₱500.00.*Prior payment applied.*₱200.00.*Paid on this version.*₱300.00.*Remaining balance.*₱1,000.00/,
   );
-  assert.match(receipt().textContent, /Updated guest count/);
+  assert.doesNotMatch(
+    receipt().textContent,
+    /Updated guest count|Revision of version|description|PHT/,
+  );
+  assert.match(receipt().textContent, /Live Acoustic Duo2 hr × ₱250₱500.00/);
+  assert.match(receipt().textContent, /Extra guests4 × ₱50/);
+  assert.match(receipt().textContent, /Extra hour1 hr × ₱100/);
+  assert.equal(
+    receipt().querySelectorAll(".quotation-summary-identity svg").length,
+    3,
+  );
+  assert.equal(
+    receipt().querySelectorAll(".quotation-summary-extra").length,
+    2,
+  );
   assert.equal(sentOpens, 2);
   await click("Next");
   assert.match(receipt().textContent, /Quotation not found/);
@@ -336,9 +391,65 @@ test("groups bookings and keeps delayed responses out of the inline receipt", as
   );
   assert.equal(receipt().querySelectorAll("a").length, 1);
   await click("Previous");
-  assert.match(receipt().textContent, /Version 3.*Updated guest count/);
+  assert.match(receipt().textContent, /Version 3.*in 2 days/);
+  assert.doesNotMatch(receipt().textContent, /Updated guest count/);
   assert.equal(sentOpens, 3);
   assert.equal(window.location.search, "?existing=1");
+  await act(async () => root.render(null));
+});
+
+test("expiry uses one relative unit and updates across the deadline", async (t) => {
+  const { QuotationReceipt } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/OrganizerQuotations.tsx",
+  );
+  const now = Date.parse(sentAt);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+
+  const expiry = () => document.querySelector(".date-limit time");
+
+  for (const [delta, expected] of [
+    [365 * day, "in 1 year"],
+    [-62 * day, "2 months ago"],
+    [17 * day, "in 2 weeks"],
+    [-day, "1 day ago"],
+    [hour, "in 1 hour"],
+    [-95 * minute, "1 hour ago"],
+    [59 * minute, "in 59 minutes"],
+    [2000, "in 2 seconds"],
+  ]) {
+    const expiresAt = new Date(now + delta).toISOString();
+    const quote = detail(sent, { expiresAt, previousVersion: 2 });
+    await act(async () =>
+      root.render(createElement(QuotationReceipt, { quote, workspaceHref })),
+    );
+    assert.equal(expiry().textContent, expected);
+    assert.equal(expiry().getAttribute("datetime"), expiresAt);
+    assert.doesNotMatch(document.body.textContent, /Revision of version/);
+  }
+
+  await act(async () => t.mock.timers.tick(2000));
+  assert.equal(expiry().textContent, "now");
+  await act(async () => t.mock.timers.tick(3000));
+  assert.equal(expiry().textContent, "3 seconds ago");
+
+  for (const [days, before, after] of [
+    [30, "4 weeks ago", "1 month ago"],
+    [365, "12 months ago", "1 year ago"],
+  ]) {
+    const expiresAt = new Date(Date.now() - days * day + minute).toISOString();
+    const quote = detail(sent, { expiresAt });
+    await act(async () =>
+      root.render(createElement(QuotationReceipt, { quote, workspaceHref })),
+    );
+    assert.equal(expiry().textContent, before);
+    await act(async () => t.mock.timers.tick(minute));
+    assert.equal(expiry().textContent, after);
+  }
+
+  await act(async () => root.render(null));
 });
 
 test("an organizer can open the exact sent version from a chat message", async () => {

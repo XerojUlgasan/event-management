@@ -1,5 +1,7 @@
 import type { InquiryCatalogPreview } from "@event-management/contracts/inquiry-desk";
 import type { QuotationItem } from "@event-management/contracts/quotations";
+import { Icon } from "@event-management/ui";
+import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
 import {
   formatPesosFromMinor,
   formatSignedPesosFromMinor,
@@ -8,6 +10,22 @@ import { InquiryCatalogThumbnail } from "../booking-requests/InquiryCatalogThumb
 import "../../styles/quotations/quotations.css";
 
 import { groupedQuotationLines, quotationLineRate } from "./quotation-lines";
+
+const itemIcons = {
+  ...catalogPlaceholderIcons,
+  fee: "clipboard",
+  discount: "minus",
+} as const;
+
+function itemIcon(item: QuotationItem) {
+  if (item.part === "guests") return "users";
+
+  if (item.part === "hours" || item.part === "overtime") return "clock";
+
+  if (item.part === "item") return "plus";
+
+  return itemIcons[item.type];
+}
 
 export function QuotationItems({
   items,
@@ -45,6 +63,7 @@ export function QuotationItems({
             key={item.id}
           >
             <div className="quotation-summary-identity">
+              {!catalog && <Icon name={itemIcon(item)} size={15} />}
               {catalog && !indented && item.type === "package" && (
                 <InquiryCatalogThumbnail
                   organizerId={catalog.organizerId}
@@ -76,7 +95,7 @@ export function QuotationItems({
                     {quotationLineRate(item) ?? `${item.totalHours} hours`}
                   </span>
                 )}
-                {item.description && (
+                {catalog && item.description && (
                   <p className="quotation-item-note">{item.description}</p>
                 )}
               </div>
