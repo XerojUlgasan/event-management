@@ -398,6 +398,8 @@ model Venue {
   slug String
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
   galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
+  // Current operational policy; the positive-integer check lives in SQL.
+  dailyBookingLimit Int? @map("daily_booking_limit")
   // The migration clears only the nullable reference when the parent is deleted.
   thumbnailMedia MediaAsset? @relation("VenueThumbnail", fields: [organizerId, thumbnailMediaId], references: [organizerId, id], onDelete: SetNull, onUpdate: NoAction)
 

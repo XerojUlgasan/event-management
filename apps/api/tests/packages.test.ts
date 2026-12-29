@@ -4967,6 +4967,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     201,
   );
   assert.equal(created.fixedPricePesos, null);
+  assert.equal(created.dailyBookingLimit, null);
 
   for (const fixedPricePesos of [0, -1, 1.5, 2147483648]) {
     await read(
@@ -4974,6 +4975,18 @@ test("organizer venues isolate records and photos across draft, publish, and edi
         "/admin/venues",
         "POST",
         { ...withThumbnail, fixedPricePesos },
+        firstAdmin,
+      ),
+      400,
+    );
+  }
+
+  for (const dailyBookingLimit of [0, -1, 1.5, 2147483648, "3"]) {
+    await read(
+      await call(
+        "/admin/venues",
+        "POST",
+        { ...withThumbnail, dailyBookingLimit },
         firstAdmin,
       ),
       400,
@@ -4995,6 +5008,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   assert.equal(ownVenue.id, created.id);
   assert.equal(ownVenue.imageUrl, thumbnail.url);
   assert.equal(ownVenue.publishedAt, null);
+  assert.equal(ownVenue.dailyBookingLimit, null);
   await read(await call(adminDetail, "GET", undefined, otherAdmin), 404);
   await read(await call(detail), 404);
   await read(
@@ -5050,18 +5064,55 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     ),
     400,
   );
+  for (const dailyBookingLimit of [0, -1, 1.5, 2147483648, "3"]) {
+    await read(
+      await call(
+        adminDetail,
+        "PUT",
+        { ...edit, dailyBookingLimit },
+        firstAdmin,
+      ),
+      400,
+    );
+  }
   const saved = await read(
     await call(
       adminDetail,
       "PUT",
-      { ...edit, fixedPricePesos: 12500, galleryMediaIds: [ownPhoto.id] },
+      {
+        ...edit,
+        fixedPricePesos: 12500,
+        dailyBookingLimit: 3,
+        galleryMediaIds: [ownPhoto.id],
+      },
       firstAdmin,
     ),
     200,
   );
   assert.equal(saved.fixedPricePesos, 12500);
+  assert.equal(saved.dailyBookingLimit, 3);
   assert.equal(saved.imageUrl, thumbnail.url);
   assert.equal(saved.publishedAt, null);
+
+  for (const [dailyBookingLimit, code] of [
+    [0, "23514"],
+    [-1, "23514"],
+    [2147483648, "22003"],
+  ] as const) {
+    await assert.rejects(
+      pool.query(
+        "UPDATE venues SET daily_booking_limit = $1 WHERE id = $2",
+        [dailyBookingLimit, created.id],
+      ),
+      { code },
+    );
+  }
+  const versionLimitColumn = await pool.query(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'venue_versions'
+       AND column_name = 'daily_booking_limit'`,
+  );
+  assert.deepEqual(versionLimitColumn.rows, []);
   await read(await call(detail), 404);
   await read(await call(`/catalog-media/${ownPhoto.id}`), 404);
   await read(
@@ -5092,11 +5143,13 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     200,
   );
   assert.equal(published.fixedPricePesos, 12500);
+  assert.equal(published.dailyBookingLimit, 3);
   const listed = await read(await call(detail), 200);
   assert.equal(listed.pricePesos, 12500);
   assert.equal(listed.location, "Cavite");
   assert.equal(listed.maxGuests, 120);
   assert.equal(listed.gallery[0].url, ownPhoto.url);
+  assert.equal("dailyBookingLimit" in listed, false);
 
   const galleryPhoto = await call(`/catalog-media/${ownPhoto.id}`);
   assert.equal(galleryPhoto.status, 200);
@@ -5109,11 +5162,13 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   const firstCatalog = await read(await call(storefront(first.slug)), 200);
   assert.equal(firstCatalog.items[0].id, created.id);
   assert.equal(firstCatalog.items[0].pricePesos, 12500);
+  assert.equal("dailyBookingLimit" in firstCatalog.items[0], false);
   const adminList = await read(
     await call("/admin/venues", "GET", undefined, firstAdmin),
     200,
   );
   assert.equal(adminList.venues[0].fixedPricePesos, 12500);
+  assert.equal(adminList.venues[0].dailyBookingLimit, 3);
   const secondCatalog = await read(await call(storefront(second.slug)), 200);
   assert.deepEqual(secondCatalog.items, []);
   await read(
@@ -5122,12 +5177,13 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   );
   assert.equal(firstCatalog.items[0].imageUrl, thumbnail.url);
   assert.equal((await call(`/catalog-media/${thumbnail.id}`)).status, 200);
-  await read(
+  const otherVenue = await read(
     await call(
       "/admin/venues",
       "POST",
       {
         ...draft,
+        dailyBookingLimit: 2147483647,
         thumbnailMediaId: otherPhoto.id,
         galleryMediaIds: [otherPhoto.id],
       },
@@ -5135,6 +5191,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     ),
     201,
   );
+  assert.equal(otherVenue.dailyBookingLimit, 2147483647);
   const adminCatalog = await read(
     await call("/admin/organizer-catalog", "GET", undefined, otherAdmin),
     200,
@@ -5150,6 +5207,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
       {
         ...publishedChange,
         fixedPricePesos: null,
+        dailyBookingLimit: null,
         published: false,
         thumbnailMediaId: null,
         expectedUpdatedAt: published.updatedAt,
@@ -5159,11 +5217,13 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     200,
   );
   assert.equal(cleared.fixedPricePesos, null);
+  assert.equal(cleared.dailyBookingLimit, null);
   const reset = await read(
     await call(adminDetail, "GET", undefined, firstAdmin),
     200,
   );
   assert.equal(reset.fixedPricePesos, null);
+  assert.equal(reset.dailyBookingLimit, null);
   assert.equal(reset.imageUrl, null);
   assert.equal(reset.publishedAt, null);
   assert.equal(reset.gallery[0].url, ownPhoto.url);

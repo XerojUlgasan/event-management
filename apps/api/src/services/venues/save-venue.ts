@@ -25,6 +25,7 @@ export function adminVenueDto(venue: CatalogItem<"venues">) {
     ...catalogCard(venue),
     gallery: galleryDto(venue.gallery_media_ids),
     fixedPricePesos: venue.fixed_price_pesos,
+    dailyBookingLimit: venue.daily_booking_limit,
     includedMinutes: venue.included_minutes,
     overtimeRateMinor: minor(venue.overtime_rate_minor),
     setupMinutes: venue.setup_minutes,
@@ -136,9 +137,14 @@ export async function saveVenueService(
       };
       const versionId = randomUUID();
       const now = previous ? nextUpdate(previous.updated_at) : new Date();
+      const dailyBookingLimit =
+        input.dailyBookingLimit === undefined
+          ? (previous?.daily_booking_limit ?? null)
+          : input.dailyBookingLimit;
       const identity = {
         thumbnail_media_id: thumbnailId,
         gallery_media_ids: gallery,
+        daily_booking_limit: dailyBookingLimit,
         current_version_id: versionId,
         updated_at: now,
       };
