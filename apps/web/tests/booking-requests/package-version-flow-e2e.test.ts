@@ -471,7 +471,7 @@ test("A16 a booked day moves to the latest package and service versions only whe
       },
       200,
     );
-    await send(
+    const repriced = await send(
       "put",
       `packages/${pkg.id}`,
       {
@@ -526,6 +526,54 @@ test("A16 a booked day moves to the latest package and service versions only whe
         extraPaxRateMinor: 12000,
       }),
     ]);
+
+    // A version without the booked extra guests is refused and changes nothing.
+    const strict = packageData(second.serviceVersionId, 1300000);
+    await send(
+      "put",
+      `packages/${pkg.id}`,
+      {
+        ...strict,
+        services: [
+          {
+            ...strict.services[0],
+            useStandaloneConfig: false,
+            pricingMode: "base_excess",
+            basePriceMinor: 100000,
+            includedPax: 50,
+          },
+        ],
+        expectedUpdatedAt: repriced.updatedAt,
+      },
+      200,
+    );
+    await organizer.reload();
+    await organizer
+      .getByRole("button", { name: "Planning", exact: true })
+      .first()
+      .click();
+    await details.getByRole("button", { name: "Edit", exact: true }).click();
+    const latest = details.getByRole("button", {
+      name: `Use latest version of ${pkg.name}`,
+    });
+
+    for (const attempt of ["first", "retry"]) {
+      const refused = organizer.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith("/use-latest-version"),
+      );
+
+      await latest.click();
+      expect((await refused).status(), attempt).toBe(409);
+      await expect(
+        details.getByRole("tabpanel", { name: "Planning" }).getByRole("alert"),
+      ).toHaveText(`${first.name}: Extra guests are not available.`);
+      await expect(latest).toBeEnabled();
+      // Only the newest published version differs. The pin and requests stay.
+      expect(await bookedDay(), attempt).toEqual({
+        ...after,
+        latestPackageVersionId: expect.any(String),
+      });
+    }
   } finally {
     await context.close();
   }

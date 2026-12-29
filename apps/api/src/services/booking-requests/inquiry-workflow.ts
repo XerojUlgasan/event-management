@@ -1,5 +1,8 @@
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
-import { packageAddonsSchema } from "@event-management/contracts/catalog-service-terms";
+import {
+  packageAddonsSchema,
+  packageServiceRequestProblems,
+} from "@event-management/contracts/catalog-service-terms";
 import { currentCatalog } from "../../data/catalog/catalog-version.js";
 import { isDeepStrictEqual } from "node:util";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
@@ -19,6 +22,8 @@ import {
   isInquiryDayAction,
 } from "./inquiry-day-actions.js";
 import { createAuditEventData } from "../../data/audit/create-audit-event.js";
+import { loadPackageServices } from "../../data/packages/load-package-services.js";
+import { packageServiceTerms } from "../packages/package-service-card.js";
 import {
   bookingRevision,
   nextBookingRevision,
@@ -691,6 +696,24 @@ export function useLatestDaySelectionVersion(
 
       if (versionId === previousVersionId)
         return loadHistory(trx, target, loaded);
+
+      // Pricing drops extras the terms disallow, so refuse the update instead.
+      const problems = (await loadPackageServices(trx, [versionId])).flatMap(
+        (row) => {
+          const request = day.services.find(
+            ({ serviceId }) => serviceId === row.service_id,
+          );
+
+          return request
+            ? packageServiceRequestProblems(
+                packageServiceTerms(row),
+                request,
+              ).map((problem) => `${row.name}: ${problem}`)
+            : [];
+        },
+      );
+
+      if (problems.length) return conflict(problems.join(" "));
 
       const addonIds = new Set(
         packageAddonsSchema.parse(latest.addons).filter(({ unit }) => unit !== "guest").map(({ id }) => id),
