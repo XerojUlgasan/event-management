@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Ref,
+  useImperativeHandle,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { createClient } from "@supabase/supabase-js";
 import {
   Badge,
@@ -11,6 +18,7 @@ import {
   NOTIFICATIONS_CHANGED,
   notificationsChangedSchema,
   type Notification,
+  type NotificationPage,
 } from "@event-management/contracts/notifications";
 import type { BookingStatus } from "@event-management/contracts/booking-requests";
 import {
@@ -69,7 +77,7 @@ type NotificationPresentation = {
   path: string;
 };
 
-function presentation(
+export function notificationPresentation(
   content: Notification,
   canManage = true,
 ): NotificationPresentation {
@@ -341,11 +349,17 @@ function NotificationSummary({
   );
 }
 
+export type NotificationControls = { open: () => void; refresh: () => void };
+
 export function NotificationBell({
+  ref,
+  onLatest,
   profileId,
   organizerId,
   canManage = true,
 }: {
+  ref?: Ref<NotificationControls>;
+  onLatest?: (page: NotificationPage | null) => void;
   profileId: string;
   organizerId?: string;
   canManage?: boolean;
@@ -400,6 +414,8 @@ export function NotificationBell({
 
             if (!mounted.current) return;
 
+            if (!start) onLatest?.(page);
+
             const newArrival = tracker.current.observe(
               page.notifications,
               !start,
@@ -450,6 +466,8 @@ export function NotificationBell({
             setUnread(page.unreadCount);
             setError("");
           } catch {
+            if (mounted.current && !start) onLatest?.(null);
+
             if (mounted.current) setError("Unable to load notifications.");
           }
 
@@ -461,7 +479,7 @@ export function NotificationBell({
         if (mounted.current) setLoading(false);
       }
     },
-    [organizerId],
+    [organizerId, onLatest],
   );
 
   useEffect(() => {
@@ -606,6 +624,19 @@ export function NotificationBell({
     setOpen(value);
   };
 
+  const showNotifications = () => {
+    setActionError(null);
+    arrivalRef.current = null;
+    setArrival(null);
+    setDrawerOpen(true);
+    void load();
+  };
+
+  useImperativeHandle(ref, () => ({
+    open: showNotifications,
+    refresh: () => void load(),
+  }));
+
   const select = async (item: Notification) => {
     setBusy(item.id);
     setActionError(null);
@@ -624,7 +655,7 @@ export function NotificationBell({
       }
 
       setDrawerOpen(false);
-      navigateWorkspace(presentation(item, canManage).path);
+      navigateWorkspace(notificationPresentation(item, canManage).path);
       void load();
     } catch {
       if (mounted.current)
@@ -638,9 +669,11 @@ export function NotificationBell({
     }
   };
 
-  const arrivalContent = arrival ? presentation(arrival, canManage) : null;
+  const arrivalContent = arrival
+    ? notificationPresentation(arrival, canManage)
+    : null;
   const announcementContent = announcement
-    ? presentation(announcement, canManage)
+    ? notificationPresentation(announcement, canManage)
     : null;
 
   return (
@@ -650,13 +683,7 @@ export function NotificationBell({
         variant="plain"
         className="notification-trigger"
         aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
-        onClick={() => {
-          setActionError(null);
-          arrivalRef.current = null;
-          setArrival(null);
-          setDrawerOpen(true);
-          void load();
-        }}
+        onClick={showNotifications}
       >
         <Icon name="bell" />
         {unread > 0 && (
@@ -743,7 +770,7 @@ export function NotificationBell({
                       onClick={() => void select(item)}
                     >
                       <NotificationSummary
-                        content={presentation(item, canManage)}
+                        content={notificationPresentation(item, canManage)}
                         unread={!item.readAt}
                       />
                       <span className="notification-item-meta">

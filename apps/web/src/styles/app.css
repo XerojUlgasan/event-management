@@ -1416,7 +1416,8 @@ html:has(.public-site) {
 .vertical-timeline > div.current > span {
   color: var(--text-on-accent);
   background: var(--accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, var(--transparent));
+  box-shadow: 0 0 0 4px
+    color-mix(in srgb, var(--accent) 10%, var(--transparent));
 }
 .vertical-timeline > div > div {
   display: flex;
@@ -3540,116 +3541,6 @@ html:has(.public-site) {
   flex-direction: column;
   gap: 22px;
 }
-.customer-welcome {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 25px;
-}
-.customer-welcome .eyebrow {
-  margin-bottom: 5px;
-  color: var(--text-muted);
-  font-size: 9px;
-}
-.customer-welcome p {
-  margin: 5px 0 0;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-.customer-event-hero {
-  min-height: 310px;
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: 0.92fr 1.08fr;
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  background: var(--surface-base);
-  box-shadow: 0 5px 24px
-    color-mix(in srgb, var(--text-primary) 5%, var(--transparent));
-}
-.customer-event-photo {
-  min-height: 310px;
-  position: relative;
-  overflow: hidden;
-}
-.customer-event-photo::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    var(--transparent) 60%,
-    color-mix(in srgb, var(--surface-base) 14%, var(--transparent))
-  );
-}
-.customer-event-photo img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.customer-event-photo .badge {
-  position: absolute;
-  z-index: 2;
-  top: 18px;
-  left: 18px;
-}
-.customer-event-summary {
-  padding: 35px 42px;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.event-kicker {
-  color: var(--accent);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.customer-event-title {
-  margin: 8px 0 14px;
-  font-family: var(--font-serif);
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 1.15;
-}
-.customer-event-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  color: var(--text-muted);
-}
-.customer-event-meta span {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 9px;
-}
-.days-countdown {
-  position: absolute;
-  right: 30px;
-  top: 30px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  color: var(--accent);
-}
-.days-countdown strong {
-  font-family: var(--font-serif);
-  font-size: 38px;
-  line-height: 1;
-}
-.days-countdown span {
-  margin-top: 4px;
-  color: var(--text-muted);
-  font-size: 7px;
-}
-.customer-event-actions {
-  margin-top: 28px;
-  display: flex;
-  gap: 8px;
-}
 .horizontal-steps {
   margin: 25px 8px;
   display: flex;
@@ -4012,7 +3903,11 @@ html:has(.public-site) {
   gap: 13px;
   border: 1px solid var(--status-warning-border);
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--surface-subtle), var(--status-warning-surface));
+  background: linear-gradient(
+    135deg,
+    var(--surface-subtle),
+    var(--status-warning-surface)
+  );
 }
 .payment-due-banner > span:nth-child(2) {
   flex: 1;
@@ -4774,12 +4669,6 @@ html:has(.public-site) {
   .customer-main {
     padding-top: 24px;
   }
-  .customer-event-hero {
-    grid-template-columns: 1fr;
-  }
-  .customer-event-photo {
-    min-height: 260px;
-  }
   .customer-messages {
     grid-template-columns: 250px minmax(0, 1fr);
   }
@@ -4978,27 +4867,6 @@ html:has(.public-site) {
   }
   .customer-main {
     padding: 20px 14px 45px;
-  }
-  .customer-welcome {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .customer-event-photo {
-    min-height: 210px;
-  }
-  .customer-event-summary {
-    padding: 25px 20px;
-  }
-  .days-countdown {
-    position: static;
-    margin-top: 18px;
-    align-items: flex-start;
-  }
-  .customer-event-actions {
-    flex-direction: column;
-  }
-  .customer-event-actions .button {
-    width: 100%;
   }
   .horizontal-steps {
     margin-left: 0;
