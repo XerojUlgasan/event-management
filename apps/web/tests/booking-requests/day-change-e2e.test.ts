@@ -461,11 +461,18 @@ test("racing for the third venue booking leaves the fourth for organizer review"
     }>(await organizer.request.get(venueUrl, { headers: catalogHeaders }));
     expect(venue.dailyBookingLimit).toBe(3);
     await organizer.goto(`/app/organizers/${fourth.organizerId}/catalog`);
-    const listing = organizer.getByRole("button", {
-      name: `Edit ${venue.name}`,
-      exact: true,
-    });
-    await listing.click();
+
+    const openVenue = async () => {
+      await organizer
+        .getByRole("group", { name: "Listings", exact: true })
+        .getByRole("button", { name: venue.name })
+        .click();
+      await organizer
+        .getByRole("button", { name: `Edit ${venue.name}`, exact: true })
+        .click();
+    };
+
+    await openVenue();
     const editor = organizer.getByRole("dialog", { name: "Venue editor" });
     await expect(
       editor.getByRole("complementary", { name: "Live preview" }),
@@ -475,7 +482,7 @@ test("racing for the third venue booking leaves the fourth for organizer review"
     await limit.fill("");
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor).toHaveCount(0);
-    await listing.click();
+    await openVenue();
     await expect(limit).toHaveValue("");
     const cleared = await read<{ dailyBookingLimit: number | null }>(
       await organizer.request.get(venueUrl, { headers: catalogHeaders }),
@@ -980,7 +987,9 @@ test("customer cancellation closes a pending day change in both histories", asyn
       `/app/organizers/${booking.organizerId}/change-requests`,
     );
     await expect(requests).toHaveCount(1);
-    const pendingBefore = await pendingTab.innerText();
+    const pendingCount = pendingTab.getByText(/^\d+$/);
+    const pendingBefore = Number(await pendingCount.innerText());
+    expect(pendingBefore).toBeGreaterThan(0);
     const noticesBefore = await noticeCounts();
 
     await itinerary
@@ -1056,9 +1065,12 @@ test("customer cancellation closes a pending day change in both histories", asyn
     });
 
     await organizer.reload();
-    await expect(organizer.getByText("No pending requests.")).toBeVisible();
+    await expect(pendingCount).toHaveText(String(pendingBefore - 1));
+
+    if (pendingBefore === 1)
+      await expect(organizer.getByText("No pending requests.")).toBeVisible();
+
     await expect(requests).toHaveCount(0);
-    expect(await pendingTab.innerText()).not.toBe(pendingBefore);
     await historyTab.click();
     await expect(requests).toHaveCount(2);
     await expect(requests.filter({ hasText: closedLabel })).toHaveCount(1);
