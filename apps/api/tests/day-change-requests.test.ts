@@ -1152,6 +1152,7 @@ test("daily venue limit warns before a reschedule approval and proceeds after ac
     name: "Package with venue",
     venue_id: venue.id,
     price: 1000,
+    max_guests: 100,
   });
   const dualSelection = await scheduledBooking(targetDate);
   const packageOnly = await scheduledBooking(targetDate);
