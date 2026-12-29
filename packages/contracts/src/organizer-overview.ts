@@ -38,3 +38,44 @@ export const overviewSchema = z.object({
 });
 
 export type OrganizerOverviewData = z.infer<typeof overviewSchema>;
+
+export const organizerEventDaySchema = z.object({
+  id: z.uuid(),
+  inquiryId: z.uuid(),
+  day: z.iso.date(),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  timeZone: z.string().nullable(),
+  eventType: z.string().nullable(),
+  contactName: z.string().nullable(),
+  status: eventDayStatusSchema,
+  canPrepare: z.boolean(),
+});
+
+export type OrganizerEventDay = z.infer<typeof organizerEventDaySchema>;
+
+export const organizerWeekSchema = z.object({
+  today: z.iso.date(),
+  eventDays: z.array(organizerEventDaySchema),
+  nextDayId: z.uuid().nullable(),
+  checklist: z.object({ total: count, done: count }).nullable(),
+  hasBookings: z.boolean(),
+  month: z.object({ requests: count, scheduled: count }),
+});
+
+export type OrganizerWeek = z.infer<typeof organizerWeekSchema>;
+
+export const overviewAttentionSchema = z.object({
+  total: count,
+  items: z.array(
+    z.object({
+      inquiryId: z.uuid(),
+      customer: z.string(),
+      eventType: z.string().nullable(),
+      kind: z.enum(["new", "reply", "follow-up"]),
+      detail: z.string().nullable(),
+    }),
+  ),
+});
+
+export type OverviewAttention = z.infer<typeof overviewAttentionSchema>;

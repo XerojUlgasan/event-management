@@ -1,3 +1,4 @@
+import { errorMessage, useOperation } from "./use-operation";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import {
   useCallback,
@@ -18,11 +19,8 @@ import type {
 } from "@event-management/contracts/inquiry-desk";
 import { MAX_MESSAGE_BODY_LENGTH } from "@event-management/contracts/limits/messages";
 import {
-  ActionLink,
-  Badge,
   Button,
   Dialog,
-  Drawer,
   Icon,
   Input,
   Markdown,
@@ -44,18 +42,15 @@ import {
   getOrganizerConversationInbox,
   getOrganizerQuotation,
   getOrganizerQuotations,
-  type OrganizerQuotation,
   getOrganizerSchedule,
   getOrganizerThread,
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
 import { ApiError } from "../../../../lib/http/request";
-import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { MessageImages } from "../../../messages/MessageImages";
 import { ConversationContext } from "../../../messages/ConversationContext";
 import { observedInquiryCustomerMessageId } from "../../../../lib/services/messages/observed-inquiry-message";
 import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
-import { QuotationItems } from "../../../quotations/QuotationItems";
 import { Quotations as BookingQuotations } from "../../../quotations/Quotations";
 import type {
   ChatConversation,
@@ -73,12 +68,9 @@ import "../../../../styles/messages/messages.css";
 import "../../../../styles/workspaces/organizer/messages.css";
 import "../../../../styles/workspaces/organizer/quotations.css";
 import {
-  organizerBookingHref,
-  organizerConversationHref,
   organizerMessagesHref,
   organizerMessagesLocation,
 } from "../../../../lib/navigation/salikha-routes";
-import { formatPesosFromMinor } from "../../../../lib/utils/formatting/money";
 import { usePagination } from "../../../../lib/pagination/use-pagination";
 import { useRealtimeThread } from "../../../../lib/services/messages/use-realtime-thread";
 import {
@@ -89,6 +81,7 @@ import {
 
 import { InquiryDetails, type InquiryDetailsTab } from "./InquiryDetails";
 import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
+import { QuotationBrowser, QuotationReceipt } from "./OrganizerQuotations";
 import { ScheduleAgenda } from "./ScheduleAgenda";
 import "../../../../styles/workspaces/organizer/event-details.css";
 import { useWriteAccess } from "../subscription/write-access";
@@ -117,72 +110,6 @@ function inboxSelection(
 
 function selectionKey(selection: InboxSelection | null) {
   return selection ? `${selection.kind}:${selection.id}` : null;
-}
-
-function errorMessage(cause: unknown) {
-  return cause instanceof Error
-    ? cause.message
-    : "Unable to complete the request.";
-}
-
-function useOperation<T>(
-  load: () => Promise<T>,
-  identity: string,
-  retain = false,
-  refresh = 0,
-) {
-  const [state, setState] = useState<{
-    key: string;
-    identity: string;
-    data?: T;
-    error?: string;
-  }>();
-  const [attempt, setAttempt] = useState(0);
-  const key = JSON.stringify([identity, attempt, refresh]);
-
-  const reload = useCallback(() => setAttempt((value) => value + 1), []);
-
-  const loadRef = useRef(load);
-  loadRef.current = load;
-
-  useEffect(() => {
-    let current = true;
-    loadRef.current().then(
-      (data) => {
-        if (current) setState({ key, identity, data });
-      },
-      (cause: unknown) => {
-        if (current)
-          setState((previous) => ({
-            key,
-            identity,
-            data:
-              retain &&
-              previous?.identity === identity &&
-              !(
-                cause instanceof ApiError &&
-                [401, 403, 404].includes(cause.status)
-              )
-                ? previous.data
-                : undefined,
-            error: errorMessage(cause),
-          }));
-      },
-    );
-
-    return () => {
-      current = false;
-    };
-  }, [key, identity, retain]);
-
-  return {
-    data:
-      state?.key === key || (retain && state?.identity === identity)
-        ? state?.data
-        : undefined,
-    error: state?.key === key ? state?.error : undefined,
-    reload,
-  };
 }
 
 function OperationResult<T>({
@@ -1299,252 +1226,65 @@ function OrganizerThreadContent({
   );
 }
 
-const quotationDate = new Intl.DateTimeFormat("en-PH", {
-  dateStyle: "medium",
-  timeZone: "Asia/Manila",
-});
-
-const quotationDateTime = new Intl.DateTimeFormat("en-PH", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Manila",
-});
-
-function QuotationStatus({ status }: Pick<OrganizerQuotation, "status">) {
-  switch (status) {
-    case "sent":
-      return <Badge tone="success">Sent</Badge>;
-    case "superseded":
-      return <Badge>Superseded</Badge>;
-    case "outdated":
-      return <Badge tone="warning">Outdated</Badge>;
-    default:
-      return <Badge>{status}</Badge>;
-  }
-}
-
-function QuotationDetail({
-  selected,
+function SavedQuotation({
   organizerSlug,
   workspaceHref,
-  onClose,
-}: Scope & { selected: OrganizerQuotation; onClose: () => void }) {
+  id,
+  replacedBy,
+}: Scope & { id: string; replacedBy?: number }) {
   const operation = useOperation(
-    () => getOrganizerQuotation(organizerSlug, selected.id),
-    selected.id,
+    () => getOrganizerQuotation(organizerSlug, id),
+    id,
   );
 
   return (
-    <Drawer
-      title={`Quotation version ${selected.version}`}
-      className="organizer-quote-drawer"
-      onClose={onClose}
-    >
-      <div className="organizer-quote-detail">
-        <OperationResult operation={operation}>
-          {(quote) => {
-            return (
-              <>
-                <div className="organizer-quote-context">
-                  <h3>{quote.eventType || "Event inquiry"}</h3>
-                  <p>{quote.contactName || "Customer name unavailable"}</p>
-                  <p>
-                    {quote.days.length === 1
-                      ? "1 event day"
-                      : `${quote.days.length} event days`}
-                  </p>
-                  <div className="organizer-quote-status">
-                    <QuotationStatus status={quote.status} />
-                    {quote.sentAt ? (
-                      <span>
-                        Sent{" "}
-                        <time dateTime={quote.sentAt}>
-                          {quotationDateTime.format(new Date(quote.sentAt))}
-                        </time>{" "}
-                        (PHT)
-                      </span>
-                    ) : (
-                      <span>No sent date recorded</span>
-                    )}
-                    {quote.expiredAt && (
-                      <span>
-                        Event dates changed{" "}
-                        <time dateTime={quote.expiredAt}>
-                          {quotationDateTime.format(new Date(quote.expiredAt))}
-                        </time>{" "}
-                        (PHT)
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {quote.days.map((day, index) => (
-                  <details key={day.id} open={quote.days.length === 1}>
-                    <summary>
-                      Day {index + 1} · {bookingDate(day.eventDate)} ·{" "}
-                      {formatPesosFromMinor(day.totalAmountMinor)}
-                    </summary>
-                    <QuotationItems items={day.items} />
-                    {day.revisionReason && (
-                      <p>Revision · {day.revisionReason}</p>
-                    )}
-                  </details>
-                ))}
-                <dl className="organizer-quote-amounts">
-                  <div>
-                    <dt>Quote total</dt>
-                    <dd>
-                      <strong>{formatPesosFromMinor(quote.amountMinor)}</strong>
-                    </dd>
-                  </div>
-                </dl>
-                {(quote.previousVersion !== null || quote.supersededAt) && (
-                  <section className="organizer-quote-context">
-                    <h3>Revision history</h3>
-                    {quote.previousVersion !== null && (
-                      <p>Revision of version {quote.previousVersion}</p>
-                    )}
-                    {quote.supersededAt && (
-                      <p>
-                        Superseded{" "}
-                        <time dateTime={quote.supersededAt}>
-                          {quotationDateTime.format(
-                            new Date(quote.supersededAt),
-                          )}
-                        </time>{" "}
-                        (PHT)
-                      </p>
-                    )}
-                  </section>
-                )}
-                <div className="organizer-quote-actions">
-                  <ActionLink
-                    href={organizerBookingHref(
-                      workspaceHref,
-                      quote.inquiryId,
-                      "planning",
-                      quote.eventDayId,
-                    )}
-                  >
-                    View inquiry
-                  </ActionLink>
-                  {quote.conversationId && (
-                    <ActionLink
-                      href={organizerConversationHref(
-                        workspaceHref,
-                        quote.conversationId,
-                      )}
-                    >
-                      Open conversation
-                    </ActionLink>
-                  )}
-                </div>
-              </>
-            );
-          }}
-        </OperationResult>
-      </div>
-    </Drawer>
+    <OperationResult operation={operation}>
+      {(quote) => (
+        <QuotationReceipt
+          quote={quote}
+          workspaceHref={workspaceHref}
+          replacedBy={replacedBy}
+        />
+      )}
+    </OperationResult>
   );
 }
 
 function Quotations({ organizerSlug, workspaceHref }: Scope) {
   const page = usePagination(organizerSlug);
-  const [selected, setSelected] = useState<OrganizerQuotation | null>(null);
 
   const operation = useOperation(
     () => getOrganizerQuotations(organizerSlug, page.cursor),
     `${organizerSlug}:${page.cursor ?? ""}`,
   );
 
+  const count = operation.data?.totalBookings;
+
   return (
     <div className="organizer-quotations">
+      <header className="quote-heading">
+        <h1>Quotations</h1>
+        {count !== undefined && (
+          <span className="count">
+            {count} {count === 1 ? "booking" : "bookings"}
+          </span>
+        )}
+      </header>
       <OperationResult operation={operation}>
         {({ quotations, nextCursor }) => (
           <>
             {quotations.length ? (
-              <Panel className="organizer-quote-list">
-                <div
-                  className="organizer-quote-columns organizer-quote-list-head"
-                  aria-hidden="true"
-                >
-                  <span>Event and customer</span>
-                  <span>Offer</span>
-                  <span>Quoted total</span>
-                  <span>Actions</span>
-                </div>
-                <ul aria-label="Quotation versions" role="list">
-                  {quotations.map((quote) => (
-                    <li
-                      className="organizer-quote-columns organizer-quote-row"
-                      key={quote.id}
-                    >
-                      <div className="organizer-quote-context">
-                        <strong>{quote.eventType || "Event inquiry"}</strong>
-                        <span>
-                          {quote.contactName || "Customer name unavailable"}
-                        </span>
-                      </div>
-                      <div className="organizer-quote-context">
-                        <div className="organizer-quote-status">
-                          <span>
-                            Version {quote.version} ·{" "}
-                            {bookingDate(quote.eventDate)}
-                          </span>
-                          <QuotationStatus status={quote.status} />
-                        </div>
-                        {quote.sentAt && (
-                          <span>
-                            Sent{" "}
-                            <time dateTime={quote.sentAt}>
-                              {quotationDate.format(new Date(quote.sentAt))}
-                            </time>
-                          </span>
-                        )}
-                        {quote.expiredAt && (
-                          <span>
-                            Event dates changed{" "}
-                            <time dateTime={quote.expiredAt}>
-                              {quotationDate.format(new Date(quote.expiredAt))}
-                            </time>
-                          </span>
-                        )}
-                      </div>
-                      <div className="organizer-quote-list-total">
-                        <span className="organizer-quote-total-label">
-                          Quoted total
-                        </span>
-                        <span className="sr-only organizer-quote-total-accessible">
-                          Quoted total
-                        </span>
-                        <strong>
-                          {formatPesosFromMinor(quote.amountMinor)}
-                        </strong>
-                      </div>
-                      <div className="organizer-quote-actions">
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          aria-haspopup="dialog"
-                          aria-label={`View version ${quote.version} for ${quote.eventType || "event inquiry"}${quote.contactName ? `, ${quote.contactName}` : ""}`}
-                          onClick={() => setSelected(quote)}
-                        >
-                          View version
-                        </Button>
-                        <ActionLink
-                          href={organizerBookingHref(
-                            workspaceHref,
-                            quote.inquiryId,
-                            "planning",
-                            quote.eventDayId,
-                          )}
-                        >
-                          View inquiry
-                        </ActionLink>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
+              <QuotationBrowser key={page.cursor ?? ""} quotations={quotations}>
+                {(id, replacedBy) => (
+                  <SavedQuotation
+                    key={id}
+                    organizerSlug={organizerSlug}
+                    workspaceHref={workspaceHref}
+                    id={id}
+                    replacedBy={replacedBy}
+                  />
+                )}
+              </QuotationBrowser>
             ) : (
               <Panel>
                 <p>No quotations yet.</p>
@@ -1554,15 +1294,6 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
           </>
         )}
       </OperationResult>
-      {selected && (
-        <QuotationDetail
-          key={selected.id}
-          organizerSlug={organizerSlug}
-          workspaceHref={workspaceHref}
-          selected={selected}
-          onClose={() => setSelected(null)}
-        />
-      )}
     </div>
   );
 }

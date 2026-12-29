@@ -50,10 +50,16 @@ export async function seedSampleShowcases(
     organizerId,
     sampleIndex,
     adminId,
+    example,
+    calendarOnly,
+    publishedAt,
   }: {
     organizerId: string;
     sampleIndex: number;
     adminId: string;
+    example?: Omit<(typeof samples)[number], "publishedAt">;
+    publishedAt?: Date;
+    calendarOnly?: boolean;
   },
 ) {
   // The cover is required at insert time. Serialize seed runs before any upload.
@@ -61,7 +67,7 @@ export async function seedSampleShowcases(
     db,
   );
 
-  const sample = samples[sampleIndex];
+  const sample = example ?? samples[sampleIndex];
   const id = scenarioId(`rollout:showcase:${organizerId}:${sample.id}`);
   const slug = catalogSlug(sample.title);
 
@@ -79,11 +85,13 @@ export async function seedSampleShowcases(
       file: `showcases/${file}`,
       id: scenarioId(`showcase-photo:${id}:${file}`),
       createdBy: adminId,
+      createdAt: publishedAt,
+      calendarOnly,
       organizerId,
     });
 
   const coverMediaId = await uploadPhoto(sample.cover);
-  const timestamp = sample.publishedAt;
+  const timestamp = publishedAt ?? samples[sampleIndex].publishedAt;
   const description = `Demo event. ${sample.description} Photography is illustrative.`;
 
   await db
@@ -96,7 +104,7 @@ export async function seedSampleShowcases(
       title: sample.title,
       description,
       cover_media_id: coverMediaId,
-      published_at: sample.publishedAt,
+      published_at: timestamp,
       created_at: timestamp,
       updated_at: timestamp,
     })

@@ -9,7 +9,11 @@ import {
 } from "./helpers/catalog-versions.js";
 import { sql } from "kysely";
 import { recordSubmissionAudit } from "./helpers/submitted-inquiry.js";
-import { overviewSchema } from "@event-management/contracts/organizer-overview";
+import {
+  overviewAttentionSchema,
+  organizerWeekSchema,
+  overviewSchema,
+} from "@event-management/contracts/organizer-overview";
 import { inquiryWorkflowSchema } from "@event-management/contracts/inquiry-workflow";
 import {
   quotationPreparationSchema,
@@ -25,6 +29,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Pool } from "pg";
+import { getOrganizerWeek } from "../src/services/organizers/overview-today.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
@@ -572,6 +577,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     id: sent.id,
     inquiryId,
     eventDayId,
+    dayCount: 1,
     eventDate: requestedDate,
     eventType: input.eventType,
     contactName: input.contactName,
@@ -581,6 +587,14 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     currency: "PHP",
     sentAt: replacementSent.toISOString(),
     expiredAt: null,
+  };
+  const earliest = {
+    ...summary,
+    id: original.id,
+    version: 1,
+    status: "superseded",
+    amountMinor: 100000,
+    sentAt: originalSent.toISOString(),
   };
   assert.deepEqual(list.quotations, [
     summary,
@@ -592,22 +606,10 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       amountMinor: 87450,
       sentAt: firstSent.toISOString(),
     },
+    earliest,
   ]);
-  assert.ok(list.nextCursor);
-  const next = `${quotePath}?limit=2&cursor=${encodeURIComponent(list.nextCursor)}`;
-  const earliest = {
-    ...summary,
-    id: original.id,
-    version: 1,
-    status: "superseded",
-    amountMinor: 100000,
-    sentAt: originalSent.toISOString(),
-  };
-  assert.deepEqual(await call(next, 200, secondAdmin), {
-    quotations: [earliest],
-    nextCursor: null,
-  });
-  await call(next, 400, firstAdmin);
+  assert.equal(list.totalBookings, 1);
+  assert.equal(list.nextCursor, null);
   assert.deepEqual((await call(quotePath, 200, firstAdmin)).quotations, []);
   const currentPath = `${quotePath}/${sent.id}`;
 
@@ -629,8 +631,25 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     amountMinor: price,
   });
 
+  const noDeposit = (balanceMinor: number) => ({
+    expiresAt: null,
+    downPaymentMinor: null,
+    payment: {
+      required: false,
+      autoConfirm: false,
+      appliedCreditMinor: 0,
+      paidMinor: 0,
+      dueMinor: 0,
+      balanceMinor,
+      excessMinor: 0,
+      unappliedMinor: 0,
+      canPay: false,
+    },
+  });
+
   const currentDetail = {
     ...summary,
+    ...noDeposit(summary.amountMinor),
     conversationId,
     previousVersion: 2,
     revisionReason: reason,
@@ -674,6 +693,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     ),
     {
       ...list.quotations[1],
+      ...noDeposit(87450),
       conversationId: null,
       previousVersion: 1,
       revisionReason: "Apply the planning discount",
@@ -697,6 +717,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     ),
     {
       ...earliest,
+      ...noDeposit(earliest.amountMinor),
       conversationId: null,
       previousVersion: null,
       revisionReason: null,
@@ -883,6 +904,35 @@ test("one inbox pages through linked events, standalone chats and events without
         row.conversationId === general.id && row.attention === null,
     ),
   );
+  const queuePath = "/organizer-operations/overview/attention";
+  const weekPath = "/organizer-operations/overview/week";
+
+  for (const runtime of [app, edge]) {
+    for (const route of [queuePath, weekPath]) {
+      await call(route, 401, undefined, undefined, undefined, runtime);
+      await call(route, 403, restricted, undefined, organizer.slug, runtime);
+    }
+
+    const queue = overviewAttentionSchema.parse(
+      await call(queuePath, 200, admin, undefined, undefined, runtime),
+    );
+    assert.equal(queue.total, 2);
+    assert.ok(queue.items.every((item) => item.kind === "new"));
+    assert.deepEqual(
+      new Set(queue.items.map((item) => item.inquiryId)),
+      new Set([offline.id, receipt.inquiryId]),
+    );
+    const week = organizerWeekSchema.parse(
+      await call(weekPath, 200, admin, undefined, undefined, runtime),
+    );
+    assert.equal(week.hasBookings, true);
+    assert.equal(week.month.requests, 2);
+    assert.equal(week.month.scheduled, 0);
+    assert.deepEqual(week.eventDays, []);
+    assert.equal(week.nextDayId, null);
+    assert.equal(week.checklist, null);
+  }
+
   const first = await call(`${path}?limit=1`, 200, admin);
   const cursor = encodeURIComponent(first.nextCursor);
   const second = await call(`${path}?limit=2&cursor=${cursor}`, 200, admin);
@@ -903,6 +953,29 @@ test("one inbox pages through linked events, standalone chats and events without
     .set({ status: "declined" })
     .where("id", "=", offline.id)
     .execute();
+  const remaining = overviewAttentionSchema.parse(
+    await call(queuePath, 200, admin),
+  );
+  assert.equal(remaining.total, 1);
+  assert.equal(remaining.items[0]?.inquiryId, receipt.inquiryId);
+
+  // A new inquiry may also need a reply and a follow-up. Count it once.
+  await db
+    .insertInto("inquiry_workflows")
+    .values({
+      booking_request_id: receipt.inquiryId,
+      organizer_id: organizer.id,
+      follow_up_due_on: "2000-01-01",
+      follow_up_time_zone: "Asia/Manila",
+      follow_up_action: "Call about the reception",
+    })
+    .execute();
+  const overlap = overviewAttentionSchema.parse(
+    await call(queuePath, 200, admin),
+  );
+  assert.equal(overlap.total, 1);
+  assert.equal(overlap.items[0]?.kind, "follow-up");
+  assert.equal(overlap.items[0]?.detail, "Call about the reception");
   const history = await call(`${path}?filter=history`, 200, admin);
   assert.equal(history.counts.all_open, 2);
   assert.equal(history.counts.history, 1);
@@ -1459,6 +1532,37 @@ test("confirmed organizers can manage private booking lists and per-day preparat
   const schedulePath = "/organizer-operations/schedule?month=2000-03-01";
 
   await t.test(
+    "overview keeps seven Manila dates across months and skips finished events only in the feature",
+    async () => {
+      const weekAt = (instant: string) =>
+        getOrganizerWeek(db, organizer.id, new Date(instant));
+
+      const beforeMidnight = await weekAt("2000-02-28T15:59:59Z");
+      assert.equal(beforeMidnight.today, "2000-02-28");
+      assert.deepEqual(
+        beforeMidnight.eventDays.map((day) => day.id),
+        [first.id, second.id],
+      );
+      const leapDay = await weekAt("2000-02-28T16:00:00Z");
+      assert.equal(leapDay.today, "2000-02-29");
+      assert.deepEqual(
+        leapDay.eventDays.map((day) => day.id),
+        [first.id, second.id, legacyDay.id],
+      );
+      assert.equal(leapDay.nextDayId, first.id);
+      assert.equal(leapDay.month.scheduled, 0);
+
+      const afterFirst = await weekAt("2000-03-01T05:00:00Z");
+      assert.equal(afterFirst.eventDays[0]?.id, first.id);
+      assert.equal(afterFirst.nextDayId, second.id);
+      assert.equal(afterFirst.month.scheduled, 3);
+      const quiet = await weekAt("2000-03-06T05:00:00Z");
+      assert.equal(quiet.nextDayId, null);
+      assert.equal(quiet.checklist, null);
+    },
+  );
+
+  await t.test(
     "requires a scheduled day and denies other workspaces, drafts and inquiry-only members",
     async () => {
       assert.equal(
@@ -1568,6 +1672,13 @@ test("confirmed organizers can manage private booking lists and per-day preparat
       ).tasks[2];
       assert.ok(completed.completedAt);
       assert.deepEqual((await read()).tasks[2], completed);
+      const week = await getOrganizerWeek(
+        db,
+        organizer.id,
+        new Date("2000-03-01T03:00:00Z"),
+      );
+      assert.equal(week.nextDayId, first.id);
+      assert.deepEqual(week.checklist, { done: 1, total: 3 });
       await read({
         kind: "set_task_completion",
         ...revision(completed),

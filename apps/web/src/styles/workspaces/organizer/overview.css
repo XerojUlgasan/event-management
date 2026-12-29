@@ -29,18 +29,12 @@
 .organizer-overview header {
   margin-bottom: 4px;
 }
-.organizer-overview :is(h1, h2) {
+.organizer-overview h2 {
   margin: 0;
   line-height: 1.25;
   color: inherit;
   font-family: inherit;
   font-weight: 650;
-}
-.organizer-overview h1 {
-  font-size: 30px;
-  letter-spacing: -1.2px;
-}
-.organizer-overview h2 {
   font-size: 17px;
   letter-spacing: -0.45px;
   gap: 8px;
@@ -54,10 +48,6 @@
   font-weight: 500;
 }
 .organizer-overview .overview-heading small {
-  border-left: 1px solid
-    color-mix(in srgb, var(--text-muted) 30%, var(--transparent));
-  padding-left: 16px;
-  margin-left: 6px;
   gap: 7px;
 }
 .overview-category {
@@ -629,9 +619,6 @@
   }
   .overview-year button {
     min-height: 54px;
-  }
-  .overview-heading h1 {
-    font-size: 25px;
   }
 }
 @container dashboard (max-width:460px) {

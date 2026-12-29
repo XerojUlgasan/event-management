@@ -16,6 +16,7 @@ const sentAt = "2026-12-04T04:00:00.000Z";
 
 const sent = {
   id: "sent-version",
+  dayCount: 2,
   inquiryId,
   eventDayId: "day-1",
   eventDate: "2099-07-08",
@@ -31,6 +32,7 @@ const sent = {
 const replaced = {
   ...sent,
   id: "replaced-version",
+  dayCount: 1,
   version: 2,
   status: "superseded",
   amountMinor: 87450,
@@ -39,8 +41,10 @@ const replaced = {
 const legacy = {
   ...sent,
   id: "older-version",
+  inquiryId: "second-booking",
+  dayCount: 1,
   version: 1,
-  status: "superseded",
+  status: "sent",
   amountMinor: 100000,
 };
 
@@ -140,6 +144,15 @@ async function click(label) {
 function detail(quotation, fields = {}) {
   return {
     ...quotation,
+    expiresAt: null,
+    downPaymentMinor: null,
+    payment: {
+      required: false,
+      paidMinor: 0,
+      appliedCreditMinor: 0,
+      balanceMinor: quotation.amountMinor,
+      dueMinor: 0,
+    },
     conversationId,
     previousVersion: null,
     supersededAt: null,
@@ -148,7 +161,7 @@ function detail(quotation, fields = {}) {
   };
 }
 
-test("pages saved versions and keeps delayed responses out of the next drawer", async () => {
+test("groups bookings and keeps delayed responses out of the inline receipt", async () => {
   let resolveDelayed;
   let sentOpens = 0;
   let legacyOpens = 0;
@@ -161,8 +174,12 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
       case listPath:
         return Response.json(
           searchParams.get("cursor") === "page-two"
-            ? { quotations: [legacy], nextCursor: null }
-            : { quotations: [sent, replaced], nextCursor: "page-two" },
+            ? { totalBookings: 2, quotations: [legacy], nextCursor: null }
+            : {
+                totalBookings: 2,
+                quotations: [sent, replaced],
+                nextCursor: "page-two",
+              },
         );
       case `${listPath}/${sent.id}`:
         if (++sentOpens === 1) {
@@ -174,11 +191,26 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
         return Response.json(
           detail(sent, {
             previousVersion: 2,
+            expiresAt: "2026-12-11T06:30:00.000Z",
+            downPaymentMinor: 50000,
+            payment: {
+              required: true,
+              paidMinor: 30000,
+              appliedCreditMinor: 20000,
+              dueMinor: 0,
+              balanceMinor: 100000,
+            },
             days: [
               {
                 ...savedDay,
-                totalAmountMinor: sent.amountMinor,
+                totalAmountMinor: 80000,
                 revisionReason: "Updated guest count",
+              },
+              {
+                ...savedDay,
+                id: "second-day",
+                eventDate: "2099-07-09",
+                totalAmountMinor: 70000,
               },
             ],
           }),
@@ -186,6 +218,14 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
       case `${listPath}/${replaced.id}`:
         return Response.json(
           detail(replaced, {
+            downPaymentMinor: 20000,
+            payment: {
+              required: false,
+              dueMinor: 0,
+              paidMinor: 0,
+              appliedCreditMinor: 0,
+              balanceMinor: 67450,
+            },
             days: [
               {
                 ...savedDay,
@@ -212,7 +252,19 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
             { status: 404 },
           );
 
-        return Response.json(detail(legacy, { conversationId: null }));
+        return Response.json(
+          detail(legacy, {
+            conversationId: null,
+            downPaymentMinor: 30000,
+            payment: {
+              required: true,
+              paidMinor: 0,
+              appliedCreditMinor: 0,
+              dueMinor: 30000,
+              balanceMinor: 70000,
+            },
+          }),
+        );
       default:
         assert.fail(`Unexpected request ${pathname}`);
     }
@@ -230,51 +282,62 @@ test("pages saved versions and keeps delayed responses out of the next drawer", 
     document.body.textContent,
     /Wedding.*Customer Example.*₱1,500.00/,
   );
-  const opener = await click("View version 3");
-  assert.equal(document.querySelector("dialog")?.open, true);
-  assert.match(document.querySelector("dialog").textContent, /Loading…/);
-  await click("Close panel");
-  assert.ok(document.activeElement === opener);
-  await click("View version 2");
+
+  const receipt = () =>
+    document.querySelector('aside[aria-label="Quotation details"]');
+
+  assert.equal(document.querySelectorAll("article").length, 1);
+  assert.match(document.body.textContent, /2 bookings.*Jul082099.*2 days/);
+  assert.ok(!document.querySelector("dialog"));
+  assert.match(receipt().textContent, /Loading…/);
+  const previous = await click("Version 2 for");
   await act(async () => resolveDelayed());
-  const drawer = document.querySelector("dialog");
-  assert.match(drawer.textContent, /Quotation version 2.*Superseded/);
-  assert.match(drawer.textContent, /Jul 8, 2099/);
-  assert.match(drawer.textContent, /Early planning discount.*-₱125\.50/);
+  assert.ok(document.activeElement === previous);
+  assert.equal(previous.getAttribute("aria-pressed"), "true");
+  assert.match(receipt().textContent, /Version 2.*Superseded/);
+  assert.match(receipt().textContent, /Jul 8, 2099/);
+  assert.match(receipt().textContent, /Early planning discount.*−₱125\.50/);
+  assert.match(receipt().textContent, /Original expiryNo expiry/);
+  assert.match(
+    receipt().textContent,
+    /Quoted down payment.*₱200.00.*Balance at the time.*₱874.50/,
+  );
+  assert.doesNotMatch(
+    receipt().textContent,
+    /Down payment due|Down payment received/,
+  );
   assert.equal(
-    drawer.querySelector("a").getAttribute("href"),
+    receipt().querySelector("a").getAttribute("href"),
     `${workspaceHref}/messages?inquiry=${inquiryId}&panel=planning&eventDayId=day-1`,
   );
   assert.equal(
-    drawer.querySelectorAll("a")[1].getAttribute("href"),
+    receipt().querySelectorAll("a")[1].getAttribute("href"),
     `${workspaceHref}/messages?conversation=${conversationId}`,
   );
 
-  await act(async () =>
-    drawer.dispatchEvent(new Event("cancel", { cancelable: true })),
-  );
-  assert.ok(!document.querySelector("dialog"));
-  await click("Next");
-  assert.match(document.body.textContent, /Version 1.*Jul 8, 2099/);
-  await click("View version 1");
+  await click("View latest version");
+  assert.equal(receipt().querySelectorAll("details[open]").length, 2);
   assert.match(
-    document.querySelector("dialog").textContent,
-    /Quotation not found/,
+    receipt().textContent,
+    /Version 3.*Dec 11, 2026.*2:30 PM PHT.*Day 1.*₱800.00.*Day 2.*₱700.00/,
   );
+  assert.match(
+    receipt().textContent,
+    /Down payment received.*−₱500.00.*Prior payment applied.*₱200.00.*Paid on this version.*₱300.00.*Remaining balance.*₱1,000.00/,
+  );
+  assert.match(receipt().textContent, /Updated guest count/);
+  assert.equal(sentOpens, 2);
+  await click("Next");
+  assert.match(receipt().textContent, /Quotation not found/);
   await click("Try again");
   assert.match(
-    document.querySelector("dialog").textContent,
-    /Day 1 · Jul 8, 2099/,
+    receipt().textContent,
+    /Down payment due.*₱300.00.*Total still unpaid.*₱1,000.00.*After down payment.*₱700.00/,
   );
-  assert.equal(document.querySelectorAll("dialog a").length, 1);
-  await click("Close panel");
+  assert.equal(receipt().querySelectorAll("a").length, 1);
   await click("Previous");
-  await click("View version 3");
-  assert.match(
-    document.querySelector("dialog").textContent,
-    /Updated guest count.*Revision of version 2/,
-  );
-  assert.equal(sentOpens, 2);
+  assert.match(receipt().textContent, /Version 3.*Updated guest count/);
+  assert.equal(sentOpens, 3);
   assert.equal(window.location.search, "?existing=1");
 });
 

@@ -1127,6 +1127,7 @@ test("verified captures are recorded once and a superseded checkout cannot confi
   }
 
   await apply({ ...providerPayment, request_amount: 2_001 });
+
   const bookingPayment = async () =>
     (
       await pool.query(
@@ -1151,6 +1152,7 @@ test("verified captures are recorded once and a superseded checkout cannot confi
 });
 
 test("explicit credit covers a lower revised deposit and confirms once after acceptance", async () => {
+  const preceding = await deliver((await fixture()).bookingId);
   const { bookingId } = await fixture();
   const first = await deliver(bookingId, undefined, [], undefined, {
     expiryDays: 7,
@@ -1172,6 +1174,40 @@ test("explicit credit covers a lower revised deposit and confirms once after acc
     revised.totalAmountMinor - 200_000,
   );
   assert.equal(revised.payment.canPay, false);
+
+  const history = "/organizer-operations/quotations";
+  const page = await read(await call(history + "?limit=1"), 200);
+  assert.ok(page.totalBookings > 1);
+  assert.deepEqual(
+    page.quotations.map(({ id }: { id: string }) => id),
+    [revised.id, first.id],
+  );
+  assert.equal(page.quotations[0].eventDate, revised.days[0].eventDate);
+  assert.equal(page.quotations[0].dayCount, revised.days.length);
+  assert.equal(page.quotations[0].amountMinor, revised.totalAmountMinor);
+  assert.ok(page.nextCursor);
+  const nextPath =
+    history + "?limit=1&cursor=" + encodeURIComponent(page.nextCursor);
+  await read(await call(nextPath, "GET", undefined, foreignAdminCookie), 400);
+  const next = await read(await call(nextPath), 200);
+  assert.equal(next.totalBookings, page.totalBookings);
+  assert.equal(next.quotations[0].id, preceding.id);
+  assert.ok(
+    next.quotations.every(
+      (q: { inquiryId: string }) => q.inquiryId !== bookingId,
+    ),
+  );
+
+  const detail = await read(await call(history + "/" + revised.id), 200);
+  assert.equal(detail.expiresAt, revised.expiresAt);
+  assert.equal(detail.downPaymentMinor, revised.downPaymentMinor);
+  assert.deepEqual(detail.payment, revised.payment);
+  assert.deepEqual(detail.days, revised.days);
+  const old = await read(await call(history + "/" + first.id), 200);
+  assert.equal(old.payment.paidMinor, 200_000);
+  assert.equal(old.payment.appliedCreditMinor, 0);
+  assert.equal(old.downPaymentMinor, first.downPaymentMinor);
+  assert.equal(old.expiresAt, first.expiresAt);
   assert.notEqual(revised.customerResponse, "accepted");
   const awaiting = await workflow(bookingId);
   assert.ok(awaiting.days.every(({ status }) => status === "requested"));

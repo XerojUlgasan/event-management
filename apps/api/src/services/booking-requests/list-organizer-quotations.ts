@@ -16,19 +16,39 @@ const positionSchema = z.object({
   id: z.uuid(),
 });
 
-function query(db: Kysely<DB>, organizerId: string) {
+function issued(db: Kysely<DB>, organizerId: string) {
   return db
     .selectFrom("booking_quotations as q")
     .innerJoin("booking_requests as b", "b.id", "q.booking_request_id")
+    .where("b.organizer_id", "=", organizerId)
+    .where("b.submitted_at", "is not", null)
+    .where("q.status", "!=", "draft");
+}
+
+function query(db: Kysely<DB>, organizerId: string) {
+  return issued(db, organizerId)
+    .innerJoinLateral(
+      (eb) =>
+        eb
+          .selectFrom("event_days_quotations")
+          .select([
+            "event_day_id",
+            sql<string>`day_snapshot->>'eventDate'`.as("eventDate"),
+            sql<number>`count(*) over ()::int`.as("dayCount"),
+          ])
+          .whereRef("booking_quotation_id", "=", "q.id")
+          .orderBy("eventDate")
+          .orderBy("id")
+          .limit(1)
+          .as("first"),
+      (join) => join.onTrue(),
+    )
     .select([
       "q.id",
       "b.id as inquiryId",
-      sql<string>`(select event_day_id from event_days_quotations where booking_quotation_id=q.id order by day_snapshot->>'eventDate',id limit 1)`.as(
-        "eventDayId",
-      ),
-      sql<string>`(select min(day_snapshot->>'eventDate') from event_days_quotations where booking_quotation_id=q.id)`.as(
-        "eventDate",
-      ),
+      "first.event_day_id as eventDayId",
+      "first.eventDate",
+      "first.dayCount",
       "b.event_type as eventType",
       "b.contact_name as contactName",
       "q.version",
@@ -36,10 +56,7 @@ function query(db: Kysely<DB>, organizerId: string) {
       "q.currency",
       "q.sent_at as sentAt",
       "q.expired_at as expiredAt",
-    ])
-    .where("b.organizer_id", "=", organizerId)
-    .where("b.submitted_at", "is not", null)
-    .where("q.status", "!=", "draft");
+    ]);
 }
 
 export async function listOrganizerQuotationsService(
@@ -49,9 +66,20 @@ export async function listOrganizerQuotationsService(
 ) {
   const scope = `organizer-quotations:${organizerId}`;
   const position = parsePageCursor(input.cursor, positionSchema, scope);
-  let q = query(db, organizerId).select(
-    utcTimestampSql("q.created_at").as("cursor_created_at"),
-  );
+  // Page the latest issued version of each booking before expanding its history.
+  const latest = issued(db, organizerId)
+    .distinctOn("q.booking_request_id")
+    .select(["q.booking_request_id", "q.created_at", "q.id"])
+    .orderBy("q.booking_request_id")
+    .orderBy("q.version", "desc");
+  const bookings = db
+    .selectFrom(latest.as("latest"))
+    .selectAll()
+    .select(sql<number>`count(*) over ()::int`.as("totalBookings"));
+  let q = db
+    .selectFrom(bookings.as("q"))
+    .selectAll()
+    .select(utcTimestampSql("q.created_at").as("cursor_created_at"));
 
   if (position)
     q = q.where(
@@ -74,10 +102,21 @@ export async function listOrganizerQuotationsService(
     encodePageCursor(scope, { createdAt: row.cursor_created_at, id: row.id }),
   );
 
+  if (!page.items.length)
+    return { quotations: [], nextCursor: null, totalBookings: 0 };
+
+  const ids = page.items.map((row) => row.booking_request_id);
+
+  const versions = await query(db, organizerId)
+    .where("q.booking_request_id", "in", ids)
+    .orderBy(sql`array_position(${ids}::uuid[], q.booking_request_id)`)
+    .orderBy("q.version", "desc")
+    .execute();
+
   // Fetch prices for the page together. A list doesn't need full plan comparisons.
   const totals = new Map<string, bigint>();
 
-  if (page.items.length) {
+  if (versions.length) {
     const lines = await db
       .selectFrom("event_days_quotations_items as line")
       .innerJoin("event_days_quotations as day", "day.id", "line.quotation_id")
@@ -86,7 +125,7 @@ export async function listOrganizerQuotationsService(
       .where(
         "day.booking_quotation_id",
         "in",
-        page.items.map((q) => q.id),
+        versions.map((q) => q.id),
       )
       .execute();
 
@@ -101,29 +140,29 @@ export async function listOrganizerQuotationsService(
     }
   }
 
-  const quotations = page.items.map(
-    ({ cursor_created_at: _, sentAt, expiredAt, status, ...row }) => {
-      if (status === "draft")
-        throw new Error(
-          "Draft quotations must not appear in organizer history",
-        );
+  const quotations = versions.map(({ sentAt, expiredAt, status, ...row }) => {
+    if (status === "draft")
+      throw new Error("Draft quotations must not appear in organizer history");
 
-      const amountMinor = Number(totals.get(row.id));
+    const amountMinor = Number(totals.get(row.id));
 
-      if (!Number.isSafeInteger(amountMinor) || amountMinor < 0)
-        throw new Error("Invalid quotation total");
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 0)
+      throw new Error("Invalid quotation total");
 
-      return {
-        ...row,
-        status,
-        amountMinor,
-        sentAt: sentAt?.toISOString() ?? null,
-        expiredAt: expiredAt?.toISOString() ?? null,
-      };
-    },
-  );
+    return {
+      ...row,
+      status,
+      amountMinor,
+      sentAt: sentAt?.toISOString() ?? null,
+      expiredAt: expiredAt?.toISOString() ?? null,
+    };
+  });
 
-  return { quotations, nextCursor: page.nextCursor };
+  return {
+    quotations,
+    nextCursor: page.nextCursor,
+    totalBookings: page.items[0].totalBookings,
+  };
 }
 
 export async function getOrganizerQuotationService(
@@ -166,6 +205,9 @@ export async function getOrganizerQuotationService(
     previousVersion: previous?.version ?? null,
     supersededAt: quote.supersededAt,
     expiredAt: quote.expiredAt,
+    expiresAt: quote.expiresAt,
+    downPaymentMinor: quote.downPaymentMinor,
+    payment: quote.payment,
     days: quote.days,
   };
 }

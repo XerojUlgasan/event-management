@@ -1,10 +1,12 @@
 import { request } from "../../http/request";
 import type {
   OrganizerOverviewData,
+  OrganizerEventDay,
+  OrganizerWeek,
+  OverviewAttention,
   OverviewQuery,
 } from "@event-management/contracts/organizer-overview";
 import type { BookingQuotation } from "@event-management/contracts/quotations";
-import type { EventDayStatus } from "@event-management/contracts/booking-requests";
 import type { ChatThread, ChatMessage } from "../messages/conversations";
 import type {
   InquiryAttention,
@@ -16,7 +18,10 @@ import type {
 } from "@event-management/contracts/inquiry-desk";
 import type { BookingRequest } from "./requests";
 
+export type { OrganizerEventDay };
+
 export type OrganizerQuotation = {
+  dayCount: number;
   id: string;
   inquiryId: string;
   eventDayId: string;
@@ -32,23 +37,13 @@ export type OrganizerQuotation = {
 };
 
 export type OrganizerQuotationDetail = OrganizerQuotation &
-  Pick<BookingQuotation, "supersededAt" | "days"> & {
+  Pick<
+    BookingQuotation,
+    "supersededAt" | "days" | "expiresAt" | "downPaymentMinor" | "payment"
+  > & {
     conversationId: string | null;
     previousVersion: BookingQuotation["version"] | null;
   };
-
-export type OrganizerEventDay = {
-  id: string;
-  inquiryId: string;
-  canPrepare: boolean;
-  eventType: string | null;
-  contactName: string | null;
-  day: string;
-  startsAt: string;
-  endsAt: string;
-  timeZone: string | null;
-  status: EventDayStatus;
-};
 
 function operation<T>(
   scope: { "X-Organizer-Id": string } | { "X-Organizer-Slug": string },
@@ -170,10 +165,11 @@ export const replyToOrganizerThread = (
   );
 
 export const getOrganizerQuotations = (slug: string, cursor?: string) =>
-  operation<{ quotations: OrganizerQuotation[]; nextCursor: string | null }>(
-    { "X-Organizer-Slug": slug },
-    `/quotations${cursorQuery(cursor)}`,
-  );
+  operation<{
+    quotations: OrganizerQuotation[];
+    nextCursor: string | null;
+    totalBookings: number;
+  }>({ "X-Organizer-Slug": slug }, `/quotations${cursorQuery(cursor)}`);
 
 export const getOrganizerQuotation = (slug: string, id: string) =>
   operation<OrganizerQuotationDetail>(
@@ -191,4 +187,13 @@ export const getOrganizerSchedule = (slug: string, month: string) =>
   operation<{ eventDays: OrganizerEventDay[] }>(
     { "X-Organizer-Slug": slug },
     `/schedule?month=${encodeURIComponent(month)}-01`,
+  );
+
+export const getOrganizerWeek = (slug: string) =>
+  operation<OrganizerWeek>({ "X-Organizer-Slug": slug }, "/overview/week");
+
+export const getOverviewAttention = (slug: string) =>
+  operation<OverviewAttention>(
+    { "X-Organizer-Slug": slug },
+    "/overview/attention",
   );

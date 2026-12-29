@@ -9,7 +9,6 @@ import {
   type NotificationContent,
 } from "@event-management/contracts/notifications";
 import {
-  addUtcDays,
   insertIfNew,
   manilaInterval,
   scenarioId,
@@ -17,12 +16,18 @@ import {
 } from "./context.js";
 import type { seedRolloutCatalog } from "./rollout-catalog.js";
 
-type InquiryFixture = {
+import { seedCalendar } from "./calendar.js";
+import { seedPreparation } from "./preparation.js";
+import { seedHistory } from "./history.js";
+
+export type InquiryFixture = {
   organizerId: string;
   adminId: string;
   customer: { id: string; display_name: string | null };
   catalog: Awaited<ReturnType<typeof seedRolloutCatalog>>;
   index: number;
+  upgradeOriginal: boolean;
+  calendarOnly: boolean;
   now: Date;
 };
 
@@ -42,13 +47,17 @@ const inquiryNotes = [
 
 export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
   const { organizerId, adminId, customer, catalog, index, now } = input;
+
+  if (index >= inquiryNotes.length) return seedHistory(db, input);
+
   const pkg = catalog.package;
   const id = scenarioId(`rollout:inquiry:${organizerId}:${customer.id}`);
 
   const idFor = (record: string) => scenarioId(`rollout:${record}:${id}`);
 
-  const day = manilaInterval(addUtcDays(now, 14 + index * 7));
-  const submittedAt = new Date(now.getTime() - (index + 2) * 86_400_000);
+  const calendar = seedCalendar(now);
+  const day = manilaInterval(calendar.eventDate(index, 0));
+  const submittedAt = calendar.submittedAt(index);
   const reviewedAt = new Date(submittedAt.getTime() + 3_600_000);
   const firstQuoteSentAt = new Date(reviewedAt.getTime() + 3_600_000);
   const agreedAt = new Date(firstQuoteSentAt.getTime() + 60_000);
@@ -88,6 +97,60 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     )
       throw new Error(`Rollout inquiry identity is already in use: ${id}`);
 
+    if (input.upgradeOriginal && status === "accepted") {
+      const original = await db
+        .selectFrom("event_days as d")
+        .innerJoin("inquiry_event_briefs as b", "b.event_day_id", "d.id")
+        .select(["d.id", "d.starts_at", "d.ends_at", "b.confirmed_at"])
+        .where("d.booking_request_id", "=", id)
+        .where("d.id", "=", idFor("requested-day"))
+        .where("d.status", "=", "scheduled")
+        .where("b.quotation_id", "=", idFor("quotation-section:0"))
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("event_checklist_items")
+                .select("id")
+                .where("booking_id", "=", id),
+            ),
+          ),
+        )
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("event_customer_requirements")
+                .select("id")
+                .where("booking_id", "=", id),
+            ),
+          ),
+        )
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("event_timeline_items")
+                .select("id")
+                .whereRef("event_day_id", "=", "d.id"),
+            ),
+          ),
+        )
+        .executeTakeFirst();
+
+      if (original?.starts_at && original.ends_at)
+        await seedPreparation(db, {
+          bookingId: id,
+          eventType: catalog.eventType,
+          confirmedAt: original.confirmed_at,
+          now,
+          days: [
+            {
+              id: original.id,
+              startsAt: original.starts_at,
+              endsAt: original.ends_at,
+            },
+          ],
+        });
+    }
+
     return;
   }
 
@@ -104,7 +167,7 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
   const days = [
     day,
     ...(index === 0 || index === 6
-      ? [manilaInterval(addUtcDays(now, 15 + index * 7))]
+      ? [manilaInterval(calendar.eventDate(index, 1))]
       : []),
   ];
 
@@ -155,7 +218,9 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
         })
         .execute();
 
-    for (const [serviceIndex, service] of catalog.services.entries()) {
+    for (const [serviceIndex, service] of catalog.services
+      .slice(0, 2)
+      .entries()) {
       await insertIfNew(db, "event_days_services", {
         id: idFor(`day:${position}:service:${serviceIndex}`),
         event_day_id: eventDayId,
@@ -198,7 +263,15 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     organizer_id: organizerId,
     customer_id: customer.id,
     booking_request_id: id,
-
+    inquiry_attention:
+      status === "under_review"
+        ? null
+        : JSON.stringify({
+            newCleared: true,
+            answeredCustomerMessageId: idFor("customer-message"),
+            waitingMessageId:
+              status === "needs_details" ? idFor("admin-reply") : null,
+          }),
     created_at: submittedAt,
     updated_at:
       status === "accepted"
@@ -438,6 +511,14 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
     },
     confirmedAt,
   );
+
+  await seedPreparation(db, {
+    bookingId: id,
+    eventType: catalog.eventType,
+    confirmedAt,
+    now,
+    days: [{ id: eventDayId, ...day }],
+  });
 
   if (days.length > 1) {
     await seedDay(1, secondDayAddedAt);
