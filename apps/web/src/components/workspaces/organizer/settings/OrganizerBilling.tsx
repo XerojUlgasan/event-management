@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   DataTable,
+  Icon,
   Panel,
   Toast,
   type BadgeTone,
@@ -19,6 +20,7 @@ import {
 import { useSubscription } from "../subscription/SubscriptionContext";
 import { ApiError } from "../../../../lib/http/request";
 import { starterPlanPrice } from "../../../../lib/services/salikha/starter-plan";
+import { BillingPermitArtwork } from "./BillingPermitArtwork";
 import "../../../../styles/workspaces/organizer/billing.css";
 
 const manilaDate = new Intl.DateTimeFormat("en-PH", {
@@ -30,6 +32,15 @@ const paymentAmount = new Intl.NumberFormat("en-PH", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+
+const benefits = [
+  "Public storefront",
+  "Customer inquiries",
+  "Packages and services",
+  "Custom quotations",
+  "Venues and showcases",
+  "Event scheduling",
+];
 
 const paymentStatuses = new Map<string, { label: string; tone: BadgeTone }>([
   ["paid", { label: "Paid", tone: "success" }],
@@ -50,7 +61,7 @@ const paymentColumns: DataTableColumn<StarterPaymentAttempt>[] = [
     key: "amount",
     header: "Amount",
     cell: ({ currency, amountMinor }) =>
-      `${currency} ${paymentAmount.format(centavosToPesos(amountMinor))}`,
+      `${currency === "PHP" ? "₱" : currency + " "}${paymentAmount.format(centavosToPesos(amountMinor))}`,
   },
   {
     key: "status",
@@ -82,6 +93,7 @@ export function OrganizerBilling({
   const [checkoutState, setCheckoutState] = useState<
     "idle" | "starting" | "processing" | "unavailable"
   >("idle");
+  const [expanded, setExpanded] = useState(false);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -143,59 +155,86 @@ export function OrganizerBilling({
 
   const subscription = plan.status === "ready" ? plan.value : undefined;
   const starting = checkoutState === "starting";
+  const attemptCount = history.status === "ready" ? history.value.length : 0;
 
   return (
     <div className="organizer-billing">
-      <Panel
-        as="section"
-        className="organizer-billing-plan"
+      <article
+        className="billing-permit"
         aria-labelledby="organizer-billing-plan"
       >
-        <div className="organizer-billing-plan-heading">
+        <header className="permit-header">
+          <BillingPermitArtwork />
           <div>
-            <h2 id="organizer-billing-plan">Starter</h2>
-            <p className="organizer-billing-muted">{organizerName}</p>
-          </div>
-          <div role="status">
-            {subscription ? (
-              <>
-                <Badge
-                  tone={
-                    subscription.active
-                      ? "success"
+            <p className="permit-label">Organizer permit</p>
+            <div className="permit-title">
+              <h2 id="organizer-billing-plan">Starter plan</h2>
+              <div role="status">
+                {subscription ? (
+                  <Badge
+                    tone={
+                      subscription.active
+                        ? "success"
+                        : subscription.planCode
+                          ? "neutral"
+                          : "warning"
+                    }
+                  >
+                    {subscription.active
+                      ? "Active"
                       : subscription.planCode
-                        ? "neutral"
-                        : "warning"
-                  }
-                >
-                  {subscription.active
-                    ? "Active"
-                    : subscription.planCode
-                      ? "Expired"
-                      : "Awaiting first payment"}
-                </Badge>
-                {subscription.expiresAt ? (
-                  <p className="organizer-billing-muted">
-                    {subscription.active ? "Paid through" : "Expired on"}{" "}
-                    <time dateTime={subscription.expiresAt}>
-                      {manilaDate.format(new Date(subscription.expiresAt))}
-                    </time>
-                  </p>
+                        ? "Expired"
+                        : "Awaiting first payment"}
+                  </Badge>
+                ) : plan.status === "loading" ? (
+                  "Checking subscription…"
                 ) : null}
-              </>
-            ) : plan.status === "loading" ? (
-              <p className="organizer-billing-muted">Checking subscription…</p>
-            ) : null}
+              </div>
+            </div>
           </div>
+        </header>
+        <div className="permit-body">
+          <dl className="permit-identity">
+            <div>
+              <dt>{subscription?.planCode ? "Issued to" : "Organizer"}</dt>
+              <dd>{organizerName}</dd>
+            </div>
+            {subscription?.expiresAt && (
+              <div>
+                <dt>{subscription.active ? "Paid through" : "Expired on"}</dt>
+                <dd>
+                  <time dateTime={subscription.expiresAt}>
+                    {manilaDate.format(new Date(subscription.expiresAt))}
+                  </time>
+                </dd>
+              </div>
+            )}
+          </dl>
+          <section className="permit-benefits">
+            <h3>
+              {subscription?.active
+                ? "What’s included"
+                : "Included with Starter"}
+            </h3>
+            <ul>
+              {benefits.map((feature) => (
+                <li key={feature}>
+                  <Icon name="check" size={17} strokeWidth={3.1} />
+                  {feature}
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
-
-        <div className="organizer-billing-plan-summary">
-          <div>
-            <p className="organizer-billing-price">
-              <strong>{starterPlanPrice}</strong>{" "}
-              <span className="organizer-billing-muted">/ month</span>
+        <div className="permit-perforation" aria-hidden="true">
+          <span />
+        </div>
+        <footer className="permit-renewal">
+          <div className="permit-terms">
+            <p>
+              <strong>{starterPlanPrice}</strong> / month
             </p>
-            <p className="organizer-billing-muted">Manual renewal</p>
+            <p>Manual renewal</p>
           </div>
           {subscription ? (
             <Button onClick={() => void pay()} pending={starting}>
@@ -204,13 +243,14 @@ export function OrganizerBilling({
                 : subscription.planCode
                   ? "Renew Starter"
                   : "Subscribe to Starter"}
+              {!starting && <Icon name="arrowUpRight" size={16} />}
             </Button>
           ) : plan.status === "error" ? (
             <Button variant="secondary" onClick={refresh}>
               Retry subscription
             </Button>
           ) : null}
-        </div>
+        </footer>
         {plan.status === "error" ? (
           <Toast tone="danger" placement="inline">
             We couldn’t load your subscription.
@@ -232,46 +272,63 @@ export function OrganizerBilling({
             </Button>
           </div>
         ) : null}
-      </Panel>
+      </article>
 
       <Panel
         as="section"
         className="organizer-billing-history"
         aria-labelledby="organizer-billing-history"
       >
-        <div>
+        <header>
           <h2 id="organizer-billing-history">Payment history</h2>
-          <p className="organizer-billing-muted">
-            Recent Starter payment attempts for this workspace. Dates use
-            Philippine time.
-          </p>
-        </div>
-        {history.status === "ready" ? (
-          <DataTable
-            label="Starter payment attempts"
-            minWidth={0}
-            columns={paymentColumns}
-            rows={history.value.map((payment, index) => ({
-              ...payment,
-              position: index,
-            }))}
-            rowKey={(payment) => payment.position}
-            emptyMessage="No Starter payment attempts yet."
-          />
-        ) : history.status === "error" ? (
-          <div className="organizer-billing-feedback">
-            <Toast tone="danger" placement="inline">
-              We couldn’t load payment history.
-            </Toast>
-            <Button variant="secondary" onClick={refresh} disabled={starting}>
-              Retry payment history
+          {attemptCount > 3 && (
+            <Button
+              variant="plain"
+              className={
+                attemptCount <= 7
+                  ? "history-toggle compact-only"
+                  : "history-toggle"
+              }
+              aria-controls="billing-attempts"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {expanded ? "Show less" : "View all"}
+              <Icon name="chevron" size={14} />
             </Button>
-          </div>
-        ) : (
-          <p role="status" className="organizer-billing-muted">
-            Loading payment history…
-          </p>
-        )}
+          )}
+        </header>
+        <div
+          id="billing-attempts"
+          className={expanded ? undefined : "recent-attempts"}
+        >
+          {history.status === "ready" ? (
+            <DataTable
+              label="Starter payment attempts"
+              minWidth={0}
+              columns={paymentColumns}
+              rows={history.value.map((payment, index) => ({
+                ...payment,
+                position: index,
+              }))}
+              rowKey={(payment) => payment.position}
+              emptyMessage="No Starter payment attempts yet."
+            />
+          ) : history.status === "error" ? (
+            <div className="organizer-billing-feedback">
+              <Toast tone="danger" placement="inline">
+                We couldn’t load payment history.
+              </Toast>
+              <Button variant="secondary" onClick={refresh} disabled={starting}>
+                Retry payment history
+              </Button>
+            </div>
+          ) : (
+            <p role="status" className="organizer-billing-muted">
+              Loading payment history…
+            </p>
+          )}
+        </div>
       </Panel>
     </div>
   );

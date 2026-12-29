@@ -1,91 +1,456 @@
 .organizer-billing {
+  --billing-gap: clamp(20px, 2vw, 30px);
+  --paper-radius: var(--radius-catalog-card);
   display: grid;
-  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1.28fr) minmax(325px, 1fr);
+  align-items: start;
+  gap: clamp(16px, 1.5vw, 22px);
   min-width: 0;
-}
+  font: 14px/1.45 var(--font-sans);
 
-.organizer-billing > .panel {
-  display: grid;
-  min-width: 0;
-  gap: 1rem;
-  padding: clamp(1rem, 3vw, 1.5rem);
-}
+  h2,
+  h3,
+  dl,
+  dd,
+  p,
+  ul {
+    margin: 0;
+  }
+  h2,
+  h3 {
+    color: var(--neutral-900);
+    font-weight: 700;
+  }
+  svg {
+    flex-shrink: 0;
+  }
+  .billing-permit {
+    min-width: 0;
+    container: permit / inline-size;
+    filter: drop-shadow(
+      0 4px 9px color-mix(in srgb, var(--overlay) 5%, var(--transparent))
+    );
+  }
+  .permit-header {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 144px;
+    padding: 10px var(--billing-gap);
+    border-radius: var(--paper-radius) var(--paper-radius) 0 0;
+    color: var(--text-on-accent);
+    background: var(--accent);
+  }
+  .permit-engraving {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+  }
+  .permit-seal {
+    order: 1;
+    width: clamp(96px, 21cqi, 122px);
+    color: var(--pine-100);
+    transform: rotate(10deg);
+  }
+  .permit-label {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.19em;
+    color: var(--pine-100);
+    text-transform: uppercase;
+  }
+  .permit-label::after {
+    content: "";
+    width: 35px;
+    height: 1px;
+    background: var(--pine-300);
+  }
+  .permit-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 15px;
+    margin-top: 9px;
+    font-size: 13px;
+  }
+  .permit-title h2 {
+    font: 500 clamp(32px, 7cqi, 40px)/1.18 var(--font-serif);
+    letter-spacing: -0.04em;
+    color: var(--text-on-accent);
+  }
+  .permit-title .badge {
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 5px 11px;
+    white-space: normal;
+  }
+  .permit-title .badge-success {
+    background: var(--pine-100);
+  }
+  .permit-title .badge-success::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--status-success-strong);
+  }
+  .permit-body,
+  .permit-renewal {
+    background: var(--surface-base);
+    border-inline: 1px solid var(--border-subtle);
+    padding-inline: var(--billing-gap);
+  }
+  .permit-identity,
+  .permit-benefits ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1.11fr) minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  .permit-identity {
+    padding-block: 22px 20px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .permit-identity dt,
+  .permit-terms {
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .permit-identity dd {
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    margin-top: 4px;
+    color: var(--neutral-900);
+    overflow-wrap: anywhere;
+  }
+  .permit-benefits {
+    padding-block: 20px 19px;
+  }
+  .permit-benefits h3 {
+    font-size: 15px;
+    letter-spacing: -0.015em;
+  }
+  .permit-benefits ul {
+    margin-top: 13px;
+    row-gap: 13px;
+    list-style: none;
+    padding: 0;
+  }
+  .permit-benefits li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 450;
+  }
+  .permit-benefits svg {
+    padding: 2px;
+    border-radius: 50%;
+    background: var(--status-success-text);
+    color: var(--text-inverse);
+  }
 
-.organizer-billing h2,
-.organizer-billing p {
-  margin: 0;
-}
+  /* Match the cutouts and dashed rule on a quotation receipt. */
+  .permit-perforation {
+    height: 18px;
+    display: flex;
+    align-items: center;
+    border-inline: 1px solid var(--border-subtle);
+    background: var(--surface-base);
+    overflow: hidden;
+  }
+  .permit-perforation::before,
+  .permit-perforation::after {
+    content: "";
+    height: 18px;
+    width: 18px;
+    flex: none;
+    border: 1px solid var(--border-subtle);
+    border-radius: 50%;
+    background: var(--surface-page);
+  }
+  .permit-perforation::before {
+    margin-left: -10px;
+  }
+  .permit-perforation::after {
+    margin-right: -10px;
+  }
+  .permit-perforation span {
+    flex: 1;
+    height: 1px;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--transparent) 0 5px,
+      var(--border-default) 5px 10px
+    );
+  }
+  .permit-renewal {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding-block: 14px 22px;
+    border-bottom: 1px solid var(--border-subtle);
+    border-radius: 0 0 var(--paper-radius) var(--paper-radius);
+  }
+  .permit-terms strong {
+    font-size: 25px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--accent);
+    letter-spacing: -0.045em;
+    margin-right: 3px;
+  }
+  .permit-terms p + p {
+    margin-top: 4px;
+  }
+  .permit-renewal .button {
+    min-height: 44px;
+    padding-inline: 20px;
+  }
+  .organizer-billing-feedback {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 16px;
+  }
+  .billing-permit > .toast-inline {
+    margin: 12px 0 0;
+  }
+  .organizer-billing-feedback .toast-inline {
+    margin: 0;
+    flex: 1 1 210px;
+  }
+  .organizer-billing-history.panel {
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    border-radius: var(--paper-radius);
+  }
+  .organizer-billing-history header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 65px;
+    padding: 10px 21px;
+  }
+  .organizer-billing-history h2 {
+    font-size: 18px;
+    letter-spacing: -0.03em;
+  }
+  .history-toggle {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    min-height: 36px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--accent);
+  }
+  .history-toggle:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .history-toggle svg {
+    transform: rotate(90deg);
+  }
+  .history-toggle[aria-expanded="true"] svg {
+    transform: rotate(-90deg);
+  }
+  .organizer-billing-muted {
+    padding: 0 21px 20px;
+    color: var(--text-muted);
+  }
+  .ui-data-table-scroll {
+    border: 0;
+    border-radius: 0;
+    outline-offset: -3px;
+  }
+  .ui-data-table {
+    table-layout: auto;
+  }
+  .ui-data-table :is(th, td) {
+    height: 53px;
+    padding: 9px 8px;
+    font-size: 13.5px;
+    text-align: right;
+    font-weight: 450;
+  }
+  .ui-data-table th:first-child {
+    padding-left: 21px;
+    position: static;
+    border-inline-end: 0;
+    text-align: left;
+    width: 40%;
+  }
+  .ui-data-table :is(th, td):last-child {
+    padding-right: 21px;
+  }
+  .ui-data-table thead th {
+    font-size: 12px;
+    font-weight: 550;
+    height: 39px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .ui-data-table .badge {
+    font-weight: 650;
+    line-height: 1.2;
+    font-size: 12px;
+  }
+  .ui-data-table .ui-data-table-empty td {
+    padding: 24px 12px;
+    text-align: center;
+  }
+  .recent-attempts tbody tr:nth-child(n + 8),
+  .history-toggle.compact-only {
+    display: none;
+  }
 
-.organizer-billing h2 {
-  color: var(--text-primary);
-  font-size: 1.125rem;
-  line-height: 1.35;
-  text-wrap: balance;
-}
+  @media (max-width: 954px) {
+    grid-template-columns: minmax(0, 1fr);
+    --billing-gap: clamp(18px, 4vw, 28px);
+    .history-toggle.compact-only {
+      display: flex;
+    }
+    .recent-attempts tbody tr:nth-child(n + 4) {
+      display: none;
+    }
+    .ui-data-table :is(th, td) {
+      height: 46px;
+    }
+    .organizer-billing-history header {
+      min-height: 55px;
+      padding: 8px var(--billing-gap);
+    }
+    .ui-data-table th:first-child {
+      padding-left: var(--billing-gap);
+    }
+    .ui-data-table :is(th, td):last-child {
+      padding-right: var(--billing-gap);
+    }
+  }
 
-.organizer-billing .toast-inline {
-  margin-block: 0;
-}
-
-.organizer-billing-plan-heading,
-.organizer-billing-plan-summary,
-.organizer-billing-feedback {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem 1.5rem;
-  min-width: 0;
-}
-
-.organizer-billing-plan-heading > div,
-.organizer-billing-plan-summary > div,
-.organizer-billing-history > div:first-child {
-  display: grid;
-  justify-items: start;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.organizer-billing-plan-heading h2 {
-  font-family: var(--font-serif);
-  font-size: 1.75rem;
-}
-
-.organizer-billing-plan-summary {
-  align-items: end;
-  padding-block-start: 1rem;
-  border-block-start: 1px solid var(--border-subtle);
-}
-
-.organizer-billing-muted {
-  color: var(--text-muted);
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-
-.organizer-billing-price strong {
-  color: var(--text-primary);
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.organizer-billing-history .ui-data-table th:first-child {
-  position: static;
-  width: auto;
-  border-inline-end: 0;
-}
-
-.organizer-billing-history .ui-data-table :is(th, td) {
-  padding-inline: clamp(0.375rem, 2vw, 0.75rem);
-}
-
-.organizer-billing-history .ui-data-table tr > :nth-child(n + 2) {
-  text-align: end;
-}
-
-@media (max-width: 480px) {
-  .organizer-billing-plan-summary > .button {
-    flex-basis: 100%;
+  @media (max-width: 520px) {
+    --billing-gap: clamp(14px, 4.5vw, 18px);
+    .organizer-billing-history h2 {
+      font-size: 16px;
+    }
+    .history-toggle {
+      font-size: 12px;
+    }
+    .ui-data-table :is(th, td) {
+      font-size: clamp(12px, 3.4vw, 13px);
+      padding-inline: 4px;
+    }
+    .ui-data-table .badge {
+      font-size: 11.5px;
+      padding: 5px 8px;
+    }
+  }
+  @container permit (max-width:510px) {
+    .permit-identity dd {
+      font-size: 14px;
+    }
+    .permit-benefits li {
+      font-size: 13px;
+      gap: 7px;
+    }
+    .permit-benefits ul {
+      column-gap: 10px;
+    }
+    .permit-label {
+      font-size: 10px;
+      letter-spacing: 0.16em;
+    }
+    .permit-renewal .button {
+      padding-inline: 14px;
+    }
+  }
+  @container permit (max-width:425px) {
+    .permit-header {
+      min-height: 135px;
+      padding-block: 16px;
+    }
+    .permit-engraving {
+      mask-image: linear-gradient(
+        90deg,
+        var(--transparent) 10%,
+        var(--overlay) 78%
+      );
+    }
+    .permit-seal {
+      width: clamp(78px, 26cqi, 110px);
+    }
+    .permit-label::after {
+      display: none;
+    }
+    .permit-title {
+      margin-top: 5px;
+      align-items: start;
+      flex-direction: column;
+    }
+    .permit-title h2 {
+      font-size: clamp(28px, 9cqi, 33px);
+    }
+    .permit-title .badge {
+      padding: 4px 9px;
+      font-size: 11px;
+    }
+    .permit-identity {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      padding-block: 17px;
+    }
+    .permit-identity div,
+    .permit-terms {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 4px 8px;
+      flex-wrap: wrap;
+    }
+    .permit-identity dd {
+      margin: 0;
+      text-align: right;
+      flex: 1 1 9rem;
+    }
+    .permit-benefits {
+      padding-block: 17px 13px;
+    }
+    .permit-benefits ul {
+      grid-template-columns: 1fr;
+      row-gap: 11px;
+      margin-top: 12px;
+    }
+    .permit-benefits li {
+      font-size: 14px;
+      gap: 10px;
+    }
+    .permit-renewal {
+      padding-block: 10px 18px;
+    }
+    .permit-terms,
+    .permit-renewal .button {
+      width: 100%;
+    }
+    .permit-terms {
+      font-size: 12px;
+    }
+    .permit-terms strong {
+      font-size: clamp(20px, 6cqi, 22px);
+    }
   }
 }
