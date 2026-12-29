@@ -328,6 +328,7 @@ test("combines category and publication filters and shows View listing independe
     "Add package",
     "Add service",
     "Add venue",
+    "Add showcase",
   ]);
 
   await click("Add listing");
@@ -358,7 +359,13 @@ test("combines category and publication filters and shows View listing independe
     showcaseCard.querySelector("a")?.getAttribute("href"),
     `/o/${organizerSlug}/showcases/${showcaseListing.slug}`,
   );
-  assert.ok(!showcaseCard.querySelector("button"));
+  assert.ok(
+    showcaseCard.querySelector(
+      `button[aria-label="Edit ${showcaseListing.name}"]`,
+    ),
+  );
+  assert.match(showcaseCard.textContent, /Unpublish/);
+  assert.doesNotMatch(showcaseCard.textContent, /Archive|Delete/);
 
   assert.match(container.textContent, /₱12,000/);
 
@@ -378,7 +385,7 @@ test("combines category and publication filters and shows View listing independe
   await click("Venues");
   assert.deepEqual(addButtonLabels(), ["Add venue"]);
   await click("Showcases");
-  assert.deepEqual(addButtonLabels(), []);
+  assert.deepEqual(addButtonLabels(), ["Add showcase"]);
   assert.deepEqual(cardTitles(), [showcaseListing.name]);
 });
 
@@ -435,6 +442,7 @@ test("recovers from a load failure and distinguishes empty workspace add actions
     "Add package",
     "Add service",
     "Add venue",
+    "Add showcase",
   ]);
 
   await click("Packages");
@@ -460,8 +468,72 @@ test("recovers from a load failure and distinguishes empty workspace add actions
 
   await click("Showcases");
   assert.match(container.textContent, /No showcases yet/);
-  assert.deepEqual(addButtonLabels(), []);
-  assert.match(container.textContent, /Choose All to browse/);
+  assert.deepEqual(addButtonLabels(), ["Add showcase"]);
+  await click("Add showcase");
+  const editor = document.querySelector('dialog[aria-label="Showcase editor"]');
+  assert.match(editor.textContent, /New showcase/);
+  const preview = editor.querySelector('[aria-label="Live preview"]');
+  await typeField("Title", "Garden dinner", editor);
+  assert.match(preview.textContent, /Garden dinner/);
+  await click("Discard", editor);
+  assert.match(preview.textContent, /Untitled showcase/);
+  await click("Cancel", editor);
+});
+
+test("admin keeps the compact showcase dialog and its own update endpoint", async (t) => {
+  const { ShowcasesPage } = await server.ssrLoadModule(
+    "/src/components/workspaces/admin/showcases/ShowcasesPage.tsx",
+  );
+  const item = {
+    id: showcaseListing.id,
+    title: showcaseListing.name,
+    description: showcaseListing.description,
+    coverMediaId: "cover",
+    coverUrl: "/v1/showcase-media/cover",
+    coverMimeType: "image/jpeg",
+    publishedAt,
+    updatedAt: publishedAt,
+    media: [],
+  };
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    if (request.method === "GET")
+      return Response.json({ showcases: [item], nextCursor: null });
+
+    writes.push([
+      request.method,
+      new URL(url).pathname,
+      JSON.parse(request.body),
+    ]);
+
+    return Response.json(item);
+  });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(createElement(Provider, null, createElement(ShowcasesPage))),
+  );
+  await click("Edit ↗");
+  const dialog = document.querySelector("dialog.showcase-editor-dialog");
+  assert.ok(dialog);
+  assert.ok(!dialog.querySelector('[aria-label="Live preview"]'));
+  await typeField("Title", "Admin update", dialog);
+  await click("Save changes", dialog);
+  assert.deepEqual(writes, [
+    [
+      "PATCH",
+      `/v1/admin/showcase-records/${item.id}`,
+      {
+        title: "Admin update",
+        description: item.description,
+        coverMediaId: item.coverMediaId,
+        mediaIds: [],
+        expectedUpdatedAt: item.updatedAt,
+      },
+    ],
+  ]);
+  assert.ok(!document.querySelector("dialog[open]"));
 });
 
 test("keeps private thumbnails and venue editing available from All and Venues", async (t) => {
@@ -1075,7 +1147,7 @@ test("subscription: catalog list and each editor stop writing", async (t) => {
 
   const total = creators().length;
 
-  assert.equal(total, 3);
+  assert.equal(total, 4);
 
   for (const control of listControls())
     assert.equal(access.off(control), false, control.outerHTML.slice(0, 160));

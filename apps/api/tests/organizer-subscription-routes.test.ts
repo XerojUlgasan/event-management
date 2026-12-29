@@ -183,6 +183,7 @@ DELETE /v1/admin/services/:id
 DELETE /v1/admin/showcase-records/:id
 PATCH /v1/admin/booking-requests/:id/custom-package
 PATCH /v1/admin/booking-requests/:id/status
+PATCH /v1/admin/organizer-catalog/showcases/:id
 PATCH /v1/admin/packages/:id
 PATCH /v1/admin/services/:id
 PATCH /v1/admin/showcase-records/:id
@@ -197,6 +198,10 @@ POST /v1/admin/organizer-catalog/packages
 POST /v1/admin/organizer-catalog/packages/:id/archive
 POST /v1/admin/organizer-catalog/services
 POST /v1/admin/organizer-catalog/services/:id/archive
+POST /v1/admin/organizer-catalog/showcase-media
+POST /v1/admin/organizer-catalog/showcases
+POST /v1/admin/organizer-catalog/showcases/:id/publish
+POST /v1/admin/organizer-catalog/showcases/:id/unpublish
 POST /v1/admin/packages
 POST /v1/admin/packages/:id/archive
 POST /v1/admin/services

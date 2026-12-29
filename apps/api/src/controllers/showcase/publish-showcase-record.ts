@@ -23,13 +23,14 @@ export const publishShowcaseRecordRouteHandler: AppRouteHandler<
 > = async (c) => {
   const { id } = c.req.valid("param");
 
-  try {
-    await publishShowcaseRecordData(c.get("db"), id, new Date());
-  } catch {
-    return c.json({ error: "Showcase not found." }, 404);
-  }
-
-  const dto = await showcaseDto(c.get("db"), { id });
+  const organizerId = c.get("organizer")?.id;
+  const saved = await publishShowcaseRecordData(
+    c.get("db"),
+    id,
+    new Date(),
+    organizerId,
+  );
+  const dto = saved && (await showcaseDto(c.get("db"), { id, organizerId }));
 
   if (!dto) return c.json({ error: "Showcase not found." }, 404);
 
@@ -54,13 +55,14 @@ export const unpublishShowcaseRecordRouteHandler: AppRouteHandler<
 > = async (c) => {
   const { id } = c.req.valid("param");
 
-  try {
-    await unpublishShowcaseRecordData(c.get("db"), id, new Date());
-  } catch {
-    return c.json({ error: "Showcase not found." }, 404);
-  }
-
-  const dto = await showcaseDto(c.get("db"), { id });
+  const organizerId = c.get("organizer")?.id;
+  const saved = await unpublishShowcaseRecordData(
+    c.get("db"),
+    id,
+    new Date(),
+    organizerId,
+  );
+  const dto = saved && (await showcaseDto(c.get("db"), { id, organizerId }));
 
   if (!dto) return c.json({ error: "Showcase not found." }, 404);
 

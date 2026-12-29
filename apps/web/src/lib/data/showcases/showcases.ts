@@ -43,11 +43,29 @@ export const getAdminShowcases = (
   return request<ShowcasePage>(`/admin/showcase-records?${params}`);
 };
 
-export const getAdminShowcase = (id: string): Promise<ShowcaseRecord> =>
-  request<ShowcaseRecord>(`/admin/showcase-records/${encodeURIComponent(id)}`);
+const recordsPath = (slug?: string) =>
+  slug === undefined
+    ? "/admin/showcase-records"
+    : "/admin/organizer-catalog/showcases";
+
+const scope = (slug?: string) =>
+  slug === undefined ? undefined : { "X-Organizer-Slug": slug };
+
+export const getAdminShowcase = (
+  id: string,
+  slug?: string,
+): Promise<ShowcaseRecord> =>
+  request<ShowcaseRecord>(
+    recordsPath(slug) + "/" + encodeURIComponent(id),
+    undefined,
+    undefined,
+    "GET",
+    scope(slug),
+  );
 
 export const uploadShowcaseMedia = (
   file: File,
+  slug?: string,
 ): Promise<{
   id: string;
   kind: "image" | "video";
@@ -58,39 +76,64 @@ export const uploadShowcaseMedia = (
   const body = new FormData();
   body.set("file", file);
 
-  return request("/admin/showcase-media", body);
+  return request(
+    slug === undefined
+      ? "/admin/showcase-media"
+      : "/admin/organizer-catalog/showcase-media",
+    body,
+    undefined,
+    "POST",
+    scope(slug),
+  );
 };
 
 export const createShowcase = (
   content: CreateShowcaseRecord,
+  slug?: string,
 ): Promise<ShowcaseRecord> =>
-  request<ShowcaseRecord>("/admin/showcase-records", content);
+  request<ShowcaseRecord>(
+    recordsPath(slug),
+    content,
+    undefined,
+    "POST",
+    scope(slug),
+  );
 
 export const updateShowcase = (
   id: string,
   content: UpdateShowcaseRecord,
+  slug?: string,
 ): Promise<ShowcaseRecord> =>
   request<ShowcaseRecord>(
-    `/admin/showcase-records/${encodeURIComponent(id)}`,
+    recordsPath(slug) + "/" + encodeURIComponent(id),
     content,
     undefined,
     "PATCH",
+    scope(slug),
   );
 
-export const publishShowcase = (id: string): Promise<ShowcaseRecord> =>
+export const publishShowcase = (
+  id: string,
+  slug?: string,
+): Promise<ShowcaseRecord> =>
   request<ShowcaseRecord>(
-    `/admin/showcase-records/${encodeURIComponent(id)}/publish`,
+    `${recordsPath(slug)}/${encodeURIComponent(id)}/publish`,
     undefined,
     undefined,
     "POST",
+    scope(slug),
   );
 
-export const unpublishShowcase = (id: string): Promise<ShowcaseRecord> =>
+export const unpublishShowcase = (
+  id: string,
+  slug?: string,
+): Promise<ShowcaseRecord> =>
   request<ShowcaseRecord>(
-    `/admin/showcase-records/${encodeURIComponent(id)}/unpublish`,
+    `${recordsPath(slug)}/${encodeURIComponent(id)}/unpublish`,
     undefined,
     undefined,
     "POST",
+    scope(slug),
   );
 
 export const deleteShowcase = (id: string): Promise<void> =>

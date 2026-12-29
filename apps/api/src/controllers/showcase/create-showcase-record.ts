@@ -30,6 +30,7 @@ export const createShowcaseRecordRouteHandler: AppRouteHandler<
     c.get("db"),
     body,
     c.get("session").user.id,
+    c.get("organizer")?.id,
   );
 
   if (!result) return c.json({ error: "Failed to create showcase." }, 500);

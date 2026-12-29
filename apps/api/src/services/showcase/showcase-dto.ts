@@ -52,7 +52,7 @@ export function buildShowcaseDto(
 /** Loads a record with its gallery and returns the DTO, or null if not found. */
 export async function showcaseDto(
   db: Database,
-  lookup: { id: string } | { slug: string },
+  lookup: { id: string; organizerId?: string } | { slug: string },
 ) {
   const result = await findShowcaseRecordWithMediaData(db, lookup);
 

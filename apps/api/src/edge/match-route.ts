@@ -17,6 +17,8 @@ export const routeFamilies = [
   {
     id: "showcase",
     prefixes: [
+      "/v1/admin/organizer-catalog/showcase-media",
+      "/v1/admin/organizer-catalog/showcases",
       "/v1/admin/showcase-media",
       "/v1/admin/showcase-records",
       "/v1/showcase-records",

@@ -17,12 +17,15 @@ type ShowcaseWithMedia = {
 /** Fetch one record by ID or slug with its cover and ordered gallery. */
 export async function findShowcaseRecordWithMediaData(
   db: Database,
-  lookup: { id: string } | { slug: string },
+  lookup: { id: string; organizerId?: string } | { slug: string },
 ): Promise<ShowcaseWithMedia | null> {
   let recordQuery = db.selectFrom("showcase_records").selectAll();
 
   if ("id" in lookup) {
     recordQuery = recordQuery.where("id", "=", lookup.id);
+
+    if (lookup.organizerId !== undefined)
+      recordQuery = recordQuery.where("organizer_id", "=", lookup.organizerId);
   } else {
     recordQuery = recordQuery.where("slug", "=", lookup.slug);
   }

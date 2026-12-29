@@ -23,6 +23,7 @@ export async function uploadShowcaseMediaService(
   db: Kysely<DB>,
   actorId: string,
   file: File,
+  organizerId?: string,
 ) {
   if (!file.size || file.size > MAX_VIDEO_SIZE_BYTES)
     return {
@@ -64,6 +65,7 @@ export async function uploadShowcaseMediaService(
       mime_type: detected.mimeType,
       byte_size: file.size,
       created_by: actorId,
+      organizer_id: organizerId,
     });
   } catch (error) {
     await deleteCatalogMedia(key).catch(() => {});

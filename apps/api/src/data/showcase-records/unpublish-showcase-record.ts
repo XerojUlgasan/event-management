@@ -7,10 +7,14 @@ export const unpublishShowcaseRecordData = (
   db: Database,
   id: string,
   now: Date,
+  organizerId?: string,
 ) =>
   db
     .updateTable("showcase_records")
     .set({ published_at: null, updated_at: now })
     .where("id", "=", id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
+    .$if(organizerId !== undefined, (q) =>
+      q.where("organizer_id", "=", organizerId!),
+    )
+    .returning("id")
+    .executeTakeFirst();

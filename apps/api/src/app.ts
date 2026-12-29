@@ -89,6 +89,20 @@ app.use(
     maxSize: MAX_VIDEO_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
   }),
 );
+app.use(
+  "/v1/admin/organizer-catalog/showcase-media",
+  bodyLimit({
+    maxSize: MAX_VIDEO_SIZE_BYTES + MEDIA_UPLOAD_BODY_OVERHEAD_BYTES,
+  }),
+);
+app.use(
+  "/v1/admin/organizer-catalog/showcases",
+  bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
+);
+app.use(
+  "/v1/admin/organizer-catalog/showcases/*",
+  bodyLimit({ maxSize: CATALOG_JSON_BODY_LIMIT_BYTES }),
+);
 app.route("/v1", showcaseRoutes);
 app.use(
   "/v1/admin/services",

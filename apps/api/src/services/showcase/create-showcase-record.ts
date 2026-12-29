@@ -13,18 +13,25 @@ export async function createShowcaseRecordService(
   db: Kysely<DB>,
   content: CreateShowcaseRecord,
   actorId: string,
+  organizerId?: string,
 ) {
   try {
     const slug = catalogSlug(content.title);
     const now = new Date();
 
     const result = await db.transaction().execute(async (trx) => {
-      const invalid = await lockAndValidateShowcaseMedia(trx, content);
+      const invalid = await lockAndValidateShowcaseMedia(
+        trx,
+        content,
+        undefined,
+        organizerId,
+      );
 
       if (invalid) return invalid;
 
       const record = await createShowcaseRecordData(trx, {
         slug,
+        organizer_id: organizerId,
         title: content.title.trim(),
         description: content.description.trim(),
         cover_media_id: content.coverMediaId,
