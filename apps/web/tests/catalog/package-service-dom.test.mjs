@@ -1423,6 +1423,7 @@ test("venue editor validates, updates, and clears the daily booking limit", asyn
   t.mock.method(globalThis, "fetch", async (_url, init) => {
     const payload = JSON.parse(init.body);
     payloads.push(payload);
+
     return json({ ...venue, ...payload });
   });
   let saved = 0;

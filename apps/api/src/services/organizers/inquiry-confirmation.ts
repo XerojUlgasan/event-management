@@ -1,6 +1,6 @@
 import {
+  dailyCapacityWarning,
   unacknowledgedAdvisories,
-  type DailyCapacityAdvisory,
 } from "@event-management/contracts/daily-capacity";
 import {
   confirmationStateSchema,
@@ -84,7 +84,7 @@ async function capacityTargets(
 async function loadReview(
   trx: Transaction<DB>,
   viewer: Viewer,
-  lockedAdvisories?: DailyCapacityAdvisory[],
+  includeAdvisories = true,
 ) {
   const workflow = await loadInquiryWorkflow(trx, {
     organizerId: viewer.organizerId,
@@ -207,14 +207,16 @@ async function loadReview(
   }
 
   const dailyCapacity =
-    lockedAdvisories ??
-    (!readOnly && blockers.length === 0
+    includeAdvisories && !readOnly && blockers.length === 0
       ? await loadDailyCapacityAdvisories(trx, {
           organizerId: viewer.organizerId,
           bookingId: viewer.bookingId,
-          targets: await capacityTargets(trx, days),
+          targets: await capacityTargets(
+            trx,
+            days.filter(({ status }) => status === "requested"),
+          ),
         })
-      : []);
+      : [];
 
   const state = confirmationStateSchema.parse({
     bookingRequestId: viewer.bookingId,
@@ -316,7 +318,7 @@ export function confirmInquiry(
       .forUpdate()
       .execute();
 
-    const review = await loadReview(trx, viewer);
+    const review = await loadReview(trx, viewer, false);
 
     if ("message" in review) return review;
 
@@ -340,16 +342,24 @@ export function confirmInquiry(
     const advisories = await loadDailyCapacityAdvisories(trx, {
       organizerId: viewer.organizerId,
       bookingId: booking.id,
-      targets: await capacityTargets(trx, review.days),
+      targets: await capacityTargets(
+        trx,
+        review.days.filter(({ status }) => status === "requested"),
+      ),
       lock: true,
       trx,
     });
 
-    if (
-      unacknowledgedAdvisories(advisories, input.acknowledgedDailyCapacity)
-        .length
-    )
-      return { ...review.state, dailyCapacity: advisories };
+    const [warning] = unacknowledgedAdvisories(
+      advisories,
+      input.acknowledgedDailyCapacity,
+    );
+
+    if (warning)
+      return {
+        ...serviceError(dailyCapacityWarning(warning), 409),
+        dailyCapacity: advisories,
+      };
 
     await trx
       .updateTable("event_days")

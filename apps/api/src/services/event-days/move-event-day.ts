@@ -22,7 +22,7 @@ import {
 export async function moveEventDayService(
   db: Kysely<DB>,
   id: string,
-  input: Schedule,
+  input: Schedule & { acknowledgedDailyCapacity?: string[] },
 ) {
   return db.transaction().execute(async (trx) => {
     const day = await lockExisting(trx, id);
@@ -33,6 +33,7 @@ export async function moveEventDayService(
       .where("id", "=", day.booking_request_id)
       .executeTakeFirstOrThrow();
     const venueIds = await venueIdsForStoredDay(trx, id);
+
     const advisories = await loadDailyCapacityAdvisories(trx, {
       organizerId: booking.organizer_id,
       bookingId: day.booking_request_id,
@@ -40,6 +41,7 @@ export async function moveEventDayService(
       lock: true,
       trx,
     });
+
     const unacknowledged = unacknowledgedAdvisories(
       advisories,
       input.acknowledgedDailyCapacity,
@@ -51,6 +53,7 @@ export async function moveEventDayService(
         409,
         advisories,
       );
+
     const replacement = await createEventDayData(
       trx,
       day.booking_request_id,

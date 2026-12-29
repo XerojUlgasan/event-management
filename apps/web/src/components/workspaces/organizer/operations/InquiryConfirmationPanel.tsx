@@ -150,7 +150,7 @@ export default function InquiryConfirmationPanel({
                 >
                   <p>
                     {advisory.venueName ?? "Venue"} on{" "}
-                    {shortDate(advisory.date)}: {advisory.count} of{" "}
+                    {bookingDate(advisory.date)}: {advisory.count} of{" "}
                     {advisory.limit} booked
                     {advisory.projectedCount > advisory.count &&
                       ` · confirming brings it to ${advisory.projectedCount}`}

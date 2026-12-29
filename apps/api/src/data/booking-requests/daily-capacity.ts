@@ -36,8 +36,6 @@ type VenueLimitRow = {
 /**
  * Locks venue rows in deterministic id order so concurrent scheduling writes
  * for the same venue serialize before their counts are recomputed.
- * `daily_booking_limit` is read as raw SQL until the generated table types
- * include the catalog writer's column.
  */
 export async function lockVenueDailyLimits(
   trx: Transaction<DB>,
@@ -109,7 +107,7 @@ export async function countScheduledVenueBookings(
         where pv.venue_id is not null
       ) as uid on uid.event_day_id = d.id
       where d.status = 'scheduled'
-        and d.event_date::text = ${target.date}
+        and d.event_date = ${target.date}::date
         and uid.venue_id = ${target.venueId.toLowerCase()}
     )
     select count(distinct booking_request_id)::integer as count,
@@ -146,7 +144,7 @@ export async function venueIdsForStoredDay(db: Database, eventDayId: string) {
  * the package is unchanged, so its pinned version resolves the package venue.
  */
 export async function venueIdsForProposedPlan(
-  db: Database,
+  trx: Transaction<DB>,
   organizerId: string,
   plan: { venueId: string | null; packageId: string | null },
   previous?: {
@@ -159,29 +157,31 @@ export async function venueIdsForProposedPlan(
   if (plan.venueId) venues.add(plan.venueId.toLowerCase());
 
   if (plan.packageId) {
-    let packageVenueId: string | null = null;
+    const pinnedVersion =
+      previous?.packageId === plan.packageId ? previous.packageVersionId : null;
+    const versionId =
+      pinnedVersion ??
+      (
+        await trx
+          .selectFrom("packages")
+          .select("current_version_id")
+          .where("id", "=", plan.packageId)
+          .where("organizer_id", "=", organizerId)
+          .forShare()
+          .executeTakeFirst()
+      )?.current_version_id;
 
-    if (
-      previous?.packageId?.toLowerCase() === plan.packageId.toLowerCase() &&
-      previous.packageVersionId
-    ) {
-      const { rows } = await sql<{ venue_id: string | null }>`
-        select venue_id from package_versions
-        where id = ${previous.packageVersionId}`.execute(db as Kysely<DB>);
+    if (versionId) {
+      const version = await trx
+        .selectFrom("package_versions")
+        .select("venue_id")
+        .where("id", "=", versionId)
+        .where("package_id", "=", plan.packageId)
+        .where("organizer_id", "=", organizerId)
+        .executeTakeFirst();
 
-      packageVenueId = rows[0]?.venue_id ?? null;
-    } else {
-      const { rows } = await sql<{ venue_id: string | null }>`
-        select pv.venue_id
-        from packages as p
-        inner join package_versions as pv on pv.id = p.current_version_id
-        where p.id = ${plan.packageId}
-          and p.organizer_id = ${organizerId}`.execute(db as Kysely<DB>);
-
-      packageVenueId = rows[0]?.venue_id ?? null;
+      if (version?.venue_id) venues.add(version.venue_id);
     }
-
-    if (packageVenueId) venues.add(packageVenueId.toLowerCase());
   }
 
   return [...venues].sort();

@@ -12,7 +12,12 @@ import {
   jsonDailyCapacityError,
   jsonError,
 } from "../../utils/service-result.js";
-import { body, errors, json } from "../booking-requests/http.js";
+import {
+  body,
+  dailyCapacityConflict,
+  errors,
+  json,
+} from "../booking-requests/http.js";
 
 const path = "/organizer-operations/inquiries/{id}/workflow";
 
@@ -72,7 +77,7 @@ export function registerInquiryWorkflowRoutes(routes: OpenAPIHono<HonoEnv>) {
       method: "post",
       path,
       tags,
-      responses,
+      responses: { ...responses, 409: dailyCapacityConflict },
       request: { params, body: body(saveInquiryWorkflowSchema) },
     }),
     async (c) => {

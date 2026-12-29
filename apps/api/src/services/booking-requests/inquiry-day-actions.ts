@@ -29,6 +29,7 @@ import type { BookingRequests, DB, JsonObject } from "../../db/types.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
 import {
   loadDailyCapacityAdvisories,
+  lockVenueDailyLimits,
   venueIdsForProposedPlan,
 } from "../../data/booking-requests/daily-capacity.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
@@ -98,8 +99,9 @@ async function savePlan(
   actorId: string,
   day: EventDayPlan,
   previous: Day | undefined,
-  moving = false,
+  move?: { acknowledgedDailyCapacity?: string[] },
 ) {
+  const moving = !!move;
   day = {
     ...day,
     startsAt: day.startsAt ? new Date(day.startsAt).toISOString() : null,
@@ -167,6 +169,18 @@ async function savePlan(
       [previous?.packageId, day.packageId].filter((id): id is string => !!id),
     ),
   ];
+
+  const capacityTargets = move
+    ? (
+        await venueIdsForProposedPlan(trx, booking.organizer_id, day, previous)
+      ).map((venueId) => ({ venueId, date: day.date }))
+    : [];
+
+  if (move)
+    await lockVenueDailyLimits(trx, booking.organizer_id, [
+      ...venueIds,
+      ...capacityTargets.map(({ venueId }) => venueId),
+    ]);
 
   const serviceIds = [
     ...new Set(
@@ -443,6 +457,22 @@ async function savePlan(
       : requestedDayReadinessError(day, state.bookingTimeZone);
 
     if (error) return dayError(error, 409);
+
+    const advisories = await loadDailyCapacityAdvisories(trx, {
+      organizerId: booking.organizer_id,
+      bookingId: booking.id,
+      targets: capacityTargets,
+    });
+    const [warning] = unacknowledgedAdvisories(
+      advisories,
+      move?.acknowledgedDailyCapacity,
+    );
+
+    if (warning)
+      return {
+        ...dayError(dailyCapacityWarning(warning), 409),
+        dailyCapacity: advisories,
+      };
   }
 
   const oldRows = previous
@@ -966,36 +996,6 @@ ${action.reason}`,
       if (previous?.status !== "scheduled" && previous?.status !== "postponed")
         return dayError("Only scheduled or postponed days can be moved", 409);
 
-      const proposedVenueIds = await venueIdsForProposedPlan(
-        trx,
-        booking.organizer_id,
-        {
-          venueId: action.day.venueId ?? null,
-          packageId: action.day.packageId ?? null,
-        },
-        previous,
-      );
-      const advisories = await loadDailyCapacityAdvisories(trx, {
-        organizerId: booking.organizer_id,
-        bookingId: booking.id,
-        targets: proposedVenueIds.map((venueId) => ({
-          venueId,
-          date: action.day.date,
-        })),
-        lock: true,
-        trx,
-      });
-      const unacknowledged = unacknowledgedAdvisories(
-        advisories,
-        action.acknowledgedDailyCapacity,
-      );
-
-      if (unacknowledged.length)
-        return {
-          ...dayError(dailyCapacityWarning(unacknowledged[0]!), 409),
-          dailyCapacity: advisories,
-        };
-
       const result = await savePlan(
         trx,
         booking,
@@ -1003,7 +1003,7 @@ ${action.reason}`,
         actorId,
         action.day,
         previous,
-        true,
+        { acknowledgedDailyCapacity: action.acknowledgedDailyCapacity },
       );
 
       if ("error" in result) return result;

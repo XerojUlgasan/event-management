@@ -37,6 +37,10 @@ test("third booking at a limit of 3 does not warn; the fourth does", () => {
 
   assert.equal(isOverDailyLimit(third), false);
   assert.deepEqual(unacknowledgedAdvisories([third], undefined), []);
+  assert.equal(
+    isOverDailyLimit(advisory({ count: 4, projectedCount: 4 })),
+    false,
+  );
 
   const fourth = advisory();
 

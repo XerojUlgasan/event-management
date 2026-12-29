@@ -5,6 +5,7 @@ import {
   confirmInquiry,
   getInquiryConfirmation,
 } from "../../../../lib/data/booking-requests/inquiry-confirmation";
+import { ApiError } from "../../../../lib/http/request";
 import { useWriteAccess } from "../subscription/write-access";
 
 export function useBookingConfirmation({
@@ -97,6 +98,7 @@ export function useBookingConfirmation({
     try {
       const quotationId = data.currentQuotation.id;
       const over = overLimitAdvisories(data.dailyCapacity ?? []);
+
       const result = await confirmInquiry(organizerId, inquiryId, {
         quotationId,
         ...(over.length && acknowledged
@@ -108,28 +110,28 @@ export function useBookingConfirmation({
           : {}),
       });
 
-      if (result.bookingRequestId !== inquiryId)
+      if (
+        result.bookingRequestId !== inquiryId ||
+        result.confirmed?.quotation.id !== quotationId
+      )
         throw new Error(
           "Confirmation response does not match this booking and quotation.",
         );
-
-      if (result.confirmed?.quotation.id !== quotationId) {
-        // The server recomputed the daily limit and requires review of the
-        // current warning before anything is scheduled.
-        if (overLimitAdvisories(result.dailyCapacity ?? []).length) {
-          setData(result);
-
-          return;
-        }
-
-        throw new Error(
-          "Confirmation response does not match this booking and quotation.",
-        );
-      }
 
       setData(result);
       onConfirmed();
     } catch (cause) {
+      if (
+        cause instanceof ApiError &&
+        cause.status === 409 &&
+        cause.dailyCapacity
+      ) {
+        setAcknowledged(false);
+        setData({ ...data, dailyCapacity: cause.dailyCapacity });
+
+        return;
+      }
+
       setError(
         cause instanceof Error
           ? cause.message

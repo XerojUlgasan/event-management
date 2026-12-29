@@ -1,4 +1,5 @@
 import { findManagedEventDay } from "../../data/organizers/admin-organizer-access.js";
+import { acknowledgedDailyCapacitySchema } from "@event-management/contracts/daily-capacity";
 import { createRoute } from "@hono/zod-openapi";
 import {
   jsonDailyCapacityError,
@@ -6,15 +7,22 @@ import {
 } from "../../utils/service-result.js";
 import * as service from "../../services/event-days/move-event-day.js";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { body } from "../booking-requests/http.js";
+import { body, dailyCapacityConflict } from "../booking-requests/http.js";
 import { errorResponse, params, response, schedule, tags } from "./schemas.js";
 
 export const moveEventDayRoute = createRoute({
   method: "post",
   path: "/admin/event-days/{id}/move",
   tags,
-  request: { params, body: body(schedule) },
-  responses: response,
+  request: {
+    params,
+    body: body(
+      schedule.extend({
+        acknowledgedDailyCapacity: acknowledgedDailyCapacitySchema.optional(),
+      }),
+    ),
+  },
+  responses: { ...response, 409: dailyCapacityConflict },
 });
 
 export const moveEventDayRouteHandler: AppRouteHandler<
@@ -40,12 +48,7 @@ export const moveEventDayRouteHandler: AppRouteHandler<
     const error = errorResponse(e);
 
     return error.dailyCapacity?.length
-      ? jsonDailyCapacityError(
-          c,
-          error.message,
-          error.status,
-          error.dailyCapacity,
-        )
+      ? jsonDailyCapacityError(c, error.message, 409, error.dailyCapacity)
       : jsonError(c, error.message, error.status);
   }
 };

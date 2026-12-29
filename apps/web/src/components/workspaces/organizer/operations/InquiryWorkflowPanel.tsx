@@ -1,5 +1,6 @@
 import {
   useId,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -144,6 +145,12 @@ function WorkflowContent({
   const [capacityAdvisories, setCapacityAdvisories] = useState<
     DailyCapacityAdvisory[]
   >([]);
+
+  const clearCapacityAdvisories = useCallback(
+    () => setCapacityAdvisories([]),
+    [],
+  );
+
   const [historyBusy, setHistoryBusy] = useState(false);
   const generation = useRef(0);
   const locked = useRef(false);
@@ -530,6 +537,7 @@ function WorkflowContent({
             move={editor.kind === "move"}
             pending={pending}
             capacityAdvisories={capacityAdvisories}
+            onCapacityTargetChange={clearCapacityAdvisories}
             feedback={feedback("days")}
             navigationRef={editorNavigationRef}
             onUseLatestVersion={(input) => void useLatestVersion(input)}

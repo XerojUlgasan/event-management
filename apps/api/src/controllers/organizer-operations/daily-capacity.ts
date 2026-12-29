@@ -7,6 +7,7 @@ import { errors, json } from "../booking-requests/http.js";
 import { requireOrganizerManagement } from "./access.js";
 
 const params = z.object({ venueId: z.uuid() });
+
 const query = z.object({
   date: z.iso.date(),
   bookingId: z.uuid().optional(),

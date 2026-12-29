@@ -1146,8 +1146,47 @@ test("daily venue limit warns before a reschedule approval and proceeds after ac
     return { booking: booking.id, customer: customer.cookie, day: day.id };
   }
 
-  // Three distinct confirmed bookings already use the venue on the target date.
-  for (let index = 0; index < 3; index++) await scheduledBooking(targetDate);
+  const packageWithVenue = await insertPackageFixture(db, {
+    organizer_id: tenant.id,
+    slug: randomUUID(),
+    name: "Package with venue",
+    venue_id: venue.id,
+    price: 1000,
+  });
+  const dualSelection = await scheduledBooking(targetDate);
+  const packageOnly = await scheduledBooking(targetDate);
+  const overnight = await scheduledBooking(targetDate);
+
+  for (const { day } of [dualSelection, packageOnly])
+    await insertDayPackageFixture(db, {
+      event_day_id: day,
+      package_id: packageWithVenue.id,
+      added_by: "organizer",
+    });
+
+  await db
+    .deleteFrom("event_days_venue")
+    .where("event_day_id", "=", packageOnly.day)
+    .execute();
+
+  await db
+    .updateTable("event_days")
+    .set({
+      starts_at: "2027-04-10T23:30:00-04:00",
+      ends_at: "2027-04-11T01:00:00-04:00",
+    })
+    .where("id", "=", overnight.day)
+    .execute();
+
+  for (const status of ["cancelled", "postponed"] as const) {
+    const { day } = await scheduledBooking(targetDate);
+
+    await db
+      .updateTable("event_days")
+      .set({ status })
+      .where("id", "=", day)
+      .execute();
+  }
 
   const target = await scheduledBooking("2027-03-13");
   const submit = `/booking-requests/${target.booking}/days/${target.day}/change-requests`;

@@ -1,3 +1,4 @@
+import { dailyCapacityAdvisorySchema } from "@event-management/contracts/daily-capacity";
 import { z } from "@hono/zod-openapi";
 import { openapiJson as json } from "../../utils/openapi.js";
 
@@ -19,4 +20,14 @@ export const errors = {
   },
   404: { content: json(error), description: "Not found" },
   409: { content: json(error), description: "Conflict" },
+};
+
+export const dailyCapacityConflict = {
+  content: json(
+    error.extend({
+      dailyCapacity: z.array(dailyCapacityAdvisorySchema).optional(),
+    }),
+  ),
+  description:
+    "Conflict, including a daily limit warning requiring acknowledgment",
 };

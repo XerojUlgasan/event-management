@@ -1,3 +1,4 @@
+import type { DailyCapacityAdvisory } from "@event-management/contracts/daily-capacity";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
@@ -20,7 +21,7 @@ export function jsonDailyCapacityError<S extends ContentfulStatusCode>(
   c: Context,
   message: string,
   status: S,
-  dailyCapacity: readonly unknown[],
+  dailyCapacity: DailyCapacityAdvisory[],
 ) {
   return c.json({ error: message, dailyCapacity }, status);
 }

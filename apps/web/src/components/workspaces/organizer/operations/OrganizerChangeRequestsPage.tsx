@@ -27,6 +27,7 @@ import {
 } from "../../../../lib/data/booking-requests/change-requests";
 import {
   dailyCapacityWarning,
+  overLimitAdvisories,
   type DailyCapacityAdvisory,
 } from "@event-management/contracts/daily-capacity";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
@@ -140,6 +141,7 @@ export function OrganizerChangeRequestsPage({
                 : {}),
             },
       );
+
       setRequests((current) =>
         current.map((request) =>
           request.id === updated.id ? updated : request,
@@ -154,7 +156,7 @@ export function OrganizerChangeRequestsPage({
       setReason("");
     } catch (cause) {
       if (cause instanceof ApiError && cause.dailyCapacity?.length) {
-        setCapacity(cause.dailyCapacity);
+        setCapacity(overLimitAdvisories(cause.dailyCapacity));
         setCapacityAck(false);
         setActionError("");
       } else setActionError("Could not update this request. Please try again.");

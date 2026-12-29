@@ -388,13 +388,48 @@ test("moving an event day copies service pax, package add-ons and venue excess",
     excess_minutes: 120,
   });
 
+  const target = {
+    day: "2099-08-03",
+    startsAt: "2099-08-03T01:00:00Z",
+    endsAt: "2099-08-03T05:00:00Z",
+  };
+  const occupying = await booking([target.day]);
+  const occupyingDay = occupying.eventDays[0];
+
+  await db
+    .updateTable("event_days")
+    .set({
+      status: "scheduled",
+      starts_at: target.startsAt,
+      ends_at: target.endsAt,
+    })
+    .where("id", "=", occupyingDay.id)
+    .execute();
+  await insertDayVenueFixture(db, {
+    event_day_id: occupyingDay.id,
+    venue_id: venue.id,
+    added_by: "customer",
+  });
+  await db
+    .updateTable("venues")
+    .set({ daily_booking_limit: 1 })
+    .where("id", "=", venue.id)
+    .execute();
+
+  const move = `/admin/event-days/${day.id}/move`;
+  const warning = await read(await call(move, "POST", target), 409);
+  const [advisory] = warning.dailyCapacity;
+
+  assert.equal(advisory.count, 1);
+  assert.equal(advisory.projectedCount, 2);
+  assert.equal(advisory.venueId, venue.id);
+  assert.equal((await current(inquiry.id)).eventDays[0].status, "scheduled");
+
   const moved = await read(
-    await call(`/admin/event-days/${day.id}/move`, "POST", {
-      day: "2099-08-03",
-      startsAt: "2099-08-03T01:00:00Z",
-      endsAt: "2099-08-03T05:00:00Z",
+    await call(move, "POST", {
+      ...target,
+      acknowledgedDailyCapacity: [advisory.acknowledgement],
     }),
-    200,
   );
 
   const replacement = moved.eventDay;

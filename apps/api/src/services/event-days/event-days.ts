@@ -12,7 +12,6 @@ export type Schedule = {
   day: string;
   startsAt: string;
   endsAt: string;
-  acknowledgedDailyCapacity?: string[];
 };
 
 export class EventDayError extends Error {

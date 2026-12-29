@@ -34,7 +34,15 @@ async function read<T>(response: APIResponse): Promise<T> {
 }
 
 /** Creates real room data; the caller owns the room and its eventual cleanup. */
-async function prepareChangeBooking(customer: Page, organizer: Page) {
+async function prepareChangeBooking(
+  customer: Page,
+  organizer: Page,
+  options: {
+    venueId?: string;
+    dailyBookingLimit?: number;
+    confirm?: boolean;
+  } = {},
+) {
   const checkout = resolve(
     fileURLToPath(new URL("../../../../", import.meta.url)),
   );
@@ -114,6 +122,7 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
           location: "Davao",
           maxGuests: 100,
           fixedPricePesos: 15000,
+          dailyBookingLimit: options.dailyBookingLimit,
           thumbnailMediaId: media.id,
           published: true,
         },
@@ -121,7 +130,9 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
     );
   }
 
-  const venue = await createVenue(`Day change venue ${suffix}`);
+  const venue = options.venueId
+    ? { id: options.venueId }
+    : await createVenue(`Day change venue ${suffix}`);
 
   const created = await read<{ bookingRequest: unknown }>(
     await customer.request.post(api("booking-requests"), {
@@ -260,18 +271,24 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
   );
   expect(accepted.customerResponse).toBe("accepted");
 
-  const confirmation = confirmationStateSchema.parse(
-    await read<unknown>(
-      await organizer.request.post(api(`${path}/confirmation`), {
-        headers,
-        data: { quotationId: quotation.id },
-      }),
-    ),
-  );
-  expect(confirmation.confirmed?.quotation.id).toBe(quotation.id);
-  expect(
-    confirmation.confirmed?.quotation.days.map(({ eventDayId }) => eventDayId),
-  ).toEqual(booking.eventDays.map(({ id }) => id));
+  const confirm = options.confirm ?? true;
+
+  if (confirm) {
+    const confirmation = confirmationStateSchema.parse(
+      await read<unknown>(
+        await organizer.request.post(api(`${path}/confirmation`), {
+          headers,
+          data: { quotationId: quotation.id },
+        }),
+      ),
+    );
+    expect(confirmation.confirmed?.quotation.id).toBe(quotation.id);
+    expect(
+      confirmation.confirmed?.quotation.days.map(
+        ({ eventDayId }) => eventDayId,
+      ),
+    ).toEqual(booking.eventDays.map(({ id }) => id));
+  }
 
   const saved = bookingRequestSchema.parse(
     (
@@ -280,10 +297,9 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
       )
     ).bookingRequest,
   );
-  expect(saved.eventDays.map((day) => day.status)).toEqual([
-    "scheduled",
-    "scheduled",
-  ]);
+  expect(saved.eventDays.map((day) => day.status)).toEqual(
+    dates.map(() => (confirm ? "scheduled" : "requested")),
+  );
 
   return {
     bookingId: booking.id,
@@ -316,6 +332,156 @@ async function login(page: Page, email: string) {
 
   return new URL("../", response.url());
 }
+
+test("racing for the third venue booking leaves the fourth for organizer review", async ({
+  page: organizer,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({ baseURL });
+
+  try {
+    const customer = await context.newPage();
+    const api = await login(organizer, fixtures.organizerAdminEmails.amac);
+    await login(customer, fixtures.customerEmails[0]!);
+
+    const { venueId } = await prepareChangeBooking(customer, organizer, {
+      dailyBookingLimit: 3,
+    });
+    await prepareChangeBooking(customer, organizer, { venueId });
+
+    const contender = () =>
+      prepareChangeBooking(customer, organizer, { venueId, confirm: false });
+
+    const contenders = [await contender(), await contender()];
+
+    const results = await Promise.all(
+      contenders.map(({ bookingId, organizerId, quotationId }) =>
+        organizer.request.post(
+          new URL(
+            `organizer-operations/inquiries/${bookingId}/confirmation`,
+            api,
+          ).href,
+          {
+            headers: { "X-Organizer-Id": organizerId },
+            data: { quotationId },
+          },
+        ),
+      ),
+    );
+
+    const refused = results.findIndex((response) => response.status() === 409);
+
+    expect(results.map((response) => response.status()).sort()).toEqual([
+      200, 409,
+    ]);
+    expect((await results[refused]!.json()).dailyCapacity).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          venueId,
+          count: 3,
+          limit: 3,
+          projectedCount: 4,
+        }),
+      ]),
+    );
+    const fourth = contenders[refused]!;
+    const countUrl = new URL(
+      `organizer-operations/venues/${venueId}/daily-capacity`,
+      api,
+    );
+
+    countUrl.searchParams.set("date", fourth.dates[0]);
+    const denied = await customer.request.get(countUrl.href, {
+      headers: { "X-Organizer-Id": fourth.organizerId },
+    });
+
+    expect(denied.status()).toBe(403);
+    expect(await denied.text()).not.toContain("projectedCount");
+
+    await organizer.goto(
+      `/app/organizers/${fourth.organizerId}/messages?inquiry=${fourth.bookingId}`,
+    );
+    await organizer.getByRole("button", { name: "Event details" }).click();
+    await organizer.getByRole("tab", { name: "Planning", exact: true }).click();
+    const planning = organizer.getByRole("region", { name: "Event planning" });
+    await planning.getByRole("button", { name: /July 9, 2032/ }).click();
+    await planning.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(
+      planning.getByText("Start time", { exact: true }),
+    ).toBeVisible();
+    await expect(planning.getByText("End time", { exact: true })).toBeVisible();
+    await expect(planning.getByText(/3\s*(?:of|\/)\s*3/i)).toBeVisible();
+    await organizer.getByRole("tab", { name: "Booking", exact: true }).click();
+    const confirmation = organizer.getByRole("region", {
+      name: "Booking confirmation",
+    });
+    await expect(
+      confirmation.getByText(/Daily booking limit reached/).first(),
+    ).toBeVisible();
+    await expect(confirmation).toContainText(/bring the total to 4/i);
+    const confirm = confirmation.getByRole("button", {
+      name: "Confirm booking",
+    });
+
+    await expect(confirm).toBeDisabled();
+    const acknowledge = confirmation.getByRole("checkbox", {
+      name: /reviewed the daily booking limit warning/,
+    });
+
+    await acknowledge.focus();
+    await expect(acknowledge).toBeFocused();
+    await acknowledge.press("Space");
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(
+      confirmation.getByRole("heading", { name: "Booking confirmed" }),
+    ).toBeVisible();
+
+    const response = await customer.request.get(
+      new URL(`booking-requests/${fourth.bookingId}`, api).href,
+    );
+    const saved = await read<{ bookingRequest: unknown }>(response);
+    expect(await response.text()).not.toContain("dailyBookingLimit");
+    expect(
+      bookingRequestSchema
+        .parse(saved.bookingRequest)
+        .eventDays.map((day) => day.status),
+    ).toEqual(["scheduled", "scheduled"]);
+
+    const catalogHeaders = { "X-Organizer-Slug": fourth.organizerSlug };
+    const venueUrl = new URL(`admin/venues/${venueId}`, api).href;
+    const venue = await read<{
+      name: string;
+      dailyBookingLimit: number | null;
+    }>(await organizer.request.get(venueUrl, { headers: catalogHeaders }));
+    expect(venue.dailyBookingLimit).toBe(3);
+    await organizer.goto(`/app/organizers/${fourth.organizerId}/catalog`);
+    const listing = organizer.getByRole("button", {
+      name: `Edit ${venue.name}`,
+      exact: true,
+    });
+    await listing.click();
+    const editor = organizer.getByRole("dialog", { name: "Venue editor" });
+    await expect(
+      editor.getByRole("complementary", { name: "Live preview" }),
+    ).toContainText(venue.name);
+    const limit = editor.getByLabel("Daily booking limit", { exact: true });
+    await expect(limit).toHaveValue("3");
+    await limit.fill("");
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect(editor).toHaveCount(0);
+    await listing.click();
+    await expect(limit).toHaveValue("");
+    const cleared = await read<{ dailyBookingLimit: number | null }>(
+      await organizer.request.get(venueUrl, { headers: catalogHeaders }),
+    );
+    expect(cleared.dailyBookingLimit).toBeNull();
+  } finally {
+    await context.close();
+  }
+});
 
 test("organizer decisions affect only the requested event day", async ({
   page: organizer,

@@ -11,10 +11,6 @@ export const schedule = z.strictObject({
   day: z.iso.date(),
   startsAt: instant,
   endsAt: instant,
-  acknowledgedDailyCapacity: z
-    .array(z.string().trim().min(1).max(300))
-    .max(1000)
-    .optional(),
 });
 
 export const dto = z.object({

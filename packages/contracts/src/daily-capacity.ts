@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const uuid = z.uuid().toLowerCase();
+
 const isoDate = z.iso.date();
 
 export const dailyCapacityAdvisorySchema = z.strictObject({
@@ -52,9 +53,12 @@ export function dailyCapacityAcknowledgement(
 }
 
 export function isOverDailyLimit(
-  advisory: Pick<DailyCapacityAdvisory, "projectedCount" | "limit">,
+  advisory: Pick<DailyCapacityAdvisory, "count" | "projectedCount" | "limit">,
 ) {
-  return advisory.projectedCount > advisory.limit;
+  return (
+    advisory.projectedCount > advisory.count &&
+    advisory.projectedCount > advisory.limit
+  );
 }
 
 export function overLimitAdvisories(
