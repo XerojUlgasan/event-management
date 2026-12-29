@@ -577,6 +577,242 @@ test("organizer decisions affect only the requested event day", async ({
   }
 });
 
+test("customer cancellation closes a pending day change in both histories", async ({
+  page: organizer,
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  organizer.setDefaultTimeout(15000);
+  const context = await browser.newContext({ baseURL });
+
+  try {
+    const customer = await context.newPage();
+    customer.setDefaultTimeout(15000);
+    const api = await login(organizer, fixtures.organizerAdminEmails.amac);
+    await login(customer, fixtures.customerEmails[0]!);
+    const booking = await prepareChangeBooking(customer, organizer);
+    const headers = { "X-Organizer-Id": booking.organizerId };
+    const closedLabel = "Closed because booking was cancelled";
+
+    const call = (path: string) => new URL(path, api).href;
+
+    const submitUrl = call(
+      `booking-requests/${booking.bookingId}/days/${booking.eventDays[0]!.id}/change-requests`,
+    );
+
+    const decisionUrl = (id: string) =>
+      call(
+        `organizers/${booking.organizerSlug}/change-requests/${id}/decision`,
+      );
+
+    // A postponed day keeps the booking open for customer cancellation.
+    const workflowUrl = call(
+      `organizer-operations/inquiries/${booking.bookingId}/workflow`,
+    );
+    const workflow = await read<InquiryWorkflow>(
+      await organizer.request.get(workflowUrl, { headers }),
+    );
+    await read<InquiryWorkflow>(
+      await organizer.request.post(workflowUrl, {
+        headers,
+        data: {
+          requestId: randomUUID(),
+          expectedRevision: workflow.revision,
+          expectedBookingRevision: workflow.bookingRevision,
+          action: {
+            kind: "postpone_day",
+            eventDayId: booking.eventDays[1]!.id,
+          },
+        },
+      }),
+    );
+
+    const earlier = await read<{ request: { id: string } }>(
+      await customer.request.post(submitUrl, {
+        data: { kind: "cancel", proposedDate: null },
+      }),
+    );
+    await read(
+      await organizer.request.post(decisionUrl(earlier.request.id), {
+        data: { decision: "decline", declineReason: "Crew is committed" },
+      }),
+    );
+    const pending = await read<{ request: { id: string } }>(
+      await customer.request.post(submitUrl, {
+        data: { kind: "reschedule", proposedDate: "2032-07-12" },
+      }),
+    );
+
+    const itinerary = customer
+      .locator(".customer-itinerary")
+      .filter({ hasText: booking.eventName });
+    const history = itinerary.locator(".customer-change-history");
+    const requests = organizer
+      .getByRole("row")
+      .filter({ hasText: booking.eventName });
+    const pendingTab = organizer.getByRole("button", { name: /^Pending/ });
+    const historyTab = organizer.getByRole("button", { name: "History" });
+
+    async function noticeCounts() {
+      const count = async (page: Page, requestHeaders?: typeof headers) => {
+        const { notifications } = notificationPageSchema.parse(
+          await read<unknown>(
+            await page.request.get(call("notifications"), {
+              headers: requestHeaders,
+            }),
+          ),
+        );
+        const counts: Record<string, number> = {};
+
+        for (const item of notifications)
+          if (
+            "bookingRequestId" in item.payload &&
+            item.payload.bookingRequestId === booking.bookingId
+          )
+            counts[item.type] = (counts[item.type] ?? 0) + 1;
+
+        return counts;
+      };
+
+      return {
+        customer: await count(customer),
+        organizer: await count(organizer, headers),
+      };
+    }
+
+    await customer.goto("/app/events");
+    await expect(
+      itinerary.getByText("Change pending", { exact: true }),
+    ).toHaveCount(1);
+    await history.getByText("Change request history").click();
+    await expect(history.getByText("Declined", { exact: true })).toHaveCount(1);
+    await expect(history.getByText(closedLabel)).toHaveCount(0);
+
+    await organizer.goto(
+      `/app/organizers/${booking.organizerId}/change-requests`,
+    );
+    await expect(requests).toHaveCount(1);
+    const pendingBefore = await pendingTab.innerText();
+    const noticesBefore = await noticeCounts();
+
+    await itinerary
+      .getByRole("button", { name: /View details/ })
+      .first()
+      .click();
+    const details = customer.getByRole("dialog");
+    await details.getByRole("button", { name: "Cancel request" }).click();
+    await details.getByLabel("Reason for cancellation").fill("Plans changed");
+
+    const cancelled = customer.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        response
+          .url()
+          .endsWith(`/booking-requests/${booking.bookingId}/cancel`),
+    );
+
+    await details.getByRole("button", { name: "Confirm cancellation" }).click();
+    expect((await cancelled).status()).toBe(200);
+    await expect(
+      details.getByRole("button", { name: "Confirm cancellation" }),
+    ).toHaveCount(0);
+    await customer.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+
+    // No reload: the open list reads the closed request after the cancellation.
+    async function expectCustomerHistory() {
+      await expect(history.getByText(closedLabel)).toHaveCount(1);
+      await expect(history.getByText("Declined", { exact: true })).toHaveCount(
+        1,
+      );
+      await expect(
+        history.getByText("Reason: Crew is committed"),
+      ).toBeVisible();
+      await expect(
+        itinerary.getByText("Change pending", { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        itinerary.getByRole("button", { name: /Request a change/ }),
+      ).toHaveCount(0);
+    }
+
+    await expectCustomerHistory();
+
+    // The organizer's open tab is stale; its decision is refused.
+    await requests.getByRole("button", { name: /Decline request/ }).click();
+    const decision = organizer.getByRole("dialog");
+    await decision.getByLabel("Reason for declining").fill("Too late");
+
+    const refused = organizer.waitForResponse((response) =>
+      response.url().endsWith(`${pending.request.id}/decision`),
+    );
+
+    await decision
+      .getByRole("button", { name: "Decline", exact: true })
+      .click();
+    expect((await refused).status()).toBe(409);
+    await expect(decision.getByRole("alert")).toBeVisible();
+
+    const approval = await organizer.request.post(
+      decisionUrl(pending.request.id),
+      { data: { decision: "approve", availabilityConfirmed: true } },
+    );
+    expect(approval.status()).toBe(409);
+    expect(await approval.text()).toContain("booking was cancelled");
+
+    const noticesAfter = await noticeCounts();
+    expect(noticesAfter.customer).toEqual(noticesBefore.customer);
+    expect(noticesAfter.organizer).toEqual({
+      ...noticesBefore.organizer,
+      booking_cancelled_by_customer: 1,
+    });
+
+    await organizer.reload();
+    await expect(organizer.getByText("No pending requests.")).toBeVisible();
+    await expect(requests).toHaveCount(0);
+    expect(await pendingTab.innerText()).not.toBe(pendingBefore);
+    await historyTab.click();
+    await expect(requests).toHaveCount(2);
+    await expect(requests.filter({ hasText: closedLabel })).toHaveCount(1);
+    await expect(requests.filter({ hasText: "declined" })).toHaveCount(1);
+    await expect(
+      requests.getByRole("button", { name: /Approve request|Decline request/ }),
+    ).toHaveCount(0);
+
+    await customer.reload();
+    await history.getByText("Change request history").click();
+    await expectCustomerHistory();
+
+    for (const [name, page, label] of [
+      ["customer", customer, history.getByText(closedLabel)],
+      ["organizer", organizer, requests.getByText(closedLabel)],
+    ] as const) {
+      for (const [size, viewport] of [
+        ["desktop", { width: 1280, height: 800 }],
+        ["mobile", { width: 390, height: 844 }],
+      ] as const) {
+        await page.setViewportSize(viewport);
+        await label.scrollIntoViewIfNeeded();
+        await expect(label).toBeInViewport({ ratio: 1 });
+        expect(
+          await page.evaluate(
+            () =>
+              document.documentElement.scrollWidth <=
+              document.documentElement.clientWidth,
+          ),
+        ).toBe(true);
+        await page.screenshot({
+          path: testInfo.outputPath(`${name}-${size}.png`),
+          fullPage: true,
+        });
+      }
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test("organizer cancelling the last planned day cancels the booking once", async ({
   page: organizer,
   browser,

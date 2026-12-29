@@ -26,6 +26,8 @@ export const bookingStatusLabels: Record<BookingStatus, string> = {
   cancelled: "Cancelled",
 };
 
+export const closedDayChangeLabel = "Closed because booking was cancelled";
+
 export function bookingDateTime(value: string | null, timeZone: string) {
   if (!value) return "To be confirmed";
 

@@ -221,7 +221,11 @@ export async function decideDayChangeRequest(
       return { request: dayChangeResponse(request) };
 
     if (request.status !== "pending")
-      return conflict("This request was already decided");
+      return conflict(
+        request.status === "closed"
+          ? "This request was closed because the booking was cancelled"
+          : "This request was already decided",
+      );
 
     let replacementDayId: string | null = null;
 

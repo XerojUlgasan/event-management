@@ -26,7 +26,11 @@ export function selectDayChangeRequests(db: Kysely<DB>) {
       "d.ends_at as endsAt",
       "r.kind",
       sql<string | null>`r.proposed_date::text`.as("proposedDate"),
-      "r.status",
+      // A cancelled booking cannot reopen, so nobody can decide its requests.
+      sql<DayChangeRequest["status"]>`case
+        when r.status = 'pending' and b.status = 'cancelled' then 'closed'
+        else r.status::text
+      end`.as("status"),
       "r.decline_reason as declineReason",
       "r.replacement_day_id as replacementDayId",
       "r.created_at as createdAt",

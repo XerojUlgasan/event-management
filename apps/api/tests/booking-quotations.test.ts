@@ -2990,3 +2990,258 @@ test("A2 A4 A15 A16: estimate, submit, day editor and quote agree", async () => 
   assert.equal(await editorRate(first), 12000);
   assert.deepEqual(await quoted(first), [["guests", 120000]]);
 });
+
+test("a package update that disallows requested extras keeps the old version", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const suffix = randomUUID();
+  const sound = await insertServiceFixture(db, {
+    slug: `repin-sound-${suffix}`,
+    name: "Included sound",
+    description: "Included sound",
+    pricing_mode: "base_excess",
+    base_price_minor: 30000,
+    included_pax: 50,
+    included_minutes: 120,
+    extra_pax_rate_minor: 10000,
+    extra_hour_rate_minor: 100000,
+  });
+  const lights = await insertServiceFixture(db, {
+    slug: `repin-lights-${suffix}`,
+    name: "Separate lights",
+    description: "Separate lights",
+    pricing_mode: "base_excess",
+    base_price_minor: 5000,
+    included_minutes: 120,
+    extra_hour_rate_minor: 1000,
+  });
+  const pkg = await insertPackageFixture(db, {
+    slug: `repin-package-${suffix}`,
+    name: "Extras package",
+    price: 20000,
+    max_guests: 100,
+  });
+  const own = {
+    use_standalone_config: false,
+    pricing_mode: "base_excess",
+    base_price_minor: 30000,
+    included_pax: 50,
+    included_minutes: 120,
+    allow_extra_guests: true,
+    extra_pax_rate_minor: 10000,
+    allow_extra_hours: true,
+    extra_hour_rate_minor: 100000,
+  } as const;
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: sound.id,
+    ...own,
+  });
+
+  const start = (await workflow(bookingId)).days.find(
+    ({ id }) => id === friday,
+  )!;
+
+  const plan = {
+    date: start.date,
+    startsAt: start.startsAt,
+    endsAt: start.endsAt,
+    guestCount: 80,
+    setup: null,
+    notes: null,
+    packageId: pkg.id,
+    venueId: null,
+  };
+
+  const request = (requestedPax: number, requestedHours: number) =>
+    changeDay(bookingId, {
+      kind: "save_day",
+      eventDayId: friday,
+      day: {
+        ...plan,
+        services: [
+          { serviceId: sound.id, requestedPax, requestedHours },
+          { serviceId: lights.id, requestedHours: 4 },
+        ],
+      },
+    });
+
+  await request(80, 5);
+  const sent = await deliver(bookingId);
+  const basis = await preparation(bookingId, friday);
+  await read(
+    await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+      eventDayId: friday,
+      expectedScopeRevision: basis.expectedScopeRevision,
+      expectedPricingRevision: basis.expectedPricingRevision,
+      expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
+      currentOffer: basis.currentOffer,
+      expectedDraftRevision: null,
+      items: basis.items.map(({ item }) => item),
+      terms: "Draft before the package update",
+      revisionReason: "Prepare a replacement quotation",
+      reviewed: false,
+    }),
+    200,
+  );
+
+  // Every row a repin could write, for both days.
+  const stored = async () =>
+    (
+      await pool.query(
+        `select jsonb_build_object(
+          'booking', (select to_jsonb(b) from booking_requests b where b.id = $1),
+          'days', (select jsonb_agg(to_jsonb(d) order by d.id) from event_days d where d.booking_request_id = $1),
+          'packages', (select jsonb_agg(to_jsonb(p) order by p.event_day_id) from event_days_package p join event_days d on d.id = p.event_day_id where d.booking_request_id = $1),
+          'services', (select jsonb_agg(to_jsonb(s) order by s.id) from event_days_services s join event_days d on d.id = s.event_day_id where d.booking_request_id = $1),
+          'quotations', (select jsonb_agg(to_jsonb(q) order by q.id) from booking_quotations q where q.booking_request_id = $1),
+          'sections', (select jsonb_agg(to_jsonb(x) order by x.id) from event_days_quotations x join booking_quotations q on q.id = x.booking_quotation_id where q.booking_request_id = $1),
+          'items', (select jsonb_agg(to_jsonb(i) order by i.id) from event_days_quotations_items i join event_days_quotations x on x.id = i.quotation_id join booking_quotations q on q.id = x.booking_quotation_id where q.booking_request_id = $1),
+          'audit', (select jsonb_agg(to_jsonb(a) order by a.id) from audit_events a where a.entity_id = $1 or a.inquiry_workflow_booking_id = $1)
+        ) as state`,
+        [bookingId],
+      )
+    ).rows[0].state;
+
+  const total = async () =>
+    (await preparation(bookingId, friday)).items.reduce(
+      (sum, { item }) => sum + (item.fixedPriceMinor ?? 0),
+      0,
+    );
+
+  const useLatest = async (status: number) => {
+    const day = (await workflow(bookingId)).days.find(
+      ({ id }) => id === friday,
+    )!;
+
+    return read(
+      await call(`${inquiryPath(bookingId)}/use-latest-version`, "POST", {
+        kind: "package",
+        itemId: pkg.id,
+        eventDayId: friday,
+        expectedDayUpdatedAt: day.updatedAt,
+      }),
+      status,
+    );
+  };
+
+  // Publishes a package version whose sound terms replace the previous ones.
+  const publish = (
+    sounds: Partial<Parameters<typeof insertPackageServiceFixture>[1]>,
+  ) =>
+    revisePackageFixture(db, pkg.id, {}, (terms) =>
+      terms.map((term) =>
+        term.service_id === sound.id
+          ? ({ ...term, ...sounds } as typeof term)
+          : term,
+      ),
+    );
+
+  const follow = {
+    use_standalone_config: true,
+    pricing_mode: null,
+    base_price_minor: null,
+    included_pax: null,
+    included_minutes: null,
+    allow_extra_guests: false,
+    extra_pax_rate_minor: null,
+    allow_extra_hours: false,
+    extra_hour_rate_minor: null,
+  } as const;
+  const noGuests = { allow_extra_guests: false, extra_pax_rate_minor: null };
+  const noHours = { allow_extra_hours: false, extra_hour_rate_minor: null };
+  const noExtras = { ...own, ...noGuests, ...noHours };
+  const guests = "Included sound: Extra guests are not available.";
+  const hours = "Included sound: Extra hours are not available.";
+
+  const before = await stored();
+  const oldTotal = await total();
+
+  const reject = async (message: string) => {
+    for (const attempt of ["first", "retry"]) {
+      assert.equal((await useLatest(409)).error, message, attempt);
+      assert.deepEqual(await stored(), before, `${message} (${attempt})`);
+    }
+  };
+
+  await publish({ ...own, ...noGuests });
+  await reject(guests);
+  await publish({ ...own, ...noHours });
+  await reject(hours);
+  await publish(noExtras);
+  await reject(`${guests} ${hours}`);
+
+  // A following row takes the rates of the service version the package pins.
+  await reviseServiceFixture(db, sound.id, { extra_pax_rate_minor: null });
+  await publish(follow);
+  await reject(guests);
+  await reviseServiceFixture(db, sound.id, {
+    extra_pax_rate_minor: 10000,
+    extra_hour_rate_minor: null,
+  });
+  await publish(follow);
+  await reject(hours);
+  assert.equal(await total(), oldTotal);
+
+  // A separately chosen service that the new version includes follows its terms.
+  await publish(own);
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: lights.id,
+    included_minutes: 120,
+    allow_extra_hours: false,
+  });
+  await reject("Separate lights: Extra hours are not available.");
+
+  // A compatible version applies its new price and terms.
+  const sentItems = async () =>
+    (
+      await pool.query(
+        "select i.* from event_days_quotations_items i join event_days_quotations x on x.id = i.quotation_id where x.booking_quotation_id = $1 order by i.id",
+        [sent.id],
+      )
+    ).rows;
+
+  const offered = await sentItems();
+
+  const compatible = await revisePackageFixture(
+    db,
+    pkg.id,
+    { price: 21000 },
+    (terms) =>
+      terms
+        .filter((term) => term.service_id === sound.id)
+        .map((term) => ({ ...term, extra_pax_rate_minor: "12000" })),
+  );
+
+  const updated = inquiryWorkflowSchema.parse(await useLatest(200));
+
+  const updatedDay = updated.days.find(({ id }) => id === friday)!;
+
+  assert.equal(updatedDay.packageVersionId, compatible);
+  assert.deepEqual(
+    updatedDay.services
+      .filter(({ serviceId }) => serviceId === sound.id)
+      .map(({ requestedPax, requestedHours }) => [requestedPax, requestedHours]),
+    [[80, 5]],
+  );
+  assert.equal((await preparation(bookingId, friday)).draft, null);
+  // Price rose ₱1,000 and 30 extra guests rose ₱20 each.
+  assert.equal(await total(), oldTotal + 100000 + 30 * 2000);
+  assert.deepEqual(await sentItems(), offered);
+  assert.deepEqual(
+    (await stored()).days.find((day: any) => day.id === saturday),
+    before.days.find((day: any) => day.id === saturday),
+  );
+
+  // Lowering the requests to the included amounts lets a strict version apply.
+  const strict = await publish(noExtras);
+  await useLatest(409);
+  await request(50, 2);
+  const lowered = inquiryWorkflowSchema.parse(await useLatest(200));
+  assert.equal(
+    lowered.days.find(({ id }) => id === friday)?.packageVersionId,
+    strict,
+  );
+});
