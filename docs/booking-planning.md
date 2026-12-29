@@ -17,6 +17,8 @@ Use the pencil on a confirmed day to request a new date or cancellation. The day
 
 Open **Change requests** to review pending requests. Use the check mark to approve or the X to decline. For a reschedule request, approval keeps the original venue, package and services. Before approving a move, verify availability for the new date, crew, venue and services. Approval releases the original slot and confirms the replacement day or records the cancellation. Declining keeps the original schedule. Cancelling the final active day cancels the booking. Other days keep their own schedules. Review past decisions in **History**.
 
+In **Catalog**, set a venue's **Daily booking limit** to a positive whole number. Leave it blank to turn off daily booking warnings for that venue. The count includes each scheduled booking once per venue and start date, including when a package supplies the venue. An overnight event counts on its start date. Cancelled and postponed days stop counting, and a move transfers the booking to its new date.
+
 Open the customer's conversation in **Messages** and select **Event details**.
 
 1. In **Overview**, review the inquiry and the customer's stated budget. **Set follow-up** records the current next action. **Add consultation** schedules a call or site visit.
@@ -27,6 +29,8 @@ Open the customer's conversation in **Messages** and select **Event details**.
 6. The customer accepts the quotation once. In **Booking**, choose **Confirm booking** to schedule all requested days in that version together. Scheduled days keep their previous agreed prices until the customer accepts the new version and the organizer confirms it. The customer can withdraw acceptance until the organizer confirms that version. A customer decline leaves any scheduled days on their agreed version.
 
 Quote and booking history retain each accepted version. Planning confirmation means the organizer can deliver a requested day. The booking confirmation schedules the days and sends one booking update. Quotations show the down payment amount for reference. Staff notes and internal reviews stay private. Moving a scheduled or postponed day confirms the replacement schedule and keeps the original day's history.
+
+If confirming a booking, moving a day, or approving a reschedule would exceed the venue's daily limit, review the warning before continuing. For example, a venue with a limit of three can take its third booking normally. The warning for the fourth shows the projected total, and you can confirm after reviewing it. A daily limit measures bookings across the date. Check availability for the requested times separately.
 
 Postponed days remain visible in Planning and stay outside the quotation and schedule until moved to a replacement date. Cancelling the booking ends all requested, scheduled, and postponed days together.
 
