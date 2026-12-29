@@ -8,15 +8,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import {
-  Button,
-  DataTable,
-  Drawer,
-  Icon,
-  Select,
-  Tabs,
-  type DataTableColumn,
-} from "@event-management/ui";
+import { Button, Icon, Select, Tabs } from "@event-management/ui";
 import type { DayChangeRequest } from "../../../../lib/data/booking-requests/change-requests";
 import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
 import {
@@ -25,10 +17,13 @@ import {
 } from "../../../booking-requests/BookingRequestDisplay";
 import {
   ChangeRequestReview,
+  DecisionDialog,
+  type RequestDecision,
   RequestCustomer,
   RequestOutcome,
   requestType,
 } from "./ChangeRequestReview";
+import { EventDateTile } from "./EventDateTile";
 
 const phoneQuery = "(max-width: 679px)";
 
@@ -65,73 +60,42 @@ function RequestKind({ request }: { request: DayChangeRequest }) {
   );
 }
 
-function RequestTable({
-  rows,
-  history,
-  onOpen,
-}: {
-  rows: DayChangeRequest[];
-  history: boolean;
-  onOpen: (id: string) => void;
-}) {
-  const columns: DataTableColumn<DayChangeRequest>[] = [
-    {
-      key: "customer",
-      header: "Customer & event",
-      cell: (request) => (
-        <Button
-          variant="plain"
-          className="change-open"
-          aria-haspopup="dialog"
-          aria-label={`Review ${requestType(request).toLowerCase()} request from ${request.customerName} for ${bookingDate(request.date)}`}
-          onClick={() => onOpen(request.id)}
-        >
-          <RequestCustomer request={request} />
-        </Button>
-      ),
-    },
-    {
-      key: "type",
-      header: "Request type",
-      cell: (request) => <RequestKind request={request} />,
-    },
-    {
-      key: "dates",
-      header: "Event date",
-      cell: (request) => <RequestDates request={request} />,
-    },
-    {
-      key: "summary",
-      header: history ? "Outcome" : "Submitted",
-      cell: (request) => (
-        <span className="change-row-end">
-          {history ? (
-            <span>
-              <RequestOutcome request={request} />
-              {request.status === "closed" && (
-                <small>{closedDayChangeLabel}</small>
-              )}
-            </span>
-          ) : (
+function RequestCard({ request }: { request: DayChangeRequest }) {
+  return (
+    <>
+      <span className="change-identity">
+        <EventDateTile value={request.date} />
+        <span className="change-subject">
+          <strong>{request.eventType || "Event"}</strong>
+          <span>{request.customerName}</span>
+          <small>
+            Requested{" "}
             <time dateTime={request.createdAt}>
               {formatEnPhDate(new Date(request.createdAt), request.timeZone)}
             </time>
-          )}
-          <Icon name="chevron" size={17} />
+          </small>
         </span>
-      ),
-    },
-  ];
-
-  return (
-    <DataTable
-      label="Change requests"
-      className="change-table"
-      rows={rows}
-      rowKey={(request) => request.id}
-      columns={columns}
-      minWidth={0}
-    />
+        <RequestOutcome request={request} />
+      </span>
+      <span className="change-card-foot">
+        <span className="change-intent">
+          <RequestKind request={request} />
+          {request.proposedDate && (
+            <>
+              <Icon name="arrow" size={16} />
+              <time dateTime={request.proposedDate}>
+                {bookingDate(request.proposedDate)}
+              </time>
+            </>
+          )}
+        </span>
+        <span className="change-view">
+          {request.status === "pending" ? "Review request" : "View details"}
+          <Icon name="chevron" size={13} />
+        </span>
+      </span>
+      {request.status === "closed" && <small>{closedDayChangeLabel}</small>}
+    </>
   );
 }
 
@@ -153,9 +117,15 @@ export function OrganizerChangeRequestsPage({
   const [tab, setTab] = useState("pending");
   const [kind, setKind] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Keep confirmation mounted when the review moves between the list and the side panel.
+  const [decision, setDecision] = useState<{
+    id: string;
+    action: RequestDecision;
+  } | null>(null);
   const [receipt, setReceipt] = useState<DayChangeRequest | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewId = useId();
+  const details = useRef<HTMLElement>(null);
 
   const phone = useSyncExternalStore(subscribeToWidth, isPhone, () => false);
 
@@ -169,7 +139,9 @@ export function OrganizerChangeRequestsPage({
       (kind === "all" || request.kind === kind),
   );
 
-  const selected = rows.find((request) => request.id === selectedId);
+  const selected =
+    rows.find((request) => request.id === selectedId) ??
+    (phone ? undefined : rows[0]);
 
   // The decided row leaves the list, so its button cannot take focus back.
   useEffect(() => {
@@ -177,32 +149,62 @@ export function OrganizerChangeRequestsPage({
   }, [receipt]);
 
   function select(id: string | null) {
+    setDecision(null);
     setReceipt(null);
     setSelectedId(id);
+  }
+
+  function focusReview() {
+    window.requestAnimationFrame(() => {
+      details.current?.focus({ preventScroll: true });
+      details.current?.scrollIntoView({ block: "nearest" });
+    });
   }
 
   function changeTab(value: string, id: string | null = null) {
     setTab(value);
     setKind("all");
     select(id);
+
+    if (id) focusReview();
   }
 
   function onDecided(updated: DayChangeRequest) {
     setRequests((current) =>
       current.map((request) => (request.id === updated.id ? updated : request)),
     );
+    setDecision(null);
     setSelectedId(null);
     setReceipt(updated);
   }
 
   const review = selected && (
-    <ChangeRequestReview
+    <aside
+      id={reviewId}
       key={selected.id}
-      request={selected}
-      slug={slug}
-      workspaceHref={workspaceHref}
-      onDecided={onDecided}
-    />
+      ref={details}
+      tabIndex={-1}
+      aria-label="Request details"
+      className="change-detail"
+    >
+      {!phone && (
+        <div className="change-detail-head">
+          <h2>
+            <Icon name="clipboard" size={17} />
+            {requestType(selected)} request
+          </h2>
+          <RequestOutcome request={selected} />
+        </div>
+      )}
+      <ChangeRequestReview
+        request={selected}
+        workspaceHref={workspaceHref}
+        onDecision={(action) => {
+          setSelectedId(selected.id);
+          setDecision({ id: selected.id, action });
+        }}
+      />
+    </aside>
   );
 
   return (
@@ -306,54 +308,74 @@ export function OrganizerChangeRequestsPage({
             </>
           )}
         </div>
-      ) : phone ? (
-        <ul
-          className="change-list"
-          aria-label={history ? "Request history" : "Pending requests"}
-        >
-          {rows.map((request) => {
-            const open = selected === request;
-
-            return (
-              <li key={request.id}>
-                <Button
-                  variant="plain"
-                  className="change-toggle"
-                  aria-expanded={open}
-                  aria-controls={open ? reviewId : undefined}
-                  onClick={() => select(open ? null : request.id)}
-                >
-                  <RequestCustomer request={request} />
-                  <span className="change-mobile-meta">
-                    <RequestKind request={request} />
-                    <RequestOutcome request={request} />
-                  </span>
-                  <RequestDates request={request} />
-                  {request.status === "closed" && !open && (
-                    <small>{closedDayChangeLabel}</small>
-                  )}
-                  <Icon className="change-pointer" name="chevron" size={17} />
-                </Button>
-                {open && <div id={reviewId}>{review}</div>}
-              </li>
-            );
-          })}
-        </ul>
       ) : (
-        <>
-          <RequestTable rows={rows} history={history} onOpen={select} />
-          {selected && (
-            <Drawer
-              className="change-drawer"
-              title={`${requestType(selected)} request`}
-              status={<RequestOutcome request={selected} />}
-              onClose={() => select(null)}
-            >
-              {review}
-            </Drawer>
-          )}
-        </>
+        <div className={phone ? undefined : "change-browser"}>
+          <ul
+            className={phone ? "change-list" : "change-cards"}
+            aria-label={history ? "Request history" : "Pending requests"}
+          >
+            {rows.map((request) => {
+              const open = selected === request;
+
+              return (
+                <li key={request.id}>
+                  {phone ? (
+                    <Button
+                      variant="plain"
+                      className="change-toggle"
+                      aria-expanded={open}
+                      aria-controls={open ? reviewId : undefined}
+                      onClick={() => select(open ? null : request.id)}
+                    >
+                      <RequestCustomer request={request} />
+                      <span className="change-mobile-meta">
+                        <RequestKind request={request} />
+                        {history && <RequestOutcome request={request} />}
+                      </span>
+                      <RequestDates request={request} />
+                      {request.status === "closed" && !open && (
+                        <small>{closedDayChangeLabel}</small>
+                      )}
+                      <Icon
+                        className="change-pointer"
+                        name="chevron"
+                        size={17}
+                      />
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="plain"
+                      className="change-card"
+                      aria-controls={reviewId}
+                      aria-pressed={open}
+                      onClick={(event) => {
+                        select(request.id);
+
+                        if (event.detail === 0) focusReview();
+                      }}
+                    >
+                      <RequestCard request={request} />
+                    </Button>
+                  )}
+                  {phone && open && review}
+                </li>
+              );
+            })}
+          </ul>
+          {!phone && review}
+        </div>
       )}
+      {decision &&
+        selected?.id === decision.id &&
+        selected.status === "pending" && (
+          <DecisionDialog
+            request={selected}
+            slug={slug}
+            decision={decision.action}
+            onClose={() => setDecision(null)}
+            onDecided={onDecided}
+          />
+        )}
     </section>
   );
 }

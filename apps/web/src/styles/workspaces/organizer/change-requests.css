@@ -1,16 +1,21 @@
 .change-requests {
+  container-type: inline-size;
   color: var(--text-primary);
   font-size: 0.9375rem;
 }
 .change-requests h1 {
-  font: 700 clamp(1.65rem, 3vw, 2rem)/1.2 var(--font-sans);
+  font: 600 clamp(1.625rem, 3vw, 1.875rem)/1.2 var(--font-serif);
   letter-spacing: -0.035em;
   color: var(--text-primary);
-  margin: 0 0 1rem;
+  margin: 2px 0 0.625rem;
 }
 .change-tools,
 .change-receipt,
-.change-row-end,
+.change-detail-head,
+.change-detail-head h2,
+.change-card-foot,
+.change-intent,
+.change-view,
 .change-summary,
 .change-summary a,
 .change-time,
@@ -56,56 +61,134 @@
   padding-block: 0.375rem;
   margin-bottom: 0.625rem;
 }
-.change-table,
+.change-detail,
+.change-card,
 .change-list,
 .change-empty {
   background: var(--surface-base);
   border-radius: var(--radius-panel);
   border: 1px solid var(--border-subtle);
 }
-.change-table .ui-data-table {
-  font-size: 0.9375rem;
+.change-browser {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
 }
-.change-table .ui-data-table thead th {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  background: var(--surface-muted);
+.change-cards {
+  display: grid;
+  list-style: none;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.change-card {
+  display: block;
+  width: 100%;
+  color: inherit;
+  padding: 16px 18px;
+  text-align: left;
+  font: 14px/1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+  outline-offset: -3px;
+  scroll-margin-top: 78px;
+}
+.change-card:hover {
+  background: var(--surface-subtle);
+}
+.change-card[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.7px var(--focus-ring);
+}
+.change-card:focus-visible,
+.change-detail:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.change-identity {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+}
+.change-subject {
+  display: grid;
+  gap: 1px;
   color: var(--text-secondary);
 }
-.change-table .ui-data-table tr > :first-child {
-  width: 30%;
-  padding-left: 1.375rem;
-  border-inline-end: 0;
-  position: static;
+.change-subject strong {
+  font-size: 17px;
+  line-height: 1.25;
+  letter-spacing: -0.018em;
+  color: var(--neutral-900);
 }
-.change-table .ui-data-table tr > :nth-child(2) {
-  width: 19%;
+.change-subject small,
+.change-card > small {
+  color: var(--text-muted);
+  font-size: 12.5px;
 }
-.change-table .ui-data-table tr > :last-child {
-  width: 21%;
-  padding-right: 1.25rem;
+.change-card > small {
+  display: block;
+  margin-top: 6px;
 }
-.change-table .ui-data-table tbody tr {
-  position: relative;
+.change-card-foot,
+.change-detail-head {
+  flex-wrap: wrap;
+  justify-content: space-between;
 }
-.change-table .ui-data-table tbody :is(th, td) {
-  padding-block: 1.125rem;
-  font-size: inherit;
+.change-card-foot {
+  margin-top: 13px;
+  row-gap: 5px;
 }
-.change-table .ui-data-table tbody tr:has(:focus-visible) {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -3px;
+.change-intent {
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
-/* One native button covers its row, including the date and chevron. */
-.change-open {
-  text-align: left;
-  width: 100%;
-  outline-offset: 4px;
+.change-intent .change-kind {
+  font-size: 15px;
 }
-.change-open::after {
-  content: "";
-  position: absolute;
-  inset: 0;
+.change-view {
+  margin-left: auto;
+  gap: 3px;
+  color: var(--accent-hover);
+  font-weight: 650;
+}
+.change-card[aria-pressed="true"] .change-view {
+  color: var(--status-success-text);
+}
+.change-detail {
+  scroll-margin-top: 78px;
+}
+.change-browser .change-detail {
+  position: sticky;
+  top: 78px;
+  max-height: calc(100dvh - 92px);
+  overflow-y: auto;
+}
+.change-detail-head {
+  padding: 13px 22px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.change-detail-head h2 {
+  color: var(--accent);
+  font: 700 14px/1.4 var(--font-sans);
+  letter-spacing: -0.015em;
+  gap: 7px;
+}
+.change-browser .change-review {
+  padding: 20px 22px;
+}
+.change-browser .change-actions .button-primary,
+.change-browser .change-actions .button-danger {
+  flex-grow: 1;
+}
+.change-list .change-detail {
+  border: 0;
+  border-radius: 0;
 }
 .change-customer {
   gap: 0.8125rem;
@@ -117,19 +200,19 @@
   font-size: 0.8125rem;
   background: var(--accent-soft);
 }
-:is(.change-table tr, .change-list li):nth-child(5n + 2) .avatar {
+.change-list li:nth-child(5n + 2) .avatar {
   background: var(--category-4-surface);
   color: var(--category-4-text);
 }
-:is(.change-table tr, .change-list li):nth-child(5n + 3) .avatar {
+.change-list li:nth-child(5n + 3) .avatar {
   background: var(--category-3-surface);
   color: var(--category-3-text);
 }
-:is(.change-table tr, .change-list li):nth-child(5n + 4) .avatar {
+.change-list li:nth-child(5n + 4) .avatar {
   background: var(--category-2-surface);
   color: var(--category-2-text);
 }
-:is(.change-table tr, .change-list li):nth-child(5n) .avatar {
+.change-list li:nth-child(5n) .avatar {
   background: var(--category-5-surface);
   color: var(--category-5-text);
 }
@@ -140,7 +223,6 @@
   font-weight: 650;
 }
 .change-customer small,
-.change-row-end small,
 .change-toggle small,
 .change-submitted {
   display: block;
@@ -169,19 +251,22 @@
   color: var(--accent);
   font-weight: 600;
 }
-.change-row-end {
-  justify-content: space-between;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-}
-.change-row-end svg,
 .change-impact svg {
   flex: none;
 }
 .change-outcome.badge {
   font-size: 0.75rem;
-  padding: 0.25rem 0.625rem;
+  padding: 0.2rem 0.5rem;
   line-height: 1.4;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.change-outcome::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .change-empty {
   display: grid;
@@ -213,13 +298,6 @@
   flex: 1 1 12rem;
   overflow-wrap: anywhere;
 }
-.change-drawer.detail-drawer {
-  width: min(34rem, 100vw);
-  padding: 2rem;
-  color: var(--text-primary);
-  overscroll-behavior: contain;
-}
-.change-drawer .drawer-title,
 .change-confirm .modal-title {
   font: 700 1.5rem/1.25 var(--font-sans);
   letter-spacing: -0.035em;
@@ -233,9 +311,7 @@
 .change-summary {
   justify-content: space-between;
   flex-wrap: wrap;
-  margin: 1.5rem 0;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border-subtle);
+  margin-bottom: 1rem;
 }
 .change-summary a {
   min-height: 2.5rem;
@@ -460,8 +536,6 @@
 .change-list .change-summary {
   margin: 0;
   float: right;
-  padding: 0;
-  border: 0;
 }
 .change-list .change-submitted {
   padding-top: 0.65rem;
@@ -473,21 +547,54 @@
 .change-list .change-dates {
   clear: both;
 }
-@media (min-width: 680px) and (max-width: 1250px) {
-  .change-table .ui-data-table tbody :is(th, td) {
-    font-size: 0.875rem;
+@container (max-width: 899px) {
+  .change-browser {
+    gap: 13px;
   }
-  .change-table .ui-data-table tr > :first-child {
-    padding-left: 0.875rem;
+  .change-card,
+  .change-detail-head,
+  .change-browser .change-review {
+    padding: 13px 12px;
   }
-  .change-table .ui-data-table tr > :last-child {
-    padding-right: 0.875rem;
+  .change-identity {
+    grid-template-columns: 45px minmax(0, 1fr) auto;
+    gap: 9px;
   }
-  .change-row-dates {
-    gap: 0.25rem;
+  .change-subject strong {
+    font-size: 15px;
   }
-  .change-table .change-customer {
-    gap: 0.5rem;
+  .change-view,
+  .change-intent,
+  .change-intent .change-kind {
+    font-size: 13px;
+  }
+  .change-browser .change-actions .button {
+    padding-inline: 10px;
+    min-width: 0;
+  }
+}
+@container (max-width: 800px) {
+  .change-browser .change-dates {
+    grid-template-columns: 1fr 1.75rem 1fr;
+  }
+  .change-browser .change-date:not(:only-child) time {
+    flex-direction: column;
+    gap: 2px;
+    padding-block: 8px;
+  }
+  .change-browser .change-date time span {
+    text-align: center;
+  }
+  .change-browser .change-date time b {
+    font-size: 2rem;
+  }
+  .change-browser .change-view {
+    font-size: 0;
+    gap: 0;
+  }
+  .change-browser .change-view svg {
+    width: 17px;
+    height: 17px;
   }
 }
 @media (max-width: 679px) {

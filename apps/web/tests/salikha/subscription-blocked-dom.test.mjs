@@ -476,8 +476,11 @@ test("change requests stay readable when decisions are blocked during confirmati
     ),
   );
 
-  const opener = view.container.querySelector(".change-open");
-  await React.act(async () => opener.click());
+  const opener = view.container.querySelector('li button[aria-pressed="true"]');
+  const panel = document.getElementById(opener.getAttribute("aria-controls"));
+  assert.equal(panel.getAttribute("aria-label"), "Request details");
+  assert.match(panel.textContent, /Ana/);
+  assert.ok(!document.querySelector("dialog"));
   const actions = [
     ...document.querySelectorAll(".change-review > .change-actions button"),
   ];

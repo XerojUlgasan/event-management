@@ -343,8 +343,7 @@ test("organizer decisions affect only the requested event day", async ({
       name: /request\?$|reschedule\?$|cancellation\?$/i,
     });
     const requests = organizer
-      .getByRole("row")
-      .or(organizer.getByRole("listitem"))
+      .getByRole("listitem")
       .filter({ hasText: booking.eventName });
 
     const pencil = (index: number) =>
@@ -405,7 +404,11 @@ test("organizer decisions affect only the requested event day", async ({
       await organizer.goto(queue);
       const opener = requests.first().getByRole("button").first();
       await opener.press("Enter");
-      const review = organizer.locator(".change-review");
+      const review = organizer.getByRole("complementary", {
+        name: "Request details",
+      });
+      await expect(organizer.getByRole("dialog")).toHaveCount(0);
+      await expect(review).toContainText(booking.eventName);
       await expect(
         review.getByRole("link", { name: "View booking" }),
       ).toHaveAttribute("href", /panel=booking&eventDayId=/);
@@ -423,7 +426,15 @@ test("organizer decisions affect only the requested event day", async ({
 
       if (action === "Decline") {
         await expect(button).toBeDisabled();
-        await decision.getByLabel("Reason for declining").fill(typedReason);
+        const reason = decision.getByLabel("Reason for declining");
+        await reason.fill(typedReason);
+        const desktop = organizer.viewportSize()!;
+        await organizer.setViewportSize({ width: 390, height: 844 });
+        await expect(organizer.locator(".change-list")).toBeVisible();
+        await expect(reason).toHaveValue(typedReason);
+        await organizer.setViewportSize(desktop);
+        await expect(organizer.locator(".change-cards")).toBeVisible();
+        await expect(reason).toHaveValue(typedReason);
       }
 
       if (move) {
@@ -661,8 +672,7 @@ test("customer cancellation closes a pending day change in both histories", asyn
       .filter({ hasText: booking.eventName });
     const history = itinerary.locator(".customer-change-history");
     const requests = organizer
-      .getByRole("row")
-      .or(organizer.getByRole("listitem"))
+      .getByRole("listitem")
       .filter({ hasText: booking.eventName });
     const pendingTab = organizer.getByRole("button", { name: /^Pending/ });
     const historyTab = organizer.getByRole("button", { name: "History" });
@@ -795,13 +805,22 @@ test("customer cancellation closes a pending day change in both histories", asyn
     await expect(requests.filter({ hasText: closedLabel })).toHaveCount(1);
     await expect(requests.filter({ hasText: "declined" })).toHaveCount(1);
     await requests.filter({ hasText: closedLabel }).getByRole("button").click();
-    const closedReview = organizer.getByRole("dialog");
+    const closedReview = organizer.getByRole("complementary", {
+      name: "Request details",
+    });
+    await expect(organizer.getByRole("dialog")).toHaveCount(0);
     await expect(closedReview.getByText(closedLabel)).toBeVisible();
     await expect(
       closedReview.getByRole("button", { name: /Approve|Decline/ }),
     ).toHaveCount(0);
-    await organizer.keyboard.press("Escape");
-    await expect(closedReview).toHaveCount(0);
+    const declinedCard = requests
+      .filter({ hasText: "declined" })
+      .getByRole("button");
+    await declinedCard.press("Enter");
+    await expect(declinedCard).toHaveAttribute("aria-pressed", "true");
+    await expect(closedReview).toBeFocused();
+    await expect(closedReview).toContainText("Crew is committed");
+    await expect(closedReview).not.toContainText(closedLabel);
 
     await customer.reload();
     await history.getByText("Change request history").click();

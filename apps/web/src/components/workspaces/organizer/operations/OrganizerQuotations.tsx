@@ -18,6 +18,7 @@ import {
 } from "../../../../lib/utils/formatting/money";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { QuotationItems } from "../../../quotations/QuotationItems";
+import { EventDateTile } from "./EventDateTile";
 
 const zone = "Asia/Manila";
 
@@ -131,22 +132,6 @@ function HistoryIcon({ size = 15 }: { size?: number }) {
   );
 }
 
-function DateTile({ value }: { value: string }) {
-  const [year, , day] = value.split("-");
-  const month = formatEnPh(new Date(value + "T00:00:00Z"), {
-    month: "short",
-    timeZone: "UTC",
-  });
-
-  return (
-    <time dateTime={value} className="stamp">
-      <span>{month}</span>
-      <b>{day}</b>
-      <small>{year}</small>
-    </time>
-  );
-}
-
 function VersionButton({
   quote,
   latest,
@@ -176,7 +161,7 @@ function VersionButton({
       {latest ? (
         <>
           <span className="who">
-            <DateTile value={quote.eventDate} />
+            <EventDateTile value={quote.eventDate} />
             <span className="subject">
               <b>{title(quote)}</b>
               <span>{customer(quote)}</span>

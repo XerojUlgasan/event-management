@@ -50,14 +50,13 @@ export function RequestCustomer({ request }: { request: DayChangeRequest }) {
 }
 
 const outcomes = {
+  pending: ["Pending", "warning"],
   approved: ["Approved", "success"],
   declined: ["Declined", "danger"],
   closed: ["Closed", "cream"],
 } as const;
 
 export function RequestOutcome({ request }: { request: DayChangeRequest }) {
-  if (request.status === "pending") return null;
-
   const [label, tone] = outcomes[request.status];
 
   return (
@@ -101,26 +100,28 @@ function CalendarDate({
 const cancelWarning =
   "If this is the last active day, the entire booking will be cancelled.";
 
-type ReviewProps = {
-  request: DayChangeRequest;
-  workspaceHref: string;
-  onDecided: (updated: DayChangeRequest) => void;
-  slug: string;
-};
+export type RequestDecision = "approve" | "decline";
+
+function approvalLabel(request: DayChangeRequest) {
+  return request.kind === "reschedule"
+    ? "Approve reschedule"
+    : "Approve cancellation";
+}
 
 export function ChangeRequestReview({
   request,
   workspaceHref,
-  slug,
-  onDecided,
-}: ReviewProps) {
+  onDecision,
+}: {
+  request: DayChangeRequest;
+  workspaceHref: string;
+  onDecision: (decision: RequestDecision) => void;
+}) {
   const { manageBlocked } = useWriteAccess();
-  const [decision, setDecision] = useState<"approve" | "decline" | null>(null);
   const reasonId = useId();
   const move = request.kind === "reschedule";
   const pending = request.status === "pending";
   const approved = request.status === "approved";
-  const approveLabel = move ? "Approve reschedule" : "Approve cancellation";
 
   return (
     <div className="change-review">
@@ -200,7 +201,7 @@ export function ChangeRequestReview({
               variant="secondary"
               disabled={!!manageBlocked}
               aria-describedby={manageBlocked ? reasonId : undefined}
-              onClick={() => setDecision("decline")}
+              onClick={() => onDecision("decline")}
             >
               Decline
             </Button>
@@ -208,21 +209,11 @@ export function ChangeRequestReview({
               variant={move ? "primary" : "danger"}
               disabled={!!manageBlocked}
               aria-describedby={manageBlocked ? reasonId : undefined}
-              onClick={() => setDecision("approve")}
+              onClick={() => onDecision("approve")}
             >
-              {approveLabel}
+              {approvalLabel(request)}
             </Button>
           </div>
-          {decision && (
-            <DecisionDialog
-              request={request}
-              slug={slug}
-              onDecided={onDecided}
-              decision={decision}
-              onClose={() => setDecision(null)}
-              label={decision === "decline" ? "Decline request" : approveLabel}
-            />
-          )}
         </>
       ) : (
         <div className="change-record">
@@ -255,17 +246,18 @@ export function ChangeRequestReview({
   );
 }
 
-function DecisionDialog({
+export function DecisionDialog({
   request,
   slug,
   decision,
-  label,
   onClose,
   onDecided,
-}: Omit<ReviewProps, "workspaceHref"> & {
-  decision: "approve" | "decline";
-  label: string;
+}: {
+  request: DayChangeRequest;
+  slug: string;
+  decision: RequestDecision;
   onClose: () => void;
+  onDecided: (updated: DayChangeRequest) => void;
 }) {
   const { manageBlocked } = useWriteAccess();
   const blockedId = useId();
@@ -277,6 +269,7 @@ function DecisionDialog({
   const checkbox = useRef<HTMLInputElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const decline = decision === "decline";
+  const label = decline ? "Decline request" : approvalLabel(request);
   const move = request.kind === "reschedule";
   const valid = decline
     ? dayChangeDeclineReasonSchema.safeParse(reason).success
