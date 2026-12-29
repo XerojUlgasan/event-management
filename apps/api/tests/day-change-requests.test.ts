@@ -333,6 +333,107 @@ async function calendarCounts(organizerId: string, status?: Status) {
   return listBookingRequestDailyCountsService(db, managerId, "2027-03", status);
 }
 
+async function cancelBooking(bookingId: string, cookie: string) {
+  return fetch(`${origin}/v1/booking-requests/${bookingId}/cancel`, {
+    method: "PATCH",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ reason: "Plans changed" }),
+    signal: AbortSignal.timeout(10_000),
+  });
+}
+
+async function extraDay(
+  bookingId: string,
+  status: "requested" | "scheduled" | "postponed",
+  date: string,
+) {
+  const { id } = await db
+    .insertInto("event_days")
+    .values({
+      booking_request_id: bookingId,
+      status,
+      event_date: date,
+      starts_at: `${date}T17:00:00Z`,
+      ends_at: `${date}T18:00:00Z`,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return id;
+}
+
+async function persistedBooking(bookingId: string) {
+  return {
+    booking: await db
+      .selectFrom("booking_requests")
+      .selectAll()
+      .where("id", "=", bookingId)
+      .executeTakeFirstOrThrow(),
+    days: await db
+      .selectFrom("event_days")
+      .selectAll()
+      .where("booking_request_id", "=", bookingId)
+      .orderBy("id")
+      .execute(),
+    requests: await db
+      .selectFrom("event_day_change_requests")
+      .selectAll()
+      .where("booking_request_id", "=", bookingId)
+      .orderBy("id")
+      .execute(),
+    history: await db
+      .selectFrom("booking_request_status_history")
+      .selectAll()
+      .where("booking_request_id", "=", bookingId)
+      .execute(),
+    notices: await notified(bookingId),
+  };
+}
+
+/** Queues two calls on the booking lock so that they commit in call order. */
+async function queuedOnBooking(
+  bookingId: string,
+  first: () => Promise<Response>,
+  second: () => Promise<Response>,
+) {
+  const blocker = await pool.connect();
+
+  async function waiting(count: number) {
+    const deadline = Date.now() + 5_000;
+
+    while (Date.now() < deadline) {
+      const { rows } = await pool.query<{ waiting: number }>(
+        `select count(*)::int as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`,
+      );
+
+      if (rows[0]!.waiting >= count) return;
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    assert.fail(`Expected ${count} calls to wait for the booking lock`);
+  }
+
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query(
+      "SELECT id FROM booking_requests WHERE id = $1 FOR UPDATE",
+      [bookingId],
+    );
+    const earlier = first();
+    await waiting(1);
+    const later = second();
+    await waiting(2);
+    await blocker.query("COMMIT");
+
+    return await Promise.all([earlier, later]);
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+  }
+}
+
 async function selections(bookingId: string) {
   const result = await sql`
     SELECT d.id, v.venue_id, v.added_by AS venue_added_by, v.notes AS venue_notes, p.package_id, p.added_by AS package_added_by,
@@ -777,6 +878,181 @@ test("DST gaps reject approval without consuming the original day or pending req
   assert.deepEqual(await list(await call(mine, f.customer)), [pending]);
 });
 
+for (const sibling of ["requested", "postponed"] as const)
+  test(`customer cancellation closes pending day changes beside a ${sibling} day`, async () => {
+    const f = await fixture();
+    const neighbor = await fixture(undefined, undefined, undefined, sibling);
+    await extraDay(f.booking, sibling, "2027-03-18");
+    const approvedDay = await extraDay(f.booking, "scheduled", "2027-03-16");
+
+    const submitOn = (day: string) =>
+      `/booking-requests/${f.booking}/days/${day}/change-requests`;
+
+    const toApprove = await request(
+      await call(submitOn(approvedDay), f.customer, cancel),
+      201,
+    );
+    const approved = await request(
+      await call(f.decision(toApprove.id), f.manager, approve),
+      200,
+    );
+    const toDecline = await request(
+      await call(f.submit, f.customer, cancel),
+      201,
+    );
+    const declined = await request(
+      await call(f.decision(toDecline.id), f.manager, decline),
+      200,
+    );
+    const move = await request(
+      await call(f.submit, f.customer, {
+        kind: "reschedule",
+        proposedDate: "2027-03-20",
+      }),
+      201,
+    );
+    const drop = await request(
+      await call(submitOn(f.other), f.customer, cancel),
+      201,
+    );
+    const elsewhere = await request(
+      await call(neighbor.submit, neighbor.customer, cancel),
+      201,
+    );
+    const before = await persistedBooking(f.booking);
+
+    await json(await cancelBooking(f.booking, f.customer), 200);
+
+    const history = [
+      { ...drop, status: "closed" },
+      { ...move, status: "closed" },
+      declined,
+      approved,
+    ];
+    assert.deepEqual(await list(await call(mine, f.customer)), history);
+    assert.deepEqual(
+      await list(await call(f.queue, f.manager, undefined, true)),
+      history,
+    );
+
+    const after = await persistedBooking(f.booking);
+    assert.equal(after.booking.status, "cancelled");
+    assert.ok(after.days.every(({ status }) => status === "cancelled"));
+    assert.equal(after.days.length, before.days.length);
+    assert.deepEqual(after.requests, before.requests);
+    assert.deepEqual(
+      after.history.map(({ status }) => status),
+      ["cancelled"],
+    );
+    assert.deepEqual(after.notices.slice(before.notices.length), [
+      { type: "booking_cancelled_by_customer", organizerId: f.id },
+    ]);
+
+    for (const { id } of [move, drop])
+      for (const body of [confirmMove, approve, decline])
+        for (const useEdge of [false, true]) {
+          const response = await call(f.decision(id), f.manager, body, useEdge);
+          assert.match(
+            JSON.stringify(await json(response, 409)),
+            /booking was cancelled/,
+          );
+        }
+
+    await json(await call(f.decision(move.id), f.customer, decline), 403);
+    assert.deepEqual(
+      await request(
+        await call(f.decision(declined.id), f.manager, decline),
+        200,
+      ),
+      declined,
+    );
+    assert.deepEqual(
+      await request(
+        await call(f.decision(approved.id), f.manager, approve),
+        200,
+      ),
+      approved,
+    );
+    await json(await call(f.decision(declined.id), f.manager, approve), 409);
+    await json(await call(f.decision(approved.id), f.manager, decline), 409);
+    await json(await cancelBooking(f.booking, f.customer), 409);
+    assert.deepEqual(await persistedBooking(f.booking), after);
+
+    assert.deepEqual(await list(await call(mine, neighbor.customer)), [
+      elsewhere,
+    ]);
+    const decided = await request(
+      await call(neighbor.decision(elsewhere.id), neighbor.manager, approve),
+      200,
+    );
+    assert.equal(decided.status, "approved");
+  });
+
+test("the booking lock orders a customer cancellation against a decision", async () => {
+  for (const body of [approve, decline]) {
+    const late = await fixture(undefined, undefined, undefined, "requested");
+    const stale = await request(
+      await call(late.submit, late.customer, cancel),
+      201,
+    );
+
+    const [cancelled, rejected] = await queuedOnBooking(
+      late.booking,
+      () => cancelBooking(late.booking, late.customer),
+      () => call(late.decision(stale.id), late.manager, body),
+    );
+
+    await json(cancelled, 200);
+    await json(rejected, 409);
+    assert.deepEqual(await list(await call(mine, late.customer)), [
+      { ...stale, status: "closed" },
+    ]);
+    assert.deepEqual(
+      (await notified(late.booking)).map(({ type }) => type),
+      ["day_change_requested", "booking_cancelled_by_customer"],
+    );
+
+    const early = await fixture(undefined, undefined, undefined, "requested");
+    const pending = await request(
+      await call(early.submit, early.customer, cancel),
+      201,
+    );
+
+    const [accepted, afterwards] = await queuedOnBooking(
+      early.booking,
+      () => call(early.decision(pending.id), early.manager, body),
+      () => cancelBooking(early.booking, early.customer),
+    );
+
+    const decided = await request(accepted, 200);
+    await json(afterwards, 200);
+    assert.deepEqual(await list(await call(mine, early.customer)), [decided]);
+    assert.deepEqual(
+      (await notified(early.booking)).map(({ type }) => type),
+      [
+        "day_change_requested",
+        body === approve ? "event_day_updated" : "day_change_declined",
+        "booking_cancelled_by_customer",
+      ],
+    );
+  }
+});
+
+test("a platform cancellation closes pending day changes too", async () => {
+  const f = await fixture(undefined, undefined, undefined, "requested");
+  const pending = await request(await call(f.submit, f.customer, cancel), 201);
+  const { updateBookingStatusService } =
+    await import("../src/services/booking-requests/update-booking-status.js");
+  const platform = await account("admin");
+
+  await updateBookingStatusService(db, f.booking, platform.id, "cancelled");
+
+  assert.deepEqual(await list(await call(mine, f.customer)), [
+    { ...pending, status: "closed" },
+  ]);
+  await json(await call(f.decision(pending.id), f.manager, decline), 409);
+});
+
 test("the request table has RLS and grants neither direct client role access", async () => {
   const result = await pool.query<{ relrowsecurity: boolean }>(
     "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.event_day_change_requests'::regclass",
@@ -811,5 +1087,7 @@ test("Node and the Edge dispatcher document all four routes", async () => {
     );
 
     for (const [path, method] of paths) assert.ok(doc.paths[path!]?.[method!]);
+
+    assert.match(JSON.stringify(doc.paths[paths[0]![0]!]), /"closed"/);
   }
 });

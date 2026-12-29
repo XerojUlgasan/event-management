@@ -19,7 +19,7 @@ const dayChangeSchema = z.object({
   timeZone: z.string(),
   kind: z.enum(["cancel", "reschedule"]),
   proposedDate: z.iso.date().nullable(),
-  status: z.enum(["pending", "approved", "declined"]),
+  status: z.enum(["pending", "approved", "declined", "closed"]),
   declineReason: z.string().nullable(),
   replacementDayId: z.uuid().nullable(),
   createdAt: z.iso.datetime(),

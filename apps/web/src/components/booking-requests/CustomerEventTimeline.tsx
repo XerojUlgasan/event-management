@@ -23,6 +23,7 @@ import {
   bookingDate,
   bookingEventDayTime,
   bookingEventDayStatusLabels,
+  closedDayChangeLabel,
 } from "./BookingRequestDisplay";
 
 type Day = BookingRequest["eventDays"][number];
@@ -68,9 +69,15 @@ export function CustomerEventTimeline({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { notify } = useNotifications();
+
+  // Cancelling a booking closes its pending requests, so read them again.
+  const cancelledBookings = items
+    .filter(({ status }) => status === "cancelled")
+    .map(({ id }) => id)
+    .join();
+
   useEffect(() => {
     let active = true;
-    setLoaded(false);
     listMyChangeRequests().then(
       (rows) => {
         if (active) {
@@ -87,7 +94,7 @@ export function CustomerEventTimeline({
     return () => {
       active = false;
     };
-  }, [revision]);
+  }, [revision, cancelledBookings]);
 
   const events = groupCustomerEvents(items, now).flatMap(
     ({ events }) => events,
@@ -393,12 +400,18 @@ export function CustomerEventTimeline({
                           ` · Proposed: ${bookingDate(entry.proposedDate)}`}{" "}
                         <Badge
                           tone={
-                            entry.status === "approved" ? "success" : "danger"
+                            entry.status === "approved"
+                              ? "success"
+                              : entry.status === "declined"
+                                ? "danger"
+                                : "neutral"
                           }
                         >
                           {entry.status === "approved"
                             ? "Approved"
-                            : "Declined"}
+                            : entry.status === "declined"
+                              ? "Declined"
+                              : closedDayChangeLabel}
                         </Badge>
                         {entry.declineReason && (
                           <p>Reason: {entry.declineReason}</p>

@@ -121,7 +121,7 @@ export type DayChangeRequest = {
   timeZone: string;
   kind: "cancel" | "reschedule";
   proposedDate: string | null;
-  status: "pending" | "approved" | "declined";
+  status: "pending" | "approved" | "declined" | "closed";
   declineReason: string | null;
   replacementDayId: string | null;
   createdAt: string;

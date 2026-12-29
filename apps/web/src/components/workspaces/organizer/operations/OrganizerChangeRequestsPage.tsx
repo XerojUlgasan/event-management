@@ -27,7 +27,10 @@ import {
 } from "../../../../lib/data/booking-requests/change-requests";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
 
-import { bookingEventDayTime } from "../../../booking-requests/BookingRequestDisplay";
+import {
+  bookingEventDayTime,
+  closedDayChangeLabel,
+} from "../../../booking-requests/BookingRequestDisplay";
 import { useWriteAccess } from "../subscription/write-access";
 
 function dateLabel(date: string) {
@@ -208,7 +211,12 @@ export function OrganizerChangeRequestsPage({
                   {request.proposedDate
                     ? `Proposed: ${dateLabel(request.proposedDate)}`
                     : "Requested"}
-                  {request.status !== "pending" && ` · ${request.status}`}
+                  {request.status !== "pending" &&
+                    ` · ${
+                      request.status === "closed"
+                        ? closedDayChangeLabel
+                        : request.status
+                    }`}
                 </small>
               </div>
               <div className="change-request-actions" role="cell">
