@@ -1,5 +1,4 @@
 import {
-  additionalGuests,
   deriveDayEndsAt,
   isSeparateVenue,
   packageEventMinutes,
@@ -316,6 +315,16 @@ export function InquiryDayEditor({
     }
   }
 
+  useEffect(() => {
+    if (!selectedPackage.id) return;
+    if (!date || !start || packageMinutes === null) {
+      setEnd("");
+      setEndDate(date);
+      return;
+    }
+    setDerivedEnd(start, packageMinutes);
+  }, [selectedPackage.id, date, start, packageMinutes, zone]);
+
   function changeAddon(id: string, unit: string, value: string) {
     const quantity = Number(value);
     const next = { ...addonQuantities, [id]: quantity };
@@ -355,7 +364,8 @@ export function InquiryDayEditor({
 
   const dateLabel = range ? label(date) + " – " + label(endDate) : label(date);
   function changeDates(next: string, reset = false) {
-    if (reset || range || next <= date || !date) setDate(next);
+    if (selectedPackage.id || reset || range || next <= date || !date)
+      setDate(next);
 
     setEndDate(next);
     setDateRequired(false);
@@ -594,10 +604,7 @@ export function InquiryDayEditor({
   }
 
   function selection(kind: "package" | "venue") {
-    const selected =
-      kind === "package"
-        ? selectedPackage
-        : venue;
+    const selected = kind === "package" ? selectedPackage : venue;
 
     return (
       <section className="planning-editor-selection">
@@ -768,7 +775,8 @@ export function InquiryDayEditor({
                 role="status"
                 className="planning-decision planning-decision-warning"
               >
-                Venue capacity is {venueCapacity} guests. Choose a venue that fits.
+                Venue capacity is {venueCapacity} guests. Choose a venue that
+                fits.
               </p>
             )}
           </>
@@ -879,12 +887,16 @@ export function InquiryDayEditor({
                 today={today}
                 label="Event dates"
                 name="date"
-                range={{
-                  end: endDate,
-                  label: dateLabel,
-                  initialMonth: day?.date ?? today,
-                  onShortcut: (value) => changeDates(value, true),
-                }}
+                range={
+                  selectedPackage.id
+                    ? undefined
+                    : {
+                        end: endDate,
+                        label: dateLabel,
+                        initialMonth: day?.date ?? today,
+                        onShortcut: (value) => changeDates(value, true),
+                      }
+                }
                 onChange={changeDates}
               />
               {dateRequired && (
@@ -898,11 +910,13 @@ export function InquiryDayEditor({
                 </p>
               )}
               <p className="planning-muted">
-                {range
-                  ? "Select a date to start a new range."
-                  : date
-                    ? "Select a later date if the event ends another day."
-                    : "Select the event date."}
+                {selectedPackage.id
+                  ? "The end date follows the package duration."
+                  : range
+                    ? "Select a date to start a new range."
+                    : date
+                      ? "Select a later date if the event ends another day."
+                      : "Select the event date."}
               </p>
             </div>
             <div className="planning-editor-timing">
@@ -956,79 +970,57 @@ export function InquiryDayEditor({
                   {timeError}
                 </p>
               )}
-              <div className="planning-duration">
-                <strong>Duration</strong>
-                <div role="group" aria-label="Set end time by duration">
-                  {durations.map((hours) => (
-                    <Button
-                      key={hours}
-                      variant="secondary"
-                      aria-pressed={minutes === hours * 60}
-                      disabled={!startsAt}
-                      onClick={() => {
-                        if (!startsAt) return;
+              {!selectedPackage.id && (
+                <div className="planning-duration">
+                  <strong>Duration</strong>
+                  <div role="group" aria-label="Set end time by duration">
+                    {durations.map((hours) => (
+                      <Button
+                        key={hours}
+                        variant="secondary"
+                        aria-pressed={minutes === hours * 60}
+                        disabled={!startsAt}
+                        onClick={() => {
+                          if (!startsAt) return;
 
-                        const next = localInput(
-                          new Date(
-                            Date.parse(startsAt) + hours * 3_600_000,
-                          ).toISOString(),
-                          zone,
-                        );
-                        setEnd(next.slice(11));
-                        setEndDate(next.slice(0, 10));
-                        setDirty(true);
-                      }}
-                    >
-                      {hours} hr
-                    </Button>
-                  ))}
+                          const next = localInput(
+                            new Date(
+                              Date.parse(startsAt) + hours * 3_600_000,
+                            ).toISOString(),
+                            zone,
+                          );
+                          setEnd(next.slice(11));
+                          setEndDate(next.slice(0, 10));
+                          setDirty(true);
+                        }}
+                      >
+                        {hours} hr
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
               <div className="planning-editor-pair">
-                {includedGuests === null ? (
-                  <FormField label="Guests">
-                    {(field) => (
-                      <Input
-                        {...field}
-                        type="number"
-                        name="guestCount"
-                        min="1"
-                        max="2147483647"
-                        value={guests}
-                        onChange={(event) => setGuests(event.target.value)}
-                      />
-                    )}
-                  </FormField>
-                ) : (
-                  <FormField
-                    label="Additional guests"
-                    description={`${guests ? `${guests} guests` : "Not set"} · ${includedGuests} included`}
-                  >
-                    {(field) => (
-                      <Input
-                        {...field}
-                        type="number"
-                        name="additionalGuests"
-                        min="0"
-                        max={2147483647 - includedGuests}
-                        value={
-                          guests
-                            ? additionalGuests(Number(guests), includedGuests)
-                            : ""
-                        }
-                        onChange={(event) =>
-                          setGuests(
-                            event.target.value === ""
-                              ? ""
-                              : String(
-                                  includedGuests + event.target.valueAsNumber,
-                                ),
-                          )
-                        }
-                      />
-                    )}
-                  </FormField>
-                )}
+                <FormField
+                  label="Expected guests"
+                  description={
+                    includedGuests === null
+                      ? undefined
+                      : `${includedGuests} included`
+                  }
+                >
+                  {(field) => (
+                    <Input
+                      {...field}
+                      type="number"
+                      name="guestCount"
+                      min="1"
+                      max="2147483647"
+                      value={guests}
+                      onChange={(event) => setGuests(event.target.value)}
+                    />
+                  )}
+                </FormField>
                 <div className="ui-field planning-editor-zone">
                   <span>Time zone</span>
                   <span className="planning-editor-zone-value">
