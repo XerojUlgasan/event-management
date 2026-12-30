@@ -782,7 +782,6 @@ export async function dailyBasis(
     .selectAll("q")
     .select([
       "bq.version",
-      "bq.terms",
       utcTimestampSql("q.updated_at").as("revision_timestamp"),
     ])
     .where("q.event_day_id", "=", dayId)
@@ -1120,7 +1119,6 @@ export async function writeDraft(
         version: header.version,
         status: "draft",
         currency: "PHP",
-        terms: input.terms,
         previous_quotation_id: previous?.id ?? null,
         created_by: actor,
       })
@@ -1226,7 +1224,7 @@ export async function writeDraft(
 
   await trx
     .updateTable("booking_quotations")
-    .set({ terms: input.terms, updated_at: new Date() })
+    .set({ updated_at: new Date() })
     .where("id", "=", header.id)
     .execute();
 

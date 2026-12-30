@@ -21,7 +21,6 @@ export function quotationDto(row: Quote) {
     version: row.version,
     currency: row.currency,
     status: row.status,
-    terms: row.terms,
     previousQuotationId: row.previous_quotation_id,
     revisionReason: row.revision_reason,
     createdAt: row.created_at.toISOString(),

@@ -123,7 +123,6 @@ export async function prepareQuotationService(
                 basis.draft.id,
                 basis.draft.revision_timestamp,
               ),
-              terms: basis.draft.terms,
               reviewedAt: (() => {
                 const snapshot =
                   typeof basis.draft.day_snapshot === "string"

@@ -1872,7 +1872,6 @@ async function currentQuoteInput(
     expectedScopeRevision: basis.expectedScopeRevision,
     currentOffer: basis.currentOffer,
     revisionReason,
-    terms: null,
     items: basis.items.map(({ item }) => item),
   };
 }
@@ -1911,7 +1910,6 @@ async function sendInquiryQuotation(
   options: {
     drafts?: Record<string, Record<string, unknown>>;
     pendingReviews?: Record<string, string[]>;
-    terms?: string | null;
     expiryDays?: 1 | 3 | 7 | 14 | 21 | null;
     downPayment?: unknown;
     requestId?: string;
@@ -1978,7 +1976,6 @@ async function sendInquiryQuotation(
   const result = await call("/quotations/send", options.status ?? 200, {
     requestId: options.requestId ?? randomUUID(),
     days,
-    terms: options.terms ?? null,
     expiryDays: options.expiryDays ?? null,
     downPayment: options.downPayment ?? null,
   });
@@ -2155,7 +2152,6 @@ test("organizers can quote and revise package-free storefront inquiries within t
   await call("/quotations/send", 400, {
     requestId: randomUUID(),
     days: [],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -2181,7 +2177,6 @@ test("organizers can quote and revise package-free storefront inquiries within t
         expectedPendingReviewIds: [],
       },
     ],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -2263,7 +2258,6 @@ test("organizers can quote and revise package-free storefront inquiries within t
         expectedPendingReviewIds,
       },
     ],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -2611,7 +2605,6 @@ test("mixed storefront quotations preserve package inclusions and can replace an
         expectedPendingReviewIds: [],
       },
     ],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -2778,9 +2771,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
     assert.equal(readback.endsAt, times[index]!.endsAt);
   }
 
-  const terms = "Includes linens. Venue rental excluded.";
   await currentQuoteInput(call, eventDayId);
-  const first = await sendInquiryQuotation(call, inquiryId, { terms });
+  const first = await sendInquiryQuotation(call, inquiryId);
   const firstDayQuote = quotationDay(first, eventDayId);
   const firstConfirmation = { quotationId: first.id };
   assert.equal(firstDayQuote.totalAmountMinor, 1_500_000);
@@ -2828,7 +2820,6 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   const draftInput = {
     ...(await currentQuoteInput(call, eventDayId, "Confirmed guest count")),
     reviewed: true,
-    terms,
   };
   const { draft } = await call("/quotations/draft", 200, draftInput);
   await call("/quotations/draft", 409, draftInput);
@@ -2847,10 +2838,8 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   const reviews = await pendingReviews(firstDayQuote.id);
   assert.equal(reviews.length, 3);
   const second = await sendInquiryQuotation(call, inquiryId, {
-    terms,
     drafts: {
       [eventDayId]: {
-        terms,
         revisionReason: "Confirmed guest count",
       },
       [sibling.id]: { revisionReason: "Updated package price" },
@@ -2937,7 +2926,6 @@ test("an authorized admin can confirm despite an old owner-only rule, pinning on
   assert.deepEqual(results[0].confirmed, results[1].confirmed);
   assert.equal(pinned.confirmed?.quotation.id, second.id);
   assert.equal(pinned.timeZone, "Asia/Manila");
-  assert.equal(pinned.confirmed?.quotation.terms, terms);
   assert.deepEqual(pinned.confirmed?.tasks, [
     { action: "Confirm venue access", dueOn: null },
   ]);

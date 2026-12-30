@@ -655,7 +655,6 @@ model BookingQuotation {
   version Int
   status QuotationStatus @default(draft)
   currency CurrencyCode @default(PHP)
-  terms String?
   previousQuotationId String? @map("previous_quotation_id") @db.Uuid
   downPaymentMinor BigInt? @map("down_payment_minor")
   downPaymentRequired Boolean @default(false) @map("down_payment_required")

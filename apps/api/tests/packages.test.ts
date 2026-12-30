@@ -403,7 +403,6 @@ async function sendDayQuotation(
           expectedDayUpdatedAt: preparation.expectedDayUpdatedAt,
           currentOffer: preparation.currentOffer,
           expectedDraftRevision: preparation.draft?.revision ?? null,
-          terms: preparation.draft?.terms ?? null,
           revisionReason: preparation.currentOffer ? "Quotation update" : null,
           items,
           reviewed: true,
@@ -439,7 +438,6 @@ async function sendDayQuotation(
       body: JSON.stringify({
         requestId: randomUUID(),
         days,
-        terms: null,
         expiryDays: null,
         downPayment: null,
       }),

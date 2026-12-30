@@ -185,7 +185,6 @@ const sourceFields = {
 const draftFields = {
   ...sourceFields,
   expectedDraftRevision: id.nullable(),
-  terms: z.string().trim().max(MAX_QUOTATION_DESCRIPTION_LENGTH).nullable(),
   revisionReason: z
     .string()
     .trim()
@@ -263,7 +262,6 @@ export const sendQuotationSchema = z
         (days) => new Set(days.map((d) => d.eventDayId)).size === days.length,
         "Each day must appear once",
       ),
-    terms: draftFields.terms,
     expiryDays,
     // A down payment on a newly sent quotation must be paid before confirmation.
     downPayment: z
@@ -326,7 +324,6 @@ export const quotationDraftSchema = z.strictObject({
   revision: id,
   reviewedAt: timestamp.nullable(),
   items: quotationInputItemsSchema,
-  terms: z.string().nullable(),
   revisionReason: z.string().nullable(),
 });
 
@@ -401,7 +398,6 @@ export const quotationSchema = z.strictObject({
   version: z.number().int().positive(),
   currency: z.literal("PHP"),
   status: z.enum(["sent", "superseded", "outdated"]),
-  terms: z.string().nullable(),
   previousQuotationId: id.nullable(),
   revisionReason: z.string().nullable(),
   createdAt: timestamp,

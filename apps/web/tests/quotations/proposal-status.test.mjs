@@ -67,7 +67,6 @@ const quotation = (status = "sent") => ({
   updatedAt: time,
   sentAt: time,
   supersededAt: status === "superseded" ? laterRevision : null,
-  terms: null,
   previousQuotationId: null,
   downPaymentMinor: null,
   expiryDays: null,

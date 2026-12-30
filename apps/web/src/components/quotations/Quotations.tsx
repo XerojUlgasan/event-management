@@ -569,12 +569,7 @@ function Offer({
               <p>{q.responseMessage}</p>
             </section>
           )}
-          {q.terms && (
-            <section className="bq-terms">
-              <h3>Terms</h3>
-              <p>{q.terms}</p>
-            </section>
-          )}
+
           {old ? (
             <p>Only the latest version can receive a response.</p>
           ) : outdated ? null : expired ? (

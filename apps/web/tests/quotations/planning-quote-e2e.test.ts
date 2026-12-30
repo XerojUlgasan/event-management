@@ -562,7 +562,6 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       data: {
         requestId: randomUUID(),
         days: [],
-        terms: null,
         expiryDays: 7,
         downPayment: null,
       },
