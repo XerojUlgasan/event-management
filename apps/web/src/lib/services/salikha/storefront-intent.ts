@@ -1,4 +1,5 @@
 import type { PackageAddonChoice } from "@event-management/contracts/booking-day-choices";
+import { packageAddonSchema } from "@event-management/contracts/catalog-service-terms";
 import {
   isValidPhoneNumber,
   packageAddonChoiceSchema,
@@ -33,6 +34,8 @@ export type StorefrontEstimateChoices = { guestCount?: number } & (
   | {
       collection: "packages";
       packageAddons?: PackageAddonChoice[];
+      venueKind?: "included" | "none";
+      venueId?: string | null;
       services?: {
         serviceId: string;
         requestedPax?: number;
@@ -226,6 +229,23 @@ function validEstimateChoices(
   switch (value.collection) {
     case "packages":
       return (
+        (!("venueKind" in value) ||
+          value.venueKind === undefined ||
+          value.venueKind === "none" ||
+          value.venueKind === "included") &&
+        (!("venueId" in value) ||
+          value.venueId === undefined ||
+          value.venueId === null ||
+          (typeof value.venueId === "string" && value.venueId.length > 0)) &&
+        (!("venueKind" in value) ||
+          value.venueKind !== "included" ||
+          ("venueId" in value &&
+            typeof value.venueId === "string" &&
+            value.venueId.length > 0)) &&
+        (!("venueKind" in value) ||
+          value.venueKind !== "none" ||
+          !("venueId" in value) ||
+          value.venueId == null) &&
         (!("packageAddons" in value) ||
           value.packageAddons === undefined ||
           packageAddonChoicesSchema.safeParse(value.packageAddons).success) &&
@@ -335,9 +355,28 @@ export function applyStorefrontEstimate(
   };
 
   switch (estimate.collection) {
-    case "packages":
+    case "packages": {
+      const venueIds =
+        (listing as StorefrontListing & { packageVenueIds?: string[] })
+          .packageVenueIds ??
+        (listing.packageVenueId ? [listing.packageVenueId] : []);
+      const includedVenue =
+        estimate.venueKind === "included" &&
+        estimate.venueId &&
+        venueIds.includes(estimate.venueId)
+          ? estimate.venueId
+          : undefined;
       next.selections = {
         package: { id: listing.id, name: listing.name },
+        venueKind:
+          estimate.venueKind === "none"
+            ? "none"
+            : includedVenue
+              ? "included"
+              : undefined,
+        venue: includedVenue
+          ? { id: includedVenue, name: "Included venue" }
+          : undefined,
         services: (estimate.services ?? []).flatMap((service) => {
           const row = listing.packageServices?.find(
             (entry) => entry.serviceId === service.serviceId,
@@ -367,6 +406,7 @@ export function applyStorefrontEstimate(
         ),
       };
       break;
+    }
     case "venues":
       next.selections = {
         ...next.selections,
@@ -674,6 +714,25 @@ export function inquiryPayload(
   };
 }
 
+function validSavedListing(listing: StorefrontListing) {
+  const { packageVenueIds, serviceAddons, ...base } =
+    listing as StorefrontListing & {
+      packageVenueIds?: unknown;
+      serviceAddons?: unknown;
+    };
+  return (
+    savedListingSchema.safeParse(base).success &&
+    (packageVenueIds === undefined ||
+      (Array.isArray(packageVenueIds) &&
+        packageVenueIds.every((id) => typeof id === "string"))) &&
+    (serviceAddons === undefined ||
+      (Array.isArray(serviceAddons) &&
+        serviceAddons.every(
+          (addon) => packageAddonSchema.safeParse(addon).success,
+        )))
+  );
+}
+
 function validStoredSelection(
   item?: InquirySelection & {
     requestedHours?: unknown;
@@ -688,8 +747,7 @@ function validStoredSelection(
     item.id.trim().length > 0 &&
     typeof item.name === "string" &&
     (item.listing === undefined ||
-      (item.listing.id === item.id &&
-        savedListingSchema.safeParse(item.listing).success)) &&
+      (item.listing.id === item.id && validSavedListing(item.listing))) &&
     item.custom === undefined &&
     (item.addonQuantities === undefined ||
       packageAddonChoicesSchema.safeParse(item.addonQuantities).success) &&

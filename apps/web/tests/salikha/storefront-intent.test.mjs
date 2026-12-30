@@ -107,6 +107,35 @@ test("service estimate keeps attendance independent of service quantities and it
   ]);
 });
 
+test("package estimate transfers included venue or explicit no venue", () => {
+  const pkg = { ...listing, packageVenueIds: ["large", "small"] };
+  const day = service.newInquiryDay();
+  const included = service.applyStorefrontEstimate(day, pkg, {
+    collection: "packages",
+    guestCount: 60,
+    venueKind: "included",
+    venueId: "large",
+  });
+  assert.equal(included.selections.venueKind, "included");
+  assert.equal(included.selections.venue.id, "large");
+  const none = service.applyStorefrontEstimate(day, pkg, {
+    collection: "packages",
+    guestCount: 81,
+    venueKind: "none",
+    venueId: null,
+  });
+  assert.equal(none.guestCount, "81");
+  assert.equal(none.selections.venueKind, "none");
+  assert.equal(none.selections.venue, undefined);
+  const invalid = service.applyStorefrontEstimate(day, pkg, {
+    collection: "packages",
+    venueKind: "included",
+    venueId: "unknown",
+  });
+  assert.equal(invalid.selections.venue, undefined);
+  assert.equal(invalid.selections.venueKind, undefined);
+});
+
 const venue = {
   id: "44444444-4444-4444-8444-444444444444",
   slug: "pavilion",

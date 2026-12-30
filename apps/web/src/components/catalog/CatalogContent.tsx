@@ -3,6 +3,7 @@ import {
   ChecklistRows,
   DetailRows,
   Icon,
+  Input,
   ListingCard,
   Markdown,
   MetaInline,
@@ -291,6 +292,17 @@ export function PackageDetail({
   const rows: ChecklistItem[] = [];
   const notes: string[] = [];
   const venue = item.details?.venue;
+  const venues =
+    (
+      item.details as
+        | (typeof item.details & {
+            venues?: (NonNullable<typeof venue> & {
+              maxGuests?: number | null;
+            })[];
+          })
+        | undefined
+    )?.venues ??
+    (venue ? [venue as typeof venue & { maxGuests?: number | null }] : []);
 
   const services = [...(item.services ?? [])].sort(
     (a, b) => a.sortOrder - b.sortOrder,
@@ -355,17 +367,37 @@ export function PackageDetail({
     ];
   });
 
-  const [quantities, setQuantities] = useState<Record<string, number>>(() => {
-    const initial: Record<string, number> = {};
-
-    if (guestAddon && initialGuests && initialGuests > includedGuests)
-      initial[guestAddon.id] = Math.min(initialGuests - includedGuests, 9999);
-
-    return initial;
-  });
-
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [attendance, setAttendance] = useState(
+    String(initialGuests ?? (includedGuests || 1)),
+  );
   const guestCount =
-    includedGuests + (guestAddon ? (quantities[guestAddon.id] ?? 0) : 0);
+    /^\d+$/.test(attendance) &&
+    Number(attendance) > 0 &&
+    Number(attendance) <= maxInquiryGuests
+      ? Number(attendance)
+      : null;
+  const requiredGuests = Math.max(guestCount ?? 0, includedGuests);
+  const fits = (option: (typeof venues)[number], count = requiredGuests) =>
+    option.maxGuests == null || option.maxGuests >= count;
+  const [selectedVenue, setSelectedVenue] = useState<string>(() => {
+    const valid = venues.filter((option) => fits(option));
+    return valid.length === 1 ? valid[0].id : valid.length === 0 ? "none" : "";
+  });
+  const [venueWarning, setVenueWarning] = useState("");
+  const selectedOption = venues.find((option) => option.id === selectedVenue);
+  function changeAttendance(value: string) {
+    setAttendance(value);
+    const count = /^\d+$/.test(value)
+      ? Math.max(Number(value), includedGuests)
+      : includedGuests;
+    if (selectedOption && !fits(selectedOption, count)) {
+      setSelectedVenue("none");
+      setVenueWarning(
+        `${selectedOption.name} cannot fit ${count} guests. No venue is selected.`,
+      );
+    }
+  }
 
   const packageAddons = selectableAddons.flatMap(({ id: addonId, unit }) =>
     unit !== "guest" && quantities[addonId]
@@ -420,12 +452,12 @@ export function PackageDetail({
 
   const estimateChoices: StorefrontEstimateChoices = {
     collection: "packages",
-    guestCount:
-      (initialGuests &&
-      initialGuests < includedGuests &&
-      guestCount === includedGuests
-        ? initialGuests
-        : guestCount) || undefined,
+    guestCount: guestCount ?? undefined,
+    ...(selectedVenue === "none"
+      ? { venueKind: "none" as const, venueId: null }
+      : selectedOption
+        ? { venueKind: "included" as const, venueId: selectedOption.id }
+        : {}),
     packageAddons,
     services: serviceExtras.map(
       ({ row, requestedPax, requestedHours, addonQuantities }) => ({
@@ -656,14 +688,7 @@ export function PackageDetail({
                 />
               </Block>
             )
-          : showEstimator &&
-              (addons.length ||
-                serviceExtras.some(
-                  ({ terms, addons }) =>
-                    terms.allowExtraGuests ||
-                    terms.allowExtraHours ||
-                    addons.some((addon) => addon.unit === "item"),
-                ))
+          : showEstimator
             ? (action) => (
                 <PriceSummaryCard
                   title="Optional add-ons"
@@ -682,6 +707,67 @@ export function PackageDetail({
                   }}
                   action={action}
                 >
+                  <PriceSummaryRow
+                    label="Expected guests"
+                    hint={`Attendance · ${includedGuests} included`}
+                  >
+                    <Input
+                      type="number"
+                      min={1}
+                      max={maxInquiryGuests}
+                      aria-label="Expected guests"
+                      value={attendance}
+                      onChange={(event) =>
+                        changeAttendance(event.currentTarget.value)
+                      }
+                    />
+                  </PriceSummaryRow>
+                  {guestCount === null && (
+                    <p role="alert">Enter a positive whole guest count.</p>
+                  )}
+                  {guestCount !== null && guestCount < includedGuests && (
+                    <p>
+                      The full package price applies below the included guest
+                      count.
+                    </p>
+                  )}
+                  <fieldset>
+                    <legend>Included venue</legend>
+                    {venues.map((option) => (
+                      <label key={option.id}>
+                        <Input
+                          type="radio"
+                          name={`${id}-venue`}
+                          checked={selectedVenue === option.id}
+                          disabled={!fits(option)}
+                          onChange={() => {
+                            setSelectedVenue(option.id);
+                            setVenueWarning("");
+                          }}
+                        />{" "}
+                        {option.name} ·{" "}
+                        {fits(option)
+                          ? "Included"
+                          : `Capacity ${option.maxGuests}; needs ${requiredGuests} guests`}
+                      </label>
+                    ))}
+                    <label>
+                      <Input
+                        type="radio"
+                        name={`${id}-venue`}
+                        checked={selectedVenue === "none"}
+                        onChange={() => {
+                          setSelectedVenue("none");
+                          setVenueWarning("");
+                        }}
+                      />{" "}
+                      No venue · full package price applies
+                    </label>
+                  </fieldset>
+                  {venueWarning && <p role="status">{venueWarning}</p>}
+                  {!selectedVenue && (
+                    <p role="status">Choose an included venue or No venue.</p>
+                  )}
                   {selectableAddons.map((addon) => (
                     <PriceSummaryRow
                       key={addon.id}
@@ -690,17 +776,34 @@ export function PackageDetail({
                     >
                       <QuantityStepper
                         label={addon.label}
-                        value={quantities[addon.id] ?? 0}
+                        value={
+                          addon.unit === "guest"
+                            ? Math.max(
+                                0,
+                                (guestCount ?? includedGuests) - includedGuests,
+                              )
+                            : (quantities[addon.id] ?? 0)
+                        }
                         max={
                           addon.unit === "guest"
-                            ? Math.min(9999, maxInquiryGuests - includedGuests)
+                            ? Math.max(
+                                0,
+                                Math.min(
+                                  9999,
+                                  (selectedOption?.maxGuests ??
+                                    maxInquiryGuests) - includedGuests,
+                                  maxInquiryGuests - includedGuests,
+                                ),
+                              )
                             : 9999
                         }
                         onChange={(value) =>
-                          setQuantities((current) => ({
-                            ...current,
-                            [addon.id]: value,
-                          }))
+                          addon.unit === "guest"
+                            ? changeAttendance(String(includedGuests + value))
+                            : setQuantities((current) => ({
+                                ...current,
+                                [addon.id]: value,
+                              }))
                         }
                       />
                     </PriceSummaryRow>
@@ -776,7 +879,9 @@ export function PackageDetail({
             : undefined
       }
       preview={preview}
-      estimateChoices={estimateChoices}
+      estimateChoices={
+        guestCount !== null && selectedVenue ? estimateChoices : undefined
+      }
       bookingAction={bookingAction}
       organizerName={organizerName}
     />

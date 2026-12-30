@@ -232,6 +232,34 @@ test("fixed service shows ordered contents and item controls", () => {
   assert.match(html, /Fountain/);
   assert.match(html, /Expected guests/);
 });
+test("package estimate displays venue capacity and expected guests", () => {
+  const venue = {
+    id: "small",
+    name: "Small hall",
+    slug: "small",
+    location: null,
+    imageUrl: null,
+    fixedPricePesos: null,
+    maxGuests: 50,
+  };
+  const item = {
+    ...packageItem,
+    maxGuests: 50,
+    details: {
+      inclusions: [],
+      venue,
+      venues: [
+        venue,
+        { ...venue, id: "large", name: "Large hall", maxGuests: 80 },
+      ],
+    },
+  };
+  const html = render(content.PackageDetail, { item, initialGuests: 60 });
+  assert.match(html, /Expected guests/);
+  assert.match(html, /Capacity 50; needs 60 guests/);
+  assert.match(html, /Large hall/);
+  assert.match(html, /No venue/);
+});
 test("SSR renders complete sanitized Markdown in the service description", () => {
   const html = render(publicDetails.PublicServiceDetail, {
     item: { ...service, description: markdown.source },
