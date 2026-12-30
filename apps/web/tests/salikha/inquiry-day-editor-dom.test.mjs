@@ -123,7 +123,10 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         return Response.json({
           id,
           name: id,
-          maxGuests: id === "small-hall" ? 40 : 100,
+          maxGuests:
+            id === "small-hall" || id === "a2cdd394-c206-447d-a49d-1ef340e906fc"
+              ? 40
+              : 100,
           includedMinutes: 120,
         });
       }
@@ -523,7 +526,22 @@ test("Planning saves only the edited day and preserves its booking choices", asy
 
     await renderSecond("day-two", second);
     assert.equal(host.querySelector('[name="guestCount"]').value, "65");
+    assert.equal(host.querySelector('[name="additionalGuests"]').max, "16");
     assert.equal(host.querySelector('[name="venueHours"]').value, "3");
+    await act(async () =>
+      host.querySelector('[aria-label="Replace venue Garden"]').click(),
+    );
+    assert.match(
+      host.querySelector("dialog").textContent,
+      /Capacity 40; requires 65 guests/,
+    );
+    assert.ok(host.querySelector(".inquiry-planning-picker-result").disabled);
+    await act(async () =>
+      host.querySelector('dialog button[aria-label="Close dialog"]').click(),
+    );
+    await setTime("guestCount", "81");
+    assert.equal(host.querySelector('[name="guestCount"]').value, "81");
+    assert.equal(host.querySelector('[name="additionalGuests"]').value, "31");
     await setTime("guestCount", "70");
     assert.match(host.textContent, /previous venue does not fit/);
     assert.match(host.textContent, /No venue/);

@@ -1232,6 +1232,43 @@ export function InquiryDayEditor({
                     />
                   )}
                 </FormField>
+                {includedGuests !== null && (
+                  <FormField
+                    label="Additional guests"
+                    description={`Included ${includedGuests}; total attendance remains unchanged until edited`}
+                  >
+                    {(field) => (
+                      <Input
+                        {...field}
+                        type="number"
+                        name="additionalGuests"
+                        min="0"
+                        max={
+                          venue.id && venue.maxGuests != null
+                            ? Math.max(0, venue.maxGuests - includedGuests)
+                            : 2147483647 - includedGuests
+                        }
+                        step="1"
+                        value={
+                          guests
+                            ? Math.max(0, Number(guests) - includedGuests)
+                            : ""
+                        }
+                        onChange={(event) => {
+                          const input = event.currentTarget;
+                          if (input.value === "") {
+                            setGuests("");
+                            return;
+                          }
+                          if (input.validity.valid)
+                            setGuests(
+                              String(includedGuests + input.valueAsNumber),
+                            );
+                        }}
+                      />
+                    )}
+                  </FormField>
+                )}
                 <div className="ui-field planning-editor-zone">
                   <span>Time zone</span>
                   <span className="planning-editor-zone-value">
@@ -1412,6 +1449,11 @@ export function InquiryDayEditor({
                   kind: pickKind,
                   selectedId: (pickKind === "package" ? selectedPackage : venue)
                     .id,
+                  ...(pickKind === "venue" && organizerSlug
+                    ? {
+                        capacity: { organizerSlug, required: requiredCapacity },
+                      }
+                    : {}),
                   select: (item) => {
                     void loadSelection([item], async () => {
                       if (!organizerSlug) {

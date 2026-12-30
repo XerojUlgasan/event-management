@@ -1,3 +1,4 @@
+import { getAdminVenue } from "../../../../lib/data/catalog/organizer-catalog";
 import {
   useEffect,
   useId,
@@ -37,6 +38,7 @@ type DaySelection =
       kind: "venue" | "package";
       selectedId: string | null;
       select: (item: InquiryCatalogItem) => void;
+      capacity?: { organizerSlug: string; required: number };
     }
   | {
       kind: "service";
@@ -154,6 +156,34 @@ export function InquiryCatalogDialog({
       current = false;
     };
   }, [organizerId, inquiryId, kind, search, page.cursor, key]);
+
+  const capacityConfig =
+    daySelection?.kind === "venue" ? daySelection.capacity : undefined;
+  const [capacities, setCapacities] = useState<Record<string, number | null>>(
+    {},
+  );
+  useEffect(() => {
+    if (!capacityConfig || !result?.data || result.key !== key) return;
+    let active = true;
+    setCapacities({});
+    for (const item of result.data.items) {
+      getAdminVenue(capacityConfig.organizerSlug, item.id)
+        .then((venue) => {
+          if (active)
+            setCapacities((current) => ({
+              ...current,
+              [item.id]: venue.maxGuests,
+            }));
+        })
+        .catch(() => {
+          if (active)
+            setCapacities((current) => ({ ...current, [item.id]: null }));
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [capacityConfig?.organizerSlug, result, key]);
 
   useEffect(() => {
     if (!daySelection || draft.trim() === search) return;
@@ -332,6 +362,16 @@ export function InquiryCatalogDialog({
                             ? daySelection.selectedId === item.id
                             : selectedServices.has(item.id);
 
+                        const capacity = capacities[item.id];
+                        const capacityReason = capacityConfig
+                          ? capacity === undefined
+                            ? "Checking capacity…"
+                            : capacity === null
+                              ? "Capacity unavailable"
+                              : capacity < capacityConfig.required
+                                ? `Capacity ${capacity}; requires ${capacityConfig.required} guests`
+                                : undefined
+                          : undefined;
                         return (
                           <li key={item.id}>
                             {daySelection ? (
@@ -340,9 +380,10 @@ export function InquiryCatalogDialog({
                                 className="inquiry-planning-picker-result"
                                 aria-pressed={selected}
                                 disabled={
-                                  !!serviceSelection &&
-                                  !selected &&
-                                  !canSelectMore
+                                  (!!serviceSelection &&
+                                    !selected &&
+                                    !canSelectMore) ||
+                                  !!capacityReason
                                 }
                                 onClick={() => chooseItem(item)}
                               >
@@ -359,6 +400,9 @@ export function InquiryCatalogDialog({
                                   <strong>{item.name}</strong>
                                   {item.summary && (
                                     <small>{item.summary}</small>
+                                  )}
+                                  {capacityReason && (
+                                    <small>{capacityReason}</small>
                                   )}
                                 </span>
                                 <Icon
