@@ -13,21 +13,10 @@ Inspect the affected route, service, data query, tests, and callers. Compare beh
 
 [`src/env.ts`](../../../../apps/api/src/env.ts) exports `config` and captures raw environment values for Node, Edge, Prisma, and seeds. Runtime entry points must populate the environment before this module loads. Consumers handle parsing and defaults for the settings they use. Optional Firebase and Storage settings are checked when used. Node entry points load dotenv. Supabase injects the Edge environment, and the Edge build replaces `dotenv/config` with an empty module. `pnpm check:env` checks direct environment reads in app source, excluding tests and generated bundles.
 
-### Organizer subscription checkout
+### Cross-area changes
 
-For billing changes, start with the [onboarding router](../../../../apps/api/src/controllers/organizer-onboarding/index.ts), [organizer operations router](../../../../apps/api/src/controllers/organizer-operations/index.ts), and [subscription tests](../../../../apps/api/tests/organizer-subscriptions.test.ts).
-
-Apply the subscription migrations before deploying the Edge bundle. Configure `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_SECRET` for the matching environment. On Supabase, the Xendit callback path is `/functions/v1/api/v1/webhooks/xendit`. Checkout returns use the configured HTTPS `WEB_ORIGIN`. [API environment example](../../../../apps/api/.env.example) · [Callback handler](../../../../apps/api/src/controllers/webhooks/index.ts)
-
-### Notification emails
-
-[createNotificationData](../../../../apps/api/src/data/notifications/create-notification.ts) saves the notification, its email record, and a `send_notification_email` job in the caller's transaction. It skips the shared queue lock on purpose, because a caller that owns a job row would deadlock with that job's heartbeat. Organizer emails go only to active managers, checked again before sending. Give each change its own source event ID, or the unique constraint drops the later one.
-
-Subscription reminders have no triggering request. [sendSubscriptionRemindersService](../../../../apps/api/src/services/subscriptions/send-subscription-reminders.ts) sweeps `organizer_subscriptions` from the local worker every minute and, in production, from its own signed Edge worker every 15 minutes. That [schedule](../../../../apps/api/scripts/schedule-edge-workers.ts) has no job types, so unlike the email schedule it fires on an idle queue; the emails it queues are sent by the email schedule. Its source event ID is derived from the organizer, reminder kind and expiry date, so repeated runs add nothing. A renewal drops queued emails and hides the old reminders from the list and unread count.
-
-For a new type, update the [notification contract](../../../../packages/contracts/src/notifications.ts), the database enum, the [bell](../../../../apps/web/src/components/notifications/NotificationBell.tsx), and [buildNotificationEmail](../../../../apps/api/src/services/notifications/build-notification-email.ts). Put `organizerId` in organizer payloads, because the bell filter and access rule depend on it. Deploy the web app before the API, because the bell rejects types it does not know.
-
-Sending needs `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `WEB_ORIGIN`. With a Resend key in `.env.functions`, the local worker sends real emails, including to demo accounts. Tests: [notification-emails.test.ts](../../../../apps/api/tests/notification-emails.test.ts)
+- **Subscription checkout:** trace the [onboarding](../../../../apps/api/src/controllers/organizer-onboarding/index.ts), [organizer](../../../../apps/api/src/controllers/organizer-operations/index.ts), and [Xendit callback](../../../../apps/api/src/controllers/webhooks/index.ts) routes. Use the [environment example](../../../../apps/api/.env.example) and [subscription tests](../../../../apps/api/tests/organizer-subscriptions.test.ts). For deployment, apply migrations first. Verify the Edge callback and HTTPS `WEB_ORIGIN` for the target.
+- **Notification types:** align the [contract](../../../../packages/contracts/src/notifications.ts), database enum, [bell](../../../../apps/web/src/components/notifications/NotificationBell.tsx), and [email renderer](../../../../apps/api/src/services/notifications/build-notification-email.ts). Supply `organizerId` for organizer notifications. Deploy the web app first so the bell can read the new type. Follow [notification jobs](../../background-jobs/SKILL.md#notification-and-reminder-jobs) for delivery and reminders.
 
 ## Route verification
 

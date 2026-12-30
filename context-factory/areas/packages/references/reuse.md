@@ -1,6 +1,6 @@
 # Shared package ownership
 
-**Important: package reuse is required for every UI change.** Read the [frontend](../../frontend/SKILL.md) and [packages](../SKILL.md) skills and the required project structure and reuse references before editing. This applies to public, admin, and customer UI, including page-only components, CSS-only fixes, mock screens, and shared package changes. Deciding that no package file needs an edit does not skip this workflow.
+Apply this workflow to every UI change, including CSS, page-only work, mock screens, and shared components. Read [Frontend](../../frontend/SKILL.md), its [project structure](../../frontend/references/project-structure.md), and [Packages](../SKILL.md) before editing.
 
 ## Existing owners
 
@@ -19,8 +19,6 @@ The web app loads theme and UI styles through [app.css](../../../../apps/web/src
 3. **Choose the owning layer.** Extend a shared component with a focused prop, variant, or composition when the missing capability belongs to its reusable responsibility. Put new reusable presentation in the appropriate atomic layer of `packages/ui`, export it through `src/index.ts`, keep its styles in the UI package, and add meaningful stories. Shared design values belong in `packages/theme`. Keep page-only content, layout composition, fetching, auth, navigation, and business decisions in `apps/web`; keep server operations and SQL in `apps/api`. Establish actual consumers before extracting a new abstraction.
 4. **Resolve mismatches explicitly.** If no shared export fits, state the concrete semantic or behavioral gap and why composition or a scoped extension is unsuitable before introducing an app-local alternative. Ordinary semantic HTML and page layout do not need a new library component. Existing duplicate markup or hard-coded shared styles are not a pattern to copy. Keep any correction within the requested UI flow rather than starting an unrelated migration.
 5. **Verify the owner and consumers.** Follow the [frontend checks](../../frontend/references/styling-and-verification.md) and, when UI or theme source changes, the [package checks](theme-and-verification.md). Inspect affected component states and consuming views, including relevant responsive and keyboard behavior. A shared change needs consumer evidence as well as Storybook coverage.
-
-For example, compose an admin booking action from exported `Button` and `Icon`, with request state and page spacing owned by `apps/web`. Copying `Button.tsx` into a workspace or duplicating its base styles in `app.css` bypasses the shared owner. If a missing button capability is reusable, extend the package component and its stories instead.
 
 ## Completion audit
 

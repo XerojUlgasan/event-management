@@ -1,4 +1,4 @@
 interface:
   display_name: "QA"
-  short_description: "Test accounts, API sessions, and PostgreSQL queries"
-  default_prompt: "Use $qa to test Clemora accounts, authenticate API requests, or inspect PostgreSQL data."
+  short_description: "Verify SALIKHA browser, API, and database behavior"
+  default_prompt: "Use $qa to verify the requested SALIKHA behavior. Confirm the checkout, target, and user role. Run the applicable checks and report results, evidence, and blockers."

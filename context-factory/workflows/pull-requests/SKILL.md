@@ -1,19 +1,14 @@
 ---
 name: pull-requests
-description: Prepare, split, stack, open, or land authorized Clemora PR work with coherent contracts and verified scope.
+description: Prepare, stack, publish, or land authorized SALIKHA pull requests.
 ---
 
 # Pull requests
 
-Follow the [mandatory impact analysis](../../README.md#mandatory-impact-analysis). Reconcile the map and evidence against the complete proposed diff, including consumers outside it. Do not claim readiness with missing or unverified areas.
+Follow [mandatory impact analysis](../../README.md#mandatory-impact-analysis). Confirm which Git and publication actions the user authorized. Implementation authority alone does not grant permission to branch, commit, publish, merge, or deploy.
 
-Use when PR work is requested or already authorized. Implementation alone does not authorize branches, commits, publication, merges, or deployment.
-
-1. Resolve the repository, active checkout, dirty work, and requested/default base from actual Git/remote state. New agent branches use `codex/` unless instructed otherwise.
-   - Include the actual ticket or issue number in the PR title and any new branch created for that PR. For issue #42, use `[#42] Fix booking status` and `codex/issue-42-fix-booking-status`. If the number is missing, ask for it before creating the branch or opening the PR.
-2. Inspect the complete intended diff, including relevant untracked contents. Review generated files as well as handwritten changes. Keep tests, generated contracts, and docs with the behavior they support.
-3. Prefer one coherent unit readable in one sitting. Split independent behavior when useful; keep inseparable schema/API/browser changes together or define a bounded compatible rollout. Do not deliver a broken unit or failing test alone. One PR does not make separate deployments atomic.
-4. When creating or changing a stack, order dependent units bottom-up and set actual bases explicitly. Independent units branch separately from the base. Serialize rebases and shared Git writes. A stack extension is optional.
-5. Before pushing, run affected checks and follow the [review workflow](../review/SKILL.md). If the diff touches DOM tests, confirm it follows the [DOM test rules](../qa/SKILL.md#dom-tests). Trace affected consumers when contracts change. After the ticket prefix, use the title to summarize the problem and resulting behavior. Lead the body with that context, then cover changes, dependencies, validation, risks, and rollout needs. Use an existing repository template.
-6. When publication is authorized, verify the target/base/head and read back the resulting PR. Preparing or opening does not authorize merging.
-7. For authorized landing, immediately recheck exact PR URL, current head/base/checks, and requested merge scope. Land parents before children; recheck child bases/diffs after synchronization. Report actual landed work and remaining proof limits. Shared stack membership does not authorize additional merges.
+1. Confirm the repository, checkout, working changes, and intended base from Git and remote state. Use the task branch or the `codex/` prefix for new agent branches unless directed otherwise.
+2. Review the complete intended diff, including relevant untracked files, generated contracts, tests, and docs. Keep inseparable changes together or document a compatible rollout.
+3. Set stack bases explicitly. Put dependent changes on their parent branches and independent work on the shared base. Serialize shared Git writes.
+4. Before pushing, follow the [review workflow](../review/SKILL.md) and run the mapped checks. Summarize the change in the title. In the body, explain the outcome, verification, and any risks, dependencies, or rollout steps.
+5. Before publishing, verify the target, base, and head. Read back the resulting PR. For an authorized merge, recheck the exact PR, head, base, checks, and merge scope. Land parents before children and recheck child diffs after synchronization.

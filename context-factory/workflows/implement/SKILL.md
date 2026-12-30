@@ -1,11 +1,11 @@
 ---
 name: clemora-implement
-description: Implement, debug, or refactor Clemora code or configuration with coherent contracts, scoped changes, and verifiable outcomes.
+description: Implement, debug, or refactor SALIKHA code with evidence for each affected workflow.
 ---
 
 # Implement
 
-Complete the [mandatory impact analysis](../../README.md#mandatory-impact-analysis) before planning or editing. Recheck the map when evidence changes and reconcile every row with the final diff and results.
+Follow [mandatory impact analysis](../../README.md#mandatory-impact-analysis) before planning or editing.
 
 ## Change and verify
 
@@ -19,6 +19,6 @@ Complete the [mandatory impact analysis](../../README.md#mandatory-impact-analys
 | Change | Required reference |
 | --- | --- |
 | Shared contract, schema/state, permissions, or indirect consumers | [Contracts](../../areas/contracts/SKILL.md) |
-| Any UI change | [Frontend](../../areas/frontend/SKILL.md), [packages](../../areas/packages/SKILL.md), [reuse workflow](../../areas/packages/references/reuse.md) |
+| Any UI change | [UI route](../../README.md#choose-the-affected-area) |
 
 Use existing tests that could expose the mistake; add behavior tests when justified. Reversible prose/style changes do not automatically need new tests.

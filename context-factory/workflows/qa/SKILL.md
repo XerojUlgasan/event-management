@@ -1,13 +1,13 @@
 ---
 name: qa
-description: Verify Clemora browser flows with Playwright, authenticate API checks, inspect PostgreSQL read-only, extend one-table seeds, or benchmark a measured claim.
+description: Choose and verify SALIKHA browser, API, database, seed, or performance checks.
 ---
 
 # QA
 
-Follow the [mandatory impact analysis](../../README.md#mandatory-impact-analysis) before selecting cases. Match each mapped workflow to evidence or a blocker. Immediately report newly discovered impacts to the user, including failures outside the edited path.
+Follow [mandatory impact analysis](../../README.md#mandatory-impact-analysis) before selecting cases.
 
-Use for behavior checks and evidence. Confirm the actual checkout, process, API/database target, roles, and available setup before execution. Read [API verification](../../areas/api/references/verification.md) for integration suites and [frontend verification](../../areas/frontend/references/styling-and-verification.md) for browser/UI claims.
+Confirm the checkout, runtime, database, and acting role before collecting evidence. Use [API verification](../../areas/api/references/verification.md) for integration suites and [frontend verification](../../areas/frontend/references/styling-and-verification.md) for UI changes.
 
 ## Choose the procedure
 
@@ -50,9 +50,8 @@ Use for behavior checks and evidence. Confirm the actual checkout, process, API/
 
 ## Local test suites
 
-- Run `pnpm --dir apps/web run test:booking` for the booking DOM tests on Linux. The command limits each test to 30 seconds and the whole run to 90 seconds.
-- `test:catalog` and `test:proposal-status` run one file at a time. Each test is limited to 30 seconds and the whole run to 5 minutes. While editing, run only the affected file, then the full script once at the end.
-- Use [disposable PostgreSQL](references/local-workspaces.md#database-tests) for database suites. Keep database resets away from the seeded room. `test:auth` starts the Firebase Auth emulator.
+- Use the matching script in [apps/web/package.json](../../../apps/web/package.json) for booking, catalog, quotation, or web auth checks. Follow the [DOM test rules](#dom-tests) for focused runs and time limits.
+- Use [disposable PostgreSQL](references/local-workspaces.md#database-tests) for database suites. Use `pnpm --dir apps/api run test:auth` for the Firebase Auth emulator suite. The web auth suite has its own script in the web package.
 - For `test:edge`, set `EDGE_API_URL` to the direct function URL from the [Edge-enabled room](references/accounts.md#test-rooms).
 - Close test pools before dropping a private database. Use ordinary `DROP DATABASE` so PostgreSQL can wait for disconnects. `WITH (FORCE)` can interrupt idle clients that are still closing after `pool.end()` resolves.
 - Each private test database starts without the room's demo data. After migrations, seed the rows the suite needs. For [organizer-owned writes](../../areas/api/references/database-and-migrations.md#organizer-ownership), reuse the [organizer fixture and pool settings](../../../apps/api/tests/helpers/test-organizer.ts). Grant [admin membership](../../../apps/api/tests/helpers/legacy-admin-fixture.ts) only to the intended test admins.

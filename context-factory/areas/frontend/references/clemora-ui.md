@@ -1,6 +1,6 @@
-# Use the shared Clemora UI
+# Use the shared SALIKHA UI
 
-This usage guide supplements the [frontend](../SKILL.md) and [packages](../../packages/SKILL.md) skills and their required references. The [package reuse workflow](../../packages/references/reuse.md) owns placement and the completion audit for every UI change.
+Use the [package reuse workflow](../../packages/references/reuse.md) to choose an owner and verify shared UI work.
 
 ## Inspect and compose
 
@@ -60,7 +60,7 @@ Shared radius, control height/padding/type size, and field-gap variables capture
 
 Prefer a component's existing variant and size to a local visual override. Use shared semantic variables such as `--surface-base`, `--text-primary`, `--border-default`, and `--status-danger-text`. The `plain` controls support established specialized compositions; inspect their callers before choosing them. Inside the UI implementation, follow the current relative-import and class-composition patterns. Only the root and stylesheet are public exports; there are no component subpaths or exported `cn()` helper.
 
-For actual shadcn setup or registry work, read [Clemora's integration notes](../../packages/references/shadcn.md), then the installed [shadcn skill](../../../../.agents/skills/shadcn/SKILL.md). The current Clemora components have their own APIs; do not assume upstream component contracts or initialized configuration.
+For registry work, follow the [project's shadcn integration notes](../../packages/references/shadcn.md). Inspect local component APIs before using upstream examples.
 
 ## Verify
 
