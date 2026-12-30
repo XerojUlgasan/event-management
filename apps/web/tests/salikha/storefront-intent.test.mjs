@@ -163,6 +163,16 @@ before(async () => {
     if (path === "/v1/me")
       return Response.json(profile ?? {}, { status: profile ? 200 : 401 });
 
+    const entry = items.find((item) => path === "/v1/packages/" + item.id);
+
+    if (entry)
+      return Response.json({
+        ...entry,
+        price: { amountMinor: entry.pricePesos * 100 },
+        gallery: [],
+        addons: entry.packageAddons,
+      });
+
     if (path === "/v1/auth/login")
       return Response.json(
         { error: "Invalid sign-in details" },
@@ -348,7 +358,9 @@ async function scheduleDay(shortcut = "Tomorrow") {
 }
 
 async function chooseRequired() {
+  await click("Choose a venue");
   await selectLabel("Hilltop Pavilion");
+  await click("Add service");
   await selectLabel("Styling");
 }
 
@@ -356,10 +368,7 @@ async function reviewOneDay() {
   await startWizard();
   await scheduleDay();
   await click("Continue");
-  assert.match(
-    document.body.textContent,
-    /Choose your package, venue, or services/,
-  );
+  assert.match(document.body.textContent, /Your selections/);
   await chooseRequired();
   await click("Review request");
   assert.match(document.body.textContent, /Review your booking request/);
@@ -369,6 +378,87 @@ const customer = {
   id: "77777777-7777-4777-8777-777777777777",
   role: "customer",
 };
+
+test("a new custom inquiry starts empty and leaves the catalog draft available", async () => {
+  profile = customer;
+  await mount();
+  await click("Inquire about this package");
+  await enter('[name="contactName"]', "Ana Reyes");
+  await click("Close booking request");
+  await mount(false, null);
+  await click("Plan a custom event");
+
+  const name = () => document.querySelector('[name="contactName"]').value;
+
+  assert.equal(name(), "");
+  assert.ok(!document.querySelector(".ui-workspace-toggle"));
+  assert.ok(!document.querySelector(".wizard-preview-page"));
+  await enter('[name="contactName"]', "Custom guest");
+  await mount(true, null);
+  assert.equal(name(), "Custom guest");
+  await click("Close booking request");
+  await click("Plan a custom event");
+  assert.equal(name(), "");
+  await click("Close booking request");
+  await mount();
+  await click("Inquire about this package");
+  assert.equal(name(), "Ana Reyes");
+  assert.ok(document.querySelector(".wizard-preview-page"));
+});
+
+test("a legacy custom resume stays separate from a new catalog inquiry", async () => {
+  const custom = { ...context, listing: undefined };
+  const original = olderPackageInquiry(true);
+  const legacy = `salikha.storefront-inquiry.v4:${organizer.id}`;
+  browser.sessionStorage.setItem(
+    legacy,
+    JSON.stringify({ context: custom, draft: original }),
+  );
+  await mount();
+  await click("Inquire about this package");
+  assert.equal(document.querySelector('[name="contactName"]').value, "");
+  await mount(true, null);
+  assert.equal(
+    document.querySelector('[name="contactName"]').value,
+    original.fields.contactName,
+  );
+});
+
+test("removing the last selection removes the preview and its toggle", async () => {
+  await mount();
+  await startWizard();
+  await scheduleDay();
+  await click("Continue");
+  await click("Remove package");
+  assert.ok(!document.querySelector(".ui-workspace-toggle"));
+  assert.ok(!document.querySelector(".wizard-preview-page"));
+  await click("Choose a venue");
+  await selectLabel("Hilltop Pavilion");
+  assert.ok(document.querySelector(".ui-workspace-toggle"));
+  await click("Remove venue");
+  assert.ok(!document.querySelector(".ui-workspace-toggle"));
+});
+
+test("preview and full screen preserve the mounted inquiry and draft", async () => {
+  await mount();
+  await click("Inquire about this package");
+  const dialog = document.querySelector("dialog.booking-wizard");
+  const field = dialog.querySelector('[name="contactName"]');
+  await enter('[name="contactName"]', "Ana Reyes");
+  const toggle = dialog.querySelector(".ui-workspace-toggle");
+  const preview = dialog.querySelector(".wizard-preview-page");
+  assert.ok(preview.getAttribute("aria-label").includes(listing.name));
+  assert.ok(preview.textContent.includes(listing.name));
+  await act(async () => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await click("Full screen");
+  assert.ok(dialog.hasAttribute("data-expanded"));
+  await act(async () => toggle.click());
+  await click("Restore window");
+  assert.ok(!dialog.hasAttribute("data-expanded"));
+  assert.ok(dialog.open && preview.isConnected && field.isConnected);
+  assert.equal(field.value, "Ana Reyes");
+});
 
 test("two days restore with shared selections and independent overrides", async () => {
   profile = customer;
@@ -392,9 +482,15 @@ test("two days restore with shared selections and independent overrides", async 
   );
   await act(async () => shared.click());
   await click("Next day");
-  await click("Change");
+  await click("Change package");
   await selectLabel("City Wedding");
+
+  if (document.querySelector('[aria-label="Change venue"]'))
+    await click("Change venue");
+  else await click("Choose a venue");
+
   await selectLabel("Hilltop Pavilion");
+  await click("Add service");
   await selectLabel("Lighting");
   const saved = service.readStorefrontInquiryDraft(context).draft;
 
@@ -446,6 +542,7 @@ test("canceling a review edit restores the saved selections", async () => {
   await mount();
   await reviewOneDay();
   await click("Edit selections for day 1");
+  await click("Add service");
   await selectLabel("Styling");
   // The venue stays selected, so the day still satisfies the one-of-three rule.
   await click("Cancel edit");
@@ -471,6 +568,7 @@ test("selections allow any one catalog group and validate service details", asyn
   await click("Review request");
   assert.match(document.body.textContent, /Review your booking request/);
   await click("Edit selections for day 1");
+  await click("Add service");
   await selectLabel("Styling");
   await field("Additional hours for Styling", "-2");
   await click("Review request");
@@ -500,10 +598,7 @@ test("duplicate start dates are rejected in the calendar", async () => {
   await click("9:00 AM");
   await click("Done");
   await click("Continue");
-  assert.match(
-    document.body.textContent,
-    /Choose your package, venue, or services/,
-  );
+  assert.match(document.body.textContent, /Your selections/);
 });
 
 test("uncertain submission retries the same payload and key", async () => {
@@ -692,7 +787,20 @@ test("a package estimate keeps hourly extras on new days and item extras on Day 
   await scheduleDay("In a week");
   await click("Continue");
   assert.match(document.body.textContent, /Estimated|Estimate for 2 days/);
+  const scheduled = service.readStorefrontInquiryDraft(context).draft.days;
+  await click("Remove package");
+  assert.ok(
+    service
+      .readStorefrontInquiryDraft(context)
+      .draft.days.every((day) => !day.selections.package),
+  );
+  await click("Undo");
+  assert.deepEqual(
+    service.readStorefrontInquiryDraft(context).draft.days,
+    scheduled,
+  );
   await click("Review request");
+  assert.equal(document.querySelectorAll(".wizard-day-estimate").length, 2);
   assert.match(document.body.textContent, /₱72,300/);
   assert.equal(
     document.querySelectorAll(".wizard-price-line[data-extra]").length,

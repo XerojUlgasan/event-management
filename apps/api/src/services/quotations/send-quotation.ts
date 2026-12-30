@@ -328,7 +328,6 @@ export async function sendQuotationService(
           status: "sent",
           sent_at: now,
           updated_at: now,
-          terms: input.terms,
           expiry_days: input.expiryDays,
           down_payment_minor: downPayment === null ? null : String(downPayment),
           down_payment_required: downPayment !== null,

@@ -59,6 +59,8 @@ type RenderBookingActions = (
 type DetailProps = {
   /** Compact single column without page navigation, for narrow previews. */
   preview?: boolean;
+  /** The inquiry form already owns these quantities. */
+  showEstimator?: boolean;
   bookingAction?:
     | ReactNode
     | ((
@@ -151,7 +153,9 @@ function CatalogDetail({
   preview = false,
   bookingAction,
   organizerName,
+  afterOverview,
 }: DetailProps & {
+  afterOverview?: ReactNode;
   id: string;
   name: string;
   eyebrow: string;
@@ -202,6 +206,7 @@ function CatalogDetail({
             {hero && <div className="catalog-detail-cta">{hero}</div>}
           </div>
         </div>
+        {afterOverview}
         {(main || asideContent) && (
           <div
             className={`catalog-detail-body${asideContent ? "" : " catalog-detail-body-single"}`}
@@ -261,17 +266,22 @@ const INCLUSION_UNITS = {
 
 export function PackageDetail({
   item,
+  initialGuests,
+  showEstimator = true,
   preview = false,
   bookingAction,
   organizerName,
+  afterOverview,
 }: DetailProps & {
+  afterOverview?: ReactNode;
+  initialGuests?: number;
   item: (PackageContent | CatalogPackage) & {
     id?: string;
     imageUrl?: string | null;
   };
 }) {
   const id = useId();
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
+
   const name = item.name || "Untitled package";
   const inclusions = item.contents?.inclusions ?? [];
   const rows: ChecklistItem[] = [];
@@ -307,6 +317,16 @@ export function PackageDetail({
   );
 
   const includedGuests = item.maxGuests ?? 0;
+
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => {
+    const initial: Record<string, number> = {};
+
+    if (guestAddon && initialGuests && initialGuests > includedGuests)
+      initial[guestAddon.id] = Math.min(initialGuests - includedGuests, 9999);
+
+    return initial;
+  });
+
   const guestCount =
     includedGuests + (guestAddon ? (quantities[guestAddon.id] ?? 0) : 0);
 
@@ -354,7 +374,12 @@ export function PackageDetail({
 
   const estimateChoices: StorefrontEstimateChoices = {
     collection: "packages",
-    guestCount: guestCount || undefined,
+    guestCount:
+      (initialGuests &&
+      initialGuests < includedGuests &&
+      guestCount === includedGuests
+        ? initialGuests
+        : guestCount) || undefined,
     packageAddons,
   };
 
@@ -379,6 +404,7 @@ export function PackageDetail({
 
   return (
     <CatalogDetail
+      afterOverview={afterOverview}
       id={id}
       name={name}
       eyebrow={
@@ -560,51 +586,67 @@ export function PackageDetail({
         )
       }
       aside={
-        addons.length
-          ? (action) => (
-              <PriceSummaryCard
+        !showEstimator && selectableAddons.length
+          ? () => (
+              <Block
+                id={id + "addons"}
                 title="Optional add-ons"
-                headingLevel={preview ? 3 : 2}
-                items={[
-                  {
-                    id: "base",
-                    label: "Base price",
-                    value: amountLabel(baseLine?.amountMinor),
-                  },
-                  { id: "addons", label: "Add-ons", value: peso(extras) },
-                ]}
-                total={{
-                  label: "Estimated total",
-                  value: totalLabel(estimate),
-                }}
-                action={action}
+                preview={preview}
               >
-                {selectableAddons.map((addon) => (
-                  <PriceSummaryRow
-                    key={addon.id}
-                    label={addon.label}
-                    hint={`${peso(addon.priceMinor)} per ${addon.unit}`}
-                  >
-                    <QuantityStepper
-                      label={addon.label}
-                      value={quantities[addon.id] ?? 0}
-                      max={
-                        addon.unit === "guest"
-                          ? Math.min(9999, maxInquiryGuests - includedGuests)
-                          : 9999
-                      }
-                      onChange={(value) =>
-                        setQuantities((current) => ({
-                          ...current,
-                          [addon.id]: value,
-                        }))
-                      }
-                    />
-                  </PriceSummaryRow>
-                ))}
-              </PriceSummaryCard>
+                <DetailRows
+                  items={selectableAddons.map((addon) => ({
+                    id: addon.id,
+                    label: addon.label,
+                    value: peso(addon.priceMinor) + " per " + addon.unit,
+                  }))}
+                />
+              </Block>
             )
-          : undefined
+          : addons.length
+            ? (action) => (
+                <PriceSummaryCard
+                  title="Optional add-ons"
+                  headingLevel={preview ? 3 : 2}
+                  items={[
+                    {
+                      id: "base",
+                      label: "Base price",
+                      value: amountLabel(baseLine?.amountMinor),
+                    },
+                    { id: "addons", label: "Add-ons", value: peso(extras) },
+                  ]}
+                  total={{
+                    label: "Estimated total",
+                    value: totalLabel(estimate),
+                  }}
+                  action={action}
+                >
+                  {selectableAddons.map((addon) => (
+                    <PriceSummaryRow
+                      key={addon.id}
+                      label={addon.label}
+                      hint={`${peso(addon.priceMinor)} per ${addon.unit}`}
+                    >
+                      <QuantityStepper
+                        label={addon.label}
+                        value={quantities[addon.id] ?? 0}
+                        max={
+                          addon.unit === "guest"
+                            ? Math.min(9999, maxInquiryGuests - includedGuests)
+                            : 9999
+                        }
+                        onChange={(value) =>
+                          setQuantities((current) => ({
+                            ...current,
+                            [addon.id]: value,
+                          }))
+                        }
+                      />
+                    </PriceSummaryRow>
+                  ))}
+                </PriceSummaryCard>
+              )
+            : undefined
       }
       preview={preview}
       estimateChoices={estimateChoices}
@@ -622,6 +664,7 @@ const sentence = (value: string) => {
 
 export function ServiceDetail({
   item,
+  showEstimator = true,
   preview = false,
   bookingAction,
   organizerName,
@@ -780,7 +823,7 @@ export function ServiceDetail({
         )
       }
       aside={
-        asksGuests || asksHours
+        showEstimator && (asksGuests || asksHours)
           ? (action) => (
               <PriceSummaryCard
                 title="Estimate your total"
@@ -829,6 +872,7 @@ export function ServiceDetail({
 
 export function VenueDetail({
   item,
+  showEstimator = true,
   preview = false,
   bookingAction,
   organizerName,
@@ -954,7 +998,7 @@ export function VenueDetail({
         )
       }
       aside={
-        includedMinutes !== null
+        showEstimator && includedMinutes !== null
           ? (action) => (
               <PriceSummaryCard
                 title="Estimate your total"

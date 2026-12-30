@@ -1,141 +1,27 @@
 ---
-import {
-  catalogCollections,
-  catalogCollectionSchema,
-} from "@event-management/contracts/organizer-catalog";
-import { ActionLink, Icon, Toast } from "@event-management/ui";
-import { OrganizerDirectory } from "../components/catalog/OrganizerDirectory";
-import { OrganizerCatalogCards } from "../components/catalog/OrganizerCatalogCards";
+import { PublicLanding } from "../components/public/site/PublicLanding";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
 import { loadPublicDiscovery } from "../lib/server/catalog/load-public-discovery";
-import { discoveryListings } from "../lib/utils/catalog/organizer-catalog";
-
-const previewSize = 3;
+import {
+  landingPreview,
+  organizerHighlights,
+} from "../lib/services/catalog/landing-preview";
 
 const { organizers, catalogs, catalogFailed } = await loadPublicDiscovery();
-
-const sections = catalogCollectionSchema.options.map((collection) => ({
-  collection,
-  title: catalogCollections[collection],
-  entries: discoveryListings(catalogs, collection).slice(0, previewSize),
-}));
 
 if (!organizers) Astro.response.status = 503;
 ---
 
 <SalikhaDocument
-  title="Find your event organizer"
-  description="Discover event organizers, explore their work, and send an inquiry when you find the right fit."
+  title="Plan your event or run an event business"
+  description="Meet local event organizers, compare packages and request a quote. Run your event business with Salikha’s inquiry, quotation and booking tools."
 >
-  <section
-    class="salikha-hero salikha-home-hero salikha-wrap"
-    aria-labelledby="hero-title"
-  >
-    <div class="salikha-hero-copy">
-      <h1 id="hero-title">
-        Find the people behind your <em>next celebration.</em>
-      </h1>
-      <p>
-        Discover event organizers, see what they create, and start a
-        conversation when you find the right fit.
-      </p>
-      <div class="salikha-actions">
-        <a class="button button-primary salikha-primary" href="#packages">
-          Browse packages <Icon name="arrow" size={18} />
-        </a>
-        <ActionLink href="/organizers">Find an organizer</ActionLink>
-      </div>
-    </div>
-    <figure class="salikha-hero-media">
-      <img
-        src="/images/hero.jpg"
-        width="960"
-        height="1120"
-        alt="A candlelit table set with flowers for a celebration"
-        fetchpriority="high"
-      />
-      <figcaption>Styled by AMAC</figcaption>
-    </figure>
-  </section>
-
-  <nav class="salikha-wrap salikha-home-nav" aria-label="Explore SALIKHA">
-    {sections.map(({ collection, title }) => (
-      <a href={`#${collection}`}>{title}</a>
-    ))}
-    <a href="#organizers">Organizers</a>
-  </nav>
-
-  <div class="salikha-home-discovery salikha-discovery salikha-wrap">
-    {catalogFailed && (
-      <Toast
-        tone="danger"
-        placement="inline"
-        className="salikha-discovery-notice"
-      >
-        <span>
-          {catalogs.length
-            ? "Some listings couldn’t be loaded."
-            : "Listings couldn’t be loaded."}
-        </span>
-        <a href="/">Try again</a>
-      </Toast>
-    )}
-
-    {sections.map(({ collection, title, entries }) => (
-      <section
-        class="salikha-section"
-        id={collection}
-        aria-labelledby={`${collection}-title`}
-      >
-        <div class="salikha-section-header">
-          <h2 id={`${collection}-title`}>{title}</h2>
-          <ActionLink href={`/browse/${collection}`}>
-            All {collection}
-          </ActionLink>
-        </div>
-        {entries.length > 0 ? (
-          <OrganizerCatalogCards {entries} />
-        ) : (
-          <p class="salikha-empty">
-            {catalogFailed
-              ? `No ${collection} could be loaded.`
-              : `No ${collection} have been published yet.`}
-          </p>
-        )}
-      </section>
-    ))}
-
-    <section
-      class="salikha-section salikha-organizer-preview"
-      id="organizers"
-      aria-labelledby="featured-title"
-    >
-      <div class="salikha-section-header">
-        <h2 id="featured-title">Meet the organizers</h2>
-        <ActionLink href="/organizers">Organizer directory</ActionLink>
-      </div>
-      {organizers ? (
-        <OrganizerDirectory organizers={organizers.slice(0, previewSize)} />
-      ) : (
-        <p class="salikha-empty">Organizers couldn’t be loaded.</p>
-      )}
-    </section>
-  </div>
-
-  <section class="salikha-band">
-    <div class="salikha-wrap salikha-band-inner">
-      <h2>Run an event business?</h2>
-      <div>
-        <p>
-          Publish a storefront for your work and give your team one place to
-          handle inquiries, messages, and quotations.
-        </p>
-        <a class="button button-light" href="/for-organizers">
-          For organizers <Icon name="arrow" size={18} />
-        </a>
-      </div>
-    </div>
-  </section>
+  <PublicLanding
+    client:load
+    organizers={organizers && organizerHighlights(organizers, catalogs)}
+    sections={landingPreview(catalogs)}
+    failed={catalogFailed}
+  />
 </SalikhaDocument>
 
 <script>

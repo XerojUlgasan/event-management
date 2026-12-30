@@ -357,7 +357,7 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
 
   await expect(
     page
-      .locator(".booking-wizard")
+      .locator(".booking-wizard .ui-workspace-side")
       .getByRole("heading", { name: reception.name }),
   ).toBeVisible();
   await expect(
@@ -397,9 +397,10 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
     page.getByRole("spinbutton", { name: "Additional hours", exact: true }),
   ).toHaveValue("2");
 
+  await page.getByRole("button", { name: "Change venue" }).click();
   const own = page.getByRole("radio", { name: /^Choose my own venue/ });
   await own.check();
-  await page.getByRole("radio", { name: new RegExp(alternate.name) }).check();
+  await page.getByRole("radio", { name: new RegExp(alternate.name) }).click();
   const venueHours = page.getByLabel("Hours at this venue");
   await expect(venueHours).toHaveValue("7");
   await expect(
@@ -410,6 +411,7 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
       "The organizer will review the price for your venue change.",
     ),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Change venue" }).click();
   await page.getByRole("radio", { name: /^Use the package/ }).check();
   await expect(venueHours).toHaveCount(0);
   await own.check();
@@ -419,8 +421,9 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
     .getByRole("radio", { name: new RegExp(packageVenue.name) })
     .click();
   await expect(venueHours).toHaveCount(0);
+  await page.getByRole("button", { name: "Change venue" }).click();
   await own.check();
-  await page.getByRole("radio", { name: new RegExp(alternate.name) }).check();
+  await page.getByRole("radio", { name: new RegExp(alternate.name) }).click();
   await page.getByLabel(`Additional guests for ${booth.name}`).fill("10");
 
   await shared.click();
@@ -439,16 +442,17 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
   });
   await expect(review.getByText(/2:00 PM.*9:00 PM/)).toBeVisible();
   await expect(review.getByText(/10:00 PM.*5:00 AM/)).toBeVisible();
-  await expect(review.getByText(/Photo album/)).toHaveCount(1);
-  await expect(review.getByText("Estimated total")).toBeVisible();
-  await expect(review.getByText("₱342,000")).toBeVisible();
+  const estimate = review.getByRole("region", { name: "Booking estimate" });
+  await expect(estimate.getByText(/Photo album/)).toHaveCount(1);
+  await expect(estimate.getByText("Estimated total")).toBeVisible();
+  await expect(estimate.getByText("₱342,000")).toBeVisible();
 
   await review.getByRole("button", { name: "Sign in to continue" }).click();
   const api = await login(page, fixtures.customerEmails[0]!);
   const me = await page.request.get(new URL("me", api).href);
   expect(me.ok()).toBe(true);
   expect((await me.json()).role).toBe("customer");
-  await expect(review.getByText("₱342,000")).toBeVisible();
+  await expect(estimate.getByText("₱342,000")).toBeVisible();
 
   const { booking, payload } = await submitInquiry(page, api);
   expect(booking.eventDays).toHaveLength(2);
@@ -512,12 +516,14 @@ test("service-only submission after removing a package accepts capped default gu
     await page.getByRole("button", { name: "Continue" }).click();
     await scheduleDay(page, "Tomorrow");
     await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Change package" }).click();
     await page
       .getByRole("button", { name: "Remove package", exact: true })
       .click();
     await page
       .getByRole("spinbutton", { name: "Guests", exact: true })
       .fill("150");
+    await page.getByRole("button", { name: "Add service" }).click();
     await page
       .getByRole("checkbox", { name: new RegExp(dessert.name) })
       .check();
@@ -662,4 +668,166 @@ test("marketplace service and storefront venue estimates carry their own quantit
       await context.close();
     }
   }
+});
+
+test("custom planning stays separate from an abandoned customer package", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const api = await signIn(page, 1);
+  const path = `/o/${slug}/packages/dapithapon-collection-birthday-playroom-party`;
+  const wizard = page.locator("dialog.booking-wizard");
+  const contact = wizard.getByLabel("Contact name");
+
+  const button = (name: string) =>
+    wizard.getByRole("button", { name, exact: true });
+
+  try {
+    await openPackageWizard(page, path, "Inquire about this package");
+    await contact.fill("Mika Reyes");
+    await expect(wizard.getByRole("complementary")).toContainText(
+      "Birthday Playroom Party",
+    );
+    await button("Close booking request").click();
+
+    await openPackageWizard(page, `/o/${slug}`, "Plan a custom event");
+    await expect(contact).toHaveValue("");
+    await expect(button("Preview")).toHaveCount(0);
+    await expect(wizard.getByRole("complementary")).toHaveCount(0);
+    await enterDetails(page);
+    await button("Continue").click();
+    await scheduleDay(page, "In a week");
+    await button("Continue").click();
+    await expect(button("Choose a package")).toBeVisible();
+    await expect(button("Preview")).toHaveCount(0);
+    await button("Choose a package").click();
+    await wizard
+      .getByRole("radio", { name: /Birthday Playroom Party/ })
+      .click();
+    await expect(button("Preview")).toBeVisible();
+    await button("Change package").click();
+    await wizard
+      .getByRole("radio", { name: /Christening Family Lunch/ })
+      .click();
+    await expect(wizard.locator(".wizard-estimate")).toContainText("₱75,500");
+    await button("Remove package").click();
+    await expect(button("Preview")).toHaveCount(0);
+    await expect(button("Choose a package")).toBeVisible();
+    await expect(button("Undo")).toBeFocused();
+    await button("Undo").press("Enter");
+    await expect(wizard.locator(".wizard-estimate")).toContainText("₱75,500");
+    await expect(button("Preview")).toBeVisible();
+    await button("Close booking request").click();
+
+    await openPackageWizard(page, path, "Inquire about this package");
+    await expect(contact).toHaveValue("Mika Reyes");
+    await expect(wizard.getByRole("complementary")).toContainText(
+      "Birthday Playroom Party",
+    );
+  } finally {
+    await page.request.post(new URL("auth/logout", api).href);
+  }
+});
+
+test("listing preview, full screen and mobile keep the same inquiry", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const path = `/o/${slug}/packages/dapithapon-collection-birthday-playroom-party`;
+  await openPackageWizard(page, path, "Inquire about this package");
+  const dialog = page.locator("dialog.booking-wizard");
+  const preview = dialog.getByRole("complementary", { name: "Preview" });
+
+  const button = (name: string | RegExp) =>
+    dialog.getByRole("button", { name, exact: typeof name === "string" });
+
+  const packageTitle = preview.getByRole("heading", {
+    name: /Birthday Playroom Party/,
+  });
+  await expect(packageTitle).toBeVisible();
+  await expect(preview).toContainText("34 guests included");
+  await expect(preview.getByRole("spinbutton")).toHaveCount(0);
+  await expect(preview.getByRole("button", { name: /Inquire/ })).toHaveCount(0);
+  const original = page.url();
+  const loads: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) loads.push(frame.url());
+  });
+  await button("Continue").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Tell us about your event" }),
+  ).toBeVisible();
+  await dialog.getByRole("radio", { name: "Birthday" }).check();
+  await dialog.getByLabel("Contact name").fill("Mika Reyes");
+  await dialog.getByLabel("Phone number").fill("09170000000");
+  await button("Continue").click();
+  await button("Continue").click();
+  await scheduleDay(page, "In a week", "15:00");
+  await button("Continue").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Your selections" }),
+  ).toBeVisible();
+  await expect(dialog.locator(".wizard-estimate")).toContainText("₱48,500");
+  await button("Increase Additional guests").click();
+  await expect(dialog.locator(".wizard-estimate")).toContainText("₱49,150");
+  const bar = "Dapithapon Collection: Cocktail and Mocktail Bar";
+  const first = dialog.locator('.choice-panel[data-kind="services"]').first();
+  await expect(first).toContainText(bar);
+  await button("Add one hour for " + bar).click();
+  await expect(first).toContainText(bar);
+  await expect(dialog.locator(".wizard-estimate")).toContainText("₱51,350");
+  await button("Add note for " + bar).click();
+  const notes = dialog.getByLabel(`Notes for ${bar} (optional)`);
+  await expect(notes).toBeFocused();
+  await notes.fill("Serve mocktails first.");
+  await notes.press("Escape");
+  await expect(button("Edit note for " + bar)).toBeFocused();
+  await button("Edit " + bar).click();
+  await expect(dialog.getByLabel("Additional hours for " + bar)).toBeHidden();
+  await button("Edit " + bar).click();
+  await expect(dialog.getByLabel("Additional hours for " + bar)).toHaveValue(
+    "1",
+  );
+  await button(/View .*Live Acoustic Duo/).click();
+  await expect(
+    preview.getByRole("heading", { name: /Live Acoustic Duo/ }),
+  ).toBeVisible();
+  await expect(preview).toContainText("Included in package");
+  await button("Full screen").click();
+  await expect(dialog).toHaveAttribute("data-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(button("Full screen")).toBeVisible();
+  await button("Preview").click();
+  await expect(preview).toBeHidden();
+  await button(/View Dapithapon Courtyard/).click();
+  await expect(
+    preview.getByRole("heading", { name: "Dapithapon Courtyard" }),
+  ).toBeVisible();
+  await button("Back to package").click();
+  await expect(packageTitle).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(preview).toBeHidden();
+  await button("Preview").click();
+  await expect(packageTitle).toBeVisible();
+  await button("Request").click();
+  await expect(
+    dialog.getByRole("spinbutton", { name: "Additional guests", exact: true }),
+  ).toHaveValue("1");
+  await button("Review request").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Review your booking request" }),
+  ).toBeVisible();
+  const receipt = dialog.getByRole("region", { name: "Booking estimate" });
+  await expect(receipt.getByText(bar, { exact: true })).toHaveCount(1);
+  await expect(receipt).toContainText("Serve mocktails first.");
+  await expect(receipt).toContainText("Extra hours × 1");
+  await expect(receipt.locator(".wizard-grand-estimate")).toContainText(
+    "₱51,350",
+  );
+  await expect(receipt.locator(".wizard-day-estimate")).toHaveCount(0);
+  expect(await receipt.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await expect(page).toHaveURL(original);
+  expect(loads).toEqual([]);
 });

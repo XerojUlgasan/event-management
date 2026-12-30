@@ -102,6 +102,25 @@ before(async () => {
     requests.push(String(url));
     const { pathname } = new URL(url);
 
+    const organizer = { id: "team", slug: "studio", name: "Studio" };
+
+    if (pathname.endsWith("/organizer-directory"))
+      return json({ organizers: [organizer] });
+
+    if (pathname.endsWith("/organizers/studio/catalog"))
+      return json({
+        organizer,
+        items: [
+          { ...packageItem, collection: "packages", pricePesos: 10000 },
+          {
+            ...service,
+            imageUrl: "/photos/photo.jpg",
+            collection: "services",
+            pricing: service,
+          },
+        ],
+      });
+
     if (pathname.endsWith("/admin/catalog-media") && uploadThumbnail)
       return uploadThumbnail();
 
@@ -262,7 +281,7 @@ for (const [kind, item, details, dismiss] of [
   [
     "package",
     packageItem,
-    ["₱10,000 total", "100 guests included", "Wedding"],
+    ["₱10,000", "100 guests included", "Wedding"],
     "cancel",
   ],
   [
@@ -275,19 +294,22 @@ for (const [kind, item, details, dismiss] of [
   test(`customer ${kind} card opens the existing preview and regains focus`, async () => {
     await render(CustomerCatalogPage, { search: `?catalog=${kind}s` });
 
-    const card = container.querySelector(".customer-catalog-offers article");
+    const card = container.querySelector(".discovery-grid article");
     const trigger = button(`Open ${item.name}`);
     assert.ok(card);
     const controls = card.querySelectorAll("button, a, summary");
-    assert.equal(controls.length, 1);
+    assert.equal(controls.length, 2);
     assert.ok(controls[0] === trigger);
+    assert.ok(controls[1] === button("Save " + item.name));
     assert.equal(trigger.type, "button");
     assert.equal(trigger.getAttribute("aria-haspopup"), "dialog");
     assert.equal(card.querySelector("h3").textContent, item.name);
-    assert.ok(
-      card.querySelector('.ui-listing-card-chevron[aria-hidden="true"]'),
+    await click("Save " + item.name);
+    assert.equal(
+      button("Unsave " + item.name).getAttribute("aria-pressed"),
+      "true",
     );
-    assert.ok(!card.querySelector(".ui-listing-card-actions"));
+    await click("Unsave " + item.name);
 
     for (const detail of details) assert.ok(card.textContent.includes(detail));
 
@@ -304,9 +326,8 @@ for (const [kind, item, details, dismiss] of [
 
     assert.ok(thumbnail.querySelector(".ui-catalog-thumbnail-brand"));
 
-    const filter = button("Show filters");
-    filter.focus();
-    assert.ok(document.activeElement === filter);
+    trigger.focus();
+    assert.ok(document.activeElement === trigger);
     await click(`Open ${item.name}`);
 
     const preview = document.querySelector(
@@ -1664,12 +1685,14 @@ test("Messages keeps the chosen storefront package across searches and submits t
   await click("Done");
   await click("Continue");
 
+  await click("Choose a package");
+
   const choice = [...document.querySelectorAll("label")].find((label) =>
     label.textContent.includes(packageItem.name),
   );
 
   await act(async () => choice.querySelector("input").click());
-  await click("Change");
+  await click("Change package");
   await change("Search packages", "no match");
   assert.doesNotMatch(document.body.textContent, /Other 1/);
   assert.equal(catalogLoads, 1);

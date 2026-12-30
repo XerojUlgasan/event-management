@@ -120,7 +120,6 @@ export async function bookingQuotationDto(db: Database, id: string) {
     version: header.version,
     currency: header.currency,
     status: header.status,
-    terms: header.terms,
     previousQuotationId: header.previous_quotation_id,
     createdAt: header.created_at.toISOString(),
     updatedAt: header.updated_at.toISOString(),

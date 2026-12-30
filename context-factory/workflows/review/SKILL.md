@@ -1,11 +1,11 @@
 ---
 name: clemora-review
-description: Review a Clemora diff, branch, PR, working tree, or design with source-grounded findings and read-only verification.
+description: Review a SALIKHA diff, branch, PR, worktree, or design and report verified findings.
 ---
 
 # Review
 
-Follow the [mandatory impact analysis](../../README.md#mandatory-impact-analysis). Independently trace unchanged consumers and parallel implementations outside the diff. Notify the user immediately of additional impacts. Report missing evidence separately from confirmed defects.
+Follow [mandatory impact analysis](../../README.md#mandatory-impact-analysis), including unchanged consumers outside the diff.
 
 Read the [code-review reference](references/code-review.md) and the affected area guides. Review remains read-only; implement accepted fixes only within a separately authorized change phase.
 

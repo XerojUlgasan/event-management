@@ -26,6 +26,8 @@ const names = [
   "chevron",
   "chevronLeft",
   "arrowUpRight",
+  "swap",
+  "signOut",
   "heart",
   "check",
   "arrow",

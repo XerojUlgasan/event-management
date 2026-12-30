@@ -187,8 +187,7 @@
   background: var(--surface-subtle);
 }
 
-.quotation-changes-copy p,
-.quotation-offer-main .bq-terms p {
+.quotation-changes-copy p {
   margin: 4px 0 0;
 }
 

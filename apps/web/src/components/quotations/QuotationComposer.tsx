@@ -20,7 +20,6 @@ import type {
 import {
   MAX_QUOTATION_ITEMS,
   quotationExtraAmountMatches,
-  MAX_QUOTATION_DESCRIPTION_LENGTH,
   MAX_QUOTATION_REASON_LENGTH,
 } from "@event-management/contracts/quotations";
 import {
@@ -233,11 +232,9 @@ export function QuotationComposer({
             (referenceOffer.downPaymentMinor !== null ? 7 : ""),
         )
       : "7",
-    terms: referenceOffer?.terms ?? "",
   });
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [savedTerms, setSavedTerms] = useState(referenceOffer?.terms ?? null);
-  const { requiredPayment, paymentType, paymentValue, expiry, terms } =
+  const { requiredPayment, paymentType, paymentValue, expiry } =
     settings;
   const [loading, setLoading] = useState(true);
   const flight = useRef(false);
@@ -260,7 +257,6 @@ export function QuotationComposer({
 
     if (
       settingsDirty ||
-      (terms.trim() || null) !== savedTerms ||
       Object.values(states).some((day) => day.dirty)
     )
       setLeave(() => proceed);
@@ -383,18 +379,6 @@ export function QuotationComposer({
               ? current
               : (days[0]?.id ?? ""),
           );
-
-          const saved = entries.find(
-            ([, value]) => value.preparation.draft,
-          )?.[1].preparation.draft;
-
-          if (saved) {
-            setSavedTerms(saved.terms);
-            setSettings((settings) => ({
-              ...settings,
-              terms: saved.terms ?? "",
-            }));
-          }
         }
       })
       .catch((cause) => {
@@ -520,16 +504,11 @@ export function QuotationComposer({
 
     if (reviewed && !canSend) return;
 
-    const draftTerms = terms.trim() || null;
-
     const toSave = days.filter(({ id }) => {
       const day = states[id];
 
       return day.dirty || !day.preparation.draft || (reviewed && !day.reviewed);
     });
-
-    if (!reviewed && !toSave.length && draftTerms !== savedTerms)
-      toSave.push(days[0]);
 
     setError("");
     setIssue(undefined);
@@ -583,7 +562,6 @@ export function QuotationComposer({
               expectedDayUpdatedAt: p.expectedDayUpdatedAt,
               currentOffer: p.currentOffer,
               expectedDraftRevision: p.draft?.revision ?? null,
-              terms: draftTerms,
               revisionReason: day.reason.trim() || null,
               items: day.items.map((item, sortOrder) => ({
                 ...item,
@@ -603,7 +581,6 @@ export function QuotationComposer({
           };
           const savedDay = next[id];
           setStates((old) => ({ ...old, [id]: savedDay }));
-          setSavedTerms(draft.terms);
           setUndo((old) => (old?.day === id ? undefined : old));
         } catch (cause) {
           const message = cause instanceof Error ? cause.message : "Try again.";
@@ -626,7 +603,6 @@ export function QuotationComposer({
           expectedDraftRevision: next[id].preparation.draft!.revision,
           expectedPendingReviewIds: next[id].pendingIds,
         })),
-        terms: draftTerms,
         expiryDays:
           expiry === "" ? null : (Number(expiry) as 1 | 3 | 7 | 14 | 21),
         downPayment: requiredPayment
@@ -1116,23 +1092,6 @@ export function QuotationComposer({
                 </div>
               </div>
             </>
-          )}
-          {state && (
-            <FormField label="Terms">
-              {(field) => (
-                <Textarea
-                  {...field}
-                  rows={3}
-                  maxLength={MAX_QUOTATION_DESCRIPTION_LENGTH}
-                  disabled={busy}
-                  value={terms}
-                  onChange={(event) => {
-                    const terms = event.target.value;
-                    setSettings((previous) => ({ ...previous, terms }));
-                  }}
-                />
-              )}
-            </FormField>
           )}
           {error && !adjustment && <p role="alert">{error}</p>}
           {onClose && (

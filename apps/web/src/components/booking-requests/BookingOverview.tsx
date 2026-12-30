@@ -1,5 +1,6 @@
 import { CatalogThumbnail, Icon } from "@event-management/ui";
 import { useEffect, useState } from "react";
+import type { BookingQuotation } from "@event-management/contracts/quotations";
 import { additionalGuests } from "@event-management/contracts/booking-day-choices";
 import type {
   BookingEventDay,
@@ -15,10 +16,12 @@ import {
 } from "../../lib/utils/formatting/money";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
 
-function CatalogPhoto({
+export function CatalogPhoto({
+  cover = false,
   id,
   kind,
 }: {
+  cover?: boolean;
   id: string;
   kind: "package" | "service";
 }) {
@@ -42,6 +45,11 @@ function CatalogPhoto({
     };
   }, [kind, id]);
 
+  if (cover)
+    return photo ? (
+      <img src={photo} alt="" onError={() => setPhoto(null)} />
+    ) : null;
+
   return photo ? (
     <CatalogThumbnail
       src={photo}
@@ -50,12 +58,16 @@ function CatalogPhoto({
   ) : null;
 }
 
+type QuotedItems = BookingQuotation["days"][number]["items"];
+
 function ServiceGroup({
+  quotedServices,
   title,
   items,
   showPlanningNotes,
 }: {
   title: string;
+  quotedServices?: QuotedItems;
   showPlanningNotes: boolean;
   items: {
     name: string;
@@ -93,25 +105,51 @@ function ServiceGroup({
         extraHourRateMinor,
       },
       index,
-    ) => (
-      <li key={`${serviceId ?? name}-${index}`}>
-        {serviceId && index < previewCount && (
-          <CatalogPhoto kind="service" id={serviceId} />
-        )}
-        <span>
-          {name}
-          {requestedHours != null && ` · ${requestedHours} h`}
-          {requestedPax != null && ` · ${requestedPax} pax`}
+    ) => {
+      const quote =
+        serviceId &&
+        quotedServices?.find((item) => item.serviceId === serviceId);
+
+      const terms = (
+        <>
           {includedPax != null && ` · ${includedPax} guests included`}
           {includedMinutes != null && ` · ${includedMinutes / 60} h included`}
           {allowExtraGuests !== undefined &&
             ` · Extra guests: ${allowExtraGuests ? (extraPaxRateMinor == null ? "Price on request" : `${formatQuotationMoney(extraPaxRateMinor)} per guest`) : "Not available"}`}
           {allowExtraHours !== undefined &&
             ` · Extra hours: ${allowExtraHours ? (extraHourRateMinor == null ? "Price on request" : `${formatQuotationMoney(extraHourRateMinor)} per hour`) : "Not available"}`}
-          {showPlanningNotes && notes && ` · ${notes}`}
-        </span>
-      </li>
-    ),
+        </>
+      );
+
+      return (
+        <li key={`${serviceId ?? name}-${index}`}>
+          {serviceId && index < previewCount && (
+            <CatalogPhoto kind="service" id={serviceId} />
+          )}
+          <div>
+            {name}
+            {requestedHours != null && ` · ${requestedHours} h`}
+            {requestedPax != null && ` · ${requestedPax} pax`}
+            {!quote && terms}
+            {showPlanningNotes && notes && ` · ${notes}`}
+            {quote && quote.description && <small>{quote.description}</small>}
+            {quote &&
+              (includedPax != null ||
+                includedMinutes != null ||
+                allowExtraGuests !== undefined ||
+                allowExtraHours !== undefined) && (
+                <details className="event-service-terms">
+                  <summary>
+                    Service terms <Icon name="chevron" size={14} />
+                  </summary>
+                  {terms}
+                </details>
+              )}
+          </div>
+          {quote && <strong>{formatQuotationMoney(quote.amountMinor)}</strong>}
+        </li>
+      );
+    },
   );
 
   return (
@@ -167,10 +205,14 @@ export function bookingDayGuestSummary({
 }
 
 export function BookingDayServices({
+  quotedServices,
+  showPackage = true,
   day,
   showPlanningNotes = false,
 }: {
   day: BookingEventDay;
+  showPackage?: boolean;
+  quotedServices?: QuotedItems;
   showPlanningNotes?: boolean;
 }) {
   if (!day.packageName && !day.services.length) return null;
@@ -181,7 +223,7 @@ export function BookingDayServices({
 
   return (
     <div className="booking-overview-services">
-      {day.packageName && (
+      {showPackage && day.packageName && (
         <div className="booking-overview-package">
           {day.packageId && (
             <CatalogPhoto
@@ -209,6 +251,7 @@ export function BookingDayServices({
         showPlanningNotes={showPlanningNotes}
       />
       <ServiceGroup
+        quotedServices={quotedServices}
         title="Requested services"
         items={requested}
         showPlanningNotes={showPlanningNotes}

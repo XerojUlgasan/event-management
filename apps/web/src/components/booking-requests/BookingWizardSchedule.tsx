@@ -63,7 +63,11 @@ export function scheduleLabel(day: Day): string {
   if (!validDate(day.startDate) || !validTime(day.startTime))
     return "Schedule incomplete";
 
-  const start = `${dateLabel(day.startDate)}, ${formatClockTime(day.startTime)}`;
+  return `${dateLabel(day.startDate)}, ${scheduleTimeLabel(day)}`;
+}
+
+export function scheduleTimeLabel(day: Day) {
+  const start = formatClockTime(day.startTime);
 
   if (!validDate(day.endDate) || !validTime(day.endTime)) return start;
 

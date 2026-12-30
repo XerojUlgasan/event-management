@@ -161,7 +161,7 @@
 
   .customer-messages-view
     .messages-workspace-modern
-    .message-thread-head:has(> .message-head-actions) {
+    .message-thread-head:has(> .message-head-actions > .button + .button) {
     flex-wrap: wrap;
   }
 }

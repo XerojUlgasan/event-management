@@ -388,7 +388,9 @@ test("customer estimate, Planning and first quotation agree for both venue choic
     const review = customer.getByRole("dialog", {
       name: "Review your booking request",
     });
-    const reviewDays = review.getByRole("article");
+    const reviewDays = review
+      .getByRole("region", { name: "Booking estimate" })
+      .getByRole("article");
     const packageLines = [
       [reception.name, "₱148,000"],
       ["Additional guests", "₱9,750"],
@@ -424,12 +426,13 @@ test("customer estimate, Planning and first quotation agree for both venue choic
         await wizard.getByLabel("Apply to all event days").uncheck();
         await wizard.getByRole("button", { name: /^Day 2/ }).click();
         await setQuantity(wizard, `Additional guests for ${booth.name}`, "0");
+        await button("Change venue").click();
         await wizard
           .getByRole("radio", { name: /^Choose my own venue/ })
           .check();
         await wizard
           .getByRole("radio", { name: new RegExp(separateVenue.name) })
-          .check();
+          .click();
         await expect(
           wizard.getByRole("spinbutton", {
             name: "Hours at this venue",
@@ -460,7 +463,7 @@ test("customer estimate, Planning and first quotation agree for both venue choic
             ...(index === 0
               ? ([
                   [includedVenue.name, "Included"],
-                  [`${boothExtras} × 10`, "₱1,000"],
+                  ["Extra guests × 10", "₱1,000"],
                 ] as const)
               : ([
                   [separateLines[0][0], separateLines[0][1]],
@@ -481,7 +484,7 @@ test("customer estimate, Planning and first quotation agree for both venue choic
           reviewDays.nth(1).getByText(venueChangeMessage),
         ).toBeVisible();
         await expect(
-          reviewDays.nth(1).getByText(boothExtras, { exact: false }),
+          reviewDays.nth(1).getByText("Extra guests ×", { exact: false }),
         ).toHaveCount(0);
 
         const dayAmounts = await reviewDays
@@ -551,7 +554,15 @@ test("customer estimate, Planning and first quotation agree for both venue choic
       await admin
         .getByRole("button", { name: "Event details", exact: true })
         .click();
+      const chat = admin
+        .getByRole("dialog", { name: "Event details" })
+        .getByRole("complementary", { name: "Chat" });
+      await expect(chat.getByRole("log")).toBeVisible();
+      const draft = chat.getByRole("textbox", { name: "Reply" });
+      await draft.fill("Checking event details");
       await admin.getByRole("tab", { name: "Planning", exact: true }).click();
+      await expect(draft).toHaveValue("Checking event details");
+      await draft.clear();
 
       for (const [index, eventDay] of booking.eventDays.entries()) {
         await planning

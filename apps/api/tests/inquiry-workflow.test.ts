@@ -309,7 +309,6 @@ async function draftInput(
     expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
     currentOffer: basis.currentOffer,
     expectedDraftRevision: basis.draft?.revision ?? null,
-    terms: null,
     revisionReason,
     items: basis.items.map(({ item }) => item),
   };
@@ -372,7 +371,6 @@ async function send(
   const result = await call(`${inquiryPath(id)}/quotations/send`, 200, member, {
     requestId: randomUUID(),
     days,
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -1153,7 +1151,6 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
   const path = inquiryPath(inquiryId);
   const input = {
     ...(await draftInput(inquiryId, dayId, owner, "New delivery terms")),
-    terms: "Delivery access confirmed.",
   };
   const { draft } = await call(`${path}/quotations/draft`, 200, owner, input);
   assert.equal(draft.eventDayId, dayId);
@@ -1190,7 +1187,6 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
         expectedPendingReviewIds: [],
       },
     ],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -1713,7 +1709,6 @@ test("an organizer can save a day without selections, but cannot confirm or quot
         expectedPendingReviewIds: [],
       },
     ],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });

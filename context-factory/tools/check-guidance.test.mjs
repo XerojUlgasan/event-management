@@ -192,6 +192,34 @@ test("unreachable guides and skills are detected", async (t) => {
   await rejects(root, "workflows/extra/SKILL.md: unreachable");
 });
 
+test("new area and workflow entries must have direct router links", async (t) => {
+  const root = await fixture(t);
+  const owner = "context-factory/workflows/review/SKILL.md";
+  const extraEntries = ["areas/extra/SKILL.md", "workflows/extra/SKILL.md"];
+  for (const entry of extraEntries) {
+    await put(
+      root,
+      `context-factory/${entry}`,
+      `---\nname: ${entry.split("/")[0]}-extra\ndescription: Extra guidance.\n---\n\n[Impact](../../README.md#mandatory-impact-analysis)\n`,
+    );
+    await append(root, owner, `\n[Extra](../../${entry})\n`);
+  }
+
+  const { problems } = await checkGuidance(root);
+  assert.deepEqual(
+    problems.sort(),
+    extraEntries.map(
+      (entry) =>
+        `context-factory/README.md: missing direct routing link to context-factory/${entry}`,
+    ),
+  );
+
+  for (const entry of extraEntries) {
+    await append(root, "context-factory/README.md", `\n[Extra](${entry})\n`);
+  }
+  assert.deepEqual((await checkGuidance(root)).problems, []);
+});
+
 test("required routing links and stale paths fail even if targets exist", async (t) => {
   const root = await fixture(t);
   const router = join(root, "context-factory/README.md");

@@ -11,7 +11,6 @@ import {
   type ReactNode,
   type SubmitEvent,
 } from "react";
-import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import type {
   InquiryCatalogItem,
   InquiryFilter,
@@ -42,7 +41,6 @@ import {
   getOrganizerConversationInbox,
   getOrganizerQuotation,
   getOrganizerQuotations,
-  getOrganizerSchedule,
   getOrganizerThread,
   replyToOrganizerThread,
 } from "../../../../lib/data/booking-requests/organizer-operations";
@@ -509,7 +507,7 @@ type OrganizerThreadProps = {
   openInbox: () => void;
   organizerId: string;
   canQuote?: boolean;
-  onRead: (conversation: ChatConversation) => void;
+  onRead?: (conversation: ChatConversation) => void;
   onReply: () => void;
 };
 
@@ -632,7 +630,59 @@ function OrganizerThread({
   );
 }
 
+// Overview opens the same conversation without mounting a second inbox or changing the URL.
+export function OrganizerEventChat({
+  organizerId,
+  organizerSlug,
+  canQuote,
+  inquiry,
+  onChange,
+}: {
+  organizerId: string;
+  organizerSlug: string;
+  canQuote?: boolean;
+  inquiry: InquiryDetail;
+  onChange: () => void;
+}) {
+  const id = inquiry.conversationId!;
+
+  const thread = useOperation(
+    () => getOrganizerThread(organizerId, id),
+    organizerId + ":" + id,
+    true,
+  );
+
+  const refresh = useCallback(() => {
+    thread.reload();
+    onChange();
+  }, [thread.reload, onChange]);
+
+  if (!thread.data)
+    return thread.error ? (
+      <div role="alert">
+        <p>Unable to load this conversation.</p>
+        <Button onClick={thread.reload}>Try again</Button>
+      </div>
+    ) : (
+      <p role="status">Loading conversation…</p>
+    );
+
+  return (
+    <OrganizerThreadContent
+      key={id}
+      embedded
+      organizerId={organizerId}
+      organizerSlug={organizerSlug}
+      canQuote={canQuote}
+      inquiry={inquiry}
+      onReply={refresh}
+      initialThread={thread.data}
+    />
+  );
+}
+
 function OrganizerThreadContent({
+  embedded,
   organizerSlug,
   openInbox,
   organizerId,
@@ -643,7 +693,9 @@ function OrganizerThreadContent({
   initialThread,
   initialDetailsTab,
   initialEventDayId,
-}: OrganizerThreadProps & {
+}: Omit<OrganizerThreadProps, "openInbox"> & {
+  embedded?: boolean;
+  openInbox?: () => void;
   inquiry?: InquiryDetail;
   initialThread: ChatThread;
   initialDetailsTab?: InquiryDetailsTab;
@@ -687,6 +739,7 @@ function OrganizerThreadContent({
   const [details, setDetails] = useState<InquiryDetailsTab | undefined>(
     inquiry ? initialDetailsTab : undefined,
   );
+  const inWorkspace = embedded || Boolean(details && inquiry);
   const [selectedQuotation, setSelectedQuotation] = useState<{
     quotationId: string;
   } | null>(null);
@@ -747,7 +800,7 @@ function OrganizerThreadContent({
     } else if (followLatest.current) {
       pane.scrollTop = pane.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, inWorkspace]);
 
   useEffect(() => {
     const pane = historyPane.current;
@@ -763,7 +816,7 @@ function OrganizerThreadContent({
     observer.observe(content);
 
     return () => observer.disconnect();
-  }, []);
+  }, [inWorkspace]);
 
   async function loadEarlier() {
     if (!nextCursor || loadingOlder) return;
@@ -886,11 +939,278 @@ function OrganizerThreadContent({
     }
   }
 
+  const chat = (
+    <>
+      {inWorkspace && (
+        <MessageHeader
+          initials={initialsFromName(customerName)}
+          name={customerName}
+          detail="Customer"
+        />
+      )}
+      <MessageHistory
+        ref={historyPane}
+        onScroll={(event) => {
+          const pane = event.currentTarget;
+          followLatest.current =
+            pane.scrollHeight - pane.scrollTop - pane.clientHeight < 16;
+        }}
+        className="organizer-message-history"
+        tabIndex={0}
+        role="region"
+        aria-label="Message history"
+      >
+        {nextCursor && (
+          <div className="organizer-message-earlier">
+            <Button
+              ref={earlierButton}
+              variant="secondary"
+              size="small"
+              aria-busy={loadingOlder}
+              aria-disabled={loadingOlder}
+              onClick={() => void loadEarlier()}
+            >
+              {loadingOlder
+                ? "Loading earlier messages…"
+                : "Load earlier messages"}
+            </Button>
+            {olderError && <p role="alert">{olderError}</p>}
+          </div>
+        )}
+        <div
+          className="organizer-message-log"
+          ref={log}
+          role="log"
+          aria-label="Conversation messages"
+        >
+          {!messages.length && <p>No messages in this conversation yet.</p>}
+          {messages.map((message) => (
+            <article
+              key={message.id}
+              data-message-id={message.id}
+              data-organizer-reply={message.senderRole === "admin"}
+              data-inquiry-update={message.inquiryMilestone || undefined}
+            >
+              <div className="organizer-message-meta">
+                <strong>
+                  {message.senderRole === "customer"
+                    ? conversation.organizerId && !conversation.bookingRequestId
+                      ? message.senderName
+                      : conversation.customerName
+                    : message.senderName ||
+                      conversation.organizerName ||
+                      "Organizer"}
+                </strong>
+                <time dateTime={message.createdAt}>
+                  {formatEnPhDateTime(new Date(message.createdAt))}
+                </time>
+              </div>
+              {message.body && (
+                <Markdown source={message.body} variant="message" />
+              )}
+              {(message.images?.length ?? 0) > 0 && (
+                <MessageImages message={message} />
+              )}
+              {message.sharedCatalog && (
+                <SharedCatalogCard
+                  item={message.sharedCatalog}
+                  organizerName={conversation.organizerName}
+                />
+              )}
+              {canQuote &&
+                conversation.bookingRequestId &&
+                message.quotationId && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    onClick={() =>
+                      setSelectedQuotation({
+                        quotationId: message.quotationId!,
+                      })
+                    }
+                  >
+                    View quotation
+                  </Button>
+                )}
+            </article>
+          ))}
+          {inquiry && sending && (
+            <article data-organizer-reply="true">
+              <strong>Sending…</strong>
+              {draft.trim() && <p>{draft.trim()}</p>}
+              {attached && (
+                <SharedCatalogCard
+                  item={attached}
+                  organizerName={conversation.organizerName}
+                />
+              )}
+            </article>
+          )}
+        </div>
+      </MessageHistory>
+
+      {attention?.waitingMessageId && canWorkInquiry && (
+        <div className="inquiry-toolbar inquiry-wait">
+          <Button
+            variant="secondary"
+            size="small"
+            pending={clearingWait}
+            disabled={sending || !!manageBlocked}
+            aria-describedby={manageBlocked ? blockedId : undefined}
+            onClick={() => void clearWait()}
+          >
+            Clear wait
+          </Button>
+          {waitError && <span role="alert">{waitError}</span>}
+        </div>
+      )}
+
+      <MessageComposer
+        className="organizer-message-compose"
+        onSubmit={(event) => void send(event)}
+      >
+        {error && (
+          <Toast tone="danger" placement="inline">
+            {error}
+          </Toast>
+        )}
+        {canWorkInquiry && attached && (
+          <div className="inquiry-attachment">
+            <SharedCatalogCard
+              item={attached}
+              organizerName={conversation.organizerName}
+            />
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={sending}
+              onClick={() => {
+                setAttached(undefined);
+                draftChanged();
+              }}
+            >
+              Remove attachment
+            </Button>
+          </div>
+        )}
+        {manageBlocked &&
+          (messageBlocked ||
+            (attention?.waitingMessageId && canWorkInquiry)) && (
+            <p id={blockedId}>{manageBlocked}</p>
+          )}
+        <div className="organizer-reply-row">
+          {canWorkInquiry && (
+            <MessageOptions
+              label={
+                waitForReply
+                  ? "Reply options, waiting enabled"
+                  : "Reply options"
+              }
+              active={waitForReply}
+            >
+              {(close) => (
+                <>
+                  <Button
+                    variant="plain"
+                    icon="plus"
+                    disabled={sending}
+                    onClick={() => {
+                      close();
+                      setCatalog(true);
+                    }}
+                  >
+                    Share from catalog
+                  </Button>
+                  <label className="inquiry-wait-label">
+                    <Input
+                      variant="plain"
+                      name="waitForReply"
+                      type="checkbox"
+                      checked={waitForReply}
+                      disabled={sending || clearingWait}
+                      onChange={(event) => {
+                        setWaitForReply(event.target.checked);
+                        close();
+                        draftChanged();
+                      }}
+                    />
+                    Wait for customer reply
+                  </label>
+                </>
+              )}
+            </MessageOptions>
+          )}
+          <Textarea
+            variant="plain"
+            ref={composer}
+            name="reply"
+            aria-label="Reply"
+            autoComplete="off"
+            placeholder="Write a reply…"
+            value={draft}
+            rows={1}
+            maxLength={MAX_MESSAGE_BODY_LENGTH}
+            readOnly={sending}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              draftChanged();
+            }}
+          />
+          <Button
+            type="submit"
+            size="icon"
+            icon="arrow"
+            aria-label={sendLabel}
+            title={sendLabel}
+            disabled={
+              (!draft.trim() && !(canWorkInquiry && attached)) ||
+              clearingWait ||
+              !!messageBlocked
+            }
+            aria-describedby={messageBlocked ? blockedId : undefined}
+            pending={sending}
+          />
+        </div>
+      </MessageComposer>
+      {catalog && canWorkInquiry && inquiryId && (
+        <InquiryCatalogDialog
+          organizerId={organizerId}
+          inquiryId={inquiryId}
+          onClose={() => setCatalog(false)}
+          onSelect={(item) => {
+            setAttached(item);
+            setCatalog(false);
+            draftChanged();
+          }}
+        />
+      )}
+      {canQuote && conversation.bookingRequestId && selectedQuotation && (
+        <Dialog
+          title="Quotation"
+          className="message-quote-dialog"
+          onClose={() => setSelectedQuotation(null)}
+        >
+          <BookingQuotations
+            bookingId={conversation.bookingRequestId}
+            quotationId={selectedQuotation.quotationId}
+            days={inquiry?.bookingRequest.eventDays}
+            timeZone={inquiry?.bookingRequest.timeZone}
+            organizerId={organizerId}
+            admin
+            showHeading={false}
+          />
+        </Dialog>
+      )}
+    </>
+  );
+
+  if (embedded) return chat;
+
   return (
     <div className="organizer-thread-details-layout">
       <div className="organizer-messages-thread">
         <MessageHeader
-          back={<MessageBack onClick={openInbox} />}
+          back={openInbox && <MessageBack onClick={openInbox} />}
           initials={initialsFromName(customerName)}
           name={customerName}
           detail={
@@ -942,243 +1262,7 @@ function OrganizerThreadContent({
           </div>
         )}
 
-        <MessageHistory
-          ref={historyPane}
-          onScroll={(event) => {
-            const pane = event.currentTarget;
-            followLatest.current =
-              pane.scrollHeight - pane.scrollTop - pane.clientHeight < 16;
-          }}
-          className="organizer-message-history"
-          tabIndex={0}
-          role="region"
-          aria-label="Message history"
-        >
-          {nextCursor && (
-            <div className="organizer-message-earlier">
-              <Button
-                ref={earlierButton}
-                variant="secondary"
-                size="small"
-                aria-busy={loadingOlder}
-                aria-disabled={loadingOlder}
-                onClick={() => void loadEarlier()}
-              >
-                {loadingOlder
-                  ? "Loading earlier messages…"
-                  : "Load earlier messages"}
-              </Button>
-              {olderError && <p role="alert">{olderError}</p>}
-            </div>
-          )}
-          <div
-            className="organizer-message-log"
-            ref={log}
-            role="log"
-            aria-label="Conversation messages"
-          >
-            {!messages.length && <p>No messages in this conversation yet.</p>}
-            {messages.map((message) => (
-              <article
-                key={message.id}
-                data-message-id={message.id}
-                data-organizer-reply={message.senderRole === "admin"}
-                data-inquiry-update={message.inquiryMilestone || undefined}
-              >
-                <div className="organizer-message-meta">
-                  <strong>
-                    {message.senderRole === "customer"
-                      ? conversation.organizerId &&
-                        !conversation.bookingRequestId
-                        ? message.senderName
-                        : conversation.customerName
-                      : message.senderName ||
-                        conversation.organizerName ||
-                        "Organizer"}
-                  </strong>
-                  <time dateTime={message.createdAt}>
-                    {formatEnPhDateTime(new Date(message.createdAt))}
-                  </time>
-                </div>
-                {message.body && (
-                  <Markdown source={message.body} variant="message" />
-                )}
-                {(message.images?.length ?? 0) > 0 && (
-                  <MessageImages message={message} />
-                )}
-                {message.sharedCatalog && (
-                  <SharedCatalogCard
-                    item={message.sharedCatalog}
-                    organizerName={conversation.organizerName}
-                  />
-                )}
-                {canQuote &&
-                  conversation.bookingRequestId &&
-                  message.quotationId && (
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      onClick={() =>
-                        setSelectedQuotation({
-                          quotationId: message.quotationId!,
-                        })
-                      }
-                    >
-                      View quotation
-                    </Button>
-                  )}
-              </article>
-            ))}
-            {inquiry && sending && (
-              <article data-organizer-reply="true">
-                <strong>Sending…</strong>
-                {draft.trim() && <p>{draft.trim()}</p>}
-                {attached && (
-                  <SharedCatalogCard
-                    item={attached}
-                    organizerName={conversation.organizerName}
-                  />
-                )}
-              </article>
-            )}
-          </div>
-        </MessageHistory>
-
-        {attention?.waitingMessageId && canWorkInquiry && (
-          <div className="inquiry-toolbar inquiry-wait">
-            <Button
-              variant="secondary"
-              size="small"
-              pending={clearingWait}
-              disabled={sending || !!manageBlocked}
-              aria-describedby={manageBlocked ? blockedId : undefined}
-              onClick={() => void clearWait()}
-            >
-              Clear wait
-            </Button>
-            {waitError && <span role="alert">{waitError}</span>}
-          </div>
-        )}
-
-        <MessageComposer
-          className="organizer-message-compose"
-          onSubmit={(event) => void send(event)}
-        >
-          {error && (
-            <Toast tone="danger" placement="inline">
-              {error}
-            </Toast>
-          )}
-          {canWorkInquiry && attached && (
-            <div className="inquiry-attachment">
-              <SharedCatalogCard
-                item={attached}
-                organizerName={conversation.organizerName}
-              />
-              <Button
-                variant="secondary"
-                size="small"
-                disabled={sending}
-                onClick={() => {
-                  setAttached(undefined);
-                  draftChanged();
-                }}
-              >
-                Remove attachment
-              </Button>
-            </div>
-          )}
-          {manageBlocked &&
-            (messageBlocked ||
-              (attention?.waitingMessageId && canWorkInquiry)) && (
-              <p id={blockedId}>{manageBlocked}</p>
-            )}
-          <div className="organizer-reply-row">
-            {canWorkInquiry && (
-              <MessageOptions
-                label={
-                  waitForReply
-                    ? "Reply options, waiting enabled"
-                    : "Reply options"
-                }
-                active={waitForReply}
-              >
-                {(close) => (
-                  <>
-                    <Button
-                      variant="plain"
-                      icon="plus"
-                      disabled={sending}
-                      onClick={() => {
-                        close();
-                        setCatalog(true);
-                      }}
-                    >
-                      Share from catalog
-                    </Button>
-                    <label className="inquiry-wait-label">
-                      <Input
-                        variant="plain"
-                        name="waitForReply"
-                        type="checkbox"
-                        checked={waitForReply}
-                        disabled={sending || clearingWait}
-                        onChange={(event) => {
-                          setWaitForReply(event.target.checked);
-                          close();
-                          draftChanged();
-                        }}
-                      />
-                      Wait for customer reply
-                    </label>
-                  </>
-                )}
-              </MessageOptions>
-            )}
-            <Textarea
-              variant="plain"
-              ref={composer}
-              name="reply"
-              aria-label="Reply"
-              autoComplete="off"
-              placeholder="Write a reply…"
-              value={draft}
-              rows={1}
-              maxLength={MAX_MESSAGE_BODY_LENGTH}
-              readOnly={sending}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                draftChanged();
-              }}
-            />
-            <Button
-              type="submit"
-              size="icon"
-              icon="arrow"
-              aria-label={sendLabel}
-              title={sendLabel}
-              disabled={
-                (!draft.trim() && !(canWorkInquiry && attached)) ||
-                clearingWait ||
-                !!messageBlocked
-              }
-              aria-describedby={messageBlocked ? blockedId : undefined}
-              pending={sending}
-            />
-          </div>
-        </MessageComposer>
-        {catalog && canWorkInquiry && inquiryId && (
-          <InquiryCatalogDialog
-            organizerId={organizerId}
-            inquiryId={inquiryId}
-            onClose={() => setCatalog(false)}
-            onSelect={(item) => {
-              setAttached(item);
-              setCatalog(false);
-              draftChanged();
-            }}
-          />
-        )}
+        {!inWorkspace && chat}
       </div>
 
       {details && inquiry && (
@@ -1187,6 +1271,7 @@ function OrganizerThreadContent({
           organizerId={organizerId}
           canQuote={canQuote}
           inquiry={inquiry}
+          chat={chat}
           initialTab={details}
           initialEventDayId={initialEventDayId}
           onChange={onReply}
@@ -1204,23 +1289,6 @@ function OrganizerThreadContent({
           panelId={detailsId}
           onClose={() => setDetails(undefined)}
         />
-      )}
-      {canQuote && conversation.bookingRequestId && selectedQuotation && (
-        <Dialog
-          title="Quotation"
-          className="message-quote-dialog"
-          onClose={() => setSelectedQuotation(null)}
-        >
-          <BookingQuotations
-            bookingId={conversation.bookingRequestId}
-            quotationId={selectedQuotation.quotationId}
-            days={inquiry?.bookingRequest.eventDays}
-            timeZone={inquiry?.bookingRequest.timeZone}
-            organizerId={organizerId}
-            admin
-            showHeading={false}
-          />
-        </Dialog>
       )}
     </div>
   );
@@ -1298,35 +1366,6 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
   );
 }
 
-function Schedule({ organizerSlug, workspaceHref }: Scope) {
-  const today = calendarDateInTimeZone(new Date(), "Asia/Manila");
-
-  const [month, setMonth] = useState(() => today.slice(0, 7));
-
-  const operation = useOperation(
-    () => getOrganizerSchedule(organizerSlug, month),
-    `${organizerSlug}:${month}`,
-  );
-
-  return (
-    <ScheduleAgenda
-      month={month}
-      today={today}
-      workspaceHref={workspaceHref}
-      eventDays={operation.data?.eventDays}
-      error={operation.error}
-      retry={operation.reload}
-      onMonthChange={(value) => {
-        if (value === month) return;
-
-        setMonth(value);
-        // A rapid return to the previous month still needs a fresh result.
-        operation.reload();
-      }}
-    />
-  );
-}
-
 function OrganizerSchedule(scope: Scope) {
   const [ready, setReady] = useState(false);
 
@@ -1334,7 +1373,7 @@ function OrganizerSchedule(scope: Scope) {
   useEffect(() => setReady(true), []);
 
   return ready ? (
-    <Schedule {...scope} />
+    <ScheduleAgenda {...scope} />
   ) : (
     <Panel>
       <p className="ui-month-calendar-status" role="status">

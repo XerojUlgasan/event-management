@@ -130,6 +130,7 @@ let browser,
   root,
   container;
 let requests,
+  hasConversation,
   unread,
   hasReply,
   failReply,
@@ -319,7 +320,7 @@ before(async () => {
             agreedDetails.guestCount > booking.packageMaxGuests,
         },
         catalogPreview,
-        conversationId,
+        conversationId: hasConversation ? conversationId : null,
         attention,
       });
 
@@ -477,6 +478,7 @@ after(async () => {
 });
 
 function reset() {
+  hasConversation = true;
   agreedDetails = {};
   requestedDates = [];
   catalogPreview = undefined;
@@ -762,6 +764,18 @@ async function openOverview(eventDays) {
   await click("button", "Event details");
 }
 
+test("an unlinked inquiry opens Event details without an empty chat pane", async () => {
+  reset();
+  hasConversation = false;
+  await mount(inquiryId, "inquiries");
+  await click("button", "Event details");
+  const dialog = container.querySelector("dialog[open]");
+  assert.ok(dialog?.querySelector(".event-cover"));
+  assert.ok(!dialog.querySelector(".ui-workspace-toggle, .ui-workspace-side"));
+  assert.ok(!dialog.querySelector('[name="reply"]'));
+  assert.ok(dialog.hasAttribute("data-collapsed"));
+});
+
 test("Event details shows day details and request information with accessible tabs", async () => {
   reset();
   requestedDates = ["2099-03-01"];
@@ -784,6 +798,13 @@ test("Event details shows day details and request information with accessible ta
   opener.focus();
   await click("button", "Event details");
   const dialog = container.querySelector("dialog");
+  const history = dialog.querySelector('aside[aria-label="Chat"] [role=log]');
+  assert.ok(history && container.querySelectorAll("[role=log]").length === 1);
+  const toggle = dialog.querySelector(".ui-workspace-toggle");
+  await act(async () => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await act(async () => toggle.click());
+  assert.ok(history.isConnected);
   assert.equal(dialog.open, true);
   assert.match(
     dialog.querySelector(".event-drawer-context").textContent,

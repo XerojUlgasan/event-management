@@ -62,7 +62,6 @@ export async function saveInquiryQuotationDraft(
                 .executeTakeFirstOrThrow()
             ).reviewed_at?.toISOString() ?? null)
           : null,
-        terms: input.terms,
         revisionReason: input.revisionReason,
         items: rows.map(draftItem),
       },

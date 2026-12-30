@@ -1,6 +1,7 @@
 import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
 import type {
   OrganizerCatalog,
+  OrganizerCatalogDetail,
   OrganizerCatalogItem,
 } from "@event-management/contracts/organizer-catalog";
 import { request } from "../../http/request";
@@ -50,5 +51,11 @@ export function sendStorefrontInquiry(
   return request<StorefrontInquiryReceipt>(
     `/organizers/${encodeURIComponent(organizerId)}/inquiries`,
     inquiry,
+  );
+}
+
+export function getStorefrontVenue(organizerSlug: string, slug: string) {
+  return request<OrganizerCatalogDetail>(
+    `/organizers/${encodeURIComponent(organizerSlug)}/catalog/venues/${encodeURIComponent(slug)}`,
   );
 }

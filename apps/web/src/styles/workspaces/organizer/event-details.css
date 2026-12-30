@@ -1,52 +1,3 @@
-.modal-backdrop:has(> .organizer-event-details) {
-  --event-details-width: min(1080px, 96vw);
-
-  padding: 0;
-  backdrop-filter: none;
-}
-
-/* The notification portal moves into the native dialog when feedback is shown. */
-.modal-backdrop:has(> .organizer-event-details)
-  > :has(> .ui-notification-stack) {
-  position: absolute;
-}
-
-.modal-backdrop:has(> .organizer-event-details) > div > .ui-notification-stack {
-  inset-inline-end: calc((100vw - var(--event-details-width)) / 2 + 84px);
-  width: min(420px, calc(96vw - 100px));
-}
-
-.modal.organizer-event-details {
-  inline-size: var(--event-details-width);
-  block-size: min(860px, 92dvh);
-  max-block-size: none;
-  text-align: start;
-  --event-drawer-gutter: 32px;
-}
-
-.organizer-event-details > .modal-title {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.1875rem 0.625rem;
-  padding: 1.5rem 4.75rem 0 var(--event-drawer-gutter);
-  color: var(--text-primary);
-  font: 700 1.625rem/1.2 var(--font-sans);
-  letter-spacing: -0.02em;
-}
-
-.organizer-event-details > .event-drawer-context {
-  padding-block: 0.375rem 0.875rem;
-}
-
-.organizer-event-details > .modal-close {
-  inset-block-start: 1.5rem;
-  inset-inline-end: var(--event-drawer-gutter);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-}
-
 .organizer-event-details > .event-drawer-panel[hidden] {
   display: none;
 }
@@ -85,28 +36,24 @@
 
 .event-overview-grid {
   --event-overview-gap: 1.25rem;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(13rem, 34%, 17.5rem);
-  grid-template-rows: repeat(3, auto) 1fr;
-  align-content: start;
-  align-items: start;
-  gap: var(--event-overview-gap) clamp(1.25rem, 3.7%, 2rem);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 900px;
+  margin-inline: auto;
+  gap: var(--event-overview-gap);
 }
 
 /* Dialogs rendered inside the Overview keep their own text and spacing. */
 .event-overview-grid > :not(dialog) {
-  grid-column: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* Spans every row so the panel can stay in view while the record scrolls. */
 .event-overview-grid > .event-overview-actions {
-  position: sticky;
-  inset-block-start: 0;
-  grid-area: 1 / 2 / -1;
-  max-block-size: max(16rem, calc(min(44.75rem, 100dvh - 3.25rem) - 12.5rem));
-  overflow-y: auto;
+  order: 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
   background: var(--surface-subtle);
@@ -439,34 +386,7 @@
   border-block-start: 1px solid var(--border-subtle);
 }
 
-@media (max-width: 570px) {
-  .modal-backdrop:has(> .organizer-event-details)
-    > div
-    > .ui-notification-stack {
-    inset-block-start: 0;
-  }
-
-  .modal-backdrop:has(> .organizer-event-details)
-    > div
-    > .ui-notification-stack
-    .toast-message {
-    min-height: 40px;
-    padding-block: 6px;
-  }
-
-  .modal.organizer-event-details {
-    --event-drawer-gutter: 16px;
-  }
-
-  .organizer-event-details > .modal-title {
-    padding-block-start: 0.9375rem;
-    font-size: 1.375rem;
-  }
-
-  .organizer-event-details > .modal-close {
-    inset-block-start: 0.625rem;
-  }
-
+@container workspace (max-width: 570px) {
   .organizer-event-details .event-drawer-tabs {
     gap: 0.1875rem;
     padding-inline: 0.625rem;
@@ -479,17 +399,6 @@
 
   .organizer-event-details > .event-drawer-panel {
     padding-block-start: 0.9375rem;
-  }
-
-  .event-overview-grid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-  }
-
-  .event-overview-grid > .event-overview-actions {
-    position: static;
-    grid-area: auto / 1;
-    max-block-size: none;
   }
 
   .event-overview-actions > section {
@@ -595,4 +504,230 @@
 
 .booking-progress[data-done="true"] progress::-moz-progress-bar {
   background: var(--status-success-text);
+}
+
+.ui-workspace-main.organizer-event-details {
+  --event-drawer-gutter: clamp(16px, 3vw, 48px);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.event-workspace .event-drawer-context {
+  display: inline;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+.organizer-event-details .event-drawer-tabs {
+  padding-block-start: 5px;
+}
+.organizer-event-details .event-drawer-panel {
+  scrollbar-width: thin;
+}
+.event-workspace .event-overview-footer {
+  order: 3;
+}
+.event-overview-record-section {
+  order: 1;
+}
+.event-cover {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: clamp(165px, 24cqw, 225px);
+  background: var(--accent);
+  padding: 20px 24px;
+  color: var(--text-on-accent);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+.event-cover > img,
+.event-cover:before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.event-cover:before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--overlay) 88%, var(--transparent)),
+    var(--transparent) 95%
+  );
+}
+.event-cover-status {
+  margin-bottom: auto;
+  align-self: flex-start;
+}
+.event-cover-status .badge {
+  background: var(--surface-base);
+  color: var(--accent);
+}
+.event-cover .event-cover-facts,
+.event-cover-facts > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.event-cover .event-overview-summary,
+.event-cover .event-overview-summary :is(strong, span),
+.event-cover-facts > span {
+  color: inherit;
+  font: 500 14px var(--font-sans);
+}
+.event-workspace .event-drawer-panel .event-cover h2 {
+  font: 550 clamp(26px, 4.6cqw, 42px)/1.15 var(--font-serif);
+  letter-spacing: -0.025em;
+  color: inherit;
+  margin: 0;
+}
+.event-workspace-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px var(--event-drawer-gutter);
+  border-top: 1px solid var(--border-subtle);
+}
+.event-workspace-footer .booking-progress {
+  flex: 1;
+  min-width: 0;
+  max-width: 310px;
+  margin: 0;
+}
+.event-workspace-footer .button {
+  border-radius: 9px;
+}
+.event-overview-days .event-overview-facts dd:has(> img),
+.event-overview-days
+  > .inquiry-overview-group
+  .event-overview-facts
+  li:has(> img) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.event-overview-facts img {
+  display: inline-block;
+  flex: none;
+  width: 58px;
+  height: 41px;
+  object-fit: cover;
+  border-radius: 8px;
+  vertical-align: middle;
+}
+.event-workspace .ui-workspace-side {
+  overflow: hidden;
+}
+.event-workspace .message-thread-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  background: var(--surface-base);
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.event-workspace .message-thread-name {
+  font: 650 15px var(--font-sans);
+  margin: 0;
+}
+.event-workspace .message-thread-title small {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.event-workspace .organizer-message-history {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.event-workspace .organizer-message-log {
+  gap: 12px;
+}
+.event-workspace .organizer-message-log > article {
+  min-width: 0;
+  border-radius: 14px 14px 14px 3px;
+}
+.event-workspace .organizer-message-log > article[data-organizer-reply="true"] {
+  border-radius: 14px 14px 3px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+.event-workspace
+  [data-organizer-reply="true"]
+  :is(time, .ui-markdown-message, .wmde-markdown) {
+  color: inherit;
+  background: var(--transparent);
+}
+.event-workspace .organizer-message-compose {
+  border: none;
+  padding: 12px 14px;
+  background: var(--surface-subtle);
+}
+.event-workspace .organizer-reply-row {
+  padding: 6px;
+  background: var(--surface-base);
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  align-items: center;
+}
+.event-workspace .organizer-reply-row textarea {
+  background: var(--surface-base);
+  border: none;
+  min-height: 36px;
+  padding: 8px 3px;
+  resize: none;
+}
+.event-workspace .organizer-reply-row > button {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+}
+@container workspace (max-width:560px) {
+  .event-cover {
+    padding: 16px;
+  }
+  .event-overview-days .event-overview-facts {
+    grid-column: 1 / -1;
+    gap: 12px;
+  }
+  .event-overview-days .event-overview-day {
+    display: contents;
+  }
+  .event-overview-days .event-overview-day-heading {
+    min-height: 44px;
+  }
+  .event-overview-days > .inquiry-overview-group .event-overview-facts ul {
+    gap: 8px;
+  }
+  .event-overview-days .event-overview-facts > div {
+    align-items: center;
+  }
+  .event-overview-days .event-overview-facts dt {
+    flex-basis: 4rem;
+  }
+  .event-overview-facts img {
+    width: 48px;
+    height: 42px;
+  }
+  .event-cover .event-overview-summary :is(strong, span),
+  .event-cover-facts > span {
+    font-size: 12px;
+  }
+  .event-workspace-footer .booking-progress p {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .event-workspace-footer .button {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
 }

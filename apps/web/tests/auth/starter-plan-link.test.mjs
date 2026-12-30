@@ -54,6 +54,7 @@ test("Starter pricing dialog and full-page link resolve the same destination", a
           if (id === "\0starter-ui")
             return `
               import React from "react";
+              export function Icon() { return null; }
               export function NotificationProvider({ children }) { return children; }
               export function Dialog({ children }) {
                 return React.createElement("div", { role: "dialog" }, children);

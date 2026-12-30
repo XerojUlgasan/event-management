@@ -151,7 +151,6 @@ export interface BookingQuotations {
   sent_at: Timestamp | null;
   status: Generated<QuotationStatus>;
   superseded_at: Timestamp | null;
-  terms: string | null;
   updated_at: Generated<Timestamp>;
   version: number;
   withdrawn_at: Timestamp | null;
@@ -602,6 +601,7 @@ export interface ShowcaseRecords {
   created_by: string | null;
   description: string;
   id: Generated<string>;
+  listing_links: Generated<Json>;
   organizer_id: Generated<string>;
   published_at: Timestamp | null;
   slug: string;

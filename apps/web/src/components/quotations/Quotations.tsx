@@ -1,4 +1,6 @@
 import "../../styles/booking-requests/booking-flow-dialog.css";
+import { createPortal } from "react-dom";
+import { CatalogPhoto } from "../booking-requests/BookingOverview";
 import { useId, useEffect, useState, type ReactNode, type Ref } from "react";
 import {
   Badge,
@@ -47,6 +49,7 @@ type Props = {
   /** Organizer only: why quotation writes are off. Keeps the composer open. */
   blockedReason?: string;
   showHeading?: boolean;
+  conversationFooter?: HTMLElement | null;
   planningRevision?: number;
   onQuotationSent?: () => void;
   onOpenPlanning?: (id?: string) => void;
@@ -79,6 +82,7 @@ function History({
   readOnly,
   blockedReason,
   showHeading = true,
+  conversationFooter,
   planningRevision,
   onQuotationSent,
   onOpenPlanning,
@@ -242,6 +246,7 @@ function History({
         days={days}
         timeZone={timeZone}
         showHeading={showHeading}
+        conversationFooter={conversationFooter}
         versionControl={
           versions.length > 1 ? (
             <Select
@@ -308,6 +313,7 @@ function Offer({
   days,
   timeZone,
   showHeading,
+  conversationFooter,
   versionControl,
   staffAction,
   onResponse,
@@ -317,6 +323,7 @@ function Offer({
   days: Props["days"];
   timeZone: string;
   showHeading: boolean;
+  conversationFooter?: HTMLElement | null;
   versionControl: ReactNode;
   staffAction: ReactNode;
   onResponse: (next: BookingQuotation) => void;
@@ -350,6 +357,15 @@ function Offer({
   const old = q.status === "superseded";
   const ready = !old && !outdated && !expired && q.canRespond;
   const canPay = !admin && !old && !outdated && !expired && payment?.canPay;
+
+  const paymentAction = canPay && (
+    <>
+      <Button pending={paying} onClick={() => void checkout()}>
+        Pay down payment
+      </Button>
+      {paymentError && <p role="alert">{paymentError}</p>}
+    </>
+  );
 
   const state = (() => {
     if (old) return "Previous version";
@@ -505,12 +521,27 @@ function Offer({
                   <div className="quotation-day-lines">
                     {d.setup && <p>{d.setup}</p>}
                     {groupedQuotationLines(d.items).map(
-                      ({ item, indented }) => (
+                      ({ item, indented }, index) => (
                         <QuoteLine
                           key={item.id}
                           item={item}
                           amount={item.amountMinor}
                           indented={indented}
+                          thumbnail={
+                            conversationFooter &&
+                            index < 5 &&
+                            (item.type === "package" ||
+                              item.type === "service") ? (
+                              <CatalogPhoto
+                                kind={item.type}
+                                id={
+                                  item.type === "package"
+                                    ? item.packageId
+                                    : item.serviceId
+                                }
+                              />
+                            ) : null
+                          }
                         />
                       ),
                     )}
@@ -538,12 +569,7 @@ function Offer({
               <p>{q.responseMessage}</p>
             </section>
           )}
-          {q.terms && (
-            <section className="bq-terms">
-              <h3>Terms</h3>
-              <p>{q.terms}</p>
-            </section>
-          )}
+
           {old ? (
             <p>Only the latest version can receive a response.</p>
           ) : outdated ? null : expired ? (
@@ -595,12 +621,7 @@ function Offer({
               </div>
             ) : !admin && (canPay || q.canWithdraw) ? (
               <div className="quotation-customer-actions">
-                {canPay && (
-                  <Button pending={paying} onClick={() => void checkout()}>
-                    Pay down payment
-                  </Button>
-                )}
-                {paymentError && <p role="alert">{paymentError}</p>}
+                {!conversationFooter && paymentAction}
                 {q.canWithdraw && (
                   <Button
                     variant="secondary"
@@ -619,6 +640,19 @@ function Offer({
           </strong>
         </PriceSummaryCard>
       </div>
+      {conversationFooter &&
+        canPay &&
+        payment &&
+        createPortal(
+          <footer className="event-actions">
+            <div>
+              <span>Down payment due</span>
+              <strong>{formatQuotationMoney(payment.dueMinor)}</strong>
+            </div>
+            <div>{paymentAction}</div>
+          </footer>,
+          conversationFooter,
+        )}
       {action && (
         <Dialog
           className="booking-flow-dialog"

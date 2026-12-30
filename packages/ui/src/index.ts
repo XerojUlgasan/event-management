@@ -55,6 +55,7 @@ export { NativeDialog } from "./organisms/NativeDialog";
 export { Drawer } from "./organisms/Drawer";
 
 // Templates
+export { CheckoutShell, CheckoutPlanPicker } from "./templates/CheckoutShell";
 export { WorkspaceLayout } from "./templates/WorkspaceLayout";
 export { DateSelect } from "./molecules/DateSelect";
 
@@ -85,3 +86,7 @@ export type {
   PriceSummaryCardProps,
   PriceSummaryRowProps,
 } from "./organisms/PriceSummaryCard";
+export {
+  WorkspaceDialog,
+  type WorkspaceDialogHandle,
+} from "./organisms/WorkspaceDialog";

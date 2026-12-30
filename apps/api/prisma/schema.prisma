@@ -657,7 +657,6 @@ model BookingQuotation {
   version Int
   status QuotationStatus @default(draft)
   currency CurrencyCode @default(PHP)
-  terms String?
   previousQuotationId String? @map("previous_quotation_id") @db.Uuid
   downPaymentMinor BigInt? @map("down_payment_minor")
   downPaymentRequired Boolean @default(false) @map("down_payment_required")
@@ -987,6 +986,7 @@ model ShowcaseRecord {
   slug           String
   title          String
   description    String
+  listingLinks   Json      @default("[]") @map("listing_links") @db.JsonB
   coverMediaId   String    @map("cover_media_id") @db.Uuid
   publishedAt    DateTime? @map("published_at") @db.Timestamptz(6)
   createdBy      String?   @map("created_by") @db.Uuid

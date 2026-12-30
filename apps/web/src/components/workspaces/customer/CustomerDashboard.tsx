@@ -15,8 +15,11 @@ import {
   useNotifications,
 } from "@event-management/ui";
 
-import { NotificationBell } from "../../notifications/NotificationBell";
-import { photos } from "../../../demo/catalog/photos";
+import {
+  NotificationBell,
+  type NotificationControls,
+} from "../../notifications/NotificationBell";
+import type { NotificationPage } from "@event-management/contracts/notifications";
 import { organizerStartPath } from "../../../lib/navigation/salikha-routes";
 import { BookingList } from "../../booking-requests/BookingList";
 import { CustomerCatalogPage } from "./catalog/CustomerCatalogPage";
@@ -64,7 +67,6 @@ export function CustomerDashboard({
   search,
   onPublic,
   profileId,
-  hasOrganizerWorkspace,
   userName,
   userEmail,
   onSignOut,
@@ -73,7 +75,6 @@ export function CustomerDashboard({
   search: string;
   onPublic: () => void;
   profileId: string;
-  hasOrganizerWorkspace: boolean;
   userName: string;
   userEmail: string;
   onSignOut: () => void;
@@ -113,6 +114,10 @@ export function CustomerDashboard({
     );
   };
 
+  const [homeNotifications, setHomeNotifications] =
+    useState<NotificationPage | null>();
+  const bell = useRef<NotificationControls>(null);
+  const [savedSlot, setSavedSlot] = useState<HTMLDivElement | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -824,7 +829,13 @@ export function CustomerDashboard({
           ))}
         </nav>
         <div className="customer-header-actions">
-          <NotificationBell key={profileId} profileId={profileId} />
+          {tab === "Catalogs" && <div ref={setSavedSlot} />}
+          <NotificationBell
+            key={profileId}
+            profileId={profileId}
+            ref={bell}
+            onLatest={setHomeNotifications}
+          />
           <div className="customer-account-menu" ref={accountMenuRef}>
             <Button
               variant="plain"
@@ -845,11 +856,9 @@ export function CustomerDashboard({
             </Button>
             {accountMenuOpen && (
               <div className="account-menu" id="customer-account-menu">
-                {!hasOrganizerWorkspace && (
-                  <a className="ui-button-plain" href={organizerStartPath}>
-                    Set up an event business
-                  </a>
-                )}
+                <a className="ui-button-plain" href={organizerStartPath}>
+                  Set up an event business
+                </a>
                 <Button
                   variant="plain"
                   type="button"
@@ -871,42 +880,13 @@ export function CustomerDashboard({
 
       <main className="customer-main">
         {tab === "Home" && (
-          <div className="customer-content">
-            <section className="customer-welcome">
-              <div>
-                <span className="eyebrow">Your customer workspace</span>
-                <h1 className="page-title">Welcome back, {userName}</h1>
-                <p>Plan an event and keep in touch with our team.</p>
-              </div>
-            </section>
-            <section className="customer-event-hero">
-              <div className="customer-event-photo">
-                <img src={photos.wedding} alt="Elegant event table setting" />
-              </div>
-              <div className="customer-event-summary">
-                <div className="event-kicker">Your next celebration</div>
-                <h2 className="customer-event-title">
-                  Let’s bring your plans together
-                </h2>
-                <p>
-                  Browse packages and services, share your event details, and
-                  follow your request as our team reviews it.
-                </p>
-                <div className="customer-event-actions">
-                  <Button onClick={() => go("Catalogs")}>
-                    Explore catalogs
-                  </Button>
-                  <Button variant="secondary" onClick={() => go("My events")}>
-                    My events
-                  </Button>
-                </div>
-              </div>
-            </section>
-            <CustomerHomeNextStep
-              key={`${profileId}:${bookingRevision}:${storefrontSlug ?? ""}`}
-              storefrontSlug={storefrontSlug}
-            />
-          </div>
+          <CustomerHomeNextStep
+            key={`${profileId}:${bookingRevision}:${storefrontSlug ?? ""}`}
+            storefrontSlug={storefrontSlug}
+            userName={userName}
+            notifications={homeNotifications}
+            bell={bell}
+          />
         )}
         {tab === "My events" && (
           <div className="customer-content">
@@ -928,6 +908,9 @@ export function CustomerDashboard({
 
         {tab === "Catalogs" && (
           <CustomerCatalogPage
+            key={profileId}
+            profileId={profileId}
+            savedSlot={savedSlot}
             search={search}
             storefrontSlug={storefrontSlug}
           />

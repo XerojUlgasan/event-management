@@ -24,6 +24,26 @@ const mediaIds = z
     message: "Choose each gallery asset only once.",
   });
 
+export const showcaseLinksSchema = z
+  .array(
+    z
+      .object({
+        collection: z.enum(["packages", "services", "venues"]),
+        id: z.guid().toLowerCase(),
+      })
+      .strict(),
+  )
+  .refine(
+    (links) =>
+      new Set(links.map(({ collection, id }) => collection + ":" + id)).size ===
+      links.length,
+    {
+      message: "Choose each listing only once.",
+    },
+  );
+
+export type ShowcaseLink = z.infer<typeof showcaseLinksSchema>[number];
+
 // ── Request schemas (used by both API validation and web forms) ────────────
 
 /** Create — always produces a draft (no published flag on creation). */
@@ -33,6 +53,7 @@ export const createShowcaseRecordSchema = z
     description,
     coverMediaId: mediaId,
     mediaIds,
+    listingLinks: showcaseLinksSchema.optional(),
   })
   .strict();
 
@@ -43,6 +64,7 @@ export const updateShowcaseRecordSchema = z
     description,
     coverMediaId: mediaId,
     mediaIds,
+    listingLinks: showcaseLinksSchema.optional(),
     expectedUpdatedAt: z.string().datetime(),
   })
   .strict();
@@ -74,6 +96,7 @@ export type ShowcaseRecord = {
   createdAt: string;
   updatedAt: string;
   media: ShowcaseMediaItem[];
+  listingLinks?: ShowcaseLink[];
 };
 
 export type CreateShowcaseRecord = z.infer<typeof createShowcaseRecordSchema>;

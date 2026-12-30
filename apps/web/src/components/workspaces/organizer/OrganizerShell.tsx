@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NotificationProvider, PageHeader } from "@event-management/ui";
+import { Icon, NotificationProvider } from "@event-management/ui";
 import { organizerWorkspaceHref } from "../../../lib/navigation/salikha-routes";
 import type { OrganizerMembership } from "../../../lib/data/auth/session";
 import type { DemoNavItem } from "../../salikha/DemoWorkspaceShell";
@@ -7,6 +7,7 @@ import { WorkspaceSessionShell } from "../../salikha/WorkspaceSessionShell";
 import { OrganizerCatalogWorkspace } from "./catalog/OrganizerCatalogWorkspace";
 import { OrganizerOperations } from "./operations/OrganizerOperations";
 import { OrganizerOverview } from "./overview/OrganizerOverview";
+import { dateLabel } from "./overview/WeekSchedule";
 import {
   EventPreparationPage,
   type PreparationSnapshot,
@@ -25,16 +26,17 @@ import {
   useSubscription,
 } from "./subscription/SubscriptionContext";
 import { OrganizerSetup } from "./settings/OrganizerSetup";
+import "../../../styles/workspaces/organizer/navigation.css";
 
 const sections = {
   overview: { label: "Overview", icon: "grid" },
   catalog: { label: "Catalog", icon: "box" },
   messages: { label: "Messages", icon: "message" },
-  quotations: { label: "Quotations", icon: "clipboard" },
-  "change-requests": { label: "Change requests", icon: "clipboard" },
+  quotations: { label: "Quotations", icon: "note" },
+  "change-requests": { label: "Change requests", icon: "swap" },
   calendar: { label: "Schedule", icon: "calendar" },
   details: { label: "Organizer Details", icon: "settings" },
-  billing: { label: "Billing", icon: "chart" },
+  billing: { label: "Billing", icon: "card" },
   setup: { label: "Set up your business", icon: "settings" },
 } as const;
 
@@ -78,6 +80,7 @@ function OrganizerShellContent({
 }) {
   const { status, canManage } = useSubscription();
   const [name, setName] = useState(organizer.name);
+  const [today, setToday] = useState<string>();
   const [requests, setRequests] = useState<DayChangeRequest[]>([]);
   const [requestError, setRequestError] = useState("");
   const [requestRevision, setRequestRevision] = useState(0);
@@ -130,6 +133,19 @@ function OrganizerShellContent({
       : `/o/${encodeURIComponent(organizer.slug)}`;
 
   const inquiryOnly = organizer.role === "customer";
+  const brandName = organizer.setupRequired ? "Organizer workspace" : name;
+
+  const pendingCount = requests.filter(
+    (item) => item.status === "pending",
+  ).length;
+
+  const heading =
+    section === "overview" ||
+    section === "messages" ||
+    section === "billing" ||
+    section === "setup"
+      ? sections[section].label
+      : undefined;
 
   const nav: DemoNavItem[] = Object.entries(sections)
     .filter(([key]) =>
@@ -141,42 +157,48 @@ function OrganizerShellContent({
     )
     .map(([key, item]) => ({
       ...item,
-      ...(key === "change-requests" && !requestError && !requestLoading
-        ? {
-            count: requests.filter((request) => request.status === "pending")
-              .length,
-          }
-        : {}),
+      separated: key === "details",
+      count:
+        key === "change-requests" &&
+        !requestError &&
+        !requestLoading &&
+        pendingCount
+          ? pendingCount
+          : undefined,
       href: key === "overview" ? base : `${base}/${key}`,
     }));
 
   return (
     <NotificationProvider>
       <WorkspaceSessionShell
-        title={organizer.setupRequired ? "Organizer workspace" : name}
+        title={brandName}
+        organizer={{
+          slug: organizer.slug,
+          heading,
+          homeIcon: storefront ? "storefront" : "globe",
+        }}
         nav={nav}
         activeHref={section === "overview" ? base : `${base}/${section}`}
         homeHref={storefront ?? "/organizers"}
         homeLabel={storefront ? "Visit storefront" : "Browse organizers"}
         headerAction={
-          <NotificationBell
-            key={organizer.id}
-            profileId={accountId}
-            organizerId={organizer.id}
-            canManage={canManage}
-          />
+          <>
+            {isOverview && today && (
+              <time className="organizer-today" dateTime={today}>
+                <Icon name="calendar" size={16} />
+                {dateLabel(today, "full")}
+              </time>
+            )}
+            <NotificationBell
+              key={organizer.id}
+              profileId={accountId}
+              organizerId={organizer.id}
+              canManage={canManage}
+            />
+          </>
         }
       >
         <SubscriptionNotice organizerId={organizer.id} />
-        {!isOverview &&
-          section !== "calendar" &&
-          section !== "catalog" &&
-          section !== "quotations" &&
-          section !== "change-requests" &&
-          section !== "details" &&
-          section !== "preparation" && (
-            <PageHeader title={sections[section].label} />
-          )}
         {section === "preparation" ? (
           inquiryId && (
             <EventPreparationPage
@@ -205,6 +227,7 @@ function OrganizerShellContent({
         ) : section === "overview" ? (
           <OrganizerOverview
             key={organizer.id}
+            onTodayChange={setToday}
             slug={organizer.slug}
             organizerId={organizer.id}
             canQuote={!inquiryOnly && !organizer.setupRequired}

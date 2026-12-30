@@ -157,7 +157,15 @@ export function StorefrontInquiry({
 
     if (!nextContext || (unavailableIntent && !saved)) return;
 
-    let next = saved?.draft ?? newDraft(listing, estimate);
+    // Explicit resumes and pending submissions must keep their original payload.
+    const freshCustom =
+      !restore &&
+      !conversation &&
+      !unavailableIntent &&
+      !listingCta &&
+      !saved?.draft.attempt;
+    let next =
+      !freshCustom && saved ? saved.draft : newDraft(listing, estimate);
 
     if (!restore && saved && !next.attempt && listing) {
       const first = next.days[0];
@@ -456,6 +464,7 @@ export function StorefrontInquiry({
             if (!draft.attempt && !busy.current) save(next);
           }}
           items={items}
+          organizerSlug={context.organizerSlug}
           organizerName={context.organizerName}
           error={error}
           pending={pending}

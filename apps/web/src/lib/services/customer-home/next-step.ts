@@ -1,49 +1,76 @@
+import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
+import type { BookingQuotation } from "@event-management/contracts/quotations";
+import type { NotificationPage } from "@event-management/contracts/notifications";
 import {
   getMyBookingRequest,
   getMyBookingRequests,
   type BookingRequest,
+  type BookingEventDay,
 } from "../../data/booking-requests/requests";
 import { getMyConversations } from "../../data/messages/conversations";
 import { getNotifications } from "../../data/notifications/notifications";
-import { getQuotation } from "../../data/quotations/quotations";
+import { getQuotation, getQuotations } from "../../data/quotations/quotations";
 import { ApiError } from "../../http/request";
 import {
   customerBookingRequestPath,
   customerConversationPath,
 } from "../../navigation/workspace-navigation";
+import {
+  currentCustomerEventDays,
+  customerEventPosition,
+} from "../booking-requests/customer-event-timeline";
+import { formatQuotationMoney } from "../../utils/formatting/money";
+import { formatEnPhDateTime } from "../../utils/formatting/dates";
+
+type Action =
+  | { kind: "start"; label: string }
+  | { kind: "navigate"; label: string; path: string }
+  | { kind: "quotation"; label: string; path: string; notificationId?: string };
 
 export type CustomerHomeStep = {
+  mode:
+    | "new"
+    | "history"
+    | "pending"
+    | "details"
+    | "quote"
+    | "confirmed"
+    | "changed";
+  booking?: BookingRequest;
+  day?: BookingEventDay;
   title: string;
   description: string;
-  eventType?: string | null;
-  requestedDate?: string | null;
-  hasMultipleDates?: boolean;
-  action:
-    | { kind: "start"; label: string }
-    | { kind: "navigate"; label: string; path: string }
-    | {
-        kind: "quotation";
-        label: string;
-        path: string;
-        notificationId: string;
-      };
+  note?: string;
+  expiresAt?: string | null;
+  action: Action;
+  secondary?: Action;
 };
 
-const isOpenRequest = ({ status }: BookingRequest) =>
-  status !== "declined" && status !== "cancelled";
-
-const bookingContext = (booking: BookingRequest) => ({
-  eventType: booking.eventType,
-  requestedDate: booking.eventDays[0]?.date ?? null,
-  hasMultipleDates: booking.eventDays.length > 1,
+const link = (label: string, path: string): Action => ({
+  kind: "navigate",
+  label,
+  path,
 });
+
+const requestLink = (booking: BookingRequest) =>
+  link("View request", customerBookingRequestPath(booking.id));
+
+const organizer = (booking: BookingRequest) =>
+  booking.organizerName?.trim() || "Your organizer";
+
+function active(booking: BookingRequest) {
+  const { group } = customerEventPosition(booking);
+
+  return group !== "closed" && group !== "past";
+}
 
 async function latestOpenRequest() {
   let page = await getMyBookingRequests();
   const hasHistory = page.bookingRequests.length > 0;
 
   for (;;) {
-    const booking = page.bookingRequests.find(isOpenRequest);
+    const booking = page.bookingRequests.find(active);
 
     if (booking || !page.nextCursor) return { booking, hasHistory };
 
@@ -51,60 +78,90 @@ async function latestOpenRequest() {
   }
 }
 
+async function linkedChat(booking: BookingRequest) {
+  const { conversations } = await getMyConversations(undefined, booking.id);
+
+  return conversations.find((chat) => chat.bookingRequestId === booking.id);
+}
+
+function reviewable(quote: BookingQuotation, bookingId: string) {
+  return (
+    quote.bookingRequestId === bookingId &&
+    quote.status === "sent" &&
+    quote.canRespond &&
+    quote.days.length > 0 &&
+    (!quote.expiresAt || Date.parse(quote.expiresAt) > Date.now())
+  );
+}
+
+function quoteStep(
+  booking: BookingRequest,
+  quote: BookingQuotation,
+  conversationId: string,
+  notificationId?: string,
+): CustomerHomeStep {
+  const first = quote.days[0];
+
+  const day = booking.eventDays.find((day) => day.id === first.eventDayId);
+
+  return {
+    mode: "quote",
+    booking,
+    day,
+    title: "Quotation ready",
+    description: `${organizer(booking)} sent a quotation for ${formatQuotationMoney(quote.totalAmountMinor)}.`,
+    note: quote.expiresAt
+      ? `Review it by ${formatEnPhDateTime(new Date(quote.expiresAt), "Asia/Manila")} (Manila time).`
+      : "Review the dates and prices before you respond.",
+    expiresAt: quote.expiresAt,
+    action: {
+      kind: "quotation",
+      label: "Review quotation",
+      path: customerConversationPath(conversationId, { quotationId: quote.id }),
+      notificationId,
+    },
+    secondary: link(
+      "Message organizer",
+      customerConversationPath(conversationId),
+    ),
+  };
+}
+
 async function unreadQuotation(
-  latestBooking: BookingRequest,
-): Promise<CustomerHomeStep | undefined> {
-  let page = await getNotifications();
+  latest: BookingRequest,
+  firstPage?: NotificationPage,
+) {
+  let page = firstPage ?? (await getNotifications());
   let remaining = page.unreadCount;
 
   while (remaining > 0) {
-    for (const notification of page.notifications) {
-      if (notification.readAt) continue;
+    for (const item of page.notifications) {
+      if (item.readAt) continue;
 
       remaining--;
 
-      if (notification.type !== "quotation_sent") continue;
+      if (item.type !== "quotation_sent") continue;
 
       const { quotationId, conversationId, version, bookingRequestId } =
-        notification.payload;
+        item.payload;
 
       try {
         const { quotation } = await getQuotation(quotationId);
 
-        // The API keeps superseded versions readable as history.
         if (
-          quotation.status !== "sent" ||
-          !quotation.canRespond ||
-          quotation.bookingRequestId !== bookingRequestId ||
-          quotation.version !== version
+          quotation.id !== quotationId ||
+          quotation.version !== version ||
+          !reviewable(quotation, bookingRequestId)
         )
           continue;
 
         const booking =
-          bookingRequestId === latestBooking.id
-            ? latestBooking
+          bookingRequestId === latest.id
+            ? latest
             : (await getMyBookingRequest(bookingRequestId)).bookingRequest;
 
-        const day = quotation.days[0];
-
-        if (!day || !isOpenRequest(booking)) continue;
-
-        return {
-          eventType: booking.eventType,
-          requestedDate: day.eventDate,
-          title: "Your quotation is ready to review",
-          description:
-            "See the pricing and details the team sent for your request.",
-          action: {
-            kind: "quotation",
-            label: "View quotation",
-            path: customerConversationPath(
-              conversationId,
-              notification.payload,
-            ),
-            notificationId: notification.id,
-          },
-        };
+        if (booking.id === bookingRequestId && active(booking))
+          return quoteStep(booking, quotation, conversationId, item.id);
       } catch (cause) {
         if (!(cause instanceof ApiError && cause.status === 404)) throw cause;
       }
@@ -116,70 +173,134 @@ async function unreadQuotation(
   }
 }
 
-export async function loadCustomerHomeStep(): Promise<CustomerHomeStep> {
-  const { booking, hasHistory } = await latestOpenRequest();
+async function eventStep(
+  booking: BookingRequest,
+  firstPage?: NotificationPage | null,
+): Promise<CustomerHomeStep> {
+  const position = customerEventPosition(booking);
 
-  if (booking?.status === "needs_details") {
-    const { conversations } = await getMyConversations(undefined, booking.id);
+  const day = currentCustomerEventDays(booking).find(
+    (d) => d.date === position.date,
+  );
 
-    const linked = conversations.find(
-      (item) => item.bookingRequestId === booking.id,
-    );
+  const confirmed = inquiryTerminalState(booking) === "confirmed";
+  const needsDetails = !confirmed && booking.status === "needs_details";
+
+  if (!needsDetails) {
+    const quote =
+      firstPage === null
+        ? undefined
+        : await unreadQuotation(booking, firstPage);
+
+    if (quote) return quote;
+  }
+
+  // A conversation outage must not hide the request itself.
+  const chat = await linkedChat(booking).catch(() => undefined);
+
+  const message = chat
+    ? link("Message organizer", customerConversationPath(chat.id))
+    : undefined;
+  const base = {
+    booking,
+    day,
+    action: requestLink(booking),
+    secondary: message,
+  };
+
+  if (needsDetails)
+    return {
+      ...base,
+      mode: "details",
+      title: chat ? "Reply needed" : "More details needed",
+      description: `${organizer(booking)} needs a few more details.`,
+      note: chat
+        ? "Check your messages and reply to your organizer."
+        : "Check your request for the details they need.",
+      action: chat
+        ? link("Reply to organizer", customerConversationPath(chat.id))
+        : base.action,
+      secondary: chat ? base.action : undefined,
+    };
+
+  // Reading a notification doesn't mean the customer has responded to its offer.
+  if (chat && booking.salesMilestone === "quote_sent") {
+    const { currentOffer } = await getQuotations(booking.id, false);
+
+    if (currentOffer && reviewable(currentOffer, booking.id))
+      return quoteStep(booking, currentOffer, chat.id);
+  }
+
+  if (confirmed && day) {
+    const today = calendarDateInTimeZone(new Date(), booking.timeZone);
+    const days = (Date.parse(day.date) - Date.parse(today)) / 86_400_000;
+    const when =
+      days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
 
     return {
-      ...bookingContext(booking),
-      title: "We need a few more details",
-      description: linked
-        ? "Open your conversation to see what the team needs for this request."
-        : "Open your request to check its status and details.",
-      action: {
-        kind: "navigate",
-        label: linked ? "Open conversation" : "View request",
-        path: linked
-          ? customerConversationPath(linked.id)
-          : customerBookingRequestPath(booking.id),
-      },
+      ...base,
+      mode: "confirmed",
+      title: "Booking confirmed",
+      description: `Your ${position.dayCount > 1 ? "next event day" : "event"} is ${when}.`,
+      note: `${organizer(booking)} confirmed your booking.`,
+      action: link("View event", customerBookingRequestPath(booking.id)),
     };
   }
 
-  if (booking) {
-    const quotation = await unreadQuotation(booking);
-
-    if (quotation) return quotation;
-  }
-
-  if (booking)
+  if (
+    !day ||
+    booking.eventDays.some(
+      (d) => d.status === "scheduled" || d.status === "postponed",
+    )
+  )
     return {
-      ...bookingContext(booking),
-      title:
-        booking.status === "accepted"
-          ? "Your request is being processed"
-          : "We’re reviewing your request",
-      description:
-        "See the details you shared and the latest status of your request.",
-      action: {
-        kind: "navigate",
-        label: "View request",
-        path: customerBookingRequestPath(booking.id),
-      },
-    };
-
-  if (hasHistory)
-    return {
-      title: "Your past requests are in My events",
-      description:
-        "Open My events to see the status and details of your closed requests.",
-      action: {
-        kind: "navigate",
-        label: "View past requests",
-        path: "/app/events",
-      },
+      ...base,
+      mode: "changed",
+      title: "Check your schedule",
+      description: "Your event dates aren’t all confirmed.",
+      note: "Open your request to check the status of each date.",
     };
 
   return {
-    title: "Tell us what you’re planning",
+    ...base,
+    mode: "pending",
+    title:
+      position.dayCount > 1
+        ? "Dates not yet confirmed"
+        : "Date not yet confirmed",
     description:
-      "Share the occasion, a date you have in mind, or a rough guest count. It’s okay if you’re still deciding.",
-    action: { kind: "start", label: "Start planning" },
+      booking.status === "accepted"
+        ? `${organizer(booking)} is processing your request.`
+        : `${organizer(booking)} is reviewing your request.`,
+    note: chat?.unreadCount
+      ? "You have a new message about this request."
+      : "We’ll let you know when the status changes.",
+  };
+}
+
+export async function loadCustomerHomeStep(
+  firstPage?: NotificationPage | null,
+): Promise<CustomerHomeStep> {
+  const { booking, hasHistory } = await latestOpenRequest();
+
+  if (booking) return eventStep(booking, firstPage);
+
+  if (hasHistory)
+    return {
+      mode: "history",
+      title: "Past requests",
+      description: "Your previous requests are in My events.",
+      note: "Review them or start planning another event.",
+      action: link("View past requests", "/app/events"),
+      secondary: link("Plan an event", "/app/catalogs"),
+    };
+
+  return {
+    mode: "new",
+    title: "What are you celebrating?",
+    description: "Find a package, venue or organizer for your event.",
+    note: "Still deciding? Start with a conversation.",
+    action: link("Explore catalogs", "/app/catalogs"),
+    secondary: { kind: "start", label: "Start planning" },
   };
 }

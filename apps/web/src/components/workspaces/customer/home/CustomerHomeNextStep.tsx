@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { Button, Panel, useNotifications } from "@event-management/ui";
+import { useEffect, useState, type RefObject } from "react";
+import { Button, Icon, useNotifications } from "@event-management/ui";
+import type { NotificationPage } from "@event-management/contracts/notifications";
 import {
   createMyConversation,
   getMyStorefrontConversation,
@@ -15,144 +16,212 @@ import {
   loadCustomerHomeStep,
   type CustomerHomeStep,
 } from "../../../../lib/services/customer-home/next-step";
-import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
+import { firstName } from "../../../../lib/utils/formatting/name";
+import type { NotificationControls } from "../../../notifications/NotificationBell";
+import { HomeEvent } from "./HomeEvent";
+import { HomeUpdates } from "./HomeUpdates";
+import { Sprig } from "./HomeArtwork";
 
-type LoadState =
-  { state: "loading" | "error" } | { state: "ready"; step: CustomerHomeStep };
+const categories = [
+  ["packages", "Packages", "wedding"],
+  ["services", "Services", "garden-bouquet"],
+  ["venues", "Venues", "garden-wedding-dinner"],
+  ["organizers", "Organizers", "acoustic-wedding-duo"],
+] as const;
 
 export function CustomerHomeNextStep({
+  userName,
   storefrontSlug,
+  notifications,
+  bell,
 }: {
+  userName: string;
   storefrontSlug?: string;
+  notifications?: NotificationPage | null;
+  bell: RefObject<NotificationControls | null>;
 }) {
   const { notifyError } = useNotifications();
   const generation = useRequestGeneration();
-  const [result, setResult] = useState<LoadState>({ state: "loading" });
+  const [step, setStep] = useState<CustomerHomeStep | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [opening, setOpening] = useState<string>();
   const [actionError, setActionError] = useState("");
 
-  useEffect(() => {
-    const ticket = generation.bump();
+  const navigate = (path: string) =>
+    navigateWorkspace(storefrontCustomerPath(path, storefrontSlug));
 
-    loadCustomerHomeStep()
-      .then((step) => {
-        if (generation.isCurrent(ticket)) setResult({ state: "ready", step });
+  const retry = () => {
+    setFailed(false);
+    setStep(null);
+    setAttempt((value) => value + 1);
+  };
+
+  useEffect(() => {
+    if (notifications === undefined || opening) return;
+
+    let current = true;
+    loadCustomerHomeStep(notifications)
+      .then((next) => {
+        if (current) {
+          setStep(next);
+          setFailed(false);
+        }
       })
       .catch((cause) => {
-        if (!generation.isCurrent(ticket)) return;
+        if (!current) return;
 
-        setResult({ state: "error" });
-        notifyError(cause, "Unable to load your next step.");
+        setFailed(true);
+        notifyError(cause, "Unable to load your event.");
       });
 
     return () => {
-      generation.bump();
+      current = false;
     };
-  }, [attempt, generation, notifyError]);
+  }, [attempt, notifyError, notifications, opening]);
+
+  // A bell refresh must not interrupt starting a conversation or opening an offer.
+  useEffect(
+    () => () => {
+      generation.bump();
+    },
+    [generation],
+  );
+
+  useEffect(() => {
+    if (!step?.expiresAt || failed) return;
+
+    const timeout = window.setTimeout(
+      () => setAttempt((n) => n + 1),
+      Math.min(
+        Math.max(Date.parse(step.expiresAt) - Date.now() + 1, 1),
+        2_147_483_647,
+      ),
+    );
+
+    return () => window.clearTimeout(timeout);
+  }, [step, failed]);
 
   async function open(action: CustomerHomeStep["action"]) {
     if (opening) return;
 
-    if (action.kind === "navigate") {
-      navigateWorkspace(storefrontCustomerPath(action.path, storefrontSlug));
+    if (action.kind === "navigate") return navigate(action.path);
 
-      return;
-    }
-
-    const ticket = generation.current();
-    setOpening(true);
+    const ticket = generation.bump();
+    setOpening(action.label);
     setActionError("");
 
     try {
-      let path;
-
       if (action.kind === "start") {
         const { conversation } = storefrontSlug
           ? await getMyStorefrontConversation(storefrontSlug)
           : await createMyConversation();
-        path = customerConversationPath(conversation.id);
-      } else {
-        const updated = await loadCustomerHomeStep();
 
-        if (!generation.isCurrent(ticket)) return;
+        if (generation.isCurrent(ticket))
+          navigate(customerConversationPath(conversation.id));
 
-        if (
-          updated.action.kind !== "quotation" ||
-          updated.action.notificationId !== action.notificationId
-        ) {
-          setResult({ state: "ready", step: updated });
-          setActionError("Your next step has changed.");
-
-          return;
-        }
-
-        await markNotificationRead(action.notificationId);
-        path = updated.action.path;
+        return;
       }
 
-      if (generation.isCurrent(ticket))
-        navigateWorkspace(storefrontCustomerPath(path, storefrontSlug));
+      const updated = await loadCustomerHomeStep();
+
+      if (!generation.isCurrent(ticket)) return;
+
+      if (
+        updated.action.kind !== "quotation" ||
+        updated.action.path !== action.path
+      ) {
+        setStep(updated);
+        setActionError("Your next step has changed. Check the latest details.");
+
+        return;
+      }
+
+      if (updated.action.notificationId) {
+        await markNotificationRead(updated.action.notificationId);
+        bell.current?.refresh();
+      }
+
+      if (generation.isCurrent(ticket)) navigate(updated.action.path);
     } catch (cause) {
       if (generation.isCurrent(ticket))
         setActionError(notifyError(cause, "Unable to open your next step."));
     } finally {
-      if (generation.isCurrent(ticket)) setOpening(false);
+      if (generation.isCurrent(ticket)) setOpening(undefined);
     }
   }
 
+  const fresh = step?.mode === "new";
+  const name = userName.includes("@") ? "" : firstName(userName);
+
   return (
-    <Panel
-      as="section"
-      className="customer-next-step"
-      aria-labelledby="customer-next-step-title"
-    >
-      <h2 id="customer-next-step-title">Your next step</h2>
-      {result.state === "loading" && <p role="status">Checking for updates…</p>}
-      {result.state === "error" && (
-        <div className="customer-next-step-content">
-          <p role="alert">We couldn’t load your next step.</p>
+    <div className="customer-home">
+      <div className="home-welcome">
+        <h1>
+          {fresh ? "Welcome" : "Welcome back"}
+          {name && `, ${name}`}
+          <Sprig />
+        </h1>
+        {step?.booking && !failed && (
           <Button
-            onClick={() => {
-              setResult({ state: "loading" });
-              setAttempt((value) => value + 1);
-            }}
+            aria-label="Plan another event"
+            className="home-plan"
+            variant="secondary"
+            icon="plus"
+            onClick={() => navigate("/app/catalogs")}
           >
-            Try again
+            Plan another event
           </Button>
-        </div>
+        )}
+      </div>
+      {step && !failed ? (
+        <HomeEvent
+          step={step}
+          open={open}
+          opening={opening}
+          error={actionError}
+        />
+      ) : (
+        <section className="home-fallback">
+          <Icon name={failed ? "alert" : "spinner"} size={28} />
+          <h2 role={failed ? "alert" : "status"}>
+            {failed ? "We couldn’t load your event." : "Checking for updates…"}
+          </h2>
+          {failed && (
+            <Button icon="refresh" onClick={retry}>
+              Try again
+            </Button>
+          )}
+        </section>
       )}
-      {result.state === "ready" && (
-        <div className="customer-next-step-content">
-          <div>
-            <h3>{result.step.title}</h3>
-            <p>{result.step.description}</p>
-            {(result.step.eventType || result.step.requestedDate) && (
-              <p className="customer-next-step-event">
-                {result.step.eventType}
-                {result.step.eventType && result.step.requestedDate && " · "}
-                {result.step.requestedDate && (
-                  <>
-                    {result.step.hasMultipleDates
-                      ? "First requested date "
-                      : "Requested date "}
-                    <time dateTime={result.step.requestedDate}>
-                      {bookingDate(result.step.requestedDate)}
-                    </time>
-                  </>
-                )}
-              </p>
-            )}
-            {actionError && <p role="alert">{actionError}</p>}
+      <div className="home-lower">
+        <HomeUpdates
+          notifications={notifications}
+          bell={bell}
+          navigate={navigate}
+        />
+        <section className="home-explore">
+          <div className="home-section-title">
+            <h2>{fresh ? "Browse by category" : "Explore catalogs"}</h2>
           </div>
-          <Button
-            pending={opening}
-            onClick={() => void open(result.step.action)}
-          >
-            {result.step.action.label}
-          </Button>
-        </div>
-      )}
-    </Panel>
+          <div className="home-tiles">
+            {categories.map(([slug, title, photo]) => (
+              <Button
+                variant="plain"
+                className="home-tile"
+                key={slug}
+                onClick={() => navigate(`/app/catalogs?catalog=${slug}`)}
+              >
+                <img src={`/images/${photo}.jpg`} alt="" />
+                <span>
+                  {title}
+                  <Icon name="arrowUpRight" size={20} />
+                </span>
+              </Button>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
   );
 }

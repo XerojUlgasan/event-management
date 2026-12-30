@@ -1,3 +1,7 @@
+import {
+  showcaseLinksSchema,
+  type ShowcaseLink,
+} from "@event-management/contracts/showcase";
 import { publishedActive } from "../../data/organizers/published-active.js";
 import {
   currentCatalog,
@@ -95,14 +99,23 @@ const packageCard = (
   row: ListingRow &
     Pick<
       CatalogItem<"packages">,
-      "price" | "contents" | "duration_minutes" | "addons" | "venue_id"
+      | "event_type"
+      | "price"
+      | "contents"
+      | "duration_minutes"
+      | "addons"
+      | "venue_id"
     >,
   includedServiceIds: string[],
   packageServices?: OrganizerCatalogItem["packageServices"],
 ): OrganizerCatalogItem => {
+  const contents = packageContentsSchema.safeParse(row.contents);
+
   return {
     ...catalogCard(row),
     collection: "packages",
+    eventType: row.event_type,
+    contents: contents.success ? contents.data : undefined,
     pricePesos: row.price,
     durationMinutes: row.duration_minutes,
     packageAddons: parseAddons(row.addons),
@@ -144,6 +157,7 @@ const serviceCard = (
   row: ListingRow &
     Pick<
       CatalogItem<"services">,
+      | "event_type"
       | "pricing_mode"
       | "base_price_minor"
       | "included_pax"
@@ -155,6 +169,7 @@ const serviceCard = (
 ): OrganizerCatalogItem => ({
   ...catalogCard(row),
   collection: "services",
+  eventType: row.event_type,
   pricePesos: null,
   pricingMode: row.pricing_mode,
   rateUnit: row.rate_unit as ServiceRateUnit | null,
@@ -246,6 +261,64 @@ function packageServiceCards(
   });
 }
 
+/** Validate the exact same products visible in this organizer's public catalog. */
+export async function validateShowcaseLinks(
+  db: Database,
+  organizerId: string | undefined,
+  links: ShowcaseLink[] = [],
+) {
+  if (!links.length) return;
+
+  const invalid = {
+    status: 400 as const,
+    message: "Choose only published listings from your own catalog.",
+  };
+
+  if (!organizerId) return invalid;
+
+  const groups = [
+    [
+      "packages",
+      (ids: string[]) =>
+        packagesQuery(db, organizerId)
+          .select("id")
+          .where("published_at", "is not", null)
+          .where("id", "in", ids)
+          .execute(),
+    ],
+    [
+      "services",
+      (ids: string[]) =>
+        servicesQuery(db, organizerId)
+          .select("id")
+          .where("published_at", "is not", null)
+          .where("id", "in", ids)
+          .execute(),
+    ],
+    [
+      "venues",
+      (ids: string[]) =>
+        activeVenues(db, organizerId)
+          .select("id")
+          .where("published_at", "is not", null)
+          .where("id", "in", ids)
+          .execute(),
+    ],
+  ] as const;
+
+  for (const [collection, query] of groups) {
+    const ids = links
+      .filter((link) => link.collection === collection)
+      .map((link) => link.id);
+
+    if (!ids.length) continue;
+
+    const rows = await query(ids);
+
+    if (rows.length !== ids.length) return invalid;
+  }
+}
+
 export async function listOrganizerCatalog(
   db: Database,
   organizerId: string,
@@ -255,6 +328,7 @@ export async function listOrganizerCatalog(
     packagesQuery(db, organizerId)
       .select([
         ...cardColumns,
+        "event_type",
         "price",
         "max_guests",
         "contents",
@@ -272,6 +346,7 @@ export async function listOrganizerCatalog(
     servicesQuery(db, organizerId)
       .select([
         ...cardColumns,
+        "event_type",
         "pricing_mode",
         "base_price_minor",
         "included_pax",
@@ -317,9 +392,15 @@ export async function listOrganizerCatalog(
     packages.map(({ version_id }) => version_id),
   );
 
-  const covers = await findAssetsForRecordsData(db, showcases);
+  const [covers, galleries] = await Promise.all([
+    findAssetsForRecordsData(db, showcases),
+    findGalleryForRecordsData(
+      db,
+      showcases.map(({ id }) => id),
+    ),
+  ]);
 
-  return [
+  const products = [
     ...packages.map((row) =>
       packageCard(
         row,
@@ -337,13 +418,33 @@ export async function listOrganizerCatalog(
       ...(onlyPublished ? {} : { serviceVersionId: row.version_id }),
     })),
     ...venues.map(venueCard),
-    ...showcases.map((row) =>
-      showcaseCard(
+  ];
+
+  const visible = new Set(
+    products
+      .filter((item) => item.publishedAt)
+      .map((item) => item.collection + ":" + item.id),
+  );
+
+  return [
+    ...products,
+    ...showcases.map((row) => {
+      const dto = buildShowcaseDto(
         row,
-        buildShowcaseDto(row, covers.get(row.cover_media_id) ?? null, [])
-          .coverUrl,
-      ),
-    ),
+        covers.get(row.cover_media_id) ?? null,
+        galleries.get(row.id) ?? [],
+      );
+
+      return {
+        ...showcaseCard(row, dto.coverUrl),
+        listingLinks: showcaseLinksSchema
+          .parse(row.listing_links)
+          .filter((link) => visible.has(link.collection + ":" + link.id)),
+        showcasePhotos: dto.media
+          .filter((asset) => asset.kind === "image")
+          .map((asset) => asset.url),
+      };
+    }),
   ];
 }
 

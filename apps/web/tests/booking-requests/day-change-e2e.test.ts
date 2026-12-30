@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIResponse,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import {
   bookingRequestSchema,
   type DayChangeRequest,
@@ -224,7 +230,6 @@ async function prepareChangeBooking(
               expectedDayUpdatedAt: prepared.expectedDayUpdatedAt,
               currentOffer: prepared.currentOffer,
               expectedDraftRevision: prepared.draft?.revision ?? null,
-              terms: null,
               revisionReason: null,
               items: prepared.items.map(({ item }, sortOrder) => ({
                 ...item,
@@ -252,7 +257,6 @@ async function prepareChangeBooking(
           data: {
             requestId: randomUUID(),
             days: quoteDays,
-            terms: null,
             expiryDays: 7,
             downPayment: null,
           },
@@ -642,6 +646,123 @@ test("a reschedule capacity warning is amber and requires acknowledgment", async
   await expect(cancellation.getByRole("alert")).toHaveCount(0);
 });
 
+test("My events keeps filters and day actions available across screen sizes", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const api = await login(page, fixtures.customerEmails[0]!);
+  const customer = await read<Profile>(
+    await page.request.get(new URL("me", api).href),
+  );
+  expect(customer.role).toBe("customer");
+  await page.goto("/app/events");
+  const events = page.locator(".customer-events-page");
+  const first = events.locator(".customer-day").first();
+  const filters = events.getByRole("button", { name: /filters/i }).first();
+  const organizer = events.getByRole("combobox", {
+    name: "Organizer",
+    exact: true,
+  });
+  await expect(first).toBeVisible();
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.press("Enter");
+  await expect(events.getByRole("combobox")).toHaveCount(4);
+  const name = await organizer.locator("option").nth(1).innerText();
+  await organizer.selectOption({ index: 1 });
+  await expect(
+    events.locator(".customer-event-identity").first(),
+  ).toContainText(name);
+  await filters.click();
+  await expect(organizer).toBeHidden();
+  await expect(
+    events.getByRole("group", { name: "Active filters" }),
+  ).toContainText(name);
+  await events.getByRole("button", { name: "Clear all" }).click();
+  await expect(filters).toBeFocused();
+  await expect(
+    events.getByRole("group", { name: "Active filters" }),
+  ).toHaveCount(0);
+  await expect(first.locator(".customer-date-stamp")).toBeVisible();
+
+  for (const width of [768, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const stamp = first.locator(
+      width > 680 ? ".customer-date-stamp" : ".customer-short-date",
+    );
+    await expect(stamp).toBeVisible();
+    await expect(
+      events.locator(".customer-event-emblem").first(),
+    ).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+    const more = first.locator("summary");
+    await more.press("Enter");
+    await expect(first.getByText("Booking details")).toBeInViewport();
+    await page.keyboard.press("ArrowDown");
+    await expect(first.getByText("Booking details")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+    await expect(first.getByText("Booking details")).toBeHidden();
+  }
+
+  // New bookings can push the seeded requests beyond the first page.
+  async function loadThrough(target: Locator) {
+    const earlier = events.getByRole("button", {
+      name: "Load earlier requests",
+    });
+    const requests = events.locator(".customer-itinerary");
+
+    while (!(await target.count()) && (await earlier.isVisible())) {
+      const previous = await requests.count();
+      await earlier.click();
+      await expect(requests.nth(previous)).toBeAttached();
+    }
+
+    await expect(target).toBeVisible();
+  }
+
+  const pendingDay = events
+    .locator(".customer-day")
+    .filter({ hasText: "Change pending" })
+    .first();
+  await loadThrough(pendingDay);
+  const pendingMenu = pendingDay.locator("summary");
+  await pendingMenu.click();
+  await pendingDay
+    .getByRole("button", { name: "View pending request" })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "Pending change request",
+  );
+  await page.keyboard.press("Escape");
+  await expect(pendingMenu).toBeFocused();
+  await pendingMenu.click();
+  await pendingDay.getByRole("button", { name: "View quotation" }).click();
+  await expect(page.getByRole("tab", { name: "Quotation" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.keyboard.press("Escape");
+  await expect(pendingMenu).toBeFocused();
+
+  const needsDetails = events
+    .getByRole("button", { name: "Needs details" })
+    .first();
+  await loadThrough(needsDetails);
+  const contact = await events
+    .locator(".customer-itinerary")
+    .filter({ has: page.getByRole("button", { name: "Needs details" }) })
+    .first()
+    .locator(".customer-event-identity span")
+    .innerText();
+  await needsDetails.click();
+  await expect(page).toHaveURL(/\/app\/messages/);
+  await expect(
+    page.getByRole("heading", { name: contact, exact: true }),
+  ).toBeVisible();
+});
+
 test("organizer decisions affect only the requested event day", async ({
   page: organizer,
   browser,
@@ -671,7 +792,7 @@ test("organizer decisions affect only the requested event day", async ({
       .getByRole("listitem")
       .filter({ hasText: booking.eventName });
 
-    const pencil = (index: number) =>
+    const requestChange = (index: number) =>
       days.nth(index).getByRole("button", { name: /Request a change/ });
 
     await customer.goto("/app/events");
@@ -702,7 +823,8 @@ test("organizer decisions affect only the requested event day", async ({
     expect(typedReason).toHaveLength(500);
 
     async function send(index: number, move = false) {
-      await pencil(index).click();
+      await days.nth(index).locator("summary").click();
+      await requestChange(index).click();
       await expect(modal).toContainText("stays booked");
 
       if (move) {
@@ -721,7 +843,12 @@ test("organizer decisions affect only the requested event day", async ({
       const response = await sent;
       expect(response.ok(), String(response.status())).toBeTruthy();
       await expect(days.nth(index)).toContainText("Change pending");
-      await expect(pencil(index)).toHaveCount(0);
+      await days.nth(index).locator("summary").click();
+      await expect(requestChange(index)).toHaveCount(0);
+      await expect(
+        days.nth(index).getByText("View pending request"),
+      ).toBeVisible();
+      await customer.keyboard.press("Escape");
 
       return (await response.json()).request.id as string;
     }
@@ -820,7 +947,9 @@ test("organizer decisions affect only the requested event day", async ({
     expect(bypass.status()).toBe(409);
     expect(await bypass.text()).toContain("pending request");
     await decide("Decline");
-    await expect(pencil(1)).toBeVisible();
+    await days.nth(1).locator("summary").click();
+    await expect(requestChange(1)).toBeVisible();
+    await customer.keyboard.press("Escape");
     await itinerary
       .getByText("Change request history", { exact: true })
       .click();
@@ -1088,7 +1217,10 @@ test("customer cancellation closes a pending day change in both histories", asyn
         itinerary.getByText("Change pending", { exact: true }),
       ).toHaveCount(0);
       await expect(
-        itinerary.getByRole("button", { name: /Request a change/ }),
+        itinerary.getByRole("button", {
+          name: /Request a change/,
+          includeHidden: true,
+        }),
       ).toHaveCount(0);
     }
 
@@ -1129,12 +1261,13 @@ test("customer cancellation closes a pending day change in both histories", asyn
     });
 
     await organizer.reload();
+    // Other customers can still have requests in this organizer's queue.
     await expect(pendingCount).toHaveText(String(pendingBefore - 1));
+    await expect(requests).toHaveCount(0);
 
     if (pendingBefore === 1)
       await expect(organizer.getByText("No pending requests.")).toBeVisible();
 
-    await expect(requests).toHaveCount(0);
     await historyTab.click();
     await expect(requests).toHaveCount(2);
     await expect(requests.filter({ hasText: closedLabel })).toHaveCount(1);
@@ -1375,13 +1508,17 @@ test("customers can reschedule and cancel unconfirmed days immediately", async (
   const rows = itinerary.locator(".customer-day");
   const editor = page.getByRole("dialog", { name: "Edit event day" });
 
-  const pencil = (index: number) =>
-    rows.nth(index).getByRole("button", { name: /Edit event day/ });
+  async function editDay(index: number) {
+    const row = rows.nth(index);
+    await row.locator("summary").click();
+    await row.getByRole("button", { name: /Edit event day/ }).click();
+    await expect(editor).toBeVisible();
+  }
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/app/events");
   await expect(rows).toHaveCount(2);
-  await pencil(0).click();
+  await editDay(0);
   await editor.getByLabel("Proposed date").fill("2032-08-10");
   await editor.getByRole("button", { name: "Save new date" }).click();
   await expect(editor.getByRole("alert")).toContainText("already requested");
@@ -1402,7 +1539,7 @@ test("customers can reschedule and cancel unconfirmed days immediately", async (
     "2032-08-11T02:00:00.000Z",
   );
 
-  await pencil(1).click();
+  await editDay(1);
   await editor.getByLabel("Cancel this day").check();
   await editor.getByRole("button", { name: "Cancel event day" }).click();
   await expect(rows).toHaveCount(1);

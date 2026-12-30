@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import type { RefObject } from "react";
 import type {
   CustomerBookingFilters,
   CustomerBookingOptions,
@@ -13,19 +13,20 @@ const fields = [
 ] as const;
 
 export function CustomerEventFilters({
+  id,
+  expanded,
+  toggle,
   filters,
   options,
   onChange,
 }: {
+  id: string;
+  expanded: boolean;
+  toggle: RefObject<HTMLButtonElement | null>;
   filters: CustomerBookingFilters;
   options: CustomerBookingOptions;
   onChange: (filters: CustomerBookingFilters) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const fieldsId = useId();
-  const toggle = useRef<HTMLButtonElement>(null);
-  const organizerSelect = useRef<HTMLSelectElement>(null);
-
   const organizerNames = new Map(
     options.organizers.map(({ id, name }) => [id, name]),
   );
@@ -53,37 +54,21 @@ export function CustomerEventFilters({
   const active = controls.filter(({ selected }) => selected);
 
   function clearOrRemove(next: CustomerBookingFilters) {
-    const focusTarget = toggle.current?.getClientRects().length
-      ? toggle.current
-      : organizerSelect.current;
-    focusTarget?.focus();
+    toggle.current?.focus();
     onChange(next);
   }
 
   return (
-    <div className="customer-event-filters">
-      <Button
-        ref={toggle}
-        className="customer-event-filter-toggle"
-        variant="secondary"
-        icon="filter"
-        aria-expanded={expanded}
-        aria-controls={fieldsId}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        {expanded ? "Hide filters" : "Filters"}
-      </Button>
-      <div
-        id={fieldsId}
-        className="customer-event-fields"
-        data-expanded={expanded}
-      >
+    <div
+      className="customer-event-filters"
+      hidden={!expanded && !active.length}
+    >
+      <div id={id} className="customer-event-fields" hidden={!expanded}>
         {controls.map(({ key, label, list, choices }) => (
           <FormField key={key} label={label}>
             {(input) => (
               <Select
                 {...input}
-                ref={key === "organizerId" ? organizerSelect : undefined}
                 value={filters[key] ?? ""}
                 onChange={(event) =>
                   onChange({
