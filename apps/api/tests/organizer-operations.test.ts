@@ -1143,7 +1143,6 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
       expectedDayUpdatedAt: current.expectedDayUpdatedAt,
       expectedDraftRevision: current.draft?.revision ?? null,
       currentOffer: current.currentOffer,
-      terms: null,
       revisionReason,
       reviewed: true,
       items: current.items.map(({ item }) => item),
@@ -1158,7 +1157,6 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
           expectedPendingReviewIds,
         },
       ],
-      terms: null,
       expiryDays: 7,
       downPayment: null,
     };

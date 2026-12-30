@@ -234,7 +234,6 @@ function draftInput(preparation: QuotationPreparation, reviewed = true) {
     expectedDayUpdatedAt: preparation.expectedDayUpdatedAt,
     currentOffer: preparation.currentOffer,
     expectedDraftRevision: preparation.draft?.revision ?? null,
-    terms: preparation.draft?.terms ?? null,
     revisionReason: preparation.draft?.revisionReason ?? null,
     items: preparation.draft?.items ?? preparation.items.map((i) => i.item),
     reviewed,
@@ -286,7 +285,6 @@ async function sendInput(
   return {
     requestId: randomUUID(),
     days,
-    terms: null,
     downPayment: null,
     expiryDays: null,
   };
@@ -373,9 +371,17 @@ test("booking offer retains daily prices, sends once, and isolates customer and 
     downPayment: { type: "percentage", value: 25 },
     expiryDays: 7,
   };
+  await read(
+    await call(`${prefix(bookingId)}/send`, "POST", {
+      ...input,
+      terms: "obsolete",
+    }),
+    400,
+  );
   const sent = (
     await read(await call(`${prefix(bookingId)}/send`, "POST", input), 200)
   ).quotation;
+  assert.equal("terms" in sent, false);
   const retry = (
     await read(await call(`${prefix(bookingId)}/send`, "POST", input), 200)
   ).quotation;
@@ -471,7 +477,7 @@ test("booking offer retains daily prices, sends once, and isolates customer and 
   await read(
     await call(`${prefix(bookingId)}/send`, "POST", {
       ...input,
-      terms: "Changed replay",
+      expiryDays: 14,
     }),
     409,
   );
@@ -533,12 +539,13 @@ test("draft edits retain identity, reject stale revisions and catalog price chan
     ...initial,
     expectedDraftRevision: first.revision,
     items: first.items,
-    terms: "Adjusted terms",
+    revisionReason: "Updated arrangements",
   };
   const second = (
     await read(await call(`${prefix(bookingId)}/draft`, "POST", edit), 200)
   ).draft;
   assert.notEqual(second.revision, first.revision);
+  assert.equal(second.revisionReason, "Updated arrangements");
   assert.equal(second.items[0].id, first.items[0].id);
   await read(await call(`${prefix(bookingId)}/draft`, "POST", edit), 409);
 

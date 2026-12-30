@@ -118,7 +118,6 @@ before(async () => {
         revision: `draft-${body.eventDayId}-${posts("/draft").length}`,
         reviewedAt: body.reviewed ? "2026-12-21T00:00:00Z" : null,
         items: body.items,
-        terms: body.terms,
         revisionReason: body.revisionReason,
       };
 
@@ -387,7 +386,6 @@ test("changed day requires its own revision reason and sends pending review IDs"
   };
   const currentOffer = {
     id: "booking-quote",
-    terms: null,
     downPaymentMinor: null,
     expiryDays: 7,
     days: [{ eventDayId: "day-2", items: [previous] }],
@@ -466,7 +464,6 @@ test("scheduled pricing prefill keeps agreed fees and discounts exactly once", a
 
   const currentOffer = {
     id: "booking-quote",
-    terms: null,
     expiryDays: 7,
     downPaymentMinor: null,
     days: [
@@ -517,7 +514,6 @@ test("replacing an outdated quote keeps proposed adjustments alongside the agree
   const referenceOffer = {
     id: "booking-quote",
     status: "outdated",
-    terms: null,
     expiryDays: 7,
     downPaymentMinor: null,
     days: [
@@ -786,7 +782,6 @@ test("an existing discount above charges is focused before either draft is writt
     eventDayId: "day-2",
     items: [second.items[0].item, discount],
     reviewedAt: null,
-    terms: null,
     revisionReason: null,
   };
   await render({ preparations: { "day-2": second } });
@@ -923,7 +918,6 @@ for (const status of ["requested", "scheduled"]) {
         referenceOffer: {
           id: "sent",
           status: "sent",
-          terms: null,
           downPaymentMinor: null,
           expiryDays: 7,
           days: [
@@ -958,7 +952,7 @@ for (const status of ["requested", "scheduled"]) {
   });
 }
 
-test("subscription: composer keeps typed terms and stops saving", async () => {
+test("subscription: composer stops saving while blocked", async () => {
   const access = await subscriptionHarness(server, {
     createElement: React.createElement,
     act,
@@ -985,16 +979,7 @@ test("subscription: composer keeps typed terms and stops saving", async () => {
       ),
     ),
   );
-  const terms = container.querySelector("textarea");
-  const setter = Object.getOwnPropertyDescriptor(
-    Object.getPrototypeOf(terms),
-    "value",
-  ).set;
-
-  await act(async () => {
-    setter.call(terms, "Kept terms");
-    terms.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
+  assert.ok(!container.querySelector('[aria-label="Terms"]'));
   await access.set("grace");
 
   for (const name of ["Save draft", "Send quotation"]) {
@@ -1004,5 +989,4 @@ test("subscription: composer keeps typed terms and stops saving", async () => {
 
   await access.set("active");
   assert.equal(button("Save draft").disabled, false);
-  assert.equal(terms.value, "Kept terms");
 });

@@ -60,7 +60,6 @@ test("public daily quote rejects obsolete booking-wide event scope", () => {
     version: 1,
     currency: "PHP",
     status: "sent",
-    terms: null,
     previousQuotationId: null,
     revisionReason: null,
     createdAt: timestamp,

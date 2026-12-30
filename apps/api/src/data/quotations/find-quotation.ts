@@ -91,7 +91,6 @@ export async function findQuoteData(db: Database, id: string) {
       "bq.customer_response",
       "bq.withdrawn_at",
       "bq.status",
-      "bq.terms",
       "bq.previous_quotation_id",
       "bq.created_at",
       "bq.sent_at",

@@ -151,7 +151,6 @@ export interface BookingQuotations {
   sent_at: Timestamp | null;
   status: Generated<QuotationStatus>;
   superseded_at: Timestamp | null;
-  terms: string | null;
   updated_at: Generated<Timestamp>;
   version: number;
   withdrawn_at: Timestamp | null;

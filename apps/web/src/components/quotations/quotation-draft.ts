@@ -33,7 +33,6 @@ export function quotationLineSignature(items: QuotationItemInput[]) {
 function matchesDraft(draft: QuotationDraft, input: SaveQuotationDraftInput) {
   return (
     !!draft.reviewedAt === input.reviewed &&
-    draft.terms === input.terms &&
     draft.revisionReason === input.revisionReason &&
     quotationLineSignature(draft.items) === quotationLineSignature(input.items)
   );

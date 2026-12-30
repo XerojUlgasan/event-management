@@ -241,7 +241,6 @@ export async function seedQuotationHistory(db: SeedDb, s: Scenario) {
         down_payment_required: paymentRequired,
         down_payment_minor: paymentRequired ? deposit : null,
         expiry_days: paymentRequired ? 21 : 7,
-        terms: "Please confirm guest numbers and supplier access before setup.",
       })
       .execute();
     await audit("quotation.drafted", "quotation", quote, adminId, at(minute), {

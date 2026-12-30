@@ -339,8 +339,7 @@
   width: 100%;
   padding: 0;
 }
-.customer-event-window .bq .quotation-offer-header h2,
-.customer-event-window .bq-terms h3 {
+.customer-event-window .bq .quotation-offer-header h2 {
   font: 650 18px/1.4 var(--font-sans);
 }
 .customer-event-window .bq-tile:has(.ui-catalog-thumbnail) {
