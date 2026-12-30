@@ -51,6 +51,7 @@ export function BookingPackage({
   refreshBooking,
   presentation = "full",
   quotationPrice,
+  afterOverview,
   bookingRevision,
   planningRevision,
 }: {
@@ -61,8 +62,9 @@ export function BookingPackage({
   editable?: boolean;
   onChanged?: () => void;
   refreshBooking?: () => Promise<void>;
-  presentation?: "full" | "quotation";
+  presentation?: "full" | "quotation" | "conversation";
   quotationPrice?: ReactNode;
+  afterOverview?: ReactNode;
   bookingRevision?: string;
   planningRevision?: number;
 }) {
@@ -157,7 +159,11 @@ export function BookingPackage({
       )
         return;
 
-      setError(notifyError(cause, "Unable to load the proposed package."));
+      setError(
+        (presentation === "conversation"
+          ? notificationErrorMessage
+          : notifyError)(cause, "Unable to load the proposed package."),
+      );
     } finally {
       if (
         generation.isCurrent(current) &&
@@ -540,7 +546,15 @@ export function BookingPackage({
                 planning.
               </p>
             )}
-          {loaded.package && <PackageDetail item={loaded.package} preview />}
+          {loaded.package ? (
+            <PackageDetail
+              item={loaded.package}
+              preview
+              afterOverview={afterOverview}
+            />
+          ) : (
+            afterOverview
+          )}
         </>
       )}
       {compact &&

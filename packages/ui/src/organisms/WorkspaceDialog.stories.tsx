@@ -1,6 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
-import { Button, Input, WorkspaceDialog } from "@event-management/ui";
+import { useRef, useState } from "react";
+import {
+  type WorkspaceDialogHandle,
+  Button,
+  Input,
+  WorkspaceDialog,
+} from "@event-management/ui";
 
 const meta = {
   title: "Organisms/WorkspaceDialog",
@@ -22,12 +27,29 @@ const meta = {
     onClose: () => {},
   },
   render: function Example(args) {
+    const workspace = useRef<WorkspaceDialogHandle>(null);
     const [open, setOpen] = useState(false);
 
     return (
       <>
         <Button onClick={() => setOpen(true)}>Open workspace</Button>
-        {open && <WorkspaceDialog {...args} onClose={() => setOpen(false)} />}
+        {open && (
+          <WorkspaceDialog
+            {...args}
+            ref={workspace}
+            sidebar={
+              args.sidebar && (
+                <>
+                  {args.sidebar}
+                  <Button onClick={() => workspace.current?.showMain()}>
+                    Return to {args.returnLabel}
+                  </Button>
+                </>
+              )
+            }
+            onClose={() => setOpen(false)}
+          />
+        )}
       </>
     );
   },

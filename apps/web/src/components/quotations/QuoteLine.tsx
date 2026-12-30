@@ -16,11 +16,13 @@ export function QuoteLine({
   item,
   amount,
   children,
+  thumbnail,
   indented = false,
 }: {
   item: QuotationItemInput;
   amount: number | null;
   children?: ReactNode;
+  thumbnail?: ReactNode;
   indented?: boolean;
 }) {
   const rate = quotationLineRate(item);
@@ -29,6 +31,7 @@ export function QuoteLine({
     <div className={indented ? "bq-line bq-line-extra" : "bq-line"}>
       {!indented && (
         <span className="bq-tile">
+          {thumbnail}
           <Icon name={symbols[item.type]} size={19} />
         </span>
       )}
