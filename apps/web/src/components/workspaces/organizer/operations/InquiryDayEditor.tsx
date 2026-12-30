@@ -194,9 +194,13 @@ export function InquiryDayEditor({
   const [guests, setGuests] = useState(String(day?.guestCount ?? ""));
   const [dirty, setDirty] = useState(false);
   const [dateRequired, setDateRequired] = useState(false);
-  const [capacityStatuses, setCapacityStatuses] = useState<
-    DailyCapacityStatus[]
-  >([]);
+  const [capacityAttempt, setCapacityAttempt] = useState(0);
+  const [capacityLookup, setCapacityLookup] = useState<{
+    target: string;
+    attempt: number;
+    statuses: DailyCapacityStatus[];
+    failedIds: string[];
+  }>();
   const [capacityAck, setCapacityAck] = useState(false);
 
   const [discard, setDiscard] = useState<{ proceed: () => void }>();
@@ -294,68 +298,82 @@ export function InquiryDayEditor({
   ];
 
   const capacityVenueKey = capacityVenueIds.join(",");
+  const capacityTarget = [organizerId, inquiryId, date, capacityVenueKey].join(
+    ":",
+  );
 
   useEffect(() => {
     onCapacityTargetChange?.();
   }, [date, capacityVenueKey, selectedPackage.id, onCapacityTargetChange]);
 
   useEffect(() => {
-    if (!date || !capacityVenueKey) {
-      setCapacityStatuses([]);
-
-      return;
-    }
+    if (!date || !capacityVenueKey) return;
 
     let current = true;
     const venueIds = capacityVenueKey.split(",");
 
     Promise.all(
-      venueIds.map((venueId) =>
-        getVenueDailyCapacity(organizerId, venueId, date, inquiryId).catch(
-          () => null,
-        ),
-      ),
+      venueIds.map(async (venueId) => {
+        const status = await getVenueDailyCapacity(
+          organizerId,
+          venueId,
+          date,
+          inquiryId,
+        ).catch(() => null);
+
+        return status?.venueId === venueId && status.date === date
+          ? status
+          : null;
+      }),
     ).then((results) => {
-      if (current)
-        setCapacityStatuses(
-          results.filter((status): status is DailyCapacityStatus =>
-            Boolean(status),
-          ),
-        );
+      if (!current) return;
+
+      setCapacityLookup({
+        target: capacityTarget,
+        attempt: capacityAttempt,
+        statuses: results.filter((status) => status !== null),
+        failedIds: venueIds.filter((_, index) => results[index] === null),
+      });
     });
 
     return () => {
       current = false;
     };
-  }, [date, capacityVenueKey, inquiryId, organizerId]);
+  }, [
+    date,
+    capacityVenueKey,
+    inquiryId,
+    organizerId,
+    capacityTarget,
+    capacityAttempt,
+  ]);
 
-  const visibleCapacityStatuses = capacityStatuses.filter(
-    (status) =>
-      status.date === date && capacityVenueIds.includes(status.venueId),
+  const lookup =
+    capacityLookup?.target === capacityTarget ? capacityLookup : undefined;
+
+  // A move conflict returns every limited venue, including those below the limit.
+  const serverCapacity = capacityAdvisories?.filter(
+    (advisory) => move && advisory.date === date,
   );
 
-  const serverCapacity = (capacityAdvisories ?? []).filter(
-    (advisory) => advisory.date === date,
+  const visibleCapacityStatuses = serverCapacity?.length
+    ? serverCapacity
+    : (lookup?.statuses ?? []);
+  const failedIds = serverCapacity?.length ? [] : (lookup?.failedIds ?? []);
+  const failedVenueName =
+    failedIds.length === 1 && capacityVenueIds.length > 1
+      ? failedIds[0] === venue.id
+        ? venue.name
+        : packageVenueName
+      : null;
+
+  const overCapacity = visibleCapacityStatuses.filter(
+    (status): status is DailyCapacityAdvisory =>
+      move &&
+      status.limit !== null &&
+      status.acknowledgement !== null &&
+      isOverDailyLimit({ ...status, limit: status.limit }),
   );
-
-  const fetchedAdvisories: DailyCapacityAdvisory[] =
-    visibleCapacityStatuses.flatMap((status) =>
-      status.limit !== null && status.acknowledgement
-        ? [
-            {
-              ...status,
-              limit: status.limit,
-              acknowledgement: status.acknowledgement,
-            },
-          ]
-        : [],
-    );
-
-  const overCapacity = move
-    ? (serverCapacity.length ? serverCapacity : fetchedAdvisories).filter(
-        isOverDailyLimit,
-      )
-    : [];
 
   const overCapacityKey = overCapacity
     .map((advisory) => advisory.acknowledgement)
@@ -880,6 +898,24 @@ export function InquiryDayEditor({
                 Venue capacity is {venueCapacity} guests. You can still save
                 this day.
               </p>
+            )}
+            {failedIds.length > 0 && (
+              <div className="planning-decision planning-decision-warning daily-capacity-row">
+                <span role="alert">
+                  Daily booking count unavailable
+                  {failedVenueName ? ` for ${failedVenueName}` : ""}.
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  disabled={pending}
+                  pending={lookup?.attempt !== capacityAttempt}
+                  onClick={() => setCapacityAttempt((value) => value + 1)}
+                >
+                  Retry
+                </Button>
+              </div>
             )}
             {visibleCapacityStatuses
               .filter(

@@ -13,6 +13,7 @@ import {
   messageBodyLimit,
   MESSAGE_UPLOAD_BODY_LIMIT_BYTES,
   bookingBodyLimit,
+  INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES,
   ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES,
   BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
   CATALOG_JSON_BODY_LIMIT_BYTES,
@@ -72,6 +73,7 @@ test("Node and Edge path policies accept the cap and reject the first extra byte
     for (const [route, capFor] of [
       ["/booking-requests", bookingBodyLimit],
       ["/organizer-operations/inquiries/id/workflow", inquiryBodyLimit],
+      ["/organizer-operations/inquiries/id/confirmation", inquiryBodyLimit],
       ["/organizer-operations/inquiries/id/quotations/send", inquiryBodyLimit],
     ] as const) {
       const path = prefix + route;
@@ -262,10 +264,10 @@ test("message image reads and multipart send caps agree in Node and Edge paths",
   );
 });
 
-test("whole-booking confirmation with a capacity acknowledgement fits both runtime paths", () => {
+test("large whole-booking acknowledgements fit both confirmation paths", () => {
   const confirmation = confirmInquirySchema.parse({
     quotationId: randomUUID(),
-    acknowledgedDailyCapacity: [
+    acknowledgedDailyCapacity: Array.from({ length: 300 }, () =>
       dailyCapacityAcknowledgement({
         venueId: randomUUID(),
         date: "2027-04-10",
@@ -273,8 +275,18 @@ test("whole-booking confirmation with a capacity acknowledgement fits both runti
         limit: 3,
         projectedCount: 4,
       }),
-    ],
+    ),
   });
+
+  const bodyBytes = Buffer.byteLength(JSON.stringify(confirmation));
+  assert.ok(bodyBytes > SMALL_JSON_BODY_LIMIT_BYTES);
+
+  const largest = confirmInquirySchema.parse({
+    quotationId: confirmation.quotationId,
+    acknowledgedDailyCapacity: Array(1000).fill("\u0001".repeat(300)),
+  });
+  const escapedBytes = Buffer.byteLength(JSON.stringify(largest));
+
   assert.equal(
     confirmInquirySchema.safeParse({
       ...confirmation,
@@ -294,8 +306,13 @@ test("whole-booking confirmation with a capacity acknowledgement fits both runti
     const path = prefix + "/organizer-operations/inquiries/id";
 
     const cap = inquiryBodyLimit(path + "/confirmation");
-    assert.equal(cap, SMALL_JSON_BODY_LIMIT_BYTES);
-    assert.ok(Buffer.byteLength(JSON.stringify(confirmation)) <= cap);
+    assert.equal(cap, INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES);
+    assert.ok(bodyBytes <= cap);
+    assert.ok(escapedBytes <= cap);
+    assert.equal(
+      inquiryBodyLimit(path + "/clear-wait"),
+      SMALL_JSON_BODY_LIMIT_BYTES,
+    );
 
     assert.equal(
       inquiryBodyLimit(path + "/quotations/draft"),
