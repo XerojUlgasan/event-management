@@ -1,6 +1,8 @@
 import { additionalGuests } from "@event-management/contracts/booking-day-choices";
 import { useId, type ReactNode } from "react";
 import { Button, FormField, Input, Textarea } from "@event-management/ui";
+import type { PackageAddon } from "@event-management/contracts/catalog-service-terms";
+import { MAX_PACKAGE_ADDON_QUANTITY } from "@event-management/contracts/limits/booking-requests";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
   MAX_BOOKING_ADDON_HOURS,
@@ -14,6 +16,8 @@ export type DayEditorService = Omit<
   BookingEventDay["services"][number],
   "serviceVersionId" | "latestServiceVersionId"
 > & {
+  addons?: PackageAddon[];
+  addonQuantities?: { addonId: string; quantity: number }[];
   allowExtraGuests?: boolean;
   allowExtraHours?: boolean;
   extraPaxRateMinor?: number | null;
@@ -133,6 +137,42 @@ export function InquiryServiceRow({
           )}
         </FormField>
       </div>
+      {service.addons
+        ?.filter((addon) => addon.unit === "item")
+        .map((addon) => (
+          <FormField
+            key={addon.id}
+            label={`${service.name}: ${addon.label} (${formatQuotationMoney(addon.priceMinor)} per item)`}
+          >
+            {(field) => (
+              <Input
+                {...field}
+                type="number"
+                min="0"
+                max={MAX_PACKAGE_ADDON_QUANTITY}
+                step="1"
+                value={
+                  service.addonQuantities?.find(
+                    (choice) => choice.addonId === addon.id,
+                  )?.quantity ?? 0
+                }
+                onChange={(event) => {
+                  const quantity = event.target.valueAsNumber;
+                  onChange({
+                    addonQuantities: [
+                      ...(service.addonQuantities ?? []).filter(
+                        (choice) => choice.addonId !== addon.id,
+                      ),
+                      ...(quantity > 0
+                        ? [{ addonId: addon.id, quantity }]
+                        : []),
+                    ],
+                  });
+                }}
+              />
+            )}
+          </FormField>
+        ))}
       <Button
         variant="secondary"
         size="icon"

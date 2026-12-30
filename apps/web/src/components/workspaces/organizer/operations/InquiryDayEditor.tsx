@@ -1,4 +1,8 @@
 import {
+  resolvePackageServiceTerms,
+  type PackageAddon,
+} from "@event-management/contracts/catalog-service-terms";
+import {
   deriveDayEndsAt,
   isSeparateVenue,
   packageEventMinutes,
@@ -156,6 +160,30 @@ export function InquiryDayEditor({
   const [privatePackage, setPrivatePackage] = useState<CatalogPackage | null>(
     null,
   );
+  useEffect(() => {
+    if (!organizerSlug || !day) return;
+    let active = true;
+    for (const service of day.services) {
+      getAdminOrganizerService(organizerSlug, service.serviceId)
+        .then((record) => {
+          if (!active) return;
+          const addons = (record as typeof record & { addons?: PackageAddon[] })
+            .addons;
+          if (addons)
+            setServices((current) =>
+              current.map((item) =>
+                item.serviceId === service.serviceId
+                  ? { ...item, addons }
+                  : item,
+              ),
+            );
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [organizerSlug, day?.id]);
   const [packageError, setPackageError] = useState("");
   const [packageAttempt, setPackageAttempt] = useState(0);
   const today = calendarDateInTimeZone(new Date(), zone);
@@ -451,8 +479,9 @@ export function InquiryDayEditor({
       endsAt,
       guestCount: guests ? Number(guests) : null,
       venueId: venue.id,
-      venueKind: venue.id ? (separateVenue ? "separate" : "included") : "none",
-      ...(addonsEdited && { packageAddons }),
+      ...((addonsEdited ||
+        !originalPackage ||
+        !(day?.unavailablePackageAddonCount ?? 0)) && { packageAddons }),
       ...(separateVenue &&
         (venueHoursInput !== undefined || venue.id !== day?.venueId) && {
           venueMinutes,
@@ -476,6 +505,21 @@ export function InquiryDayEditor({
       return;
     }
 
+    const savedDay = {
+      ...parsed.data,
+      venueKind: venue.id
+        ? separateVenue
+          ? ("separate" as const)
+          : ("included" as const)
+        : ("none" as const),
+      services: parsed.data.services.map((entry) => ({
+        ...entry,
+        addonQuantities:
+          services.find((service) => service.serviceId === entry.serviceId)
+            ?.addonQuantities ?? [],
+      })),
+    };
+
     if (move && day) {
       if (!startsAt || !endsAt) {
         setError("Enter the replacement start and end times.");
@@ -483,12 +527,12 @@ export function InquiryDayEditor({
         return;
       }
 
-      onSave({ kind: "move_day", eventDayId: day.id, day: parsed.data });
+      onSave({ kind: "move_day", eventDayId: day.id, day: savedDay });
 
       return;
     }
 
-    onSave({ kind: "save_day", eventDayId: day?.id ?? null, day: parsed.data });
+    onSave({ kind: "save_day", eventDayId: day?.id ?? null, day: savedDay });
   }
 
   const context = { organizerId, inquiryId };
@@ -532,6 +576,46 @@ export function InquiryDayEditor({
       );
     }
 
+    if (next.id !== selectedPackage.id) {
+      setServices((current) => {
+        const included = (next.services ?? []).map((row): Service => {
+          const existing = current.find(
+            (service) => service.serviceId === row.serviceId,
+          );
+          const terms = resolvePackageServiceTerms(row.standalone, row);
+          return {
+            ...existing,
+            serviceId: row.serviceId,
+            name: row.name,
+            included: true,
+            includedPax: terms.includedPax,
+            includedMinutes: terms.includedMinutes,
+            requestedPax: existing?.requestedPax ?? terms.includedPax,
+            requestedHours:
+              existing?.requestedHours ??
+              (terms.includedMinutes == null
+                ? null
+                : terms.includedMinutes / 60),
+            notes: existing?.notes ?? null,
+            allowExtraGuests: terms.allowExtraGuests,
+            allowExtraHours: terms.allowExtraHours,
+            extraPaxRateMinor: terms.extraPaxRateMinor,
+            extraHourRateMinor: terms.extraHourRateMinor,
+            addons:
+              (row as typeof row & { addons?: PackageAddon[] }).addons ??
+              existing?.addons,
+          };
+        });
+        return [
+          ...included,
+          ...current.filter(
+            (service) =>
+              !service.included &&
+              !included.some((item) => item.serviceId === service.serviceId),
+          ),
+        ];
+      });
+    }
     setLoadedPackage(next);
     setSelectedPackage({ id: next.id, name: next.name });
     setPackageVenue(linkedVenue);
@@ -888,7 +972,7 @@ export function InquiryDayEditor({
                 label="Event dates"
                 name="date"
                 range={
-                  selectedPackage.id
+                  selectedPackage.id && date
                     ? undefined
                     : {
                         end: endDate,
@@ -1169,6 +1253,12 @@ export function InquiryDayEditor({
                           return {
                             serviceId: id,
                             name,
+                            addons: (
+                              record as typeof record & {
+                                addons?: PackageAddon[];
+                              }
+                            )?.addons,
+                            addonQuantities: [],
                             requestedHours: null,
                             requestedPax: null,
                             notes: null,

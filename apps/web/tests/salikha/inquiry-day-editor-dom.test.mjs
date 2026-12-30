@@ -122,6 +122,9 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         return Response.json({
           id: request.pathname.split("/").at(-1),
           name: "Lighting",
+          addons: [
+            { id: "lamp", label: "Lamp", unit: "item", priceMinor: 500 },
+          ],
         });
       }
 
@@ -245,7 +248,21 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           new browser.Event("submit", { bubbles: true, cancelable: true }),
         ),
     );
-    assert.deepEqual(inquiryWorkflowActionSchema.parse(saved), {
+    const legacyAction = (action) => {
+      const { venueKind, ...day } = action.day;
+      return {
+        ...action,
+        day: {
+          ...day,
+          services: day.services.map(
+            ({ addonQuantities, ...service }) => service,
+          ),
+        },
+      };
+    };
+    assert.equal(saved.day.venueKind, "separate");
+    assert.deepEqual(saved.day.services[0].addonQuantities, []);
+    assert.deepEqual(inquiryWorkflowActionSchema.parse(legacyAction(saved)), {
       kind: "save_day",
       eventDayId: day.id,
       day: {
@@ -255,6 +272,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         guestCount: 45,
         venueId: day.venueId,
         packageId: day.packageId,
+        packageAddons: [],
         setup: "Indoor",
         notes: "Keep",
         services: [
@@ -277,6 +295,18 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     await act(async () => button("Lighting").click());
     await act(async () => button("Update services").click());
     assert.equal(host.querySelectorAll(".planning-service-row").length, 2);
+    const lamp = [...host.querySelectorAll("input")]
+      .filter((input) => input.closest("label")?.textContent.includes("Lamp"))
+      .at(-1);
+    assert.ok(lamp);
+    await setInput(`[id="${lamp.id}"]`, "2");
+    await submit();
+    assert.deepEqual(
+      saved.day.services.find(
+        (service) => service.serviceId !== day.services[0].serviceId,
+      ).addonQuantities,
+      [{ addonId: "lamp", quantity: 2 }],
+    );
 
     await act(async () =>
       host
@@ -349,6 +379,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           day: {
             ...day,
             status: "scheduled",
+            packageIncludedMinutes: 180,
             startsAt: "2099-03-01T10:00:00.000Z",
             endsAt: "2099-03-01T13:00:00.000Z",
           },
@@ -375,7 +406,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           new browser.Event("submit", { bubbles: true, cancelable: true }),
         ),
     );
-    const move = inquiryWorkflowActionSchema.parse(saved);
+    const move = inquiryWorkflowActionSchema.parse(legacyAction(saved));
     assert.equal(move.kind, "move_day");
     assert.ok(!("checks" in move));
 
