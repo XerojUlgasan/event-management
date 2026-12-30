@@ -510,11 +510,23 @@ export function inquirySelectionErrors(selections: InquirySelections) {
   if (services.length > MAX_BOOKING_ADDON_SERVICES)
     errors.services = `Choose at most ${MAX_BOOKING_ADDON_SERVICES} services.`;
 
-  for (const { id, requestedHours, requestedPax, notes } of services) {
+  for (const {
+    id,
+    requestedHours,
+    requestedPax,
+    notes,
+    addonQuantities,
+  } of services) {
     if (ids.has(id.toLowerCase()))
       errors[`service-${id}`] = "Choose each service only once per day.";
 
     ids.add(id.toLowerCase());
+    if (
+      addonQuantities &&
+      !packageAddonChoicesSchema.safeParse(addonQuantities).success
+    )
+      errors[`serviceAddons-${id}`] =
+        "Enter valid whole service add-on quantities.";
     const hours = Number(requestedHours);
 
     if (

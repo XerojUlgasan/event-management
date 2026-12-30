@@ -65,6 +65,42 @@ test("switching packages preserves entered attendance", () => {
   );
 });
 
+test("switching packages retains selections for services included by both", () => {
+  const first: StorefrontListing = {
+    id: "first",
+    slug: "first",
+    name: "First",
+    collection: "packages",
+    includedServiceIds: ["catering"],
+  };
+  const second: StorefrontListing = { ...first, id: "second", slug: "second" };
+  const day: InquiryDay = {
+    ...newInquiryDay(),
+    guestCount: "50",
+    selections: {
+      package: { id: first.id, name: first.name },
+      services: [
+        {
+          id: "catering",
+          name: "Catering",
+          requestedPax: "80",
+          addonQuantities: [{ addonId: "item", quantity: 2 }],
+        },
+      ],
+    },
+  };
+  const changed = chooseInquiryPackage(
+    day,
+    second,
+    bookingWizardDay(day, [first, second]),
+  );
+  assert.equal(changed.guestCount, "50");
+  assert.equal(changed.selections.services[0]?.requestedPax, "80");
+  assert.deepEqual(changed.selections.services[0]?.addonQuantities, [
+    { addonId: "item", quantity: 2 },
+  ]);
+});
+
 test("submission requires a positive whole guest count", () => {
   const fields = {
     eventType: "Wedding",

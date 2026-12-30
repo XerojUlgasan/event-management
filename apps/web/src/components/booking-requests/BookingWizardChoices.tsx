@@ -367,7 +367,7 @@ function ServicePanel({
   model: BookingWizardDay;
   onChange: (entry: InquirySelections["services"][number]) => void;
 } & PreviewProps) {
-  const { item, entry, terms } = service;
+  const { item, entry, terms, addons } = service;
   const panel = useId();
   const { pkg, estimate, normalized } = model;
   const included = includesService(pkg, item.id);
@@ -432,7 +432,8 @@ function ServicePanel({
       moreGuests > 0 ||
       !!entry.notes ||
       !!entry.requestedHours ||
-      !!entry.requestedPax,
+      !!entry.requestedPax ||
+      !!entry.addonQuantities?.length,
   );
   const open = expanded || !!guestError || !!hourError;
   const showGuests =
@@ -553,6 +554,65 @@ function ServicePanel({
             onChange={(notes) => onChange({ ...entry, notes })}
           />
         </div>
+        {addons
+          .filter((addon) => addon.unit === "item")
+          .map((addon) => (
+            <ChoiceQuantity
+              key={addon.id}
+              label={`${item.name}: ${addon.label}`}
+              description={`${moneyLabel(addon.priceMinor)} per item`}
+              value={
+                entry.addonQuantities?.find(
+                  (choice) => choice.addonId === addon.id,
+                )?.quantity ?? 0
+              }
+              max={MAX_PACKAGE_ADDON_QUANTITY}
+              amount={
+                estimate?.lines.find(
+                  (line) =>
+                    line.source === "service" &&
+                    line.sourceId === item.id &&
+                    line.addonId === addon.id,
+                )?.amountMinor
+              }
+              onChange={(quantity) =>
+                onChange({
+                  ...entry,
+                  addonQuantities: [
+                    ...(entry.addonQuantities ?? []).filter(
+                      (choice) => choice.addonId !== addon.id,
+                    ),
+                    ...(quantity ? [{ addonId: addon.id, quantity }] : []),
+                  ],
+                })
+              }
+            />
+          ))}
+        {(entry.addonQuantities ?? [])
+          .filter(
+            ({ addonId }) =>
+              !addons.some(
+                (addon) => addon.id === addonId && addon.unit === "item",
+              ),
+          )
+          .map(({ addonId }) => (
+            <div key={addonId} className="choice-warning" role="alert">
+              An add-on for {item.name} is no longer available.{" "}
+              <Button
+                variant="plain"
+                onClick={() =>
+                  onChange({
+                    ...entry,
+                    addonQuantities: entry.addonQuantities?.filter(
+                      (choice) => choice.addonId !== addonId,
+                    ),
+                  })
+                }
+              >
+                Remove unavailable add-on
+              </Button>
+            </div>
+          ))}
         {guestField &&
           !guestError &&
           effectiveGuests != null &&
@@ -824,6 +884,14 @@ export function BookingWizardChoices({
                 update({}, String(pkg.includedGuests + quantity))
               }
             />
+            {normalized.guestCount != null &&
+              normalized.guestCount !== pkg.includedGuests && (
+                <p className="choice-hint" role="status">
+                  {normalized.guestCount < pkg.includedGuests
+                    ? `${pkg.includedGuests} guests included. The full package price applies.`
+                    : `${pkg.includedGuests} included · ${additionalGuests(normalized.guestCount, pkg.includedGuests)} extra × ${moneyLabel(guestRate ?? null)} = ${moneyLabel(estimate?.lines.find(({ source, part }) => source === "package" && part === "guests")?.amountMinor ?? null)}`}
+                </p>
+              )}
             {pkg.addons
               .filter(({ unit }) => unit !== "guest")
               .map((addon) => (
