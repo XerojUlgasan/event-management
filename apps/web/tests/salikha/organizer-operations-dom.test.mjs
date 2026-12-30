@@ -260,29 +260,47 @@ test("Planning shows the selected day's package, venue and service extras", asyn
     ],
   };
 
+  const { PlanningPreviewContext } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/planning-preview.tsx",
+  );
+  let preview;
   const dayDecisions = [first, second].map((day) => ({ eventDayId: day.id }));
 
   const render = (day, position) =>
     act(async () =>
       root.render(
-        createElement(InquiryDayDetails, {
-          day,
-          position,
-          total: 2,
-          state: {
-            days: [first, second],
-            dayDecisions,
-            canManageDays: true,
-            bookingTimeZone: "Asia/Manila",
+        createElement(
+          PlanningPreviewContext.Provider,
+          {
+            value: (item) => {
+              preview = item;
+            },
           },
-          onConfirm() {},
-          onCommand() {},
-          onSelectDay() {},
-        }),
+          createElement(InquiryDayDetails, {
+            day,
+            position,
+            total: 2,
+            state: {
+              days: [first, second],
+              dayDecisions,
+              canManageDays: true,
+              bookingTimeZone: "Asia/Manila",
+            },
+            onConfirm() {},
+            onCommand() {},
+            onSelectDay() {},
+          }),
+        ),
       ),
     );
 
   await render(second, 2);
+  await act(async () =>
+    [...container.querySelectorAll(".planning-preview-card")]
+      .find((button) => button.textContent.includes("DJ"))
+      .click(),
+  );
+  assert.deepEqual(preview, { entity: "service", id: "dj" });
   const text = container.textContent;
   assert.match(text, /Day 2 of 2/);
   assert.match(text, /65 guests \(50 included \+ 15 additional\)/);
@@ -312,7 +330,10 @@ test("Planning shows the selected day's package, venue and service extras", asyn
   assert.match(container.textContent, /Reception hallIncluded in package/);
   await render({ ...first, venueId: null, venueName: null }, 1);
   assert.match(container.textContent, /No venue/);
-  assert.doesNotMatch(container.textContent, /Reception hallIncluded in package/);
+  assert.doesNotMatch(
+    container.textContent,
+    /Reception hallIncluded in package/,
+  );
   assert.doesNotMatch(
     container.textContent,
     /Garden|Table × 3|End time is missing/,
