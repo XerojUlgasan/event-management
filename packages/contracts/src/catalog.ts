@@ -54,7 +54,7 @@ export type ResolvedPackageInclusion =
   | { type: "note"; text: string };
 
 export type PackageVenueSummary = {
-  maxGuests?: number;
+  maxGuests: number;
   id: string;
   name: string;
   slug: string;

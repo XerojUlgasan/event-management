@@ -104,7 +104,9 @@ export function scenario(db: SeedDb, input: InquiryFixture) {
     const withVenue = !withPackage || (index >= 41 && index <= 43);
 
     const alternatives = catalog.venues.filter(
-      (v) => !withPackage || v.id !== pkg.venue_id,
+      (v) =>
+        !withPackage ||
+        (v.id !== pkg.venue_id && v.max_guests >= pkg.max_guests),
     );
 
     const venue = withVenue

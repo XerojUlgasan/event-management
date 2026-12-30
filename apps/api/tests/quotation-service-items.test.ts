@@ -22,6 +22,7 @@ const item: QuotationItemInput = {
   totalHours: null,
   sortOrder: 0,
 };
+
 const basis = {
   day: { id: "day" },
   agreed: undefined,

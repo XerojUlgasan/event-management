@@ -292,17 +292,7 @@ export function PackageDetail({
   const rows: ChecklistItem[] = [];
   const notes: string[] = [];
   const venue = item.details?.venue;
-  const venues =
-    (
-      item.details as
-        | (typeof item.details & {
-            venues?: (NonNullable<typeof venue> & {
-              maxGuests?: number | null;
-            })[];
-          })
-        | undefined
-    )?.venues ??
-    (venue ? [venue as typeof venue & { maxGuests?: number | null }] : []);
+  const venues = item.details?.venues ?? (venue ? [venue] : []);
 
   const services = [...(item.services ?? [])].sort(
     (a, b) => a.sortOrder - b.sortOrder,
@@ -336,12 +326,15 @@ export function PackageDetail({
   const [serviceQuantities, setServiceQuantities] = useState<
     Record<string, Record<string, number>>
   >({});
+
   const serviceExtras = services.flatMap((row) => {
     if (!("standalone" in row)) return [];
+
     const terms = resolvePackageServiceTerms(row.standalone, row);
     const quantities = serviceQuantities[row.serviceId] ?? {};
     const addons =
       (row as typeof row & { addons?: PackageAddon[] }).addons ?? [];
+
     return [
       {
         row,
@@ -378,25 +371,38 @@ export function PackageDetail({
       ? Number(attendance)
       : null;
   const requiredGuests = Math.max(guestCount ?? 0, includedGuests);
+
   const fits = (option: (typeof venues)[number], count = requiredGuests) =>
-    option.maxGuests == null || option.maxGuests >= count;
+    option.maxGuests != null && option.maxGuests >= count;
+
   const [selectedVenue, setSelectedVenue] = useState<string>(() => {
     const valid = venues.filter((option) => fits(option));
+
     return valid.length === 1 ? valid[0].id : valid.length === 0 ? "none" : "";
   });
+
   const [venueWarning, setVenueWarning] = useState("");
+
   const selectedOption = venues.find((option) => option.id === selectedVenue);
+
   function changeAttendance(value: string) {
     setAttendance(value);
     const count = /^\d+$/.test(value)
       ? Math.max(Number(value), includedGuests)
       : includedGuests;
-    if (selectedOption && !fits(selectedOption, count)) {
-      setSelectedVenue("none");
+
+    const anyFits = venues.some((option) => fits(option, count));
+
+    if ((selectedOption && !fits(selectedOption, count)) || !anyFits) {
+      setSelectedVenue(anyFits ? "" : "none");
       setVenueWarning(
-        `${selectedOption.name} cannot fit ${count} guests. No venue is selected.`,
+        anyFits
+          ? "Your selected venue is too small. Choose a different venue or No venue."
+          : venues.length
+            ? "No included venue fits. The full package price applies."
+            : "",
       );
-    }
+    } else setVenueWarning("");
   }
 
   const packageAddons = selectableAddons.flatMap(({ id: addonId, unit }) =>
@@ -526,16 +532,22 @@ export function PackageDetail({
                 preview={preview}
               >
                 <div className="catalog-package-cards">
-                  {venue && (
+                  {venues.map((venue) => (
                     <ListingCard
+                      key={venue.id}
                       title={venue.name}
-                      eyebrow="Venue"
+                      eyebrow={venues.length > 1 ? "Venue option" : "Venue"}
                       image={
                         venue.imageUrl ? catalogMediaSrc(venue.imageUrl) : null
                       }
-                      metadata={venue.location}
+                      metadata={[
+                        venue.location,
+                        venue.maxGuests && `Up to ${venue.maxGuests} guests`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     />
-                  )}
+                  ))}
                   {services.map((row) => {
                     if (!("standalone" in row))
                       return (
@@ -731,48 +743,51 @@ export function PackageDetail({
                       count.
                     </p>
                   )}
-                  <fieldset>
-                    <legend>Included venue</legend>
-                    {venues.map((option) => (
-                      <label key={option.id}>
+                  {venues.length > 0 && (
+                    <fieldset className="estimate-venues">
+                      <legend>Included venue</legend>
+                      {venues.map((option) => (
+                        <label key={option.id}>
+                          <Input
+                            type="radio"
+                            name={`${id}-venue`}
+                            checked={selectedVenue === option.id}
+                            disabled={!fits(option)}
+                            onChange={() => {
+                              setSelectedVenue(option.id);
+                              setVenueWarning("");
+                            }}
+                          />{" "}
+                          {option.name} ·{" "}
+                          {fits(option)
+                            ? "Included"
+                            : `Capacity ${option.maxGuests}; needs ${requiredGuests} guests`}
+                        </label>
+                      ))}
+                      <label>
                         <Input
                           type="radio"
                           name={`${id}-venue`}
-                          checked={selectedVenue === option.id}
-                          disabled={!fits(option)}
+                          checked={selectedVenue === "none"}
                           onChange={() => {
-                            setSelectedVenue(option.id);
+                            setSelectedVenue("none");
                             setVenueWarning("");
                           }}
                         />{" "}
-                        {option.name} ·{" "}
-                        {fits(option)
-                          ? "Included"
-                          : `Capacity ${option.maxGuests}; needs ${requiredGuests} guests`}
+                        No venue · full package price applies
                       </label>
-                    ))}
-                    <label>
-                      <Input
-                        type="radio"
-                        name={`${id}-venue`}
-                        checked={selectedVenue === "none"}
-                        onChange={() => {
-                          setSelectedVenue("none");
-                          setVenueWarning("");
-                        }}
-                      />{" "}
-                      No venue · full package price applies
-                    </label>
-                  </fieldset>
+                    </fieldset>
+                  )}
                   {venueWarning && <p role="status">{venueWarning}</p>}
                   {!selectedVenue && (
                     <p role="status">Choose an included venue or No venue.</p>
                   )}
+                  {!!selectableAddons.length && <strong>{name}</strong>}
                   {selectableAddons.map((addon) => (
                     <PriceSummaryRow
                       key={addon.id}
                       label={addon.label}
-                      hint={`${peso(addon.priceMinor)} per ${addon.unit}`}
+                      hint={`${peso(addon.priceMinor)} per ${addon.unit === "guest" ? "Pax" : addon.unit === "hour" ? "Hour" : "Item"}${addon.unit === "guest" && guestCount && guestCount > includedGuests ? ` · ${guestCount - includedGuests} extra = ${peso((guestCount - includedGuests) * addon.priceMinor)}` : quantities[addon.id] ? ` · ${peso(quantities[addon.id] * addon.priceMinor)}` : ""}`}
                     >
                       <QuantityStepper
                         label={addon.label}
@@ -842,6 +857,7 @@ export function PackageDetail({
                           allowance: null,
                         })),
                     ];
+
                     return controls.length ? (
                       <div key={row.serviceId}>
                         <strong>{row.name}</strong>
@@ -914,12 +930,15 @@ export function ServiceDetail({
     addons?: PackageAddon[];
     contents?: PackageContents;
   };
+
   const itemAddons = addons.filter((addon) => addon.unit === "item");
+
   const addonQuantities = itemAddons.flatMap(({ id: addonId }) =>
     itemQuantities[addonId]
       ? [{ addonId, quantity: itemQuantities[addonId] }]
       : [],
   );
+
   const name = item.name || "Untitled service";
 
   const flat =

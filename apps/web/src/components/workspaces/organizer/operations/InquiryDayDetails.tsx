@@ -277,7 +277,7 @@ export function InquiryDayDetails({
               <div>
                 <strong>{venueName}</strong>
                 <small>
-                  {day.venueIsSeparate || (!day.packageVenueName && day.venueId)
+                  {day.venueIsSeparate
                     ? "Chosen separately"
                     : "Included in package"}
                 </small>
@@ -326,6 +326,19 @@ export function InquiryDayDetails({
                   <div>
                     <strong>{service.name}</strong>
                     <small>{serviceChoiceSummary(service)}</small>
+                    {service.addonQuantities?.map(({ addonId, quantity }) => {
+                      const addon = service.addons?.find(
+                        ({ id }) => id === addonId,
+                      );
+
+                      return (
+                        addon && (
+                          <small key={addonId}>
+                            {addon.label} × {quantity}
+                          </small>
+                        )
+                      );
+                    })}
                     {service.notes && (
                       <small className="planning-note">{service.notes}</small>
                     )}

@@ -14,7 +14,10 @@ import {
 } from "../../lib/utils/catalog/service-terms";
 import { useGallery } from "../../lib/services/catalog/use-gallery";
 import { validateServiceDetails } from "../../lib/utils/catalog/details-validation";
-import { validateServiceTerms } from "../../lib/utils/catalog/service-terms";
+import {
+  serviceTermsFieldErrors,
+  validateServiceTerms,
+} from "../../lib/utils/catalog/service-terms";
 import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import { ServiceDetail } from "./CatalogContent";
@@ -267,6 +270,7 @@ export function ServiceEditor({
             setForm({ ...form, contents: next.contents, addons: next.addons });
 
           const unit = baseExcessUnit(form);
+          const rateErrors = serviceTermsFieldErrors(form);
 
           return (
             <>
@@ -291,7 +295,12 @@ export function ServiceEditor({
                   {
                     value: "addons",
                     label: "Add-ons",
-                    count: form.addons?.length ?? 0,
+                    count:
+                      (form.addons?.length ?? 0) +
+                      (form.pricingMode === "base_excess"
+                        ? Number(form.extraPaxRateMinor != null) +
+                          Number(form.extraHourRateMinor != null)
+                        : 0),
                   },
                 ].map((item) => ({
                   ...item,
@@ -335,6 +344,7 @@ export function ServiceEditor({
                             <NumberField
                               money
                               label="Excess rate per guest"
+                              error={rateErrors.extraPaxRateMinor}
                               value={form.extraPaxRateMinor}
                               onChange={(value) =>
                                 setForm({ ...form, extraPaxRateMinor: value })
@@ -345,6 +355,7 @@ export function ServiceEditor({
                             <NumberField
                               money
                               label="Excess rate per hour"
+                              error={rateErrors.extraHourRateMinor}
                               value={form.extraHourRateMinor}
                               onChange={(value) =>
                                 setForm({ ...form, extraHourRateMinor: value })

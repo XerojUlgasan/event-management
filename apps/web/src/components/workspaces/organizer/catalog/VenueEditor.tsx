@@ -26,6 +26,8 @@ import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
 import { RowTools } from "../../../catalog/PackageContentsFields";
 import { useWriteAccess } from "../subscription/write-access";
 
+type VenueDraft = Omit<VenueInput, "maxGuests"> & { maxGuests: number | null };
+
 const positive = (value: number | null | undefined) =>
   value == null ||
   (Number.isInteger(value) && value > 0 && value <= 2147483647);
@@ -33,7 +35,7 @@ const positive = (value: number | null | undefined) =>
 const nonNegative = (value: number | null | undefined) =>
   value == null || (Number.isInteger(value) && value >= 0);
 
-function validateVenue(draft: VenueInput) {
+function validateVenue(draft: VenueDraft) {
   if (!draft.name.trim()) return "Enter a venue name.";
 
   if (!draft.description.trim()) return "Enter a description.";
@@ -182,11 +184,11 @@ function VenueFields({
   change,
   photos,
 }: {
-  draft: VenueInput;
-  change: (draft: VenueInput) => void;
+  draft: VenueDraft;
+  change: (draft: VenueDraft) => void;
   photos: ReactNode;
 }) {
-  const set = (patch: Partial<VenueInput>) => change({ ...draft, ...patch });
+  const set = (patch: Partial<VenueDraft>) => change({ ...draft, ...patch });
 
   return (
     <>
@@ -328,7 +330,7 @@ export function VenueEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [initial] = useState<VenueInput>(() => ({
+  const [initial] = useState<VenueDraft>(() => ({
     name: venue?.name ?? "",
     description: venue?.description ?? "",
     location: venue?.location ?? null,
@@ -346,7 +348,7 @@ export function VenueEditor({
   const { manageBlocked } = useWriteAccess();
 
   return (
-    <CatalogStudioEditor<VenueInput>
+    <CatalogStudioEditor<VenueDraft>
       blockedReason={manageBlocked}
       entity="venue"
       isNew={!venue}
@@ -364,10 +366,13 @@ export function VenueEditor({
         (!venue && !gallery.coverId ? "Add at least one photo." : undefined)
       }
       onSave={async (draft) => {
+        if (draft.maxGuests == null) throw new Error("Enter a venue capacity.");
+
         await saveAdminVenue(
           organizerSlug,
           {
             ...draft,
+            maxGuests: draft.maxGuests,
             thumbnailMediaId: gallery.mediaId,
             ...(gallery.galleryMediaIds
               ? { galleryMediaIds: gallery.galleryMediaIds }

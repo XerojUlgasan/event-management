@@ -264,6 +264,7 @@ test("Planning shows the selected day's package, venue and service extras", asyn
     "/src/components/workspaces/organizer/operations/planning-preview.tsx",
   );
   let preview;
+
   const dayDecisions = [first, second].map((day) => ({ eventDayId: day.id }));
 
   const render = (day, position) =>

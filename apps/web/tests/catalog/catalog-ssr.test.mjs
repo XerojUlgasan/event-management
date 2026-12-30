@@ -199,7 +199,8 @@ test("public package renders the structured detail with the booking action", () 
     assert.ok(actual.includes(value), value);
 
   assert.match(actual, /1,250/);
-  assert.doesNotMatch(actual, /Package services|Included|Optional/);
+  assert.doesNotMatch(actual, /Package services/);
+  assert.match(actual, /Expected guests/);
 });
 test("public service renders its structured detail and metadata", () => {
   const serviceHtml = render(publicDetails.PublicServiceDetail, {
@@ -758,7 +759,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     /What’s excluded/,
     /Fireworks/,
     /Optional add-ons/,
-    /₱850 per guest/,
+    /₱850 per Pax/,
     /aria-label="Increase Extra guest"/,
     /Estimated total/,
     /1 \/ 2/,

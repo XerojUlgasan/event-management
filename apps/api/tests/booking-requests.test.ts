@@ -347,11 +347,22 @@ test("manual requests enforce roles, daily package availability, ownership and s
   assert.equal(current.eventDays[0].id, created.eventDays[0].id);
   assert.equal(current.eventDays[0].packageVersionId, pkg.version_id);
   const newBooking = await read(
-    await call("/booking-requests", "POST", { ...input, submissionKey: randomUUID() }, customerCookie),
+    await call(
+      "/booking-requests",
+      "POST",
+      { ...input, submissionKey: randomUUID() },
+      customerCookie,
+    ),
     201,
   );
-  assert.equal(newBooking.bookingRequest.eventDays[0].packageVersionId, latestVersion);
-  assert.equal(newBooking.bookingRequest.eventDays[0].packageName, "Updated Garden");
+  assert.equal(
+    newBooking.bookingRequest.eventDays[0].packageVersionId,
+    latestVersion,
+  );
+  assert.equal(
+    newBooking.bookingRequest.eventDays[0].packageName,
+    "Updated Garden",
+  );
   const spec: any = await (await app.request("/openapi.json")).json();
   assert.ok(spec.paths["/v1/booking-requests"].post);
   assert.ok(spec.paths["/v1/admin/booking-requests/{id}/status"].patch);
@@ -625,7 +636,11 @@ async function createDatesBooking(
         {
           submissionKey: randomUUID(),
           eventType: "Wedding",
-          requestedDays: dates.map((date) => ({ date, packageId: pkg.id })),
+          requestedDays: dates.map((date) => ({
+            date,
+            guestCount: 25,
+            packageId: pkg.id,
+          })),
           timeZone,
           contactName: "Customer",
           phoneNumber: "09123456789",
@@ -1372,7 +1387,7 @@ test("general conversation submits once and failed linking rolls back all intake
     timeZone: "Asia/Manila",
     contactName: "Customer",
     phoneNumber: "09123456789",
-    requestedDays: [{ date: "2099-04-01", packageId: pkg.id }],
+    requestedDays: [{ date: "2099-04-01", guestCount: 25, packageId: pkg.id }],
   };
   const thread = await db
     .insertInto("conversations")
@@ -1486,6 +1501,7 @@ test("general conversation submits once and failed linking rolls back all intake
         requestedDays: [
           {
             date: "2099-04-01",
+            guestCount: 25,
             services: [{ serviceId: rollbackService.id, requestedHours: 2 }],
           },
         ],
@@ -1559,6 +1575,7 @@ test("AC-06: direct booking refuses disabled package service extras and maximum 
         requestedDays: [
           {
             date: "2099-04-01",
+            guestCount: 25,
             packageId: pkg.id,
             services: [{ serviceId: service.id, ...choice }],
           },
@@ -1641,7 +1658,9 @@ test("manual daily service selections validate and persist atomically", async ()
         {
           ...base,
           submissionKey,
-          requestedDays: [{ date: "2099-04-01", services: dayServices }],
+          requestedDays: [
+            { date: "2099-04-01", guestCount: 25, services: dayServices },
+          ],
         },
         customerCookie,
       ),
@@ -1669,6 +1688,7 @@ test("manual daily service selections validate and persist atomically", async ()
         requestedDays: [
           {
             date: "2099-04-01",
+            guestCount: 25,
             services: [{ serviceId: fixed.id }, { serviceId: randomUUID() }],
           },
         ],
@@ -1693,10 +1713,12 @@ test("manual daily service selections validate and persist atomically", async ()
     requestedDays: [
       {
         date: "2099-04-02",
+        guestCount: 25,
         services: [{ serviceId: fixed.id, requestedHours: 3 }],
       },
       {
         date: "2099-04-01",
+        guestCount: 25,
         packageId: pkg.id,
         services: [
           { serviceId: fixed.id, requestedHours: 2 },
@@ -1973,8 +1995,8 @@ for (const status of ["cancelled", "declined"] as const) {
           contactName: "Customer",
           phoneNumber: "09123456789",
           requestedDays: [
-            { date: "2099-10-10", packageId: pkg.id },
-            { date: "2099-10-11", packageId: pkg.id },
+            { date: "2099-10-10", guestCount: 25, packageId: pkg.id },
+            { date: "2099-10-11", guestCount: 25, packageId: pkg.id },
           ],
         },
         customerCookie,
@@ -2086,11 +2108,38 @@ test("customer day choices derive Manila end times and survive API and database 
       },
       {
         date: "2099-07-21",
+        guestCount: 25,
         startsAt: "2099-07-21T14:00:00+08:00",
         services: [{ serviceId: service.id }],
       },
     ],
   };
+
+  for (const rejected of [
+    { ...day, venueId: includedVenue.id, guestCount: 91 },
+    { ...day, venueKind: "none" },
+    { ...day, venueId: includedVenue.id, venueKind: "separate" },
+    { ...day, venueKind: "included" },
+    {
+      ...day,
+      services: [
+        {
+          serviceId: service.id,
+          addonQuantities: [{ addonId: "unknown", quantity: 1 }],
+        },
+      ],
+    },
+  ]) {
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        { ...input, requestedDays: [rejected] },
+        customerCookie,
+      ),
+      400,
+    );
+  }
 
   for (const packageAddons of [
     [{ addonId: "unknown", quantity: 2 }],
@@ -2138,8 +2187,9 @@ test("customer day choices derive Manila end times and survive API and database 
   assert.equal(first.guestCount, 65);
   assert.equal(first.endsAt, "2099-07-18T13:00:00.000Z");
   assert.deepEqual(first.packageAddons, [{ ...hour, quantity: 2 }]);
-  assert.equal(first.packageVenueId, includedVenue.id);
-  assert.equal(first.packageVenueMaxGuests, 90);
+  assert.deepEqual(first.packageVenueIds, [includedVenue.id]);
+  assert.equal(first.packageVenueId, null);
+  assert.equal(first.packageVenueMaxGuests, null);
   assert.equal(first.venueId, separateVenue.id);
   assert.equal(first.venueIsSeparate, true);
   assert.equal(first.venueExcessMinutes, 120);
@@ -2147,10 +2197,51 @@ test("customer day choices derive Manila end times and survive API and database 
   assert.equal(first.services[0].includedPax, 50);
   assert.equal(overnight.endsAt, "2099-07-19T21:00:00.000Z");
   assert.equal(overnight.endDate, "2099-07-20");
-  assert.equal(overnight.venueId, null);
+  assert.equal(overnight.venueId, includedVenue.id);
+  assert.equal(overnight.venueKind, "included");
   assert.equal(overnight.venueExcessMinutes, 0);
   assert.equal(overnight.services[0].requestedPax, null);
   assert.equal(servicesOnly.endsAt, null);
+  const noVenue = (
+    await read(
+      await call(
+        "/booking-requests",
+        "POST",
+        {
+          ...input,
+          submissionKey: randomUUID(),
+          requestedDays: [
+            {
+              ...day,
+              venueKind: "none",
+              venueId: null,
+              venueMinutes: null,
+              guestCount: 40,
+              services: [{ serviceId: service.id, requestedPax: 130 }],
+            },
+          ],
+        },
+        customerCookie,
+      ),
+      201,
+    )
+  ).bookingRequest;
+  const noVenueDay = (
+    await read(
+      await call(
+        `/booking-requests/${noVenue.id}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest.eventDays[0];
+  assert.equal(noVenueDay.venueKind, "none");
+  assert.equal(noVenueDay.venueId, null);
+  assert.equal(noVenueDay.guestCount, 40);
+  assert.equal(noVenueDay.services[0].requestedPax, 130);
+
   const ownBooking = (
     await read(
       await call(
@@ -2234,15 +2325,15 @@ test("customer day choices derive Manila end times and survive API and database 
         guest_count: 65,
         ends_at: overnight.endsAt,
         addon_quantities: day.packageAddons,
-        excess_minutes: null,
+        excess_minutes: 0,
         requested_pax: null,
       },
       {
-        guest_count: null,
+        guest_count: 25,
         ends_at: null,
         addon_quantities: null,
         excess_minutes: null,
-        requested_pax: null,
+        requested_pax: 25,
       },
     ],
   );

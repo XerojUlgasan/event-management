@@ -164,8 +164,10 @@ export function InquiryCatalogDialog({
   );
   useEffect(() => {
     if (!capacityConfig || !result?.data || result.key !== key) return;
+
     let active = true;
     setCapacities({});
+
     for (const item of result.data.items) {
       getAdminVenue(capacityConfig.organizerSlug, item.id)
         .then((venue) => {
@@ -180,6 +182,7 @@ export function InquiryCatalogDialog({
             setCapacities((current) => ({ ...current, [item.id]: null }));
         });
     }
+
     return () => {
       active = false;
     };
@@ -372,6 +375,7 @@ export function InquiryCatalogDialog({
                                 ? `Capacity ${capacity}; requires ${capacityConfig.required} guests`
                                 : undefined
                           : undefined;
+
                         return (
                           <li key={item.id}>
                             {daySelection ? (

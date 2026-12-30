@@ -142,6 +142,7 @@ export function InquiryServiceRow({
         .map((addon) => (
           <FormField
             key={addon.id}
+            className="planning-service-item"
             label={`${service.name}: ${addon.label} (${formatQuotationMoney(addon.priceMinor)} per item)`}
           >
             {(field) => (

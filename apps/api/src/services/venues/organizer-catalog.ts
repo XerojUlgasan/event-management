@@ -394,8 +394,14 @@ export async function listOrganizerCatalog(
   ]);
 
   const [packageServices, packageVenues] = await Promise.all([
-    loadPackageServices(db, packages.map(({ version_id }) => version_id)),
-    loadPackageVenues(db, packages.map(({ version_id }) => version_id)),
+    loadPackageServices(
+      db,
+      packages.map(({ version_id }) => version_id),
+    ),
+    loadPackageVenues(
+      db,
+      packages.map(({ version_id }) => version_id),
+    ),
   ]);
 
   const [covers, galleries] = await Promise.all([
@@ -416,7 +422,9 @@ export async function listOrganizerCatalog(
         packageServiceCards(
           packageServices.filter((service) => service.package_id === row.id),
         ),
-        packageVenues.filter((venue) => venue.package_version_id === row.version_id).map((venue) => venue.id),
+        packageVenues
+          .filter((venue) => venue.package_version_id === row.version_id)
+          .map((venue) => venue.id),
       ),
     ),
     ...services.map((row) => ({
@@ -517,7 +525,9 @@ export async function getPublicCatalogListing(
           row,
           serviceRows.map((service) => service.service_id),
           packageServiceCards(serviceRows),
-          (await loadPackageVenues(db, [row.version_id])).map((venue) => venue.id),
+          (await loadPackageVenues(db, [row.version_id])).map(
+            (venue) => venue.id,
+          ),
         ),
         {
           packageDetails: {

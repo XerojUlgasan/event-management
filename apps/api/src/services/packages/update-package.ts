@@ -57,16 +57,22 @@ export async function updatePackageService(
         organizerId ?? current.organizer_id ?? initialOrganizerId,
         {
           venueIds: await packageVenueIds(trx, current.version_id),
-          services: (
-            await loadPackageServices(trx, [current.version_id])
-          ).map(packageServiceInput),
+          services: (await loadPackageServices(trx, [current.version_id])).map(
+            packageServiceInput,
+          ),
         },
       );
 
       if (referenceError) return referenceError;
 
       await validateCatalogImages(trx, actorId, content, current, organizerId);
-      const row = await updatePackageData(trx, current, content, title.slug, now);
+      const row = await updatePackageData(
+        trx,
+        current,
+        content,
+        title.slug,
+        now,
+      );
 
       if (current.thumbnail_media_id)
         previousMediaIds.push(current.thumbnail_media_id);

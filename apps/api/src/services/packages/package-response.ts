@@ -48,15 +48,19 @@ export async function resolvePackageDetails(
   row: CatalogItem<"packages">,
   contents: PackageContents = parseContents(row.contents),
 ): Promise<PackageDetails> {
-  const venues = (await loadPackageVenues(db, [row.version_id])).map((venue) => ({
-    id: venue.id,
-    name: venue.name,
-    slug: venue.slug,
-    location: venue.location,
-    imageUrl: venue.thumbnail_media_id ? `/v1/catalog-media/${venue.thumbnail_media_id}` : null,
-    fixedPricePesos: venue.fixed_price_pesos,
-    maxGuests: venue.max_guests,
-  }));
+  const venues = (await loadPackageVenues(db, [row.version_id])).map(
+    (venue) => ({
+      id: venue.id,
+      name: venue.name,
+      slug: venue.slug,
+      location: venue.location,
+      imageUrl: venue.thumbnail_media_id
+        ? `/v1/catalog-media/${venue.thumbnail_media_id}`
+        : null,
+      fixedPricePesos: venue.fixed_price_pesos,
+      maxGuests: venue.max_guests,
+    }),
+  );
 
   const inclusions: ResolvedPackageInclusion[] = contents.inclusions.map(
     (item) => {

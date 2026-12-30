@@ -1,5 +1,9 @@
 # Spec: Booking Wizard, Drafts & Intake Consistency (`booking-intake`) — V1
 
+## [Venue choices and service add-ons](booking-venue-addons/SPEC.md) · 30 December 2026
+
+Expected guests belong to one day. Package changes preserve that count. Charge additional guests only above the package allowance. Service quantities may exceed attendance and venue capacity. The day records `venueKind` (included, separate or none) and `venueId`. Explicit none never restores a venue or reduces the package price. Package duration plus added package hours determines the end time. Each service stores its own item quantities in `event_days_services.addon_quantities`.
+
 > **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
 
 ## Objective

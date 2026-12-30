@@ -41,8 +41,12 @@ export const columns = (v: ServiceContent, slug: string) => {
     ...(v.minimumLeadDays !== undefined
       ? { minimum_lead_days: v.minimumLeadDays }
       : {}),
-    ...(v.contents !== undefined ? { contents: sql<JsonValue>`${JSON.stringify(v.contents)}::jsonb` } : {}),
-    ...(v.addons !== undefined ? { addons: sql<JsonValue>`${JSON.stringify(v.addons)}::jsonb` } : {}),
+    ...(v.contents !== undefined
+      ? { contents: sql<JsonValue>`${JSON.stringify(v.contents)}::jsonb` }
+      : {}),
+    ...(v.addons !== undefined
+      ? { addons: sql<JsonValue>`${JSON.stringify(v.addons)}::jsonb` }
+      : {}),
     pricing_mode: terms.pricingMode,
     base_price_minor: terms.basePriceMinor,
     included_pax: terms.includedPax,

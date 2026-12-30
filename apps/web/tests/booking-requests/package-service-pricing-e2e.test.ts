@@ -44,7 +44,8 @@ async function catalogFixture(browser: Browser, baseURL: string) {
   const existing = (await list.json()).items as OrganizerCatalogItem[];
 
   const packageVenue = existing.find(
-    ({ collection }) => collection === "venues",
+    ({ collection, maxGuests }) =>
+      collection === "venues" && (maxGuests ?? 0) >= 120,
   )!;
 
   const suffix = crypto.randomUUID().slice(0, 6);
@@ -442,6 +443,7 @@ test("a followed service adds only its excess guest charge to a booking", async 
   await page.getByRole("button", { name: "Continue" }).click();
   await scheduleDay(page, "Tomorrow");
   await page.getByRole("button", { name: "Continue" }).click();
+  await quantity(page, "Expected guests", "50");
   await page.getByLabel(`Additional guests for ${booth.name}`).fill("10");
   await expect(page.locator(".wizard-estimate")).toContainText("₱149,000");
   await page.getByRole("button", { name: "Review request" }).click();
@@ -463,6 +465,7 @@ test("a followed service adds only its excess guest charge to a booking", async 
   await page.getByRole("button", { name: "Continue" }).click();
   await scheduleDay(page, "In a week");
   await page.getByRole("button", { name: "Continue" }).click();
+  await quantity(page, "Expected guests", "50");
   await page.getByLabel(`Additional guests for ${ownService.name}`).fill("10");
   await expect(page.locator(".wizard-estimate")).toContainText("₱148,800");
   await page.getByRole("button", { name: "Review request" }).click();
@@ -484,6 +487,7 @@ test("a followed service adds only its excess guest charge to a booking", async 
   await page.getByRole("button", { name: "Continue" }).click();
   await scheduleDay(page, "In a week");
   await page.getByRole("button", { name: "Continue" }).click();
+  await quantity(page, "Expected guests", "50");
   await page.getByLabel(`Additional guests for ${bothService.name}`).fill("10");
   await page.getByLabel(`Additional hours for ${bothService.name}`).fill("2");
   await expect(page.locator(".wizard-estimate")).toContainText("₱173,000");
@@ -510,6 +514,7 @@ test("a followed service adds only its excess guest charge to a booking", async 
   await page.getByRole("button", { name: "Continue" }).click();
   await scheduleDay(page, "In a week");
   await page.getByRole("button", { name: "Continue" }).click();
+  await quantity(page, "Expected guests", "50");
   await page.getByLabel(`Additional guests for ${rateService.name}`).fill("10");
   await expect(page.locator(".wizard-estimate")).toContainText("₱151,000");
   await page.getByRole("button", { name: "Review request" }).click();
@@ -531,6 +536,7 @@ test("a followed service adds only its excess guest charge to a booking", async 
   await page.getByRole("button", { name: "Continue" }).click();
   await scheduleDay(page, "In a week");
   await page.getByRole("button", { name: "Continue" }).click();
+  await quantity(page, "Expected guests", "50");
   await expect(
     page.getByLabel(`Additional guests for ${ownService.name}`),
   ).toHaveCount(0);

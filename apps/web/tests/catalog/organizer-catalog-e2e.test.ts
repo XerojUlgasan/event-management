@@ -431,8 +431,8 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
 
     await tab("Inclusions").click();
     await editor
-      .getByRole("radiogroup", { name: "Venues" })
-      .getByRole("radio", { name: venue.name })
+      .getByRole("group", { name: "Venues" })
+      .getByRole("checkbox", { name: venue.name })
       .check();
     await editor
       .getByRole("group", { name: "Services" })
@@ -516,7 +516,7 @@ test("organizer creates, edits, cancels and recovers a package from Organizer Ca
         "80 items",
         "Setup crew arrives early.",
         "Corkage fee",
-        "₱350 per guest",
+        "₱350 per Pax",
       ])
         await expect(detail).toContainText(text);
     };
@@ -647,6 +647,27 @@ test("organizer creates and edits an hourly service from Organizer Catalog", asy
     );
     await addPhotos(editor, name);
 
+    const tab = (label: string) =>
+      editor.getByRole("tab", { name: new RegExp(`^${label}`) });
+
+    await tab("Inclusions").click();
+    await editor.getByRole("button", { name: "Add note" }).click();
+    await editor
+      .getByLabel("Note", { exact: true })
+      .fill("Coordination briefing");
+    await tab("Exclusions").click();
+    await editor.getByRole("button", { name: "Add exclusion" }).click();
+    await editor
+      .getByLabel("Exclusion 1", { exact: true })
+      .fill("Out-of-town travel");
+    await tab("Add-ons").click();
+    await editor.getByRole("button", { name: "Add add-on" }).click();
+    await editor.getByLabel("Add-on", { exact: true }).fill("Printed guide");
+    await editor.getByLabel("Price", { exact: true }).fill("250");
+    const preview = editor.getByRole("complementary", { name: "Live preview" });
+    await expect(preview).toContainText("Coordination briefing");
+    await expect(preview).toContainText("Out-of-town travel");
+
     const createdResponse = written(page, "POST", createPath);
     await save.click();
     const created = await createdResponse;
@@ -697,6 +718,12 @@ test("organizer creates and edits an hourly service from Organizer Catalog", asy
       await expect(estimate.locator(".ui-price-card-total dd")).toHaveText(
         threeHours,
       );
+      await estimate
+        .getByRole("button", { name: `Increase ${name}: Printed guide` })
+        .click();
+      await expect(estimate.locator(".ui-price-card-total dd")).toHaveText(
+        rate === "₱1,500" ? "₱4,750" : "₱5,500",
+      );
     };
 
     await expectPublicService("₱1,500", "₱4,500");
@@ -724,6 +751,15 @@ test("organizer creates and edits an hourly service from Organizer Catalog", asy
     await expect(cardFor(page, name)).toContainText("₱1,750 / hour");
     await edit.click();
     await expect(editor.getByLabel("Rate per hour")).toHaveValue("1750");
+    await expect(tab("Inclusions")).toContainText("1");
+    await expect(tab("Exclusions")).toContainText("1");
+    await tab("Add-ons").click();
+    await expect(editor.getByLabel("Add-on", { exact: true })).toHaveValue(
+      "Printed guide",
+    );
+    await expect(editor.getByLabel("Price", { exact: true })).toHaveValue(
+      "250",
+    );
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toBeHidden();
 
@@ -872,9 +908,11 @@ test("package service terms persist and compare across packages", async ({
     await serviceEditor.getByLabel("Pricing type").selectOption("both");
     await serviceEditor.getByLabel("Base price").fill("4000");
     await serviceEditor.getByLabel("Included pax").fill("30");
-    await serviceEditor.getByLabel("Excess rate per guest").fill("50");
     await serviceEditor.getByLabel("Included time").fill("2");
+    await serviceEditor.getByRole("tab", { name: /^Add-ons/ }).click();
+    await serviceEditor.getByLabel("Excess rate per guest").fill("50");
     await serviceEditor.getByLabel("Excess rate per hour").fill("1500");
+    await serviceEditor.getByRole("tab", { name: "Overview" }).click();
     await addPhotos(serviceEditor, serviceName);
     const serviceCreated = written(
       page,
@@ -1059,12 +1097,13 @@ test("package service terms persist and compare across packages", async ({
     );
 
     expect(venue).toBeTruthy();
-    await editor
-      .getByRole("radiogroup", { name: "Venues" })
-      .getByRole("radio", { name: venue!.name })
-      .check();
     await expect(
-      editor.getByText(/Package guests exceed the venue maximum/),
+      editor
+        .getByRole("group", { name: "Venues" })
+        .getByRole("checkbox", { name: venue!.name }),
+    ).toBeDisabled();
+    await expect(
+      editor.getByText(/Capacity .*9999 guests included/).first(),
     ).toBeVisible();
     await editor
       .getByRole("group", { name: "Services" })
@@ -1137,7 +1176,9 @@ test("organizer creates a private showcase, edits, publishes and unpublishes on 
     await editor.getByLabel("Description").fill("Sunset by the sea");
     await expect(preview.getByRole("heading", { name: title })).toBeVisible();
     await expect(preview.getByText("Sunset by the sea")).toBeVisible();
-    await expect(editor.getByRole("status")).toHaveText("Unsaved changes");
+    await expect(
+      editor.getByRole("status").filter({ hasText: "Unsaved changes" }),
+    ).toHaveText("Unsaved changes");
 
     async function upload(name: string, paths: string[]) {
       const chooser = page.waitForEvent("filechooser");

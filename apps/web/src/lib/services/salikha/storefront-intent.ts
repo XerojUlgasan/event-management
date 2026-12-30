@@ -1,5 +1,4 @@
 import type { PackageAddonChoice } from "@event-management/contracts/booking-day-choices";
-import { packageAddonSchema } from "@event-management/contracts/catalog-service-terms";
 import {
   isValidPhoneNumber,
   packageAddonChoiceSchema,
@@ -99,6 +98,8 @@ const savedListingSchema = organizerCatalogItemSchema
     durationMinutes: true,
     packageAddons: true,
     packageVenueId: true,
+    packageVenueIds: true,
+    serviceAddons: true,
     includedMinutes: true,
     overtimeRateMinor: true,
     rateUnit: true,
@@ -194,7 +195,13 @@ export function selectInquiryListing(
 
   if (collection === "packages") return { ...selections, package: item };
 
-  if (collection === "venues") return { ...selections, venue: item };
+  if (collection === "venues")
+    return {
+      ...selections,
+      venue: item,
+      venueKind: "separate",
+      venueHours: undefined,
+    };
 
   if (
     collection !== "services" ||
@@ -381,10 +388,13 @@ export function applyStorefrontEstimate(
           const row = listing.packageServices?.find(
             (entry) => entry.serviceId === service.serviceId,
           );
+
           if (!row) return [];
+
           const existing = day.selections.services.find(
             (entry) => entry.id === service.serviceId,
           );
+
           return [
             {
               ...existing,
@@ -622,12 +632,14 @@ export function inquirySelectionErrors(selections: InquirySelections) {
       errors[`service-${id}`] = "Choose each service only once per day.";
 
     ids.add(id.toLowerCase());
+
     if (
       addonQuantities &&
       !packageAddonChoicesSchema.safeParse(addonQuantities).success
     )
       errors[`serviceAddons-${id}`] =
         "Enter valid whole service add-on quantities.";
+
     const hours = Number(requestedHours);
 
     if (
@@ -714,25 +726,6 @@ export function inquiryPayload(
   };
 }
 
-function validSavedListing(listing: StorefrontListing) {
-  const { packageVenueIds, serviceAddons, ...base } =
-    listing as StorefrontListing & {
-      packageVenueIds?: unknown;
-      serviceAddons?: unknown;
-    };
-  return (
-    savedListingSchema.safeParse(base).success &&
-    (packageVenueIds === undefined ||
-      (Array.isArray(packageVenueIds) &&
-        packageVenueIds.every((id) => typeof id === "string"))) &&
-    (serviceAddons === undefined ||
-      (Array.isArray(serviceAddons) &&
-        serviceAddons.every(
-          (addon) => packageAddonSchema.safeParse(addon).success,
-        )))
-  );
-}
-
 function validStoredSelection(
   item?: InquirySelection & {
     requestedHours?: unknown;
@@ -747,7 +740,8 @@ function validStoredSelection(
     item.id.trim().length > 0 &&
     typeof item.name === "string" &&
     (item.listing === undefined ||
-      (item.listing.id === item.id && validSavedListing(item.listing))) &&
+      (item.listing.id === item.id &&
+        savedListingSchema.safeParse(item.listing).success)) &&
     item.custom === undefined &&
     (item.addonQuantities === undefined ||
       packageAddonChoicesSchema.safeParse(item.addonQuantities).success) &&
@@ -783,6 +777,7 @@ function readStoredDayChoices(value: InquirySelections) {
   if (typeof choices.venueHours !== "string") delete choices.venueHours;
 
   if (typeof choices.chooseVenue !== "boolean") delete choices.chooseVenue;
+
   if (!["included", "separate", "none"].includes(choices.venueKind ?? ""))
     delete choices.venueKind;
 

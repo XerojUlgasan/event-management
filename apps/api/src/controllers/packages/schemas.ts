@@ -55,7 +55,14 @@ export const contentSchema = z
       .nullable()
       .optional(),
     venueId: z.string().uuid().nullable().optional(),
-    venueIds: z.array(z.string().uuid()).max(100).refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, "Venues must be unique").optional(),
+    venueIds: z
+      .array(z.string().uuid())
+      .max(100)
+      .refine(
+        (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
+        "Venues must be unique",
+      )
+      .optional(),
     venueIsOptional: z.boolean().optional(),
     contents: packageContentsSchema.optional(),
     services: z
@@ -129,11 +136,19 @@ export const publicSchema = z.object({
           z.object({ type: z.literal("note"), text: z.string() }),
         ]),
       ),
-      venues: z.array(z.object({
-        id: z.string().uuid(), name: z.string(), slug: z.string(),
-        location: z.string().nullable(), imageUrl: z.string().nullable(),
-        fixedPricePesos: z.number().int().nullable(), maxGuests: z.number().int().nullable(),
-      })).optional(),
+      venues: z
+        .array(
+          z.object({
+            id: z.string().uuid(),
+            name: z.string(),
+            slug: z.string(),
+            location: z.string().nullable(),
+            imageUrl: z.string().nullable(),
+            fixedPricePesos: z.number().int().nullable(),
+            maxGuests: z.number().int().nullable(),
+          }),
+        )
+        .optional(),
       venue: z
         .object({
           id: z.string().uuid(),

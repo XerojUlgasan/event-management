@@ -73,7 +73,8 @@ export const packageServiceCard = (
       : null,
     standalone: pinnedTerms(row),
     addons: packageAddonsSchema.safeParse(row.service_addons).success
-      ? packageAddonsSchema.parse(row.service_addons) : [],
+      ? packageAddonsSchema.parse(row.service_addons)
+      : [],
   };
 };
 

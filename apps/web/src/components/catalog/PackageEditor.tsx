@@ -92,20 +92,30 @@ const previewDetails = (
   content: PackageContent,
   references?: PackageReferences,
 ) => {
-  const venue = references?.venues.find(({ id }) => id === content.venueId);
+  const ids = content.venueIds ?? (content.venueId ? [content.venueId] : []);
+
+  const venues = ids.flatMap((id) => {
+    const venue = references?.venues.find((option) => option.id === id);
+
+    if (!venue?.maxGuests) return [];
+
+    return [
+      {
+        id,
+        name: venue.name,
+        maxGuests: venue.maxGuests,
+        slug: "",
+        location: venue.location ?? null,
+        imageUrl: venue.imageUrl ?? null,
+        fixedPricePesos: null,
+      },
+    ];
+  });
 
   return {
     inclusions: content.contents?.inclusions ?? [],
-    venue: venue
-      ? {
-          id: venue.id,
-          name: venue.name,
-          slug: "",
-          location: null,
-          imageUrl: null,
-          fixedPricePesos: null,
-        }
-      : null,
+    venues,
+    venue: venues[0] ?? null,
   };
 };
 

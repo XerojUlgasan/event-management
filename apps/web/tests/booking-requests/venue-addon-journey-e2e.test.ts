@@ -15,8 +15,10 @@ const slug = "dapithapon-coastal-events";
 
 async function read<T>(response: APIResponse | Response): Promise<T> {
   expect(response.ok(), await response.text()).toBe(true);
+
   return response.json() as Promise<T>;
 }
+
 function posted(page: Page, path: RegExp) {
   return page.waitForResponse(
     (response) =>
@@ -24,6 +26,7 @@ function posted(page: Page, path: RegExp) {
       path.test(new URL(response.url()).pathname),
   );
 }
+
 async function login(page: Page, email: string) {
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
@@ -34,8 +37,10 @@ async function login(page: Page, email: string) {
     role: string;
     organizerMemberships: { id: string; slug: string; role: string }[];
   }>(await page.request.get(new URL("me", api).href));
+
   return { api, profile };
 }
+
 function requireRoom(baseURL: string) {
   const checkout = fileURLToPath(
     new URL("../../../../", import.meta.url),
@@ -66,22 +71,30 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
   baseURL,
 }) => {
   test.setTimeout(180_000);
+
   if (!baseURL) throw new Error("A local test room is required");
+
   requireRoom(baseURL);
+  customer.setDefaultTimeout(12000);
   const adminContext = await browser.newContext({ baseURL });
   const admin = await adminContext.newPage();
+  admin.setDefaultTimeout(12000);
+
   try {
     await admin.goto("/login");
     const staff = await login(admin, fixtures.organizerAdminEmails.dapithapon);
+
     const organizer = staff.profile.organizerMemberships.find(
       (member) => member.slug === slug && member.role === "admin",
     );
+
     expect(organizer).toBeTruthy();
     const headers = { "X-Organizer-Slug": slug };
     const photo = await readFile(
       new URL("../../public/images/wedding.jpg", import.meta.url),
     );
     const suffix = randomUUID().slice(0, 8);
+
     const create = async (path: string, data: Record<string, unknown>) => {
       const media = await read<{ id: string }>(
         await admin.request.post(
@@ -98,6 +111,7 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
           },
         ),
       );
+
       return read<{
         id: string;
         name: string;
@@ -114,12 +128,22 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
         }),
       );
     };
+
     const venue = await create("admin/venues", {
       name: `AC8 venue ${suffix}`,
       description: "AC-8 venue",
       location: "San Juan",
       maxGuests: 120,
       fixedPricePesos: 10000,
+      includedMinutes: 360,
+      published: true,
+    });
+    const smaller = await create("admin/venues", {
+      name: `Small venue ${suffix}`,
+      description: "Exactly the included attendance",
+      location: "San Juan",
+      maxGuests: 100,
+      fixedPricePesos: 5000,
       includedMinutes: 360,
       published: true,
     });
@@ -147,6 +171,7 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       includedMinutes: 180,
       extraHourRateMinor: 100000,
     });
+
     const packageService = (service: typeof catering, sortOrder: number) => ({
       serviceId: service.id,
       serviceVersionId: service.serviceVersionId,
@@ -162,17 +187,19 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       extraHourRateMinor: null,
       sortOrder,
     });
+
     const pkg = await create("admin/organizer-catalog/packages", {
       name: `Wedding ${suffix}`,
       description: "AC-8 wedding package",
       maxGuests: 100,
       durationMinutes: 360,
-      venueIds: [venue.id],
+      venueIds: [smaller.id, venue.id],
       price: { kind: "fixed", currency: "PHP", amountMinor: 15000000 },
       contents: { inclusions: [], exclusions: [] },
       services: [packageService(catering, 0), packageService(booth, 1)],
       addons: [
         { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65000 },
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 200000 },
       ],
     });
 
@@ -182,18 +209,54 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       name: "Extra guest",
       exact: true,
     });
-    await guests.fill("20");
-    await guests.press("Tab");
+
     const apply = aside.getByRole("button", {
       name: "Inquire with this estimate",
     });
     await expect(
-      apply.locator("xpath=ancestor::astro-island"),
+      aside.locator("xpath=ancestor::astro-island"),
     ).not.toHaveAttribute("ssr", "");
+    await aside.getByRole("radio", { name: new RegExp(smaller.name) }).check();
+    const attendance = aside.getByRole("spinbutton", {
+      name: "Expected guests",
+    });
+    await attendance.fill("110");
+    await expect(
+      aside.getByRole("radio", { name: new RegExp(smaller.name) }),
+    ).toBeDisabled();
+    const larger = aside.getByRole("radio", { name: new RegExp(venue.name) });
+    await expect(larger).not.toBeChecked();
+    await larger.check();
+    await attendance.fill("121");
+    await expect(attendance).toHaveValue("121");
+    await expect(aside.getByRole("radio", { name: /No venue/ })).toBeChecked();
+    await attendance.fill("90");
+    await expect(aside).toContainText("₱150,000");
+    await larger.check();
+    await guests.fill("20");
+    await guests.press("Tab");
+    await expect(
+      aside.getByRole("button", { name: "Increase Extra guest", exact: true }),
+    ).toBeDisabled();
+    const fountainLabel = `${catering.name}: Chocolate fountain`;
+
+    for (const [name, value] of [
+      [`${catering.name}: Additional guests`, "20"],
+      [`${booth.name}: Additional hours`, "1"],
+      [fountainLabel, "1"],
+    ]) {
+      const input = aside.getByRole("spinbutton", { name, exact: true });
+      await input.fill(value);
+      await input.press("Tab");
+    }
+
+    await expect(aside).toContainText("₱177,000");
     await apply.click();
     const wizard = customer.locator("dialog.booking-wizard");
+
     const button = (name: string) =>
       wizard.getByRole("button", { name, exact: true });
+
     const details = customer.getByRole("dialog", {
       name: "Tell us about your event",
     });
@@ -207,18 +270,19 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     await wizard.getByLabel("Start time", { exact: true }).fill("14:00");
     await button("Done").click();
     await button("Continue").click();
+
     for (const [name, value] of [
       [`Additional guests for ${catering.name}`, "20"],
       [`Additional hours for ${booth.name}`, "1"],
-      ["Chocolate fountain", "1"],
+      [fountainLabel, "1"],
     ]) {
       const input = wizard.getByRole("spinbutton", { name, exact: true });
-      await input.fill(value);
-      await input.press("Tab");
+      await expect(input).toHaveValue(value);
     }
+
     await expect(wizard.locator(".wizard-estimate")).toContainText("₱177,000");
     const fountain = wizard.getByRole("spinbutton", {
-      name: "Chocolate fountain",
+      name: fountainLabel,
       exact: true,
     });
     await fountain.fill("0");
@@ -277,6 +341,59 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       .getByRole("button", { name: /Needs decision$/ })
       .first()
       .click();
+
+    const reply = admin
+      .locator(".planning-chat")
+      .getByRole("textbox", { name: "Reply" });
+    await reply.fill("Draft for this customer");
+
+    for (const item of [pkg, venue, catering]) {
+      const card = planning
+        .locator(".planning-preview-card")
+        .filter({ hasText: item.name });
+
+      if (item === pkg) await card.press("Enter");
+      else await card.click();
+
+      await expect(reply).toBeHidden();
+      const preview = admin.locator(".planning-preview");
+      await expect(preview).toBeVisible();
+      await expect(preview).toContainText(item.name);
+
+      if (item === pkg) await admin.locator(".ui-workspace-toggle").click();
+      else
+        await preview
+          .getByRole("button", { name: "Chat", exact: true })
+          .click();
+
+      await expect(preview).toHaveCount(0);
+      await expect(reply).toHaveValue("Draft for this customer");
+    }
+
+    await admin.setViewportSize({ width: 390, height: 844 });
+    await planning.locator(".planning-preview-card").first().click();
+    await expect(admin.locator(".planning-preview")).toBeVisible();
+    await admin
+      .locator(".planning-preview")
+      .getByRole("button", { name: "Chat", exact: true })
+      .click();
+    await expect(admin.locator(".planning-preview")).toHaveCount(0);
+    await expect(reply).toHaveValue("Draft for this customer");
+    await reply.clear();
+    await admin.locator(".ui-workspace-toggle").click();
+    await expect(planning).toBeVisible();
+    await admin.setViewportSize({ width: 1440, height: 900 });
+    await planning.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(planning.getByLabel("Expected guests")).toHaveValue("120");
+    await expect(planning.getByLabel(/Chocolate fountain/)).toHaveValue("1");
+    await expect(planning.getByLabel("End time")).toHaveJSProperty(
+      "readOnly",
+      true,
+    );
+    await expect(
+      planning.getByRole("button", { name: smaller.name, exact: true }),
+    ).toBeDisabled();
+    await planning.getByRole("button", { name: "Cancel", exact: true }).click();
     const decision = posted(admin, /\/workflow$/);
     await planning
       .getByRole("region", { name: "Selected event day" })
@@ -334,9 +451,11 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
         ).href,
       ),
     );
+
     const conversation = conversations.conversations.find(
       (item) => item.bookingRequestId === receipt.inquiryId,
     );
+
     expect(conversation).toBeTruthy();
     await customer.goto(`/app/messages?conversation=${conversation!.id}`);
     await customer
@@ -347,7 +466,7 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       .first()
       .click();
     const quote = customer.getByRole("dialog", {
-      name: "Quotation",
+      name: "My event",
       exact: true,
     });
     await expect(quote).toContainText("₱177,000");
@@ -366,6 +485,69 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     await expect(
       quote.getByRole("button", { name: "Pay down payment" }),
     ).toBeVisible();
+    await admin.getByRole("tab", { name: "Planning", exact: true }).click();
+    const addDay = planning.getByRole("button", {
+      name: "Add day",
+      exact: true,
+    });
+    await addDay.click();
+    await planning
+      .getByRole("button", { name: "In a week", exact: true })
+      .click();
+    await planning.getByLabel("Start time").fill("19:00");
+    await planning.getByLabel("Expected guests").fill("120");
+    await planning
+      .getByRole("button", { name: "Add package", exact: true })
+      .click();
+    await admin.getByPlaceholder("Search packages").fill(pkg.name);
+    await admin
+      .locator(".inquiry-planning-picker-result")
+      .filter({ hasText: pkg.name })
+      .click();
+    const end = planning.getByLabel("End time", { exact: true });
+    await expect(end).toHaveValue("01:00");
+    await expect(end).toHaveJSProperty("readOnly", true);
+    await expect(
+      planning.getByRole("group", { name: "Set end time by duration" }),
+    ).toHaveCount(0);
+    await planning.locator('[name="addon-hour"]').fill("1");
+    await expect(end).toHaveValue("02:00");
+    await expect(
+      planning.getByRole("button", { name: venue.name, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    const meal = planning
+      .locator(".planning-service-row")
+      .filter({ hasText: catering.name });
+    await meal.getByLabel("Total guests").fill("150");
+    await meal.getByLabel(/Chocolate fountain/).fill("1");
+    await expect(planning.getByLabel("Expected guests")).toHaveValue("120");
+    await planning
+      .getByRole("button", { name: "No venue", exact: true })
+      .click();
+    const created = posted(admin, /\/workflow$/);
+    await addDay.last().click();
+    await read(await created);
+    await expect(planning).toContainText("No venue");
+    const updated = await read<typeof booking>(
+      await customer.request.get(
+        new URL(`booking-requests/${receipt.inquiryId}`, buyer.api).href,
+      ),
+    );
+    expect(updated.bookingRequest.eventDays).toHaveLength(2);
+    expect(updated.bookingRequest.eventDays).toContainEqual(
+      expect.objectContaining({
+        guestCount: 120,
+        venueId: null,
+        packageId: pkg.id,
+        services: expect.arrayContaining([
+          expect.objectContaining({
+            serviceId: catering.id,
+            requestedPax: 150,
+            addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+          }),
+        ]),
+      }),
+    );
   } finally {
     await adminContext.close();
   }

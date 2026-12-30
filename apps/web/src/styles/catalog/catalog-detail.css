@@ -211,3 +211,36 @@
 .catalog-package-cards .ui-listing-card-meta del {
   margin-inline-end: 0.35rem;
 }
+
+.estimate-venues {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.estimate-venues legend {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.estimate-venues label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.estimate-venues label:has(:disabled) {
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+.estimate-venues input[type="radio"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--text-brand, #204335);
+}

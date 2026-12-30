@@ -33,7 +33,11 @@ export const packageColumns = (content: Content, slug: string) => ({
   ...(content.defaultDownPaymentMinor !== undefined
     ? { default_down_payment_minor: content.defaultDownPaymentMinor }
     : {}),
-  ...(content.venueIds !== undefined ? { venue_id: content.venueIds[0] ?? null } : content.venueId !== undefined ? { venue_id: content.venueId } : {}),
+  ...(content.venueIds !== undefined
+    ? { venue_id: content.venueIds[0] ?? null }
+    : content.venueId !== undefined
+      ? { venue_id: content.venueId }
+      : {}),
   ...(content.venueIsOptional !== undefined
     ? { venue_is_optional: content.venueIsOptional }
     : {}),
@@ -70,8 +74,12 @@ export async function createPackageData(
   organizerId?: string,
   bookingId?: string,
 ) {
-  const { thumbnail_media_id, gallery_media_ids, slug: listingSlug, ...details } =
-    packageColumns(content, slug);
+  const {
+    thumbnail_media_id,
+    gallery_media_ids,
+    slug: listingSlug,
+    ...details
+  } = packageColumns(content, slug);
   const versionId = randomUUID();
   const row = await db
     .insertInto("packages")
@@ -80,7 +88,9 @@ export async function createPackageData(
       thumbnail_media_id,
       gallery_media_ids,
       ...(organizerId ? { organizer_id: organizerId } : {}),
-      ...(bookingId ? { package_type: "custom", custom_for_booking_request_id: bookingId } : {}),
+      ...(bookingId
+        ? { package_type: "custom", custom_for_booking_request_id: bookingId }
+        : {}),
       current_version_id: versionId,
       created_at: now,
       updated_at: now,
@@ -95,17 +105,32 @@ export async function createPackageData(
       package_id: row.id,
       organizer_id: row.organizer_id,
       published_at: bookingId ? null : now,
-      venue_version_id: await currentVenueVersionId(db, row.organizer_id, details.venue_id ?? null),
+      venue_version_id: await currentVenueVersionId(
+        db,
+        row.organizer_id,
+        details.venue_id ?? null,
+      ),
       version_no: 1,
       created_at: now,
     })
     .returningAll()
     .executeTakeFirstOrThrow();
 
-  await insertPackageVenues(db, row.organizer_id, versionId, requestedVenueIds(content));
+  await insertPackageVenues(
+    db,
+    row.organizer_id,
+    versionId,
+    requestedVenueIds(content),
+  );
 
   if (content.services?.length)
-    await insertPackageVersionServices(db, row.organizer_id, row.id, versionId, content.services);
+    await insertPackageVersionServices(
+      db,
+      row.organizer_id,
+      row.id,
+      versionId,
+      content.services,
+    );
 
   const { id: version_id, package_id: _packageId, ...fields } = version;
 

@@ -371,6 +371,7 @@ export async function dailyBasis(
   const serviceVersionIds = serviceVersions.map(
     (service) => service.service_version_id,
   );
+
   const serviceAddonRows = serviceVersionIds.length
     ? (
         await sql<{ id: string; addons: unknown }>`
@@ -379,6 +380,7 @@ export async function dailyBasis(
       `.execute(db)
       ).rows
     : [];
+
   const serviceAddons = new Map(
     serviceAddonRows.map((row) => [row.id, row.addons]),
   );

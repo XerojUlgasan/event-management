@@ -331,12 +331,11 @@ export async function seedRolloutCatalog(
     });
 
     if (inserted) {
+      const fitting = venues.filter((v) => v.max_guests >= copy.guests);
+
       const location =
-        position < 2
-          ? venue
-          : (venues.find(
-              (v) => (v.max_guests ?? 0) >= copy.guests && v.id !== venue.id,
-            ) ?? venues[4]);
+        (position < 2 ? fitting[0] : fitting.find((v) => v.id !== venue.id)) ??
+        fitting[0];
 
       const featured = index === 0 && position === 0;
       const compact =
@@ -359,13 +358,26 @@ export async function seedRolloutCatalog(
             description: copy.description,
             price: copy.price - (version - v) * 2500,
             max_guests: copy.guests,
-            venue_id: location.id,
-            venue_version_id: location.version_id,
-            venue_is_optional: true,
+            duration_minutes: 360,
+            venue_id: location?.id ?? null,
+            venue_version_id: location?.version_id ?? null,
+            venue_is_optional: Boolean(location),
             contents: sql<JsonValue>`${JSON.stringify(packageContentsSchema.parse(seedPackageContents()))}::jsonb`,
             addons: sql<JsonValue>`${JSON.stringify(packageAddonsInputSchema.parse(seedPackageAddons((part) => scenarioId(`rollout:addon:${id}:${part}`), position)))}::jsonb`,
           })
           .execute();
+
+        if (location)
+          await db
+            .insertInto("package_version_venues")
+            .values({
+              organizer_id: organizer.id,
+              package_version_id: versionId,
+              venue_id: location.id,
+              venue_version_id: location.version_id,
+              sort_order: 0,
+            })
+            .execute();
 
         for (let offset = 0; offset < count; offset++) {
           const service = services[position + offset];

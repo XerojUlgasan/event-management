@@ -11,6 +11,7 @@ export type PlanningPreview = {
   entity: "package" | "service" | "venue";
   id: string;
 };
+
 export const PlanningPreviewContext = createContext<
   ((item: PlanningPreview) => void) | undefined
 >(undefined);
@@ -28,6 +29,7 @@ export function PlanningPreviewPanel({
   const [error, setError] = useState(false);
   useEffect(() => {
     if (item.entity !== "venue") return;
+
     let active = true;
     setVenue(null);
     setError(false);
@@ -39,10 +41,12 @@ export function PlanningPreviewPanel({
         if (active) setError(true);
       },
     );
+
     return () => {
       active = false;
     };
   }, [item.entity, item.id, organizerSlug]);
+
   return (
     <div className="planning-preview">
       <Button variant="plain" icon="chevronLeft" onClick={onChat}>
@@ -57,7 +61,10 @@ export function PlanningPreviewPanel({
           <p role="status">Loading venue…</p>
         )
       ) : (
-        <CatalogPreviewContent inquiry selection={item} />
+        <CatalogPreviewContent
+          inquiry
+          selection={{ entity: item.entity, id: item.id }}
+        />
       )}
     </div>
   );

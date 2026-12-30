@@ -62,8 +62,15 @@ export function setupsFor(catalogs: OrganizerCatalog[]): Setup[] {
 }
 
 export function offerFor({ listing: item, catalog }: Product, guests: number) {
+  const venueIds =
+    item.packageVenueIds ?? (item.packageVenueId ? [item.packageVenueId] : []);
+
   const venue = catalog.items.find(
-    (v) => v.collection === "venues" && v.id === item.packageVenueId,
+    (v) =>
+      v.collection === "venues" &&
+      venueIds.includes(v.id) &&
+      v.maxGuests != null &&
+      v.maxGuests >= Math.max(guests, item.maxGuests ?? 0),
   );
 
   const location =
@@ -125,7 +132,7 @@ export function offerFor({ listing: item, catalog }: Product, guests: number) {
           priceMinor: minor,
           includedGuests: packageGuests,
           addons: item.packageAddons ?? [],
-          venueId: item.packageVenueId ?? null,
+          venueIds,
           includedServiceIds: item.includedServiceIds ?? [],
         },
         packageAddons: [],
@@ -146,6 +153,8 @@ export function offerFor({ listing: item, catalog }: Product, guests: number) {
       }
     }
   }
+
+  if (venueIds.length && !venue) capacity += " · No included venue fits";
 
   const price =
     service?.price ?? (minor == null ? "Price on request" : money(minor));

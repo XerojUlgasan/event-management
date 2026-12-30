@@ -447,6 +447,7 @@ async function scheduleDay(shortcut = "Tomorrow") {
 }
 
 async function chooseRequired() {
+  await field("Expected guests", "50");
   await click("Choose a venue");
   await selectLabel("Hilltop Pavilion");
   await click("Add service");
@@ -653,7 +654,9 @@ test("selections allow any one catalog group and validate service details", asyn
   assert.match(document.body.textContent, /Choose a valid date/);
   await scheduleDay();
   await click("Continue");
-  // The listing preselects a package, so the day is already valid.
+  await click("Review request");
+  assert.match(document.body.textContent, /Enter expected guests/);
+  await field("Expected guests", "50");
   await click("Review request");
   assert.match(document.body.textContent, /Review your booking request/);
   await click("Edit selections for day 1");
@@ -1121,7 +1124,7 @@ test("ordinary package CTA switches the shared days like the wizard picker", asy
   );
 
   for (const day of saved.days) {
-    assert.equal(day.guestCount, "120");
+    assert.equal(day.guestCount, "70");
     assert.equal(day.selections.venue, undefined);
     assert.equal(day.selections.venueHours, undefined);
     assert.equal(day.selections.packageAddons?.length ?? 0, 0);

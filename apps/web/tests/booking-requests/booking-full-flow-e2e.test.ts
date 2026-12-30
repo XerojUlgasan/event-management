@@ -428,9 +428,6 @@ test("customer estimate, Planning and first quotation agree for both venue choic
         await setQuantity(wizard, `Additional guests for ${booth.name}`, "0");
         await button("Change venue").click();
         await wizard
-          .getByRole("radio", { name: /^Choose my own venue/ })
-          .check();
-        await wizard
           .getByRole("radio", { name: new RegExp(separateVenue.name) })
           .click();
         await expect(
@@ -532,7 +529,7 @@ test("customer estimate, Planning and first quotation agree for both venue choic
           date,
           guestCount: 65,
           packageAddons: [{ addonId: "hour", quantity: 2 }],
-          venueId: index === 0 ? null : separateVenue.id,
+          venueId: index === 0 ? includedVenue.id : separateVenue.id,
           venueExcessMinutes: index === 0 ? 0 : 120,
           startsAt: `${date} 14:00`,
           endsAt: `${date} 21:00`,
@@ -718,8 +715,8 @@ test("customer estimate, Planning and first quotation agree for both venue choic
 
     await test.step("Customer sees the sent quotation and both days' booking extras", async () => {
       await customer.goto(quotePath);
-      const quote = customer.getByRole("dialog", {
-        name: "Quotation",
+      const quote = customer.getByRole("region", {
+        name: "Booking quotation",
         exact: true,
       });
       await expect(
@@ -1100,6 +1097,7 @@ test("package estimates keep their own service settings after the service change
       .click();
     await admin.getByRole("button", { name: `Edit ${booth.name}` }).click();
     const editor = admin.getByRole("dialog", { name: "Service editor" });
+    await editor.getByRole("tab", { name: /^Add-ons/ }).click();
     await editor.getByLabel("Excess rate per guest").fill("60");
 
     const updated = admin.waitForResponse(

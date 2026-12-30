@@ -62,8 +62,15 @@ export async function saveVenueService(
           409,
         );
 
-      if (!Number.isInteger(input.maxGuests) || input.maxGuests == null || input.maxGuests <= 0)
-        return serviceError("Venue capacity must be a positive whole number.", 400);
+      if (
+        !Number.isInteger(input.maxGuests) ||
+        input.maxGuests == null ||
+        input.maxGuests <= 0
+      )
+        return serviceError(
+          "Venue capacity must be a positive whole number.",
+          400,
+        );
 
       if (previous) {
         const affected = await sql<{ name: string }>`
@@ -73,8 +80,12 @@ export async function saveVenueService(
           where p.organizer_id = ${organizerId} and pvv.venue_id = ${previous.id}
             and p.deleted_at is null and pv.max_guests > ${input.maxGuests}
           order by pv.name`.execute(trx);
+
         if (affected.rows.length)
-          return serviceError(`Venue capacity is too small for: ${affected.rows.map((row) => row.name).join(", ")}`, 400);
+          return serviceError(
+            `Venue capacity is too small for: ${affected.rows.map((row) => row.name).join(", ")}`,
+            400,
+          );
       }
 
       const previousMedia = [...(previous?.gallery_media_ids ?? [])];
@@ -158,21 +169,35 @@ export async function saveVenueService(
         updated_at: now,
       };
       const row = previous
-        ? await trx.updateTable("venues")
+        ? await trx
+            .updateTable("venues")
             .set(identity)
             .where("id", "=", previous.id)
             .where("organizer_id", "=", organizerId)
             .returningAll()
             .executeTakeFirstOrThrow()
-        : await trx.insertInto("venues")
-            .values({ ...identity, organizer_id: organizerId, slug: catalogTitle(input.name).slug })
+        : await trx
+            .insertInto("venues")
+            .values({
+              ...identity,
+              organizer_id: organizerId,
+              slug: catalogTitle(input.name).slug,
+            })
             .returningAll()
             .executeTakeFirstOrThrow();
-      const { id: version_id, venue_id: _venueId, ...details } = await trx
+      const {
+        id: version_id,
+        venue_id: _venueId,
+        ...details
+      } = await trx
         .insertInto("venue_versions")
         .values({
-          ...values, id: versionId, organizer_id: organizerId, venue_id: row.id,
-          version_no: (previous?.version_no ?? 0) + 1, created_at: now,
+          ...values,
+          id: versionId,
+          organizer_id: organizerId,
+          venue_id: row.id,
+          version_no: (previous?.version_no ?? 0) + 1,
+          created_at: now,
         })
         .returningAll()
         .executeTakeFirstOrThrow();

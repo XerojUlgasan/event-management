@@ -1,5 +1,10 @@
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import { WorkspaceDialog, Button, Tabs } from "@event-management/ui";
+import {
+  WorkspaceDialog,
+  type WorkspaceDialogHandle,
+  Button,
+  Tabs,
+} from "@event-management/ui";
 import {
   type ReactNode,
   useCallback,
@@ -53,6 +58,7 @@ export function InquiryDetails({
   onClose: () => void;
   onChange: () => void;
 }) {
+  const workspace = useRef<WorkspaceDialogHandle>(null);
   const [preview, setPreview] = useState<PlanningPreview>();
   const tabId = useId();
   const panels = [
@@ -122,6 +128,7 @@ export function InquiryDetails({
       setConfirmationVersion((version) => version + 1);
     }
 
+    setPreview(undefined);
     setTab(value);
     setVisited((previous) =>
       previous.has(value) ? previous : new Set([...previous, value]),
@@ -145,7 +152,12 @@ export function InquiryDetails({
   }
 
   return (
-    <PlanningPreviewContext.Provider value={setPreview}>
+    <PlanningPreviewContext.Provider
+      value={(item) => {
+        setPreview(item);
+        workspace.current?.showSidebar();
+      }}
+    >
       <InquiryWorkflowPanel
         organizerSlug={organizerSlug}
         organizerId={organizerId}
@@ -169,6 +181,8 @@ export function InquiryDetails({
       >
         {({ overview, planning, workflow, saving }) => (
           <WorkspaceDialog
+            ref={workspace}
+            onSidebarReturn={preview ? () => setPreview(undefined) : undefined}
             title="Event details"
             icon="calendar"
             context={
@@ -180,7 +194,9 @@ export function InquiryDetails({
             }
             sidebar={
               <>
-                <div hidden={!!preview}>{chat}</div>
+                <div className="planning-chat" hidden={!!preview}>
+                  {chat}
+                </div>
                 {preview && (
                   <PlanningPreviewPanel
                     key={`${preview.entity}:${preview.id}`}

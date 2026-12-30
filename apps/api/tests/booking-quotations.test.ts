@@ -898,7 +898,8 @@ test("catalog edits leave quote prices pinned until an organizer updates one sel
     )
     .days.find(({ id }) => id === friday)!;
 
-  assert.equal(withVenue.packageVenueName, "Updated venue");
+  assert.equal(withVenue.packageVenueName, "Pinned venue");
+  assert.equal(withVenue.venueKind, "included");
   assert.equal(withVenue.venueName, "Pinned venue");
   await changeDay(bookingId, {
     kind: "save_day",
@@ -1134,6 +1135,7 @@ test("verified captures are recorded once and a superseded checkout cannot confi
     status: "pending",
     review_reason: null,
   });
+
   const paymentNotices = async () =>
     (
       await pool.query(
@@ -1143,6 +1145,7 @@ test("verified captures are recorded once and a superseded checkout cannot confi
         [reference],
       )
     ).rows;
+
   assert.deepEqual(await paymentNotices(), []);
   await apply(providerPayment);
   await apply(providerPayment);

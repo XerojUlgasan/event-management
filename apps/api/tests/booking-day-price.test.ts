@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeCustomerDay } from "@event-management/contracts/booking-day-choices";
+import {
+  normalizeCustomerDay,
+  venueFits,
+} from "@event-management/contracts/booking-day-choices";
 import {
   priceBookingDay,
   type BookingDayPriceInput,
@@ -192,7 +195,7 @@ const catalog = {
   services: [dessert, { ...dessert, id: "booth", includedPax: 50 }],
 };
 
-test("derives guests, end time and venue hours from the package", () => {
+test("preserves attendance and included venue while deriving package time", () => {
   const day = normalizeCustomerDay(
     {
       startsAt: "2027-06-12T14:00:00+08:00",
@@ -211,11 +214,11 @@ test("derives guests, end time and venue hours from the package", () => {
     { serviceId: "dessert", requestedPax: 150 },
     { serviceId: "booth" },
   ]);
-  assert.equal(normalizeCustomerDay({}, catalog).guestCount, 50);
+  assert.equal(normalizeCustomerDay({}, catalog).guestCount, null);
   assert.equal(
     normalizeCustomerDay({ venueId: "hall", venueMinutes: 600 }, catalog)
       .venueId,
-    null,
+    "hall",
   );
 });
 
@@ -629,4 +632,113 @@ test("package contents reject service entries but retain items, notes and exclus
     }).success,
     true,
   );
+});
+
+test("attendance gates venue options but never caps catering orders", () => {
+  assert.equal(venueFits(50, 60, 50), false);
+  assert.equal(venueFits(80, 60, 50), true);
+  assert.equal(venueFits(80, 81, 50), false);
+  assert.equal(venueFits(90, 60, 100), false);
+  assert.equal(venueFits(50, 50, 50), true);
+  const input = {
+    ...ana,
+    packageAddons: [],
+    guestCount: 50,
+    services: [{ ...booth, requestedPax: 80 }],
+  };
+  assert.equal(amounts(input)["service:booth:guests"], 300000);
+  assert.equal(amounts(input)["package:garden:guests"], undefined);
+});
+test("a second included venue and No venue keep the full ₱177,000 estimate", () => {
+  const catering = {
+    ...booth,
+    id: "catering",
+    name: "Catering",
+    includedPax: 100,
+    requestedPax: 120,
+    extraPaxRateMinor: 50000,
+    addons: [
+      {
+        id: "fountain",
+        unit: "item" as const,
+        label: "Chocolate fountain",
+        priceMinor: 300000,
+      },
+    ],
+    addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+  };
+  const input = {
+    guestCount: 120,
+    package: {
+      ...garden,
+      includedGuests: 100,
+      priceMinor: 15000000,
+      venueIds: ["hall", "roof"],
+      includedServiceIds: ["booth", "catering"],
+    },
+    packageAddons: [],
+    venue: rooftop,
+    services: [catering, { ...booth, requestedHours: 4 }],
+  };
+
+  for (const venue of [rooftop, null]) {
+    const price = priceBookingDay({ ...input, venue });
+    assert.equal(price.complete, true);
+    assert.equal(price.totalMinor, 17700000);
+    assert.equal(
+      price.lines.some((line) => line.source === "venue"),
+      false,
+    );
+  }
+
+  catering.addonQuantities = [];
+  assert.equal(priceBookingDay(input).totalMinor, 17400000);
+});
+
+test("a package with no add-ons keeps same-named service items separate on each day", () => {
+  const withPrints = (id: string, priceMinor: number, quantity: number) => ({
+    ...booth,
+    id,
+    addons: [
+      { id: "print", label: "Print", unit: "item" as const, priceMinor },
+    ],
+    addonQuantities: [{ addonId: "print", quantity }],
+  });
+
+  for (const [photos, menus] of [
+    [3, 1],
+    [1, 2],
+  ]) {
+    const price = priceBookingDay({
+      guestCount: 50,
+      package: {
+        ...garden,
+        addons: [],
+        includedServiceIds: ["booth", "stationery"],
+      },
+      packageAddons: [],
+      venue: null,
+      services: [
+        withPrints("booth", 10000, photos),
+        withPrints("stationery", 5000, menus),
+      ],
+    });
+    assert.deepEqual(
+      price.lines
+        .filter((line) => line.part === "item")
+        .map(({ sourceId, quantity, amountMinor }) => [
+          sourceId,
+          quantity,
+          amountMinor,
+        ]),
+      [
+        ["booth", photos, photos * 10000],
+        ["stationery", menus, menus * 5000],
+      ],
+    );
+    assert.equal(
+      price.totalMinor,
+      garden.priceMinor + photos * 10000 + menus * 5000,
+    );
+  }
 });

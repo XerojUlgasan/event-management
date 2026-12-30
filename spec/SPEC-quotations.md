@@ -1,5 +1,9 @@
 # Spec: Quotations, Pricing & History Preservation (`quotations`) — V1
 
+## [Venue choices and service add-ons](booking-venue-addons/SPEC.md) · 30 December 2026
+
+A selected included venue and an explicit No venue both retain the full package price. Only a separate venue adds base and overtime charges. Item lines use the selected service’s version, add-on ID, quantity and unit price. Bundled services can add excess pax, hours and items without charging a second base. Service quantities never change guest attendance.
+
 ## Catalog versions
 
 A quotation draft uses the day’s pinned package, service, and venue versions. Agreed catalog lines carry forward when the selection versions and relevant quantities still match. Sent quotations keep their stored line amounts.

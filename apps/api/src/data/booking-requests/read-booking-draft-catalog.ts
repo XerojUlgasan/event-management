@@ -148,20 +148,7 @@ export async function readBookingDayCatalog(
     packages.map((pkg) => pkg.version_id),
   );
 
-  const includedAddons = packages.length
-    ? (
-        await sql<{
-          package_version_id: string;
-          service_id: string;
-          addons: unknown;
-        }>`select ps.package_version_id, ps.service_id, sv.addons from package_version_services ps join service_versions sv on sv.id = ps.service_version_id where ps.organizer_id = ${organizerId}::uuid and ps.package_version_id in (${sql.join(packages.map((p) => sql`${p.version_id}::uuid`))})`.execute(
-          trx,
-        )
-      ).rows
-    : [];
-
   return {
-    includedAddons,
     packageServices,
     packageVenues: options,
     packages: new Map(packages.map((row) => [row.id, row])),
@@ -216,7 +203,7 @@ export async function readPublishedBookingServices(
       "included_minutes",
       "extra_pax_rate_minor",
       "extra_hour_rate_minor",
-      sql<unknown>`addons`.as("addons"),
+      "addons",
     ])
     .select(utcTimestampSql("updated_at").as("revision"))
     .orderBy("id");

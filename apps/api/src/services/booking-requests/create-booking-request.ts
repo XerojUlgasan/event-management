@@ -222,6 +222,9 @@ export async function createBookingRequestInTransaction(
   const days = [];
 
   for (const requested of input.requestedDays) {
+    if (requested.guestCount == null)
+      return error("Enter the expected number of guests for each day.", 400);
+
     const previous = draftDays.find((day) =>
       requested.eventDayId
         ? day.eventDayId === requested.eventDayId
@@ -237,10 +240,8 @@ export async function createBookingRequestInTransaction(
         true,
         previous,
       ));
-    const { day, unavailable, addonError, pkg } = resolveCustomerDay(
-      requested,
-      catalog,
-    );
+    const { day, unavailable, addonError, pkg, venueVersionId } =
+      resolveCustomerDay(requested, catalog);
 
     if (unavailable[0])
       return {
@@ -268,11 +269,17 @@ export async function createBookingRequestInTransaction(
     days.push({
       ...day,
       packageVersionId: pkg?.version_id,
-      venueVersionId: venue?.version_id,
+      venueVersionId,
       venueIncludedMinutes: venue?.included_minutes,
       services: day.services.map((service) => ({
         ...service,
-        serviceVersionId: catalog.services.get(service.serviceId)!.version_id,
+        serviceVersionId:
+          catalog.packageServices.find(
+            (row) =>
+              row.package_version_id === pkg?.version_id &&
+              row.service_id === service.serviceId,
+          )?.service_version_id ??
+          catalog.services.get(service.serviceId)!.version_id,
       })),
     });
   }

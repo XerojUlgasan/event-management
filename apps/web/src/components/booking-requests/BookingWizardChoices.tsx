@@ -667,6 +667,7 @@ export function BookingWizardChoices({
   const venueMode = useId();
   const [changePackage, setChangePackage] = useState(false);
   const [changeVenue, setChangeVenue] = useState(false);
+  const [capacityMessage, setCapacityMessage] = useState("");
   const [addService, setAddService] = useState(false);
   const choice = day.selections;
   const { pkg, packageItem, venueItem, normalized, estimate } = model;
@@ -682,12 +683,15 @@ export function BookingWizardChoices({
     Number(day.guestCount) || 0,
     pkg?.includedGuests ?? 0,
   );
+
   const fits = (item: StorefrontListing) =>
-    item.maxGuests == null || item.maxGuests >= requiredGuests;
+    item.maxGuests != null && item.maxGuests >= requiredGuests;
+
   const includedVenues = items.filter(
     (item) => item.collection === "venues" && venueIds.includes(item.id),
   );
-  const separate = choice.venueKind === "separate";
+
+  const separate = !!venueItem && !venueIds.includes(venueItem.id);
   const actualVenue = venueItem;
 
   const guestRate = pkg?.addons.find(
@@ -704,25 +708,39 @@ export function BookingWizardChoices({
     guestCount = day.guestCount,
   ) {
     const selections = { ...choice, ...changes };
+
     const selected =
       selections.venue &&
       items.find(
         (item) =>
           item.collection === "venues" && item.id === selections.venue?.id,
       );
+
     const required = Math.max(
       Number(guestCount) || 0,
       pkg?.includedGuests ?? 0,
     );
+    setCapacityMessage("");
+
     if (selected?.maxGuests != null && selected.maxGuests < required) {
+      setCapacityMessage(
+        `${selected.name} fits ${selected.maxGuests} guests. Your guest count was kept. Choose a larger venue or No venue.`,
+      );
       selections.venue = undefined;
+      selections.chooseVenue = false;
+      setChangeVenue(true);
       selections.venueHours = undefined;
       selections.venueKind = items
-        .filter((item) => item.collection === "venues")
-        .some((item) => item.maxGuests == null || item.maxGuests >= required)
+        .filter(
+          (item) =>
+            item.collection === "venues" &&
+            (!pkg || venueIds.includes(item.id)),
+        )
+        .some((item) => item.maxGuests != null && item.maxGuests >= required)
         ? undefined
         : "none";
     }
+
     onChange({ ...day, guestCount, selections });
   }
 
@@ -730,38 +748,9 @@ export function BookingWizardChoices({
     setChangePackage(false);
     setChangeVenue(false);
 
-    const selected = chooseInquiryPackage(day, item, model);
+    const selected = chooseInquiryPackage(day, item, model, items);
 
-    if (selected !== day) {
-      const ids =
-        (item as (StorefrontListing & { packageVenueIds?: string[] }) | null)
-          ?.packageVenueIds ??
-        (item?.packageVenueId ? [item.packageVenueId] : []);
-      const required = Math.max(
-        Number(day.guestCount) || 0,
-        item?.maxGuests ?? 0,
-      );
-      const options = items.filter(
-        (venue) =>
-          venue.collection === "venues" &&
-          ids.includes(venue.id) &&
-          (venue.maxGuests == null || venue.maxGuests >= required),
-      );
-      onChange({
-        ...selected,
-        selections: {
-          ...selected.selections,
-          ...(item && options.length === 1
-            ? {
-                venueKind: "included" as const,
-                venue: inquiryListingChoice(options[0]),
-              }
-            : item && options.length === 0
-              ? { venueKind: "none" as const }
-              : {}),
-        },
-      });
-    }
+    if (selected !== day) onChange(selected);
   }
 
   function setAddon(addonId: string, quantity: number) {
@@ -786,6 +775,19 @@ export function BookingWizardChoices({
 
   return (
     <div className="choice-editor">
+      <ChoiceNumber
+        label="Expected guests"
+        min={1}
+        max={maxInquiryGuests}
+        value={day.guestCount}
+        onChange={(value) => update({}, value)}
+      />
+
+      {capacityMessage && (
+        <p role="status" className="choice-hint">
+          {capacityMessage}
+        </p>
+      )}
       {!issue &&
         !choice.package &&
         !choice.venue &&
@@ -964,13 +966,6 @@ export function BookingWizardChoices({
                 Remove unavailable package
               </Button>
             )}
-            <ChoiceNumber
-              label="Guests"
-              min={1}
-              max={maxInquiryGuests}
-              value={day.guestCount}
-              onChange={(value) => update({}, value)}
-            />
           </>
         )}
       </fieldset>

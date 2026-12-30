@@ -61,7 +61,9 @@ export function isSeparateVenue(
   pkg: Pick<DayPackage, "venueId" | "venueIds"> | null,
 ): venueId is string {
   if (!venueId) return false;
+
   const options = pkg?.venueIds ?? (pkg?.venueId ? [pkg.venueId] : []);
+
   return !options.some((id) => sameId(id, venueId));
 }
 

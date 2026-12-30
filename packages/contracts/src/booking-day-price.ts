@@ -339,10 +339,13 @@ export function priceBookingDay(
   for (const service of input.services) {
     for (const addon of service.addons ?? []) {
       if (addon.unit !== "item") continue;
+
       const choice = service.addonQuantities?.find(
         ({ addonId }) => addonId === addon.id,
       );
+
       if (!choice?.quantity) continue;
+
       add({
         source: "service",
         sourceId: service.id,

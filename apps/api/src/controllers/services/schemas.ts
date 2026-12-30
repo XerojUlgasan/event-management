@@ -48,10 +48,12 @@ export const contentSchema = z.object({
   rateUnit: serviceRateUnitSchema.nullable().optional(),
   galleryMediaIds: galleryMediaIdsSchema.optional(),
   contents: packageContentsSchema.optional(),
-  addons: packageAddonsSchema.refine(
-    (addons) => addons.every((addon) => addon.unit === "item"),
-    "Service add-ons must be items",
-  ).optional(),
+  addons: packageAddonsSchema
+    .refine(
+      (addons) => addons.every((addon) => addon.unit === "item"),
+      "Service add-ons must be items",
+    )
+    .optional(),
 });
 
 export type ServiceContent = z.infer<typeof contentSchema>;

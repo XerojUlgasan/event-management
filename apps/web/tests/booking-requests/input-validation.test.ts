@@ -111,6 +111,7 @@ test("submission requires a positive whole guest count", () => {
     timeZone: "Asia/Manila",
   };
   const day = { ...newInquiryDay(), date: "2099-06-12" };
+
   for (const value of ["", "0", "1.5", "-1"]) {
     assert.ok(
       inquiryFieldErrors(fields, [{ ...day, guestCount: value }])[
@@ -118,6 +119,7 @@ test("submission requires a positive whole guest count", () => {
       ],
     );
   }
+
   assert.equal(
     inquiryFieldErrors(fields, [{ ...day, guestCount: "60" }])[
       `guestCount-${day.id}`

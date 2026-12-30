@@ -9,6 +9,9 @@ import {
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
 import {
   packageAddonsError,
+  packageEventMinutes,
+  deriveDayEndsAt,
+  venueFits,
   venueExcessMinutes,
 } from "@event-management/contracts/booking-day-choices";
 import {
@@ -95,17 +98,6 @@ async function savePlan(
     startsAt: day.startsAt ? new Date(day.startsAt).toISOString() : null,
     endsAt: day.endsAt ? new Date(day.endsAt).toISOString() : null,
   };
-  const invalid = requestedDayTimesError(
-    day.date,
-    day.startsAt,
-    day.endsAt,
-    state.bookingTimeZone,
-  );
-
-  if (invalid) return dayError(invalid, 400);
-
-  if (moving && (!day.startsAt || !day.endsAt))
-    return dayError("Enter the replacement date, start and end times", 400);
 
   if (
     state.days.some(
@@ -121,6 +113,7 @@ async function savePlan(
   type ServiceExtras = {
     addonQuantities?: { addonId: string; quantity: number }[];
   };
+
   const extras = (service: unknown) =>
     (service as ServiceExtras).addonQuantities ?? [];
 
@@ -181,7 +174,11 @@ async function savePlan(
   ];
 
   const oldServicePins = new Map(
-    oldServices.map((service) => [service.serviceId, service.serviceVersionId]),
+    oldServices
+      .filter(
+        (service) => !service.included || previous?.packageId === day.packageId,
+      )
+      .map((service) => [service.serviceId, service.serviceVersionId]),
   );
 
   const [venues, packages, services] = await Promise.all([
@@ -223,6 +220,7 @@ async function savePlan(
             "name",
             "price",
             "max_guests",
+            "duration_minutes",
             "archived_at",
             "deleted_at",
             "published_at",
@@ -321,8 +319,11 @@ async function savePlan(
       ).rows
     : [];
   const venueId = day.venueId;
+
   const includedVenue = packageVenues.find((item) => item.venue_id === venueId);
+
   const venue = venues.find(({ id }) => id === venueId);
+
   const inputKind = (
     day as typeof day & { venueKind?: "none" | "included" | "separate" }
   ).venueKind;
@@ -331,12 +332,14 @@ async function savePlan(
       ? "included"
       : "separate"
     : "none";
+
   if (
     (inputKind === "none" && venueId) ||
     (inputKind === "included" && !includedVenue) ||
-    (inputKind === "separate" && !venueId)
+    (inputKind === "separate" && (!venueId || includedVenue))
   )
     return dayError("Choose a valid venue option", 400);
+
   if (
     venueId &&
     !includedVenue &&
@@ -345,12 +348,10 @@ async function savePlan(
         (venue.archived_at || !venue.published_at)))
   )
     return dayError("Choose an available venue from this organizer", 404);
+
   const capacity = includedVenue ? includedVenue.max_guests : venue?.max_guests;
-  if (
-    venueId &&
-    (capacity == null ||
-      capacity < Math.max(day.guestCount ?? 0, pkg?.max_guests ?? 0))
-  )
+
+  if (venueId && !venueFits(capacity, day.guestCount, pkg?.max_guests))
     return dayError(
       "The selected venue cannot accommodate this guest count",
       400,
@@ -385,6 +386,29 @@ async function savePlan(
 
   if (addonError) return dayError(addonError, 400);
 
+  if (pkg?.duration_minutes != null) {
+    const minutes = packageEventMinutes(
+      {
+        durationMinutes: pkg.duration_minutes,
+        addons: packageAddonsSchema.parse(pkg.addons),
+      },
+      packageAddons,
+    );
+    day = { ...day, endsAt: deriveDayEndsAt(day.startsAt, minutes) };
+  }
+
+  const invalid = requestedDayTimesError(
+    day.date,
+    day.startsAt,
+    day.endsAt,
+    state.bookingTimeZone,
+  );
+
+  if (invalid) return dayError(invalid, 400);
+
+  if (moving && (!day.startsAt || !day.endsAt))
+    return dayError("Enter the replacement date, start and end times", 400);
+
   const oldVenueExcess = oldVenue?.excess_minutes ?? 0;
   const venueExcess =
     !venueId || includedVenue
@@ -402,15 +426,21 @@ async function savePlan(
   );
   const packageChanged =
     day.packageId !== (oldPackage?.package_id ?? null) || addonsChanged;
+  const venueVersionId =
+    venueId === oldVenue?.venue_id && previous?.packageId === day.packageId
+      ? oldVenue.venue_version_id
+      : (includedVenue?.venue_version_id ?? venue?.version_id);
   const venueChanged =
     venueId !== (oldVenue?.venue_id ?? null) ||
     venueExcess !== oldVenueExcess ||
-    (venueId !== null &&
-      (includedVenue?.venue_version_id ?? venue?.version_id) !==
-        oldVenue?.venue_version_id) ||
+    (venueId !== null && venueVersionId !== oldVenue?.venue_version_id) ||
     venueKind !==
-      ((previous as (Day & { venueKind?: string | null }) | undefined)
-        ?.venueKind ?? "none");
+      (previous?.venueKind ??
+        (previous?.venueId
+          ? previous.venueIsSeparate
+            ? "separate"
+            : "included"
+          : "none"));
 
   const oldPlan = previous && {
     date: previous.date,
@@ -459,7 +489,9 @@ async function savePlan(
 
   for (const selected of selectedServices) {
     const included = packageServiceById.get(selected.serviceId);
+
     const service = services.find((item) => item.id === selected.serviceId)!;
+
     const version = included?.service_version_id ?? service.version_id;
     const result = await sql<{
       addons: unknown;
@@ -468,6 +500,7 @@ async function savePlan(
     );
     const addons =
       packageAddonsSchema.safeParse(result.rows[0]?.addons).data ?? [];
+
     if (
       !packageAddonChoicesSchema.safeParse(selected.addonQuantities).success ||
       selected.addonQuantities.some(
@@ -513,6 +546,7 @@ async function savePlan(
     starts_at: day.startsAt,
     ends_at: day.endsAt,
     guest_count: day.guestCount,
+    venue_kind: venueKind,
     setup: day.setup,
     notes: day.notes,
     updated_at: sql<Date>`clock_timestamp()`,
@@ -537,10 +571,6 @@ async function savePlan(
           .returning("id")
           .executeTakeFirstOrThrow();
 
-  await sql`update event_days set venue_kind = ${venueKind} where id = ${row.id}::uuid`.execute(
-    trx,
-  );
-
   if (!moving && oldVenue && oldVenue.venue_id !== venueId)
     await trx
       .deleteFrom("event_days_venue")
@@ -553,10 +583,7 @@ async function savePlan(
       .values({
         event_day_id: row.id,
         venue_id: venueId,
-        venue_version_id:
-          includedVenue?.venue_version_id ??
-          venue?.version_id ??
-          oldVenue!.venue_version_id,
+        venue_version_id: venueVersionId!,
         excess_minutes: venueExcess,
         added_by:
           venueId === oldVenue?.venue_id ? oldVenue.added_by : "organizer",
@@ -565,10 +592,7 @@ async function savePlan(
       .onConflict((oc) =>
         oc.column("event_day_id").doUpdateSet({
           excess_minutes: venueExcess,
-          venue_version_id:
-            includedVenue?.venue_version_id ??
-            venue?.version_id ??
-            oldVenue!.venue_version_id,
+          venue_version_id: venueVersionId!,
           updated_at: sql<Date>`clock_timestamp()`,
         }),
       )
@@ -649,6 +673,7 @@ async function savePlan(
         service_version_id:
           packageServiceById.get(selected.serviceId)?.service_version_id ??
           services.find(({ id }) => id === selected.serviceId)!.version_id,
+        addon_quantities: JSON.stringify(selected.addonQuantities),
         requested_hours: selected.requestedHours,
         requested_pax: selected.requestedPax,
         notes: selected.notes,
@@ -659,6 +684,7 @@ async function savePlan(
           service_version_id:
             packageServiceById.get(selected.serviceId)?.service_version_id ??
             services.find(({ id }) => id === selected.serviceId)!.version_id,
+          addon_quantities: JSON.stringify(selected.addonQuantities),
           requested_hours: selected.requestedHours,
           requested_pax: selected.requestedPax,
           notes: selected.notes,
@@ -666,9 +692,6 @@ async function savePlan(
         }),
       )
       .execute();
-    await sql`update event_days_services set addon_quantities = ${JSON.stringify(selected.addonQuantities)}::jsonb where event_day_id = ${row.id}::uuid and service_id = ${selected.serviceId}::uuid`.execute(
-      trx,
-    );
   }
 
   if (previous && !moving) {

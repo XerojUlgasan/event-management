@@ -45,7 +45,6 @@ export async function listBookingEventDaysData(
       "p.version_id",
       "dp.package_version_id",
     )
-    .leftJoin("venue_versions as pv", "pv.id", "p.venue_version_id")
     .select([
       "d.id",
       "d.booking_request_id",
@@ -82,9 +81,6 @@ export async function listBookingEventDaysData(
       "p.duration_minutes as package_included_minutes",
       "p.addons",
       "dp.addon_quantities",
-      "p.venue_id as package_venue_id",
-      "pv.name as package_venue_name",
-      "pv.max_guests as package_venue_max_guests",
     ])
     .where("d.booking_request_id", "in", bookingIds)
     .orderBy("d.event_date")
@@ -199,9 +195,16 @@ export async function listBookingEventDaysData(
         choices,
         addons,
       ),
-      packageVenueId: row.package_venue_id,
-      packageVenueName: row.package_venue_name,
-      packageVenueMaxGuests: row.package_venue_max_guests,
+      packageVenueId:
+        venueId && row.package_venue_ids.includes(venueId) ? venueId : null,
+      packageVenueName:
+        venueId && row.package_venue_ids.includes(venueId)
+          ? row.venue_name
+          : null,
+      packageVenueMaxGuests:
+        venueId && row.package_venue_ids.includes(venueId)
+          ? row.venue_max_guests
+          : null,
       replacementEventDayId: row.replacement_event_day_id,
       updatedAt: row.updated_at.toISOString(),
       services: assignments

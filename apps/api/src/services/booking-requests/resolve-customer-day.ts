@@ -1,6 +1,6 @@
 import {
   normalizeCustomerDay,
-  chargesPerGuest,
+  venueFits,
   packageAddonsError,
   type CustomerDayChoices,
   type DayService,
@@ -20,29 +20,29 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
   const pkg = requested.packageId
     ? catalog.packages.get(requested.packageId)
     : undefined;
+
   const options = catalog.packageVenues.filter(
     (row) => row.package_version_id === pkg?.version_id,
   );
-  const input = requested as Day & {
-    venueKind?: "none" | "included" | "separate";
-  };
-  const fitting = options.filter((option) => {
-    const candidate = catalog.venues.get(option.venue_id);
-    return (
-      candidate &&
-      candidate.max_guests != null &&
-      candidate.max_guests >=
-        Math.max(requested.guestCount ?? 0, pkg?.max_guests ?? 0)
-    );
-  });
+
+  const fitting = options.filter((option) =>
+    venueFits(
+      catalog.venues.get(option.venue_id)?.max_guests,
+      requested.guestCount,
+      pkg?.max_guests,
+    ),
+  );
+
   const venueId =
-    requested.venueId === undefined && input.venueKind === undefined
+    requested.venueId === undefined && requested.venueKind === undefined
       ? fitting.length === 1
         ? fitting[0]!.venue_id
         : null
       : (requested.venueId ?? null);
+
   const included =
     !!venueId && options.some((option) => option.venue_id === venueId);
+
   const venueKind = venueId ? (included ? "included" : "separate") : "none";
   const venue = venueId ? catalog.venues.get(venueId) : undefined;
   const unavailable = [];
@@ -92,11 +92,14 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
   })[0];
 
   const venueError =
-    (input.venueKind === "none" && venueId) ||
-    (input.venueKind !== undefined && input.venueKind !== "none" && !venueId) ||
-    (input.venueKind === "included" && !included) ||
-    (requested.venueId === undefined &&
-      input.venueKind === undefined &&
+    (requested.venueKind === "none" && venueId) ||
+    (requested.venueKind !== undefined &&
+      requested.venueKind !== "none" &&
+      !venueId) ||
+    (requested.venueKind === "included" && !included) ||
+    (requested.venueKind === "separate" && included) ||
+    (requested.venueId == null &&
+      requested.venueKind === undefined &&
       fitting.length > 1)
       ? "Choose a valid venue option."
       : venue &&
@@ -105,6 +108,7 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
               Math.max(requested.guestCount ?? 0, pkg?.max_guests ?? 0))
         ? "The selected venue cannot accommodate this guest count."
         : null;
+
   const serviceAddonError = (requested.services ?? []).flatMap((choice) => {
     const selections =
       (
@@ -112,17 +116,20 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
           addonQuantities?: { addonId: string; quantity: number }[];
         }
       ).addonQuantities ?? [];
-    const inclusion = catalog.includedAddons.find(
+
+    const inclusion = packageServices.find(
       (row) =>
         row.package_version_id === pkg?.version_id &&
         row.service_id === choice.serviceId,
     );
+
     const definitions =
       packageAddonsSchema.safeParse(
         inclusion
-          ? inclusion.addons
+          ? inclusion.service_addons
           : catalog.services.get(choice.serviceId)?.addons,
       ).data ?? [];
+
     if (
       new Set(selections.map((item) => item.addonId)).size !==
         selections.length ||
@@ -134,6 +141,7 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
       )
     )
       return ["Choose valid service add-ons only once."];
+
     return [];
   })[0];
 
@@ -152,7 +160,7 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
           includedGuests: pkg.max_guests,
           durationMinutes: pkg.duration_minutes,
           addons,
-          venueId: pkg.venue_id,
+          venueIds: options.map((o) => o.venue_id),
           includedServiceIds: packageServices.map((row) => row.service_id),
         }
       : null,
@@ -164,28 +172,8 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
 
   const day = {
     ...normalized,
-    guestCount: requested.guestCount ?? null,
-    services: normalized.services.map((choice, index) => {
-      const original = requested.services?.[index];
-      const service = services.find((item) => item.id === choice.serviceId);
-      const isIncluded = packageServices.some(
-        (item) => item.service_id === choice.serviceId,
-      );
-      if (
-        original?.requestedPax === undefined &&
-        service &&
-        !isIncluded &&
-        chargesPerGuest(service)
-      ) {
-        const { requestedPax: _defaultPax, ...rest } = choice;
-        return requested.guestCount == null
-          ? rest
-          : { ...rest, requestedPax: requested.guestCount };
-      }
-      return choice;
-    }),
     venueId,
-    venueKind,
+    venueKind: venueKind as "included" | "separate" | "none",
     venueMinutes: included || !venueId ? null : normalized.venueMinutes,
   };
 
@@ -193,6 +181,9 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
     day,
     pkg,
     addons,
+    venueVersionId:
+      options.find((o) => o.venue_id === venueId)?.venue_version_id ??
+      venue?.version_id,
     venue: day.venueId ? venue : undefined,
     unavailable,
     addonError,

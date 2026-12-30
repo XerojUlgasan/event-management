@@ -93,7 +93,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
         day.addon_quantities ?? [],
       ),
       venueMinutes:
-        !day.venue_id || day.included_minutes === null
+        !day.venue_id ||
+        day.venue_kind === "included" ||
+        day.included_minutes === null
           ? null
           : !day.package_id && day.starts_at && day.ends_at
             ? (day.ends_at.getTime() - day.starts_at.getTime()) / 60_000
@@ -204,6 +206,7 @@ export async function writeBookingIntakeData(
       starts_at: day.startsAt ? new Date(day.startsAt) : null,
       ends_at: day.endsAt ? new Date(day.endsAt) : null,
       guest_count: day.guestCount ?? null,
+      venue_kind: day.venueKind ?? null,
       setup: day.setup ?? null,
       notes: day.notes ?? null,
       status: "requested" as const,
@@ -221,10 +224,6 @@ export async function writeBookingIntakeData(
         .insertInto("event_days")
         .values({ id, booking_request_id: booking.id, ...values })
         .execute();
-
-    await sql`update event_days set venue_kind = ${(day as typeof day & { venueKind?: string | null }).venueKind ?? null} where id = ${id}::uuid`.execute(
-      trx,
-    );
 
     if (old?.venueId && old.venueId !== day.venueId)
       await trx
@@ -257,7 +256,7 @@ export async function writeBookingIntakeData(
 
     if (day.venueId) {
       const excess_minutes =
-        (day as typeof day & { venueKind?: string }).venueKind === "included"
+        day.venueKind === "included"
           ? 0
           : venueExcessMinutes(
               day.venueMinutes,
@@ -275,7 +274,10 @@ export async function writeBookingIntakeData(
           excess_minutes,
         })
         .onConflict((oc) =>
-          oc.column("event_day_id").doUpdateSet({ excess_minutes }),
+          oc.column("event_day_id").doUpdateSet({
+            excess_minutes,
+            venue_version_id: day.venueVersionId!,
+          }),
         )
         .execute();
     }
@@ -304,25 +306,22 @@ export async function writeBookingIntakeData(
 
       if (
         !previous ||
-        (service.requestedHours === previous.requestedHours &&
+        (service.serviceVersionId === previous.serviceVersionId &&
+          service.requestedHours === previous.requestedHours &&
           service.requestedPax === (previous.requestedPax ?? undefined) &&
           service.notes === previous.notes &&
-          JSON.stringify(
-            (service as typeof service & { addonQuantities?: unknown })
-              .addonQuantities ?? [],
-          ) === JSON.stringify(previous.addonQuantities))
+          JSON.stringify(service.addonQuantities ?? []) ===
+            JSON.stringify(previous.addonQuantities))
       )
         continue;
-
-      await sql`update event_days_services set addon_quantities = ${JSON.stringify((service as typeof service & { addonQuantities?: unknown }).addonQuantities ?? [])}::jsonb where event_day_id = ${id}::uuid and service_id = ${service.serviceId}::uuid`.execute(
-        trx,
-      );
 
       await trx
         .updateTable("event_days_services")
         .set({
+          service_version_id: service.serviceVersionId,
           requested_hours: service.requestedHours?.toString() ?? null,
           requested_pax: service.requestedPax ?? null,
+          addon_quantities: JSON.stringify(service.addonQuantities ?? []),
           notes: service.notes ?? null,
           updated_at: sql<Date>`clock_timestamp()`,
         })
@@ -345,15 +344,11 @@ export async function writeBookingIntakeData(
             service_version_id: service.serviceVersionId,
             requested_hours: service.requestedHours?.toString() ?? null,
             requested_pax: service.requestedPax ?? null,
+            addon_quantities: JSON.stringify(service.addonQuantities ?? []),
             notes: service.notes ?? null,
             added_by: "customer" as const,
           })),
         )
         .execute();
-
-    for (const service of additions ?? [])
-      await sql`update event_days_services set addon_quantities = ${JSON.stringify((service as typeof service & { addonQuantities?: unknown }).addonQuantities ?? [])}::jsonb where event_day_id = ${id}::uuid and service_id = ${service.serviceId}::uuid`.execute(
-        trx,
-      );
   }
 }

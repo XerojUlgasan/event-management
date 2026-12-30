@@ -64,6 +64,7 @@ export const eventDayPlanSchema = z
     endsAt: dayFields.endsAt.unwrap(),
     guestCount: dayFields.guestCount.unwrap(),
     venueId: dayFields.venueId.unwrap(),
+    venueKind: dayFields.venueKind,
     /** Omit to keep the saved venue time or add-ons for the same listing. */
     venueMinutes: dayFields.venueMinutes,
     packageId: dayFields.packageId.unwrap(),

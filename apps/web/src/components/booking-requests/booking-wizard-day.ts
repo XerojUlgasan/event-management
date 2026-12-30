@@ -65,6 +65,7 @@ export function packageTerms(item: StorefrontListing): DayPackage {
     durationMinutes: item.durationMinutes ?? null,
     addons: item.packageAddons ?? [],
     venueId: item.packageVenueId ?? null,
+    venueIds: item.packageVenueIds,
     includedServiceIds:
       item.packageServices?.map((row) => row.serviceId) ??
       item.includedServiceIds ??
@@ -183,10 +184,10 @@ export function bookingWizardDay(
       : serviceTerms(item);
 
     const addons =
-      (item as typeof item & { serviceAddons?: PackageAddon[] })
-        .serviceAddons ??
-      (row as (typeof row & { addons?: PackageAddon[] }) | undefined)?.addons ??
+      row?.addons ??
+      ("serviceAddons" in item ? item.serviceAddons : undefined) ??
       [];
+
     return [{ item, entry, terms, packageRow: row, addons }];
   });
 
@@ -229,6 +230,7 @@ export function bookingWizardDay(
     },
     { package: pkg, venue, services: services.map(({ terms }) => terms) },
   );
+
   const normalized = {
     ...baseNormalized,
     guestCount: /^\d+$/.test(day.guestCount)
@@ -241,7 +243,6 @@ export function bookingWizardDay(
     venue && normalized.venueId
       ? venueExcessMinutes(normalized.venueMinutes, venue.includedMinutes)
       : 0;
-  const keptVenue = findListing(items, "venues", pkg?.venueId);
 
   let estimate: ReturnType<typeof priceBookingDay> | undefined;
 
@@ -281,6 +282,7 @@ export function bookingWizardDay(
   }
 
   const selectionError = Object.values(inquirySelectionErrors(selections))[0];
+
   const invalidServiceItems = services.find(({ entry, addons }) =>
     (entry.addonQuantities ?? []).some(
       ({ addonId }) =>
@@ -307,6 +309,7 @@ export function bookingWizardDay(
     (invalidServiceItems
       ? `${invalidServiceItems.item.name}: remove unavailable add-ons.`
       : "") ||
+    (!day.guestCount ? "Enter expected guests for this day." : "") ||
     (day.guestCount && !/^\d+$/.test(day.guestCount)
       ? "Enter a whole guest count."
       : "") ||
@@ -393,7 +396,7 @@ export function bookingWizardDay(
     pkg,
     packageItem,
     venueItem,
-    keptVenue,
+
     normalized,
     services,
     serviceEntries,
@@ -421,10 +424,27 @@ export function chooseInquiryPackage(
   day: InquiryDay,
   item: StorefrontListing | null,
   { pkg }: Pick<BookingWizardDay, "pkg" | "normalized">,
+  items: readonly StorefrontListing[] = [],
 ): InquiryDay {
   if (item?.id === day.selections.package?.id) return day;
 
   const nextPackage = item ? packageTerms(item) : null;
+  const ids =
+    item?.packageVenueIds ??
+    (item?.packageVenueId ? [item.packageVenueId] : []);
+  const required = Math.max(Number(day.guestCount) || 0, item?.maxGuests ?? 0);
+
+  const options = items.filter(
+    (venue) =>
+      venue.collection === "venues" &&
+      ids.includes(venue.id) &&
+      venue.maxGuests != null &&
+      venue.maxGuests >= required,
+  );
+
+  const keepSeparate = !item && day.selections.venueKind === "separate";
+  const onlyOption = options.length === 1 ? options[0] : undefined;
+
   return {
     ...day,
     endsAt: undefined,
@@ -437,8 +457,19 @@ export function chooseInquiryPackage(
           !includesService(pkg, id) || includesService(nextPackage, id),
       ),
       chooseVenue: false,
-      venueKind: undefined,
-      ...(item ? { venue: undefined, venueHours: undefined } : {}),
+      venueKind: keepSeparate
+        ? "separate"
+        : onlyOption
+          ? "included"
+          : item && !options.length
+            ? "none"
+            : undefined,
+      venue: keepSeparate
+        ? day.selections.venue
+        : onlyOption
+          ? inquiryListingChoice(onlyOption)
+          : undefined,
+      venueHours: keepSeparate ? day.selections.venueHours : undefined,
     },
   };
 }

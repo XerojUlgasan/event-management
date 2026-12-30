@@ -597,6 +597,7 @@ test("organizer catalog returns package service terms and standalone pricing", a
     assert.deepEqual(pkg.includedServiceIds, [alphaServiceId]);
     assert.deepEqual(pkg.packageServices, [
       {
+        addons: [],
         serviceId: alphaServiceId,
         useStandaloneConfig: false,
         pricingMode: "base_excess",
@@ -1452,7 +1453,10 @@ test("My events filters use daily selections across pages and stay customer scop
     const result = await request(
       `/organizers/${organizerId}/inquiries`,
       buyer,
-      { ...submission(), requestedDays: [{ date: "2099-07-08", ...day }] },
+      {
+        ...submission(),
+        requestedDays: [{ date: "2099-07-08", guestCount: 25, ...day }],
+      },
     );
     assert.equal(result.status, 201, await result.clone().text());
 
@@ -4366,7 +4370,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
       },
       {
         date: "2099-08-02",
-        guest_count: 50,
+        guest_count: 25,
         package_id: alphaPackageId,
         service_id: alphaServiceId,
         hours: "3",

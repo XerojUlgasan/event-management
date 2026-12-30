@@ -607,9 +607,7 @@ test("A7: a service can become Rate only while packages follow it", async () => 
     serviceVersionId: saved.serviceVersionId,
   };
   const refused = await patchPackage(kept, [latest], 400);
-  assert.ok(
-    refused.fieldErrors[`services.${service.id}.useStandaloneConfig`],
-  );
+  assert.ok(refused.fieldErrors[`services.${service.id}.useStandaloneConfig`]);
   const own = await patchPackage(
     kept,
     [
@@ -1328,9 +1326,10 @@ test("package saves publish atomically and protect concurrent edits", async () =
   );
   assert.equal(
     (
-      await pool.query("SELECT count(*) FROM packages WHERE id=$1 AND deleted_at IS NULL", [
-        created.id,
-      ])
+      await pool.query(
+        "SELECT count(*) FROM packages WHERE id=$1 AND deleted_at IS NULL",
+        [created.id],
+      )
     ).rows[0].count,
     "0",
   );
@@ -1349,9 +1348,10 @@ test("package descriptions are stored, preserved and limited", async () => {
   assert.equal(created.description, "A description for the card.");
   assert.equal(
     (
-      await pool.query("SELECT v.description FROM packages p JOIN package_versions v ON v.id = p.current_version_id WHERE p.id=$1", [
-        created.id,
-      ])
+      await pool.query(
+        "SELECT v.description FROM packages p JOIN package_versions v ON v.id = p.current_version_id WHERE p.id=$1",
+        [created.id],
+      )
     ).rows[0].description,
     created.description,
   );
@@ -2267,9 +2267,10 @@ test("catalog structured fields persist, validate, and price with dual limits", 
     await call(`/admin/packages/${pkg.id}`, "DELETE", undefined, adminCookie),
     204,
   );
-  await pool.query("update venues set archived_at = now() where id = any($1::uuid[])", [
-    [venue.id, foreignVenue],
-  ]);
+  await pool.query(
+    "update venues set archived_at = now() where id = any($1::uuid[])",
+    [[venue.id, foreignVenue]],
+  );
 });
 test("gallery, add-ons and rate pricing round-trip", async () => {
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]);
@@ -2337,8 +2338,7 @@ test("gallery, add-ons and rate pricing round-trip", async () => {
   assert.equal((await app.request(service.gallery[0].url)).status, 200);
 
   // Omitted new fields keep their stored values on update.
-  const { rateUnit, galleryMediaIds, ...olderClient } =
-    serviceInput;
+  const { rateUnit, galleryMediaIds, ...olderClient } = serviceInput;
   const kept = await update(`/admin/services/${service.id}`, {
     ...olderClient,
     expectedUpdatedAt: service.updatedAt,
@@ -3378,7 +3378,7 @@ test("rate conversion and concurrent package inclusion cannot both succeed", asy
     ),
   ]);
   assert.ok(
-    (conversion.status === 200 && inclusion.status === 400) ||
+    (conversion.status === 200 && [400, 409].includes(inclusion.status)) ||
       (conversion.status === 409 && inclusion.status === 201),
     `conversion ${conversion.status}, inclusion ${inclusion.status}`,
   );
@@ -3651,7 +3651,10 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
   ).rows[0];
 
   const foreignListing = await insertServiceFixture(db, {
-    organizer_id: foreign.organizer, slug: "foreign", name: "Foreign", description: "Other organizer",
+    organizer_id: foreign.organizer,
+    slug: "foreign",
+    name: "Foreign",
+    description: "Other organizer",
   });
 
   for (const serviceId of [foreignListing.id, randomUUID()]) {
@@ -3672,7 +3675,9 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
     assert.match(rejected.error, /An included service is unavailable/);
   }
 
-  await pool.query("UPDATE services SET deleted_at=now() WHERE id=$1", [foreignListing.id]);
+  await pool.query("UPDATE services SET deleted_at=now() WHERE id=$1", [
+    foreignListing.id,
+  ]);
 
   const saved = await read(
     await call(
@@ -3834,7 +3839,9 @@ test("AC-12: booking-owned packages copy service terms and isolate media", async
       {
         ...bookingInput,
         submissionKey: randomUUID(),
-        requestedDays: [{ date: "2099-01-02", packageId: custom.id }],
+        requestedDays: [
+          { date: "2099-01-02", guestCount: 25, packageId: custom.id },
+        ],
       },
       customerCookie,
     ),
@@ -4009,6 +4016,7 @@ test("quotations do not retain removed package media or grant historical media a
           requestedDays: [
             {
               date: "2099-01-02",
+              guestCount: 25,
               startsAt: "2099-01-02T08:00:00Z",
               endsAt: "2099-01-02T10:00:00Z",
               packageId: pkg.id,
@@ -4748,8 +4756,7 @@ test("A5 A6: own settings never follow the service and need no alert", async () 
   const [reloaded] = (await adminPackage(pkg.id)).services;
 
   for (const [key, value] of Object.entries(full))
-    if (key !== "serviceVersionId")
-      assert.equal(reloaded[key], value, key);
+    if (key !== "serviceVersionId") assert.equal(reloaded[key], value, key);
 
   await patchService(
     service.id,
@@ -4807,10 +4814,7 @@ test("A6c A6d: a Rate only service keeps the package's own rate", async () => {
     { ...input, basePriceMinor: 35000, expectedUpdatedAt: service.updatedAt },
     200,
   );
-  assert.equal(
-    (await adminPackage(pkg.id)).services[0].basePriceMinor,
-    30000,
-  );
+  assert.equal((await adminPackage(pkg.id)).services[0].basePriceMinor, 30000);
 });
 
 test("database checks reject rows that mix the two modes", async () => {
@@ -4854,6 +4858,184 @@ test("database checks reject rows that mix the two modes", async () => {
       { constraint: `package_version_services_${constraint}_check` },
     );
   }
+});
+
+test("catalog saves venue options and service extras with capacity checks", async () => {
+  const suffix = randomUUID();
+  const first = await insertVenueFixture(db, {
+    organizer_id: testOrganizerId,
+    name: `Venue A ${suffix}`,
+    description: "Venue A",
+    location: "Manila",
+    slug: `venue-a-${suffix}`,
+    max_guests: 100,
+  });
+  const second = await insertVenueFixture(db, {
+    organizer_id: testOrganizerId,
+    name: `Venue B ${suffix}`,
+    description: "Venue B",
+    location: "Manila",
+    slug: `venue-b-${suffix}`,
+    max_guests: 120,
+  });
+  const small = await insertVenueFixture(db, {
+    organizer_id: testOrganizerId,
+    name: `Small ${suffix}`,
+    description: "Small venue",
+    location: "Manila",
+    slug: `small-${suffix}`,
+    max_guests: 49,
+  });
+  const contents = {
+    inclusions: [{ type: "note", text: "Setup included" }],
+    exclusions: ["Drinks"],
+  };
+  const addons = [
+    { id: "fountain", label: "Fountain", unit: "item", priceMinor: 300000 },
+  ];
+  const serviceInput = {
+    name: `Catering ${suffix}`,
+    description: "Catering",
+    pricingMode: "fixed",
+    basePriceMinor: 10000,
+    contents,
+    addons,
+  };
+  const createdService = await read(
+    await call("/admin/services", "POST", serviceInput, adminCookie),
+    201,
+  );
+  const service = await read(
+    await call(
+      `/admin/services/${createdService.id}`,
+      "PATCH",
+      { ...serviceInput, expectedUpdatedAt: createdService.updatedAt },
+      adminCookie,
+    ),
+    200,
+  );
+  assert.deepEqual(service.contents, contents);
+  assert.deepEqual(service.addons, addons);
+  const reopenedService = await read(
+    await call(`/admin/services/${service.id}`, "GET", undefined, adminCookie),
+    200,
+  );
+  assert.deepEqual(reopenedService.contents, contents);
+  assert.deepEqual(reopenedService.addons, addons);
+
+  const input = {
+    ...data,
+    name: `Options ${suffix}`,
+    maxGuests: 50,
+    venueIds: [first.id, second.id],
+    services: [packageService(service)],
+  };
+  const pkg = await read(
+    await call("/admin/packages", "POST", input, adminCookie),
+    201,
+  );
+  assert.deepEqual(pkg.venueIds, [first.id, second.id]);
+  assert.equal(pkg.venueId, first.id);
+  assert.deepEqual(pkg.services[0].addons, addons);
+
+  const links = async () =>
+    (
+      await pool.query(
+        `select pvv.venue_id, pvv.sort_order from packages p join package_version_venues pvv on pvv.package_version_id = p.current_version_id where p.id = $1 order by pvv.sort_order`,
+        [pkg.id],
+      )
+    ).rows;
+
+  assert.deepEqual(
+    (await links()).map((row: { venue_id: string }) => row.venue_id),
+    [first.id, second.id],
+  );
+  const detail = await read(await call(`/packages/${pkg.id}`), 200);
+  assert.deepEqual(
+    detail.details.venues.map((venue: { id: string }) => venue.id),
+    [first.id, second.id],
+  );
+  assert.equal(detail.details.venues[0].maxGuests, 100);
+
+  await read(
+    await call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      { ...input, maxGuests: 101, expectedUpdatedAt: pkg.updatedAt },
+      adminCookie,
+    ),
+    400,
+  );
+  await read(
+    await call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      { ...input, venueIds: [small.id], expectedUpdatedAt: pkg.updatedAt },
+      adminCookie,
+    ),
+    400,
+  );
+  assert.deepEqual(
+    (await links()).map((row: { venue_id: string }) => row.venue_id),
+    [first.id, second.id],
+  );
+  const firstAdmin = await read(
+    await call(`/admin/venues/${first.id}`, "GET", undefined, adminCookie),
+    200,
+  );
+  await read(
+    await call(
+      `/admin/venues/${first.id}`,
+      "PUT",
+      {
+        name: first.name,
+        description: first.description,
+        location: first.location,
+        maxGuests: 49,
+        published: false,
+        expectedUpdatedAt: firstAdmin.updatedAt,
+      },
+      adminCookie,
+    ),
+    400,
+  );
+  const unchanged = await read(
+    await call(`/admin/venues/${first.id}`, "GET", undefined, adminCookie),
+    200,
+  );
+  assert.equal(unchanged.maxGuests, 100);
+
+  const updated = await read(
+    await call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      {
+        ...input,
+        venueIds: [second.id],
+        expectedUpdatedAt: pkg.updatedAt,
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  assert.deepEqual(updated.venueIds, [second.id]);
+  assert.equal(updated.venueId, second.id);
+  const cleared = await read(
+    await call(
+      `/admin/packages/${pkg.id}`,
+      "PATCH",
+      {
+        ...input,
+        venueIds: [],
+        expectedUpdatedAt: updated.updatedAt,
+      },
+      adminCookie,
+    ),
+    200,
+  );
+  assert.deepEqual(cleared.venueIds, []);
+  assert.equal(cleared.venueId, null);
+  assert.equal((await links()).length, 0);
 });
 
 test("organizer venues isolate records and photos across draft, publish, and edit", async () => {
@@ -5994,123 +6176,223 @@ test("organizer catalog packages and services are organizer-membership scoped", 
     name: "Archive venue",
     published_at: new Date(),
   });
-  await db.updateTable("organizers").set({ published_at: new Date() }).where("id", "=", first.id).execute();
+  await db
+    .updateTable("organizers")
+    .set({ published_at: new Date() })
+    .where("id", "=", first.id)
+    .execute();
   const publicVenuePath = `/organizers/${first.slug}/catalog/venues/${venue.slug}`;
   await read(await organizerCall(publicVenuePath, "GET", undefined), 200);
-  const booking = await db.insertInto("booking_requests")
-    .values({ organizer_id: first.id }).returning("id").executeTakeFirstOrThrow();
-  const day = await db.insertInto("event_days")
-    .values({ booking_request_id: booking.id, event_date: new Date("2099-04-15") })
-    .returning("id").executeTakeFirstOrThrow();
-  await insertDayPackageFixture(db, { event_day_id: day.id, package_id: created.id, added_by: "organizer" });
-  await insertDayVenueFixture(db, { event_day_id: day.id, venue_id: venue.id, added_by: "organizer" });
+  const booking = await db
+    .insertInto("booking_requests")
+    .values({ organizer_id: first.id })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const day = await db
+    .insertInto("event_days")
+    .values({
+      booking_request_id: booking.id,
+      event_date: new Date("2099-04-15"),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await insertDayPackageFixture(db, {
+    event_day_id: day.id,
+    package_id: created.id,
+    added_by: "organizer",
+  });
+  await insertDayVenueFixture(db, {
+    event_day_id: day.id,
+    venue_id: venue.id,
+    added_by: "organizer",
+  });
 
   const packagePath = `/admin/organizer-catalog/packages/${created.id}`;
   const servicePath = `/admin/organizer-catalog/services/${createdService.id}`;
   const venueArchive = `/admin/venues/${venue.id}/archive`;
 
   for (const [path, method] of [
-    [packagePath, "DELETE"], [servicePath, "DELETE"],
-    [`${packagePath}/archive`, "POST"], [`${servicePath}/archive`, "POST"],
+    [packagePath, "DELETE"],
+    [servicePath, "DELETE"],
+    [`${packagePath}/archive`, "POST"],
+    [`${servicePath}/archive`, "POST"],
     [venueArchive, "POST"],
   ]) {
-    await read(await organizerCall(path, method, undefined, otherAdmin, second.slug), 404);
-    await read(await organizerCall(path, method, undefined, otherAdmin, first.slug), 403);
-    await read(await organizerCall(path, method, undefined, customerCookie, first.slug), 403);
+    await read(
+      await organizerCall(path, method, undefined, otherAdmin, second.slug),
+      404,
+    );
+    await read(
+      await organizerCall(path, method, undefined, otherAdmin, first.slug),
+      403,
+    );
+    await read(
+      await organizerCall(path, method, undefined, customerCookie, first.slug),
+      403,
+    );
   }
 
-  await read(await organizerCall(`/admin/organizer-catalog/services/${secondService.id}/archive`, "POST", undefined, pendingOwner, second.slug), 403);
-  await read(await organizerCall(packagePath, "DELETE", undefined, owner, first.slug), 409);
-  await read(await organizerCall(servicePath, "DELETE", undefined, firstAdmin, first.slug), 409);
-  await read(await organizerCall(`/admin/packages/${created.id}/archive`, "POST", undefined, adminCookie), 403);
+  await read(
+    await organizerCall(
+      `/admin/organizer-catalog/services/${secondService.id}/archive`,
+      "POST",
+      undefined,
+      pendingOwner,
+      second.slug,
+    ),
+    403,
+  );
+  await read(
+    await organizerCall(packagePath, "DELETE", undefined, owner, first.slug),
+    409,
+  );
+  await read(
+    await organizerCall(
+      servicePath,
+      "DELETE",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    409,
+  );
+  await read(
+    await organizerCall(
+      `/admin/packages/${created.id}/archive`,
+      "POST",
+      undefined,
+      adminCookie,
+    ),
+    403,
+  );
 
-  const archivedPackage = await read(await organizerCall(`${packagePath}/archive`, "POST", undefined, owner, first.slug), 200);
+  const archivedPackage = await read(
+    await organizerCall(
+      `${packagePath}/archive`,
+      "POST",
+      undefined,
+      owner,
+      first.slug,
+    ),
+    200,
+  );
   assert.ok(archivedPackage.archivedAt);
-  await read(await organizerCall(packagePath, "DELETE", undefined, owner, first.slug), 409);
+  await read(
+    await organizerCall(packagePath, "DELETE", undefined, owner, first.slug),
+    409,
+  );
   const unusedPackage = `/admin/organizer-catalog/packages/${linkedPackage.id}`;
-  await read(await organizerCall(`${unusedPackage}/archive`, "POST", undefined, firstAdmin, first.slug), 200);
-  await read(await organizerCall(unusedPackage, "DELETE", undefined, firstAdmin, first.slug), 204);
-  await read(await organizerCall(servicePath, "DELETE", undefined, firstAdmin, first.slug), 409);
+  await read(
+    await organizerCall(
+      `${unusedPackage}/archive`,
+      "POST",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    200,
+  );
+  await read(
+    await organizerCall(
+      unusedPackage,
+      "DELETE",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    204,
+  );
+  await read(
+    await organizerCall(
+      servicePath,
+      "DELETE",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    409,
+  );
 
   const unusedService = `/admin/organizer-catalog/services/${secondService.id}`;
-  const archivedService = await read(await organizerCall(`${unusedService}/archive`, "POST", undefined, otherAdmin, second.slug), 200);
+  const archivedService = await read(
+    await organizerCall(
+      `${unusedService}/archive`,
+      "POST",
+      undefined,
+      otherAdmin,
+      second.slug,
+    ),
+    200,
+  );
   assert.ok(archivedService.archivedAt);
-  await read(await organizerCall(unusedService, "DELETE", undefined, otherAdmin, second.slug), 204);
-  const retiredPackage = await db.selectFrom("packages").select("deleted_at").where("id", "=", linkedPackage.id).executeTakeFirstOrThrow();
-  const retiredService = await db.selectFrom("services").select("deleted_at").where("id", "=", secondService.id).executeTakeFirstOrThrow();
+  await read(
+    await organizerCall(
+      unusedService,
+      "DELETE",
+      undefined,
+      otherAdmin,
+      second.slug,
+    ),
+    204,
+  );
+  const retiredPackage = await db
+    .selectFrom("packages")
+    .select("deleted_at")
+    .where("id", "=", linkedPackage.id)
+    .executeTakeFirstOrThrow();
+  const retiredService = await db
+    .selectFrom("services")
+    .select("deleted_at")
+    .where("id", "=", secondService.id)
+    .executeTakeFirstOrThrow();
   assert.ok(retiredPackage.deleted_at);
   assert.ok(retiredService.deleted_at);
-  await read(await organizerCall(unusedPackage, "GET", undefined, firstAdmin, first.slug), 404);
-  await read(await organizerCall(unusedService, "GET", undefined, otherAdmin, second.slug), 404);
+  await read(
+    await organizerCall(
+      unusedPackage,
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    404,
+  );
+  await read(
+    await organizerCall(
+      unusedService,
+      "GET",
+      undefined,
+      otherAdmin,
+      second.slug,
+    ),
+    404,
+  );
 
   const { app: edge } = await import("../src/edge/server.js");
-  const archivedVenue = await read(await edge.request(`/v1${venueArchive}`, {
-    method: "POST", headers: { Cookie: owner, "X-Organizer-Slug": first.slug },
-  }), 200);
+  const archivedVenue = await read(
+    await edge.request(`/v1${venueArchive}`, {
+      method: "POST",
+      headers: { Cookie: owner, "X-Organizer-Slug": first.slug },
+    }),
+    200,
+  );
   assert.ok(archivedVenue.archivedAt);
-  await read(await organizerCall(`/admin/venues/${venue.id}`, "GET", undefined, firstAdmin, first.slug), 404);
+  await read(
+    await organizerCall(
+      `/admin/venues/${venue.id}`,
+      "GET",
+      undefined,
+      firstAdmin,
+      first.slug,
+    ),
+    404,
+  );
   await read(await organizerCall(publicVenuePath, "GET", undefined), 404);
-  const pin = await db.selectFrom("event_days_venue").select("venue_version_id").where("event_day_id", "=", day.id).executeTakeFirstOrThrow();
+  const pin = await db
+    .selectFrom("event_days_venue")
+    .select("venue_version_id")
+    .where("event_day_id", "=", day.id)
+    .executeTakeFirstOrThrow();
   assert.equal(pin.venue_version_id, venue.version_id);
   assert.equal(spec.paths["/v1/admin/venues/{id}"].delete, undefined);
-});
-
-test("catalog saves venue options and service extras with capacity checks", async () => {
-  const suffix = randomUUID();
-  const first = await insertVenueFixture(db, {
-    organizer_id: testOrganizerId, name: `Venue A ${suffix}`, description: "Venue A", location: "Manila", slug: `venue-a-${suffix}`, max_guests: 100,
-  });
-  const second = await insertVenueFixture(db, {
-    organizer_id: testOrganizerId, name: `Venue B ${suffix}`, description: "Venue B", location: "Manila", slug: `venue-b-${suffix}`, max_guests: 120,
-  });
-  const small = await insertVenueFixture(db, {
-    organizer_id: testOrganizerId, name: `Small ${suffix}`, description: "Small venue", location: "Manila", slug: `small-${suffix}`, max_guests: 49,
-  });
-  const contents = { inclusions: [{ type: "note", text: "Setup included" }], exclusions: ["Drinks"] };
-  const addons = [{ id: "fountain", label: "Fountain", unit: "item", priceMinor: 300000 }];
-  const serviceInput = {
-    name: `Catering ${suffix}`, description: "Catering", pricingMode: "fixed", basePriceMinor: 10000,
-    contents, addons,
-  };
-  const createdService = await read(await call("/admin/services", "POST", serviceInput, adminCookie), 201);
-  const service = await read(await call(`/admin/services/${createdService.id}`, "PATCH", { ...serviceInput, expectedUpdatedAt: createdService.updatedAt }, adminCookie), 200);
-  assert.deepEqual(service.contents, contents);
-  assert.deepEqual(service.addons, addons);
-  const reopenedService = await read(await call(`/admin/services/${service.id}`, "GET", undefined, adminCookie), 200);
-  assert.deepEqual(reopenedService.contents, contents);
-  assert.deepEqual(reopenedService.addons, addons);
-
-  const input = { ...data, name: `Options ${suffix}`, maxGuests: 50, venueIds: [first.id, second.id], services: [packageService(service)] };
-  const pkg = await read(await call("/admin/packages", "POST", input, adminCookie), 201);
-  assert.deepEqual(pkg.venueIds, [first.id, second.id]);
-  assert.equal(pkg.venueId, first.id);
-  assert.deepEqual(pkg.services[0].addons, addons);
-  const links = async () => (await pool.query(`select pvv.venue_id, pvv.sort_order from packages p join package_version_venues pvv on pvv.package_version_id = p.current_version_id where p.id = $1 order by pvv.sort_order`, [pkg.id])).rows;
-  assert.deepEqual((await links()).map((row: { venue_id: string }) => row.venue_id), [first.id, second.id]);
-  const detail = await read(await call(`/packages/${pkg.id}`), 200);
-  assert.deepEqual(detail.details.venues.map((venue: { id: string }) => venue.id), [first.id, second.id]);
-  assert.equal(detail.details.venues[0].maxGuests, 100);
-
-  await read(await call(`/admin/packages/${pkg.id}`, "PATCH", { ...input, maxGuests: 101, expectedUpdatedAt: pkg.updatedAt }, adminCookie), 400);
-  await read(await call(`/admin/packages/${pkg.id}`, "PATCH", { ...input, venueIds: [small.id], expectedUpdatedAt: pkg.updatedAt }, adminCookie), 400);
-  assert.deepEqual((await links()).map((row: { venue_id: string }) => row.venue_id), [first.id, second.id]);
-  const firstAdmin = await read(await call(`/admin/venues/${first.id}`, "GET", undefined, adminCookie), 200);
-  await read(await call(`/admin/venues/${first.id}`, "PUT", {
-    name: first.name, description: first.description, location: first.location,
-    maxGuests: 49, published: false, expectedUpdatedAt: firstAdmin.updatedAt,
-  }, adminCookie), 400);
-  const unchanged = await read(await call(`/admin/venues/${first.id}`, "GET", undefined, adminCookie), 200);
-  assert.equal(unchanged.maxGuests, 100);
-
-  const updated = await read(await call(`/admin/packages/${pkg.id}`, "PATCH", {
-    ...input, venueIds: [second.id], expectedUpdatedAt: pkg.updatedAt,
-  }, adminCookie), 200);
-  assert.deepEqual(updated.venueIds, [second.id]);
-  assert.equal(updated.venueId, second.id);
-  const cleared = await read(await call(`/admin/packages/${pkg.id}`, "PATCH", {
-    ...input, venueIds: [], expectedUpdatedAt: updated.updatedAt,
-  }, adminCookie), 200);
-  assert.deepEqual(cleared.venueIds, []);
-  assert.equal(cleared.venueId, null);
-  assert.equal((await links()).length, 0);
 });

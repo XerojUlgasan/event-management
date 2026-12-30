@@ -118,8 +118,10 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           venueIds: ["small-hall", "large-hall"],
         });
       }
+
       if (request.pathname.includes("/admin/venues/")) {
         const id = request.pathname.split("/").at(-1);
+
         return Response.json({
           id,
           name: id,
@@ -261,8 +263,10 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           new browser.Event("submit", { bubbles: true, cancelable: true }),
         ),
     );
+
     const legacyAction = (action) => {
       const { venueKind, ...day } = action.day;
+
       return {
         ...action,
         day: {
@@ -273,6 +277,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         },
       };
     };
+
     assert.equal(saved.day.venueKind, "separate");
     assert.deepEqual(saved.day.services[0].addonQuantities, []);
     assert.deepEqual(inquiryWorkflowActionSchema.parse(legacyAction(saved)), {
@@ -308,9 +313,11 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     await act(async () => button("Lighting").click());
     await act(async () => button("Update services").click());
     assert.equal(host.querySelectorAll(".planning-service-row").length, 2);
+
     const lamp = [...host.querySelectorAll("input")]
       .filter((input) => input.closest("label")?.textContent.includes("Lamp"))
       .at(-1);
+
     assert.ok(lamp);
     await setInput(`[id="${lamp.id}"]`, "2");
     await submit();

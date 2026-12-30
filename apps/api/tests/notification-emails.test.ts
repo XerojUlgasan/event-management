@@ -2,6 +2,7 @@ import {
   insertVenueFixture,
   insertPackageFixture,
   insertDayPackageFixture,
+  insertDayVenueFixture,
   insertServiceFixture,
   insertPackageServiceFixture,
   insertDayServiceFixture,
@@ -508,6 +509,16 @@ test("each notification rebuilds its approved email with the right sender and li
     package_id: pkg.id,
     added_by: "customer",
   });
+  await insertDayVenueFixture(db, {
+    event_day_id: f.day,
+    venue_id: venue.id,
+    added_by: "customer",
+  });
+  await db
+    .updateTable("event_days")
+    .set({ venue_kind: "included" })
+    .where("id", "=", f.day)
+    .execute();
   const service = await insertServiceFixture(db, {
     organizer_id: f.organizerId,
     name: "Email package booth",

@@ -18,6 +18,7 @@ async function seedDays(db: SeedDb, s: Scenario) {
         starts_at: day.startsAt,
         ends_at: day.endsAt,
         guest_count: day.guestCount,
+        venue_kind: day.venue ? "separate" : "none",
         status: "requested",
         created_at: submittedAt,
         updated_at: submittedAt,

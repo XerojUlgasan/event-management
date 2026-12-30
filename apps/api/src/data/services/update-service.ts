@@ -11,7 +11,12 @@ export async function updateServiceData(
   slug: string,
   now: Date,
 ) {
-  const { slug: listingSlug, thumbnail_media_id, gallery_media_ids, ...values } = columns(data, slug);
+  const {
+    slug: listingSlug,
+    thumbnail_media_id,
+    gallery_media_ids,
+    ...values
+  } = columns(data, slug);
   const { id: _previousId, ...previous } = await db
     .selectFrom("service_versions")
     .selectAll()
@@ -19,14 +24,24 @@ export async function updateServiceData(
     .executeTakeFirstOrThrow();
   const version = await db
     .insertInto("service_versions")
-    .values({ ...previous, contents: sql<JsonValue>`${JSON.stringify(previous.contents)}::jsonb`, addons: sql<JsonValue>`${JSON.stringify(previous.addons)}::jsonb`, ...values, version_no: previous.version_no + 1, created_at: now })
+    .values({
+      ...previous,
+      contents: sql<JsonValue>`${JSON.stringify(previous.contents)}::jsonb`,
+      addons: sql<JsonValue>`${JSON.stringify(previous.addons)}::jsonb`,
+      ...values,
+      version_no: previous.version_no + 1,
+      created_at: now,
+    })
     .returningAll()
     .executeTakeFirstOrThrow();
   const row = await db
     .updateTable("services")
     .set({
-      slug: listingSlug, thumbnail_media_id, gallery_media_ids,
-      current_version_id: version.id, updated_at: now,
+      slug: listingSlug,
+      thumbnail_media_id,
+      gallery_media_ids,
+      current_version_id: version.id,
+      updated_at: now,
     })
     .where("id", "=", current.id)
     .returningAll()
