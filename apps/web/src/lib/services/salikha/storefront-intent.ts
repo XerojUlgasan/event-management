@@ -396,11 +396,20 @@ export function storefrontResumeHref({
 const pathKey = (context: StorefrontIntent) =>
   `salikha.storefront-inquiry.path:${storefrontHref(context.organizerSlug, context.listing)}`;
 
-const storageKey = ({
+// Catalog pages share a working draft. A custom request must never replace it.
+function storageKey({
   organizerId,
   conversationId,
-}: StorefrontInquiryContext) =>
-  `salikha.storefront-inquiry.v4:${organizerId}${conversationId ? `:${conversationId}` : ""}`;
+  listing,
+}: StorefrontInquiryContext) {
+  const key = `salikha.storefront-inquiry.v4:${organizerId}`;
+
+  if (conversationId) return `${key}:${conversationId}`;
+
+  return listing && isInquiryCollection(listing.collection)
+    ? key
+    : `${key}:custom`;
+}
 
 export function newInquiryDay(): InquiryDay {
   return {
@@ -716,13 +725,18 @@ function readStoredDraft(
 
   const saved = JSON.parse(window.sessionStorage.getItem(key) ?? "null");
   const { context, draft } = saved ?? {};
+  // Earlier tabs kept custom drafts in the organizer's catalog slot.
+  const legacyCustom =
+    context &&
+    key === `salikha.storefront-inquiry.v4:${context.organizerId}` &&
+    storageKey(context) === key + ":custom";
 
   if (
     !context ||
     typeof context.organizerId !== "string" ||
     typeof context.organizerName !== "string" ||
     !validSlug(context.organizerSlug) ||
-    key !== storageKey(context) ||
+    (!legacyCustom && key !== storageKey(context)) ||
     (context.estimateChoices !== undefined &&
       !validEstimateChoices(context.estimateChoices)) ||
     !hasStoredInquiryFields(draft?.fields) ||
@@ -758,6 +772,13 @@ function readStoredDraft(
   )
     return null;
 
+  if (
+    legacyCustom &&
+    !window.sessionStorage.getItem(storageKey(context)) &&
+    saveStorefrontInquiryDraft(context, draft)
+  )
+    window.sessionStorage.removeItem(key);
+
   return { context, draft: { ...draft, days } };
 }
 
@@ -766,7 +787,18 @@ export function readStorefrontInquiryDraft(
   current?: StorefrontInquiryContext,
 ) {
   try {
-    if (current) return readStoredDraft(storageKey(current));
+    if (current) {
+      const key = storageKey(current);
+      const saved =
+        readStoredDraft(key) ??
+        (key.endsWith(":custom")
+          ? readStoredDraft(
+              `salikha.storefront-inquiry.v4:${current.organizerId}`,
+            )
+          : null);
+
+      return saved && storageKey(saved.context) === key ? saved : null;
+    }
 
     const saved = readStoredDraft(
       window.sessionStorage.getItem(pathKey(intent)),
@@ -774,6 +806,8 @@ export function readStorefrontInquiryDraft(
 
     return saved &&
       !saved.context.conversationId &&
+      storageKey({ ...saved.context, listing: intent.listing }) ===
+        storageKey(saved.context) &&
       saved.context.organizerSlug === intent.organizerSlug
       ? saved
       : null;
