@@ -198,6 +198,7 @@ function ReferenceGrid({
   selected,
   onSelect,
   noneLabel,
+  minimumGuests,
 }: {
   label: string;
   type: "radio" | "checkbox";
@@ -207,6 +208,7 @@ function ReferenceGrid({
   onSelect: (id: string, checked: boolean) => void;
   /** Adds a first card with an empty id that clears the choice. */
   noneLabel?: string;
+  minimumGuests?: number;
 }) {
   const name = useId();
   const [search, setSearch] = useState("");
@@ -249,7 +251,18 @@ function ReferenceGrid({
             name: option.name,
             imageUrl: option.imageUrl,
             icon,
-            subline: [option.location, option.priceLabel]
+            disabled:
+              minimumGuests != null &&
+              !selected.includes(option.id) &&
+              (option.maxGuests == null || option.maxGuests < minimumGuests),
+            subline: [
+              option.location,
+              option.priceLabel,
+              minimumGuests != null &&
+              (option.maxGuests == null || option.maxGuests < minimumGuests)
+                ? `Capacity ${option.maxGuests ?? "unknown"}; ${minimumGuests} guests included`
+                : null,
+            ]
               .filter(Boolean)
               .join(" · "),
             selected: selected.includes(option.id),
@@ -289,67 +302,40 @@ export function PackageInclusionsFields({
   const venues = references?.venues ?? [];
   const services = references?.services ?? [];
 
-  const venue = venues.find((item) => item.id === content.venueId);
+  const venueIds =
+    (content as PackageContent & { venueIds?: string[] }).venueIds ??
+    (content.venueId ? [content.venueId] : []);
 
   return (
     <>
       <section className="pes-section">
-        <h3>Venue</h3>
+        <h3>Included venues</h3>
         <ReferenceGrid
           label="Venues"
-          type="radio"
+          type="checkbox"
           icon="location"
-          noneLabel="No venue"
-          options={
-            content.venueId &&
-            !venues.some((venue) => venue.id === content.venueId)
-              ? [...venues, { id: content.venueId, name: "Linked venue" }]
-              : venues
-          }
-          selected={content.venueId ? [content.venueId] : []}
-          onSelect={(venueId) =>
+          minimumGuests={content.maxGuests}
+          options={[
+            ...venues,
+            ...venueIds
+              .filter((id) => !venues.some((venue) => venue.id === id))
+              .map((id) => ({ id, name: "Linked venue" })),
+          ]}
+          selected={venueIds}
+          onSelect={(id, checked) => {
+            const next = checked
+              ? [...venueIds, id]
+              : venueIds.filter((value) => value !== id);
+
             onChange({
               ...content,
-              venueId: venueId || null,
-              venueIsOptional: venueId
-                ? (content.venueIsOptional ?? false)
-                : false,
-            })
-          }
+              venueIds: next,
+              venueId: next[0] ?? null,
+              venueIsOptional: false,
+            } as PackageContent);
+          }}
         />
-        {venue?.maxGuests != null && content.maxGuests > venue.maxGuests && (
-          <p role="status">
-            Package guests exceed the venue maximum of {venue.maxGuests}.
-          </p>
-        )}
-        {venue?.includedMinutes != null &&
-          content.durationMinutes != null &&
-          content.durationMinutes > venue.includedMinutes && (
-            <p role="status">
-              Package hours exceed the venue’s included hours.
-            </p>
-          )}
-        <div className="form-grid">
-          {content.venueId && (
-            <FormField label="Venue requirement">
-              {(field) => (
-                <Select
-                  {...field}
-                  value={content.venueIsOptional ? "optional" : "required"}
-                  onChange={(event) =>
-                    onChange({
-                      ...content,
-                      venueIsOptional: event.target.value === "optional",
-                    })
-                  }
-                >
-                  <option value="required">Required</option>
-                  <option value="optional">Optional</option>
-                </Select>
-              )}
-            </FormField>
-          )}
-        </div>
+        {!venueIds.length && <p>No included venues selected.</p>}
       </section>
       <section className="pes-section">
         <h3>What’s included</h3>

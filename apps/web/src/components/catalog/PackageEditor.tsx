@@ -50,7 +50,9 @@ const blank = (): PackageContent => ({
   addons: [],
 });
 
-const toContent = (item: AdminPackage): PackageContent => ({
+const toContent = (
+  item: AdminPackage,
+): PackageContent & { venueIds: string[] } => ({
   name: item.name,
   description: item.description,
   maxGuests: item.maxGuests,
@@ -59,6 +61,9 @@ const toContent = (item: AdminPackage): PackageContent => ({
   durationMinutes: item.durationMinutes ?? null,
   defaultDownPaymentMinor: item.defaultDownPaymentMinor ?? null,
   venueId: item.venueId ?? null,
+  venueIds:
+    (item as AdminPackage & { venueIds?: string[] }).venueIds ??
+    (item.venueId ? [item.venueId] : []),
   venueIsOptional: item.venueIsOptional ?? false,
   contents: item.contents ?? { inclusions: [], exclusions: [] },
   addons: item.addons ?? [],
@@ -309,6 +314,22 @@ export function PackageEditor({
       gallery={gallery}
       validate={(content) =>
         validatePackageDetails(content) ??
+        ((
+          (content as PackageContent & { venueIds?: string[] }).venueIds ??
+          (content.venueId ? [content.venueId] : [])
+        ).some((id) => {
+          const venue = packageReferences?.venues.find(
+            (item) => item.id === id,
+          );
+
+          return (
+            !venue ||
+            venue.maxGuests == null ||
+            venue.maxGuests < content.maxGuests
+          );
+        })
+          ? "Check included venues: each must fit the included guests."
+          : undefined) ??
         checkServices(content) ??
         (!initial && !saveCustom && !gallery.coverId
           ? "Add at least one photo."
