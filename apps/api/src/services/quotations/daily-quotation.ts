@@ -94,9 +94,7 @@ function serviceBreakdown(
     basePriceMinor: base?.unitPriceMinor ?? service.basePriceMinor,
     pax:
       service.requestedPax ??
-      (included
-        ? null
-        : (defaultServicePax(guestCount) ?? null)),
+      (included ? null : (defaultServicePax(guestCount) ?? null)),
     minutes:
       service.requestedHours == null
         ? null
@@ -316,6 +314,7 @@ export async function dailyBasis(
       "sv.extra_hour_rate_minor",
     ])
     .select([
+      sql<unknown>`sel.addon_quantities`.as("addon_quantities"),
       "sel.requested_hours",
       "sel.requested_pax",
       "sel.notes as selection_notes",
@@ -339,6 +338,17 @@ export async function dailyBasis(
     pkg ? [pkg.package_version_id] : [],
   );
 
+  const packageVenueIds = pkg
+    ? (
+        await sql<{ venue_id: string }>`
+        select venue_id from package_version_venues
+        where package_version_id = ${pkg.package_version_id}
+          and organizer_id = ${day.organizer_id}
+        order by sort_order, venue_id
+      `.execute(db)
+      ).rows.map((row) => row.venue_id)
+    : [];
+
   const packageServiceById = new Map(
     packageServices.map((row) => [row.service_id, row]),
   );
@@ -357,6 +367,22 @@ export async function dailyBasis(
     };
   });
 
+  // Included services use the version pinned by the package, not the day alias.
+  const serviceVersionIds = serviceVersions.map(
+    (service) => service.service_version_id,
+  );
+  const serviceAddonRows = serviceVersionIds.length
+    ? (
+        await sql<{ id: string; addons: unknown }>`
+        select id, addons from service_versions
+        where id = any(${serviceVersionIds}::uuid[])
+      `.execute(db)
+      ).rows
+    : [];
+  const serviceAddons = new Map(
+    serviceAddonRows.map((row) => [row.id, row.addons]),
+  );
+
   const packageAddons = packageAddonChoicesSchema
     .parse(pkg?.addon_quantities ?? [])
     .sort((a, b) => a.addonId.localeCompare(b.addonId));
@@ -368,7 +394,7 @@ export async function dailyBasis(
         priceMinor: money(pkg.price),
         includedGuests: pkg.max_guests,
         addons: packageAddonsSchema.safeParse(pkg.addons).data ?? [],
-        venueId: pkg.venue_id,
+        venueIds: packageVenueIds,
         includedServiceIds: packageServices.map((row) => row.service_id),
       }
     : null;
@@ -402,6 +428,12 @@ export async function dailyBasis(
             extraPaxRateMinor: minor(service.extra_pax_rate_minor),
             extraHourRateMinor: minor(service.extra_hour_rate_minor),
           }),
+      addons: packageAddonsSchema.parse(
+        serviceAddons.get(service.service_version_id) ?? [],
+      ),
+      addonQuantities: packageAddonChoicesSchema.parse(
+        service.addon_quantities ?? [],
+      ),
       requestedPax: service.requested_pax,
       requestedHours:
         service.requested_hours === null
@@ -432,7 +464,9 @@ export async function dailyBasis(
   >([
     ...(pkg ? [[`package:${pkg.id}`, pkg] as const] : []),
     ...(venue ? [[`venue:${venue.id}`, venue] as const] : []),
-    ...serviceVersions.map((service) => [`service:${service.id}`, service] as const),
+    ...serviceVersions.map(
+      (service) => [`service:${service.id}`, service] as const,
+    ),
   ]);
 
   const selectedServices = new Map(
@@ -521,8 +555,7 @@ export async function dailyBasis(
           ? pricedVenue?.excessMinutes
           : item.part === "guests"
             ? service
-              ? (service.requestedPax ??
-                defaultServicePax(day.guest_count))
+              ? (service.requestedPax ?? defaultServicePax(day.guest_count))
               : day.guest_count
             : item.part === "hours" && service
               ? service.requestedHours
@@ -608,6 +641,7 @@ export async function dailyBasis(
       s.requested_pax,
       s.added_by,
       s.selection_notes,
+      s.addon_quantities,
     ]),
   };
 
@@ -729,7 +763,7 @@ export async function dailyBasis(
         pkg.contents,
         pkg.duration_minutes,
         pkg.default_down_payment_minor,
-        pkg.venue_id,
+        packageVenueIds,
         pkg.venue_is_optional,
         pkg.archived_at,
       ],
@@ -752,6 +786,7 @@ export async function dailyBasis(
         s.extra_pax_rate_minor,
         s.extra_hour_rate_minor,
         s.rate_unit,
+        serviceAddons.get(s.service_version_id),
         s.archived_at,
       ]),
   });
@@ -1000,7 +1035,9 @@ export function validateQuotationSelection(
     suppliedKeys.size !== supplied.length ||
     supplied.some((key) => !selected.has(key)) ||
     [...selected].some(
-      ([key, item]) => !isExtra(item) && !suppliedKeys.has(key),
+      ([key, item]) =>
+        (!isExtra(item) || (item.type === "service" && item.part === "item")) &&
+        !suppliedKeys.has(key),
     )
   )
     return serviceError(
@@ -1041,6 +1078,19 @@ export function validateQuotationSelection(
     }
 
     if (isExtra(item)) {
+      if (
+        item.type === "service" &&
+        item.part === "item" &&
+        (!original ||
+          item.quantity !== original.quantity ||
+          item.unitPriceMinor !== original.unitPriceMinor ||
+          item.fixedPriceMinor !== original.fixedPriceMinor)
+      )
+        return serviceError(
+          "Service add-on pricing must match the selected event day",
+          400,
+        );
+
       if (
         item.totalHours !== null ||
         !quotationExtraAmountMatches(
