@@ -10,6 +10,7 @@ import { ApiError } from "../../lib/http/request";
 import type { ShowcaseMediaItem } from "@event-management/contracts/showcase";
 
 export type ShowcaseDraft = {
+  listingLinks?: import("@event-management/contracts/showcase").ShowcaseLink[];
   title: string;
   description: string;
   cover: ShowcaseMediaItem | null;

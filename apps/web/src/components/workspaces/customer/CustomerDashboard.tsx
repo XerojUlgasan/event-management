@@ -119,6 +119,7 @@ export function CustomerDashboard({
   const [homeNotifications, setHomeNotifications] =
     useState<NotificationPage | null>();
   const bell = useRef<NotificationControls>(null);
+  const [savedSlot, setSavedSlot] = useState<HTMLDivElement | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -830,6 +831,7 @@ export function CustomerDashboard({
           ))}
         </nav>
         <div className="customer-header-actions">
+          {tab === "Catalogs" && <div ref={setSavedSlot} />}
           <NotificationBell
             key={profileId}
             profileId={profileId}
@@ -910,6 +912,9 @@ export function CustomerDashboard({
 
         {tab === "Catalogs" && (
           <CustomerCatalogPage
+            key={profileId}
+            profileId={profileId}
+            savedSlot={savedSlot}
             search={search}
             storefrontSlug={storefrontSlug}
           />

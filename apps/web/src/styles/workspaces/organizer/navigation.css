@@ -1,0 +1,303 @@
+html:has(.organizer-workspace .sidebar-open) {
+  overflow: hidden;
+}
+
+.organizer-workspace {
+  .organizer-skip {
+    position: fixed;
+    inset: 8px auto auto 8px;
+    z-index: 42;
+    background: var(--surface-base);
+    padding: 10px 16px;
+    border-radius: var(--radius-control);
+  }
+
+  .organizer-skip:not(:focus) {
+    transform: translateY(-200%);
+  }
+
+  .demo-sidebar {
+    padding-block: 0;
+    background: var(--surface-base);
+    overscroll-behavior: contain;
+  }
+
+  .sidebar-top {
+    flex: none;
+    height: 100px;
+    padding-inline: 11px;
+    gap: 8px;
+  }
+
+  .organizer-brand {
+    min-width: 0;
+    color: var(--accent);
+    font: 600 22px/1.22 var(--font-serif);
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  .organizer-brand .brand {
+    --brand-width: 166px;
+  }
+
+  .side-nav {
+    flex: 1;
+    min-height: 60px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    gap: 3px;
+    padding: 5px;
+    margin-inline: -5px;
+  }
+
+  .side-nav hr {
+    flex: none;
+    margin: 12px 10px;
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .demo-sidebar :is(.side-nav a, .sidebar-user > :is(a, button)) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    flex: none;
+    min-height: 44px;
+    padding: 6px 13px;
+    border-radius: 9px;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    text-align: left;
+  }
+
+  .side-nav a:not(:hover, [aria-current]) svg,
+  .sidebar-user button:not(:hover) svg {
+    color: var(--text-muted);
+  }
+
+  .demo-sidebar .side-nav a:hover {
+    background: var(--surface-page);
+    color: var(--text-primary);
+  }
+
+  .demo-sidebar .side-nav a[aria-current="page"] {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 6%, var(--accent-soft));
+    font-weight: 700;
+  }
+
+  .side-nav .badge {
+    margin-left: auto;
+    border-radius: 7px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    background: var(--accent);
+    color: var(--text-on-accent);
+  }
+
+  .demo-sidebar .sidebar-user {
+    margin-top: auto;
+    padding: 16px 0 max(14px, env(safe-area-inset-bottom));
+    border: 0;
+    gap: 9px;
+  }
+
+  .sidebar-user a.organizer-store {
+    padding-inline: 12px;
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--accent-soft));
+    font-weight: 650;
+  }
+
+  .organizer-store svg:last-child {
+    margin-left: auto;
+  }
+
+  .sidebar-user a.organizer-store:hover {
+    background: var(--accent-soft);
+    border-color: var(--focus-ring);
+  }
+
+  .sidebar-user button:hover {
+    color: var(--status-danger-text);
+    background: var(--status-danger-surface);
+  }
+
+  .sidebar-user [role="alert"] {
+    margin: 0;
+    color: var(--status-danger-text);
+    font-size: 0.875rem;
+  }
+
+  .app-header-leading {
+    margin-right: auto;
+    gap: 4px;
+  }
+
+  .app-header h1,
+  .demo-workspace-content > * > :is(.page-head, .quote-heading, .heading) h1,
+  .demo-workspace-content > .change-requests > h1 {
+    margin: 0;
+    color: var(--neutral-900);
+    font: 700 30px/1.2 var(--font-sans);
+    letter-spacing: -0.035em;
+  }
+
+  .organizer-today {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    padding-right: 18px;
+    border-right: 1px solid var(--border-default);
+  }
+
+  .notification-trigger .badge {
+    height: 18px;
+    min-width: 18px;
+    padding-inline: 5px;
+    right: -3px;
+    box-shadow: 0 0 0 2px var(--surface-page);
+  }
+
+  .app-header:has(h1) {
+    width: 100%;
+    max-width: calc(1340px + 64px);
+    margin-inline: auto;
+    height: 85px;
+    border: 0;
+  }
+
+  .app-area:has(.organizer-messages) .app-header {
+    max-width: none;
+    height: 68px;
+    padding-inline: 16px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .app-header:has(h1) + .app-content {
+    padding-top: 0;
+  }
+
+  /* Pages with their own heading and actions share the first row with the bell. */
+  @media (width > 1100px) {
+    .app-area:has(
+      .demo-workspace-content
+        > :first-child
+        > :first-child:is(.page-head, .heading, .quote-heading, h1)
+    ) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+
+      .app-header,
+      .app-content {
+        grid-area: 1 / 1;
+        padding: 21px 32px 0;
+      }
+
+      .app-header {
+        position: relative;
+        align-self: start;
+        justify-self: center;
+        width: 100%;
+        max-width: 1404px;
+        background: none;
+        border: none;
+        pointer-events: none;
+      }
+
+      .notification-bell {
+        pointer-events: auto;
+      }
+
+      .app-content {
+        padding-bottom: 50px;
+      }
+
+      .demo-workspace-content > :first-child > :first-child {
+        margin-right: 64px;
+        min-height: 44px;
+      }
+    }
+  }
+
+  @media (max-width: 1100px) {
+    .demo-sidebar {
+      width: min(288px, 100% - 42px);
+      padding-inline: 12px;
+    }
+
+    .sidebar-top {
+      height: 94px;
+      padding-right: 0;
+    }
+
+    .sidebar-close,
+    .app-header .app-menu {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      flex: none;
+      margin-right: 0;
+    }
+
+    .demo-sidebar :is(.side-nav a, .sidebar-user > :is(a, button)) {
+      min-height: 46px;
+      font-size: 0.9375rem;
+    }
+
+    .app-header {
+      height: 56px;
+      padding-inline: 10px;
+      border: 0;
+    }
+
+    .app-header:has(h1) {
+      height: 68px;
+    }
+
+    .app-header + .app-content {
+      padding-top: 0;
+    }
+
+    .app-header h1,
+    .demo-workspace-content > * > :is(.page-head, .quote-heading, .heading) h1,
+    .demo-workspace-content > .change-requests > h1 {
+      font-size: 25px;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .organizer-today {
+      display: none;
+    }
+  }
+
+  @media (max-height: 560px) {
+    .sidebar-top {
+      height: 74px;
+    }
+
+    .organizer-brand {
+      -webkit-line-clamp: 2;
+    }
+
+    .demo-sidebar .sidebar-user {
+      padding-top: 6px;
+      gap: 2px;
+    }
+  }
+}

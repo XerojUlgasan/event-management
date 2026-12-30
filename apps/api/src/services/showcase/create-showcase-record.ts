@@ -1,3 +1,4 @@
+import { validateShowcaseLinks } from "../venues/organizer-catalog.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { CreateShowcaseRecord } from "@event-management/contracts/showcase";
@@ -29,12 +30,22 @@ export async function createShowcaseRecordService(
 
       if (invalid) return invalid;
 
+      const invalidLinks = await validateShowcaseLinks(
+        trx,
+        organizerId,
+        content.listingLinks,
+      );
+
+      if (invalidLinks) return invalidLinks;
+
       const record = await createShowcaseRecordData(trx, {
         slug,
         organizer_id: organizerId,
         title: content.title.trim(),
         description: content.description.trim(),
         cover_media_id: content.coverMediaId,
+        listing_links:
+          content.listingLinks && JSON.stringify(content.listingLinks),
         published_at: null, // always draft on creation (BR-03)
         created_by: actorId,
         created_at: now,
@@ -43,7 +54,7 @@ export async function createShowcaseRecordService(
 
       await replaceShowcaseGalleryData(trx, record.id, content.mediaIds);
 
-      return showcaseDto(trx, { id: record.id });
+      return showcaseDto(trx, { id: record.id, organizerId });
     });
 
     return result;

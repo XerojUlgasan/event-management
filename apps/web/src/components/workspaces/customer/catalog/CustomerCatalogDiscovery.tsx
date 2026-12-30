@@ -1,269 +1,134 @@
-import { Button, FormField, Input, Pagination } from "@event-management/ui";
-import { MAX_CATALOG_FILTER_GUESTS } from "@event-management/contracts/catalog-filters";
-import { useEffect, useId, useRef, useState } from "react";
-import { OrganizerCatalogCards } from "../../../catalog/OrganizerCatalogCards";
-import { OrganizerDirectory } from "../../../catalog/OrganizerDirectory";
+import { useEffect, useState } from "react";
+import { Button, Icon } from "@event-management/ui";
 import {
   getPublicOrganizerCatalog,
   getPublicOrganizerDirectory,
 } from "../../../../lib/data/catalog/public-discovery";
 import { collectPublicOrganizerCatalogs } from "../../../../lib/services/catalog/public-discovery";
 import {
-  discoveryListings,
-  type DiscoveryListing,
-} from "../../../../lib/utils/catalog/organizer-catalog";
+  listingName,
+  type Offer,
+} from "../../../../lib/utils/catalog/customer-discovery";
+import { Photo } from "./CatalogShowcase";
 
-type DiscoveryKind = "venues" | "organizers";
-
-async function loadDiscovery(kind: DiscoveryKind) {
+async function loadDiscovery() {
   const organizers = await getPublicOrganizerDirectory();
-
-  if (kind === "organizers") return { kind, organizers } as const;
-
-  const { catalogs, catalogFailed } = await collectPublicOrganizerCatalogs(
+  const result = await collectPublicOrganizerCatalogs(
     organizers,
     getPublicOrganizerCatalog,
   );
 
-  return {
-    kind,
-    entries: discoveryListings(catalogs, "venues"),
-    catalogFailed,
-  } as const;
+  return { organizers, ...result };
 }
 
-export function CustomerCatalogDiscovery({ kind }: { kind: DiscoveryKind }) {
+export function useDiscovery() {
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<Awaited<
     ReturnType<typeof loadDiscovery>
   > | null>();
-
   useEffect(() => {
     let active = true;
-
-    void loadDiscovery(kind)
-      .then((result) => {
+    void loadDiscovery().then(
+      (result) => {
         if (active) setData(result);
-      })
-      .catch(() => {
+      },
+      () => {
         if (active) setData(null);
-      });
+      },
+    );
 
     return () => {
       active = false;
     };
-  }, [kind, attempt]);
+  }, [attempt]);
 
-  const retry = () => {
-    setData(undefined);
-    setAttempt((previous) => previous + 1);
+  return {
+    data,
+    retry() {
+      setData(undefined);
+      setAttempt((value) => value + 1);
+    },
   };
+}
 
-  if (
-    data === null ||
-    (data?.kind === "venues" && data.catalogFailed && !data.entries.length)
-  ) {
-    return (
-      <CatalogLoadError message={`Unable to load ${kind}.`} onRetry={retry} />
-    );
-  }
+export function OfferCard({
+  row,
+  saved,
+  toggle,
+  view,
+}: {
+  row: Offer;
+  saved: boolean;
+  toggle: () => void;
+  view: () => void;
+}) {
+  const {
+    listing,
+    price,
+    location,
+    capacity,
+    extra,
+    highlights,
+    catalog: { organizer },
+  } = row;
 
-  if (!data)
-    return (
-      <p className="catalog-status" role="status">
-        Loading {kind}…
-      </p>
-    );
-
-  if (data.kind === "organizers") {
-    return (
-      <div className="customer-organizer-directory">
-        <OrganizerDirectory
-          organizers={data.organizers}
-          searchable
-          gridClassName="catalog-grid customer-organizer-grid"
-        />
+  return (
+    <article className="discovery-card">
+      <div className="discovery-art">
+        <Photo src={listing.imageUrl} />
+        {listing.eventType && (
+          <span className="discovery-tag">
+            <Icon
+              name={
+                listing.eventType === "Corporate"
+                  ? "card"
+                  : listing.eventType === "Wedding"
+                    ? "heart"
+                    : "spark"
+              }
+              size={14}
+            />
+            {listing.eventType}
+          </span>
+        )}
       </div>
-    );
-  }
-
-  return (
-    <VenueCatalog
-      entries={data.entries}
-      incomplete={data.catalogFailed}
-      onRetry={retry}
-    />
-  );
-}
-
-function CatalogLoadError({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}) {
-  return (
-    <div className="catalog-status">
-      <span role="alert">{message}</span>{" "}
-      <Button variant="secondary" onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
-  );
-}
-
-const venuePageSize = 12;
-
-const emptyFilters = { name: "", location: "", guests: 0 };
-
-const normalize = (value: FormDataEntryValue | null) =>
-  String(value ?? "")
-    .trim()
-    .toLocaleLowerCase();
-
-function VenueCatalog({
-  entries,
-  incomplete,
-  onRetry,
-}: {
-  entries: DiscoveryListing[];
-  incomplete: boolean;
-  onRetry: () => void;
-}) {
-  const filterId = useId();
-  const top = useRef<HTMLDivElement>(null);
-  const [filtersOpen, setFiltersOpen] = useState(true);
-  const [filters, setFilters] = useState(emptyFilters);
-  const [page, setPage] = useState(1);
-
-  const matches = entries.filter(
-    ({ listing }) =>
-      listing.name.toLocaleLowerCase().includes(filters.name) &&
-      (listing.location ?? "").toLocaleLowerCase().includes(filters.location) &&
-      (listing.maxGuests ?? 0) >= filters.guests,
-  );
-
-  const visible = matches.slice(
-    (page - 1) * venuePageSize,
-    page * venuePageSize,
-  );
-  const hasFilters = Boolean(
-    filters.name || filters.location || filters.guests,
-  );
-
-  function changePage(next: number) {
-    setPage(next);
-    top.current?.focus({ preventScroll: true });
-    top.current?.scrollIntoView({ block: "start" });
-  }
-
-  return (
-    <div className="catalog-browser" ref={top} tabIndex={-1}>
-      {incomplete && (
-        <CatalogLoadError
-          message="Some venues couldn’t be loaded."
-          onRetry={onRetry}
-        />
-      )}
-      <div className="catalog-toolbar">
-        <p className="catalog-results-summary" role="status">
-          {matches.length} {matches.length === 1 ? "venue" : "venues"}
-        </p>
+      <h3>
         <Button
-          variant="secondary"
-          icon="filter"
-          aria-expanded={filtersOpen}
-          aria-controls={filterId}
-          className="catalog-filter-toggle"
-          data-active={hasFilters || undefined}
-          onClick={() => setFiltersOpen((open) => !open)}
+          variant="plain"
+          aria-label={"Open " + listing.name}
+          aria-haspopup="dialog"
+          onClick={view}
         >
-          Filters
+          {listingName(listing)}
         </Button>
-      </div>
-      <form
-        id={filterId}
-        className="catalog-filter-fields customer-venue-filters"
-        hidden={!filtersOpen}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const input = new FormData(event.currentTarget);
-          setFilters({
-            name: normalize(input.get("name")),
-            location: normalize(input.get("location")),
-            guests: Number(input.get("guests")),
-          });
-          setPage(1);
-        }}
-        onReset={() => {
-          setFilters(emptyFilters);
-          setPage(1);
-        }}
+      </h3>
+      <Button
+        variant="plain"
+        className="discovery-heart"
+        aria-label={(saved ? "Unsave " : "Save ") + listing.name}
+        aria-pressed={saved}
+        onClick={toggle}
       >
-        <FormField label="Venue name">
-          {(props) => (
-            <Input
-              {...props}
-              name="name"
-              type="search"
-              placeholder="Search venue names"
-            />
-          )}
-        </FormField>
-        <FormField label="Location">
-          {(props) => (
-            <Input
-              {...props}
-              name="location"
-              type="search"
-              placeholder="City or area"
-            />
-          )}
-        </FormField>
-        <FormField label="Minimum capacity">
-          {(props) => (
-            <Input
-              {...props}
-              name="guests"
-              type="number"
-              min={1}
-              max={MAX_CATALOG_FILTER_GUESTS}
-              step={1}
-              placeholder="Guests"
-            />
-          )}
-        </FormField>
-        <div className="customer-venue-filter-actions">
-          <Button variant="plain" type="reset">
-            Clear
-          </Button>
-          <Button type="submit">Apply</Button>
-        </div>
-      </form>
-      {visible.length > 0 ? (
-        <OrganizerCatalogCards entries={visible} />
-      ) : (
-        <div className="catalog-status" role="status">
-          {entries.length
-            ? "No venues match your filters."
-            : "No venues have been published yet."}
-          {entries.length > 0 && hasFilters && (
-            <Button variant="secondary" type="reset" form={filterId}>
-              Clear filters
-            </Button>
-          )}
-        </div>
-      )}
-      {matches.length > venuePageSize && (
-        <Pagination
-          page={page}
-          label="Venue pages"
-          hasNextPage={page * venuePageSize < matches.length}
-          onPrevious={() => changePage(page - 1)}
-          onNext={() => changePage(page + 1)}
-        />
-      )}
-    </div>
+        <Icon name="heart" size={22} />
+      </Button>
+      <p>
+        <strong>{organizer.name}</strong>
+        {location && <span>{location.split(",")[0]}</span>}
+      </p>
+      {highlights && <p className="discovery-highlights">{highlights}</p>}
+      <div className="discovery-rate">
+        <b>
+          {price}
+          {extra && " est."}
+        </b>
+        {capacity && (
+          <span>
+            <Icon name="users" size={14} />
+            {capacity}
+          </span>
+        )}
+      </div>
+      {extra && <small>{extra}</small>}
+    </article>
   );
 }

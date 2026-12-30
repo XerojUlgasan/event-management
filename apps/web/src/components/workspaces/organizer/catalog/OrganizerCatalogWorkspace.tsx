@@ -591,6 +591,7 @@ function OrganizerCatalogContent({
       )}
       {edit?.collection === "showcases" && (
         <ShowcaseEditor
+          listings={items ?? []}
           initial={edit.record}
           organizerSlug={organizerSlug}
           blockedReason={manageBlocked}

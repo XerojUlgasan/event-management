@@ -14,3 +14,13 @@ These Pexels photographs are illustrative demo assets, not evidence of the busin
 | `garden-bouquet.jpg` | [Soulseeker](https://www.pexels.com/photo/bride-holding-bouquet-14703677/) | A wedding bouquet. |
 | `garden-wedding-dinner.jpg` | [Josh Withers](https://www.pexels.com/photo/wedding-reception-table-set-on-grass-field-26975888/) | A garden reception. |
 | `acoustic-wedding-duo.jpg` | [Rene Terp](https://www.pexels.com/photo/photo-of-a-woman-standing-next-to-a-man-playing-the-guitar-10970319/) | An outdoor musical performance. |
+
+## Organizer pages
+
+The organizer tour and pricing page use these additional illustrative Pexels photographs.
+
+| File | Source | Use |
+| --- | --- | --- |
+| `organizer-dance.jpg` | [First dance under string lights](https://www.pexels.com/photo/a-bride-and-groom-dancing-under-light-strings-10360902/) | Organizer cover |
+| `organizer-party.jpg` | [Birthday celebration](https://www.pexels.com/photo/two-girls-celebrating-birthday-6818627/) | Storefront example |
+| `organizer-toast.jpg` | [Dinner toast](https://www.pexels.com/photo/a-group-of-people-holding-glasses-doing-a-toast-5638820/) | Pricing cover and storefront example |

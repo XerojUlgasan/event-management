@@ -10,7 +10,7 @@ import { navigateWorkspace } from "../../lib/navigation/workspace-navigation";
 import { getMyBookingRequest } from "../../lib/data/booking-requests/requests";
 import { Pagination, Textarea, useNotifications } from "@event-management/ui";
 import { MAX_BOOKING_REASON_LENGTH } from "@event-management/contracts/limits/booking-requests";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Button,
   Icon,
@@ -106,7 +106,12 @@ function BookingCards({
 
   const [now, setNow] = useState(() => new Date());
 
-  const hasFilters = Object.values(filters).some(Boolean);
+  const filterFieldsId = useId();
+  const filterToggle = useRef<HTMLButtonElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = Object.values(filters).filter(Boolean).length;
+  const hasFilters = filterCount > 0;
+  const showFilters = options && (options.organizers.length > 0 || hasFilters);
 
   useEffect(() => {
     mounted.current = true;
@@ -278,9 +283,41 @@ function BookingCards({
       <PageHeader
         title="My events"
         description="Your plans, requested dates, and updates from your organizers."
+        actions={
+          showFilters && (
+            <Button
+              ref={filterToggle}
+              className="customer-event-filter-toggle"
+              variant={filtersOpen ? "primary" : "secondary"}
+              aria-expanded={filtersOpen}
+              aria-controls={filterFieldsId}
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.65"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M3 7h5m4 0h9M3 17h9m4 0h5" />
+                <circle cx="10" cy="7" r="2.35" />
+                <circle cx="14" cy="17" r="2.35" />
+              </svg>
+              {filtersOpen ? "Hide filters" : "Filters"}
+              {hasFilters && ` (${filterCount})`}
+            </Button>
+          )
+        }
       />
-      {options && (options.organizers.length > 0 || hasFilters) && (
+      {showFilters && (
         <CustomerEventFilters
+          id={filterFieldsId}
+          expanded={filtersOpen}
+          toggle={filterToggle}
           filters={filters}
           options={options}
           onChange={changeFilters}

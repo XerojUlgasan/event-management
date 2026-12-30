@@ -12,7 +12,7 @@ import {
   organizerBillingHref,
   organizerInboxPath,
   organizerSetupHref,
-  organizerSetupDialogHref,
+  organizerCheckoutHref,
   organizerSetupLocation,
   organizerWorkspaceSegments,
   organizerWorkspacesPath,
@@ -192,7 +192,7 @@ export function workspaceReturnPath(
 
     if (isLegacySetup)
       return profile.role === "customer" || profile.role === "admin"
-        ? organizerSetupDialogHref(organizerSetupLocation(url.searchParams))
+        ? organizerCheckoutHref(organizerSetupLocation(url.searchParams))
         : null;
 
     if (
@@ -314,7 +314,7 @@ export function parseOrganizerLoginIntent(
 export function organizerEntryPath(intent: OrganizerLoginIntent) {
   return intent.action === "open"
     ? organizerWorkspacesPath
-    : organizerSetupDialogHref({ preferredPlan: intent.plan });
+    : organizerCheckoutHref({ preferredPlan: intent.plan });
 }
 
 export function loginReturnPath(

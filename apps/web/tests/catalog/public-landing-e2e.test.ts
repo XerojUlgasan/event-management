@@ -135,7 +135,7 @@ test("keyboard navigation, category deep links and browse return links work", as
   await expect(page.getByText("Scheduled", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Explore organizer tools" }).click();
   await expect(
-    page.getByRole("heading", { name: /A storefront for/ }),
+    page.getByRole("heading", { name: /From first inquiry/ }),
   ).toBeVisible();
   await expect(page.getByText("Open my workspace")).toBeVisible();
   await page
@@ -188,7 +188,7 @@ test("the business route, organizer showcases and category pages have working de
   await page.getByRole("link", { name: "See business tools" }).click();
   await expect(page).toHaveURL(/\/for-organizers$/);
   await expect(
-    page.getByRole("heading", { name: /A storefront for/ }),
+    page.getByRole("heading", { name: /From first inquiry/ }),
   ).toBeVisible();
   await page
     .getByRole("navigation", { name: "Main navigation" })
@@ -222,3 +222,68 @@ test("the business route, organizer showcases and category pages have working de
     page.getByRole("heading", { name: "Our catalog" }),
   ).toBeVisible();
 });
+
+for (const width of [1280, 390]) {
+  test(`visitors can tour the workspace and review Starter at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await visit(page, "/for-organizers");
+    const tour = page.getByRole("region", { name: "Inside your workspace" });
+    const sample = tour.getByRole("tabpanel");
+    await expect(sample).toContainText("Amihan Events");
+    const storefront = tour.getByRole("tab", { name: "Your storefront" });
+
+    const style = await storefront.evaluate((tab) => {
+      const { backgroundColor, color, fontSize } = getComputedStyle(tab);
+
+      return { backgroundColor, color, fontSize: parseFloat(fontSize) };
+    });
+
+    expect(style.fontSize).toBeGreaterThanOrEqual(width < 700 ? 13 : 17);
+    expect(style.color).not.toBe(style.backgroundColor);
+    await storefront.press("ArrowDown");
+    await expect(
+      tour.getByRole("tab", { name: "Client inquiries" }),
+    ).toBeFocused();
+    await expect(sample).toContainText("Is June 14 still available?");
+    await tour.getByRole("tab", { name: "Quotations" }).click();
+    await expect(sample).toContainText("₱87,000");
+    await tour.getByRole("tab", { name: "Quotations" }).press("ArrowRight");
+    await expect(sample).toContainText("4 – 9 pm");
+    await tour.getByRole("tab", { name: "Event schedule" }).press("Home");
+    await expect(storefront).toBeFocused();
+    await expect(sample).toContainText("Amihan Events");
+    await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
+
+    await page.getByRole("link", { name: "See Starter" }).click();
+    await expect(page).toHaveURL(/\/pricing$/);
+    await expect(page.locator("astro-island[ssr]")).toHaveCount(0);
+    const plan = page.getByRole("region", { name: "Starter subscription" });
+    await expect(plan).toContainText("₱499.50");
+    await expect(plan.getByRole("listitem")).toHaveCount(4);
+    const starter = plan.getByRole("link", { name: "Choose Starter" });
+    await starter.click();
+    const dialog = page.getByRole("dialog", { name: "Continue with Starter" });
+    await expect(dialog.getByLabel("Email address")).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(starter).toBeFocused();
+
+    const faq = page.getByRole("region", { name: "Before you start" });
+    const renew = faq.getByText("Does Starter renew automatically?");
+    const answer = faq.getByText(/renew manually/);
+    await expect(answer).toBeHidden();
+    await renew.press("Enter");
+    await expect(answer).toBeVisible();
+    await renew.press("Space");
+    await expect(answer).toBeHidden();
+    await faq.getByText("When can clients see my storefront?").click();
+    await expect(faq.getByText(/Complete business verification/)).toBeVisible();
+    await faq.getByText("What if I already have a workspace?").click();
+    await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
+    await faq.getByRole("link", { name: "Open my workspace" }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByLabel("Email address")).toBeVisible();
+  });
+}

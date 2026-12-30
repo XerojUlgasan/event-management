@@ -25,18 +25,42 @@
 .booking-wizard [role="alert"] {
   color: var(--status-danger-text);
 }
+.ui-workspace.booking-wizard:not([data-expanded]):not(
+    :has(.ui-workspace-side)
+  ) {
+  max-width: 960px;
+  max-height: 840px;
+}
+.wizard-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius-panel);
+  overflow-wrap: anywhere;
+}
+.wizard-undo button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 6px;
+  font-weight: 650;
+  color: inherit;
+}
 .wizard-footer {
   flex: none;
   padding: 12px var(--wizard-padding);
 }
-.wizard-actions,
-.wizard-review-heading {
+.wizard-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
-.wizard-review-heading button,
 .wizard-back {
   display: inline-flex;
   justify-content: center;
@@ -121,8 +145,7 @@
 .wizard-back svg {
   transform: rotate(180deg);
 }
-.wizard-count,
-.wizard-review {
+.wizard-count {
   display: grid;
   gap: 16px;
 }
@@ -178,22 +201,6 @@
   border-color: var(--accent);
   background: var(--surface-muted);
 }
-.wizard-review article {
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-panel);
-  padding: 8px 16px 16px;
-}
-.wizard-review article p {
-  color: var(--text-secondary);
-  font-size: 14px;
-  margin-bottom: 6px;
-}
-.wizard-review h3 {
-  font-size: 17px;
-}
-.wizard-review h4 {
-  font-size: 15px;
-}
 .booking-wizard
   .schedule-picker
   .inquiry-consultation-calendar
@@ -236,44 +243,6 @@
   font-weight: 400;
   color: var(--text-muted);
 }
-.wizard-price-lines {
-  display: grid;
-  gap: 8px;
-  margin-block: 8px;
-}
-.wizard-price-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-.wizard-price-line span:last-child,
-.wizard-price-line strong:last-child {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-.wizard-price-line small {
-  display: block;
-  color: var(--text-muted);
-}
-.wizard-price-line[data-extra] {
-  padding-inline-start: 12px;
-  color: var(--text-secondary);
-}
-.wizard-day-estimate {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 8px;
-}
-.wizard-grand-estimate {
-  padding: 14px 16px;
-  border-radius: var(--radius-panel);
-  color: var(--accent);
-  background: var(--surface-subtle);
-}
-.wizard-review-unpriced {
-  margin: 0;
-  padding-inline-start: 20px;
-}
 .wizard-kept-estimate {
   margin-bottom: 20px;
   padding: 12px 16px;
@@ -314,10 +283,8 @@
   flex-wrap: wrap;
   margin-bottom: 18px;
 }
-.wizard-estimate {
-  margin: 0;
-  text-align: start;
-  flex: 1;
+.wizard-actions:has(.wizard-estimate) {
+  gap: 24px;
 }
 .wizard-estimate small {
   font-size: 13px;
@@ -401,17 +368,6 @@
   gap: 5px;
   min-height: 36px;
 }
-.wizard-preview-empty {
-  margin: auto;
-  padding: 24px;
-  text-align: center;
-  color: var(--text-muted);
-}
-.wizard-preview-empty strong {
-  display: block;
-  margin-block: 12px 6px;
-  color: var(--accent);
-}
 @media (min-width: 680px) and (max-width: 855px) {
   .ui-workspace.booking-wizard {
     --workspace-side: 42%;
@@ -455,8 +411,28 @@
     font-size: 13px;
     padding-inline: 12px;
   }
+  .wizard-actions:has(.wizard-estimate) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .wizard-estimate {
+    grid-column: 1/-1;
+    grid-row: 1;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    padding-bottom: 10px;
+  }
+  .wizard-back {
+    justify-self: start;
+  }
   .wizard-estimate strong {
-    font-size: 18px;
+    font-size: 20px;
   }
   .wizard-estimate small {
     font-size: 12px;
@@ -476,9 +452,8 @@
     gap: 6px;
   }
   .wizard-actions button.wizard-back {
-    font-size: 0;
-    gap: 0;
-    min-width: 30px;
+    font-size: 13px;
+    gap: 5px;
   }
   .wizard-actions button.wizard-back svg {
     width: 18px;
