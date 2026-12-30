@@ -258,9 +258,7 @@ export function InquiryDayEditor({
   const packageVenueName = originalPackage
     ? day?.packageVenueName
     : (packageVenue?.name ?? pkg?.details?.venue?.name);
-  const separateVenue =
-    (venue.id != null && venue.id === day?.venueId) ||
-    isSeparateVenue(venue.id, { venueId: packageVenueId });
+  const separateVenue = isSeparateVenue(venue.id, { venueId: packageVenueId });
   const venueCapacity = separateVenue
     ? venue.maxGuests
     : originalPackage
@@ -426,6 +424,11 @@ export function InquiryDayEditor({
       return;
     }
 
+    if (venue.id && venueCapacity != null && Number(guests) > venueCapacity) {
+      setError("Choose a venue that fits the expected guests.");
+      return;
+    }
+
     if (timeError) {
       endField.current?.focus();
 
@@ -437,7 +440,8 @@ export function InquiryDayEditor({
       startsAt,
       endsAt,
       guestCount: guests ? Number(guests) : null,
-      venueId: separateVenue ? venue.id : null,
+      venueId: venue.id,
+      venueKind: venue.id ? (separateVenue ? "separate" : "included") : "none",
       ...(addonsEdited && { packageAddons }),
       ...(separateVenue &&
         (venueHoursInput !== undefined || venue.id !== day?.venueId) && {
@@ -593,9 +597,7 @@ export function InquiryDayEditor({
     const selected =
       kind === "package"
         ? selectedPackage
-        : separateVenue
-          ? venue
-          : { id: null, name: "" };
+        : venue;
 
     return (
       <section className="planning-editor-selection">
@@ -766,8 +768,7 @@ export function InquiryDayEditor({
                 role="status"
                 className="planning-decision planning-decision-warning"
               >
-                Venue capacity is {venueCapacity} guests. You can still save
-                this day.
+                Venue capacity is {venueCapacity} guests. Choose a venue that fits.
               </p>
             )}
           </>
@@ -933,6 +934,7 @@ export function InquiryDayEditor({
                       ref={endField}
                       type="time"
                       name="end"
+                      readOnly={!!selectedPackage.id}
                       aria-invalid={!!timeError}
                       aria-describedby={
                         [field["aria-describedby"], timeError && timeErrorId]
