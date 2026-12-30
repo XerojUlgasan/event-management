@@ -17,9 +17,12 @@ import {
   changeRequestedDay,
   type DayChangeRequest,
 } from "../../lib/data/booking-requests/change-requests";
+import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
+import { formatEnPh } from "../../lib/utils/formatting/dates";
+import { CustomerEventHeader } from "./CustomerEventHeader";
 import { groupCustomerEvents } from "../../lib/services/booking-requests/customer-event-timeline";
 import {
-  BookingStatusBadge,
+  eventDayTones,
   bookingDate,
   bookingEventDayTime,
   bookingEventDayStatusLabels,
@@ -35,6 +38,35 @@ function closeDayMenu(button: HTMLButtonElement) {
     menu.open = false;
     menu.querySelector("summary")?.focus();
   }
+}
+
+function handleDayMenuKey(event: React.KeyboardEvent<HTMLDetailsElement>) {
+  const menu = event.currentTarget;
+
+  if (!menu.open) return;
+
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
+
+    return;
+  }
+
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+
+  event.preventDefault();
+  const buttons = Array.from(menu.querySelectorAll("button"));
+
+  const index = buttons.findIndex((button) => button === event.target);
+
+  const next =
+    event.key === "ArrowDown"
+      ? (index + 1) % buttons.length
+      : index <= 0
+        ? buttons.length - 1
+        : index - 1;
+  buttons[next]?.focus();
 }
 
 export function CustomerEventTimeline({
@@ -96,8 +128,14 @@ export function CustomerEventTimeline({
     };
   }, [revision, cancelledBookings]);
 
-  const events = groupCustomerEvents(items, now).flatMap(
-    ({ events }) => events,
+  const events = groupCustomerEvents(items, now).flatMap(({ events }) =>
+    events.map(({ item, group }) => ({
+      item,
+      group,
+      days: item.eventDays
+        .filter(({ status }) => status !== "moved" && status !== "cancelled")
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    })),
   );
 
   async function submit(event: React.SubmitEvent<HTMLFormElement>) {
@@ -157,13 +195,14 @@ export function CustomerEventTimeline({
           </Button>
         </p>
       )}
-      <ul className="event-timeline-list customer-booking-timeline">
-        {events.map(({ item }) => {
-          const days = item.eventDays
-            .filter(
-              ({ status }) => status !== "moved" && status !== "cancelled",
-            )
-            .sort((a, b) => a.date.localeCompare(b.date));
+      <ul className="customer-booking-timeline">
+        {events.map(({ item, days, group }, index) => {
+          const year = days[0]?.date.slice(0, 4);
+          const previousYear = events[index - 1]?.days.at(-1)?.date.slice(0, 4);
+          const today =
+            group === "today"
+              ? calendarDateInTimeZone(now, item.timeZone)
+              : null;
 
           const history = requests.filter(
             (entry) =>
@@ -179,11 +218,17 @@ export function CustomerEventTimeline({
             );
 
           return (
-            <li key={item.id} className="customer-itinerary">
-              <header className="customer-booking-flag">
-                <h3>{item.eventType?.trim() || "Event inquiry"}</h3>
-                {item.organizerName && <span>{item.organizerName}</span>}
-              </header>
+            <li
+              key={item.id}
+              className="customer-itinerary"
+              data-today={group === "today"}
+            >
+              <CustomerEventHeader
+                item={item}
+                days={days}
+                year={year !== previousYear ? year : undefined}
+                onOpenChat={onOpenChat}
+              />
               {days.length === 0 ? (
                 <div className="customer-booking-empty">
                   <span>No active event days</span>
@@ -198,7 +243,16 @@ export function CustomerEventTimeline({
                 </div>
               ) : (
                 <ul className="customer-booking-days">
-                  {days.map((day) => {
+                  {days.map((day, dayIndex) => {
+                    const date = new Date(day.date + "T00:00:00Z");
+                    const isToday =
+                      day.date === today &&
+                      (day.status === "requested" ||
+                        day.status === "scheduled");
+                    const newYear =
+                      dayIndex > 0 &&
+                      day.date.slice(0, 4) !==
+                        days[dayIndex - 1]?.date.slice(0, 4);
                     const dayLabel = bookingDate(day.date);
 
                     const pending = requests.find(
@@ -215,173 +269,202 @@ export function CustomerEventTimeline({
                           !pending &&
                           (!terminal || terminal === "confirmed");
 
+                    const tone = pending
+                      ? "warning"
+                      : eventDayTones[day.status];
+                    const editLabel =
+                      day.status === "requested"
+                        ? "Edit event day"
+                        : "Request a change";
+                    const time = bookingEventDayTime(day, item.timeZone);
+                    const timeLabel =
+                      day.startsAt && day.endsAt
+                        ? time.replace(" to ", " – ")
+                        : time;
+                    const compactTime = timeLabel.replace(
+                      /:00 (?=AM|PM)/g,
+                      " ",
+                    );
+
                     return (
-                      <li key={day.id} className="customer-day">
-                        <div className="customer-day-copy">
-                          <Button
-                            variant="plain"
-                            className="customer-day-link"
-                            aria-label={`View details for ${item.eventType || "Event day"}, ${dayLabel}`}
-                            onClick={(e) =>
-                              onDetails(
-                                item,
-                                e.currentTarget,
-                                "overview",
-                                day.id,
-                              )
-                            }
-                          >
-                            <time dateTime={day.date}>{dayLabel}</time>
-                          </Button>
-                          {day.status === "declined" && day.declineReason && (
-                            <p>{day.declineReason}</p>
-                          )}
-                          {day.startsAt && (
-                            <span>
-                              {bookingEventDayTime(day, item.timeZone)}
-                            </span>
-                          )}
-                        </div>
-                        <Badge
-                          tone={
-                            pending
-                              ? "warning"
-                              : day.status === "scheduled"
-                                ? "success"
-                                : day.status === "declined"
-                                  ? "danger"
-                                  : "neutral"
+                      <li
+                        key={day.id}
+                        className="customer-day"
+                        data-tone={tone}
+                        data-today={isToday}
+                      >
+                        <span className="customer-day-dot" aria-hidden="true" />
+                        <Button
+                          variant="plain"
+                          className="customer-day-link"
+                          aria-label={`View details for ${item.eventType || "Event day"}, ${dayLabel}${isToday ? ", Today" : ""}, ${time}`}
+                          onClick={(e) =>
+                            onDetails(item, e.currentTarget, "overview", day.id)
                           }
                         >
+                          <span
+                            className="customer-date-stamp"
+                            aria-hidden="true"
+                          >
+                            {newYear && <small>{date.getUTCFullYear()}</small>}
+                            <small>
+                              {formatEnPh(date, {
+                                month: "short",
+                                timeZone: "UTC",
+                              })}
+                            </small>
+                            {date.getUTCDate()}
+                          </span>
+                          <span className="customer-day-name">
+                            <time dateTime={day.date}>
+                              <span className="customer-weekday">
+                                {formatEnPh(date, {
+                                  weekday: "long",
+                                  timeZone: "UTC",
+                                })}
+                              </span>
+                              <span className="customer-short-date">
+                                {dayLabel}
+                              </span>
+                            </time>
+                            {isToday && (
+                              <span className="customer-day-today">Today</span>
+                            )}
+                          </span>
+                          <span className="customer-day-time">
+                            <Icon name="clock" size={16} />
+                            <span className="customer-time-full">
+                              {timeLabel}
+                            </span>
+                            <span className="customer-time-compact">
+                              {compactTime}
+                            </span>
+                          </span>
+                        </Button>
+                        <Badge tone={tone}>
+                          {pending ? (
+                            <Icon name="clock" size={14} />
+                          ) : day.status === "scheduled" ? (
+                            <Icon name="check" size={15} />
+                          ) : null}
                           {pending
                             ? "Change pending"
                             : day.status === "scheduled"
                               ? "Confirmed"
                               : bookingEventDayStatusLabels[day.status]}
                         </Badge>
-                        <div className="customer-day-actions">
-                          {canEdit && (
-                            <Button
-                              variant="plain"
-                              icon="edit"
-                              aria-label={
-                                day.status === "requested"
-                                  ? `Edit event day for ${dayLabel}`
-                                  : `Request a change for ${dayLabel}`
-                              }
-                              title={
-                                day.status === "requested"
-                                  ? "Edit event day"
-                                  : "Request a change"
-                              }
-                              onClick={() => {
-                                setKind("reschedule");
-                                setDate("");
-                                setError("");
-                                setEditing({ item, day });
-                              }}
-                            />
-                          )}
-                          <details
-                            className="customer-day-menu"
-                            onBlur={(event) => {
-                              if (
-                                !event.currentTarget.contains(
-                                  event.relatedTarget,
-                                )
-                              )
-                                event.currentTarget.open = false;
-                            }}
-                            onKeyDown={(event) => {
-                              if (
-                                event.key === "Escape" &&
-                                event.currentTarget.open
-                              ) {
-                                event.stopPropagation();
-                                event.currentTarget.open = false;
-                                event.currentTarget
-                                  .querySelector("summary")
-                                  ?.focus();
-                              }
-                            }}
+                        <details
+                          className="customer-day-menu"
+                          onToggle={({ currentTarget: menu }) => {
+                            if (!menu.open) return;
+
+                            const bounds = menu.getBoundingClientRect();
+                            const spaceBelow =
+                              window.innerHeight - bounds.bottom;
+                            const height =
+                              menu.querySelector("div")?.offsetHeight ?? 0;
+                            menu.dataset.above = String(
+                              spaceBelow < height && bounds.top > spaceBelow,
+                            );
+                          }}
+                          onBlur={(event) => {
+                            if (
+                              !event.currentTarget.contains(event.relatedTarget)
+                            )
+                              event.currentTarget.open = false;
+                          }}
+                          onKeyDown={handleDayMenuKey}
+                        >
+                          <summary
+                            aria-label={`More actions for ${dayLabel}`}
+                            title="More actions"
                           >
-                            <summary
-                              aria-label={`More actions for ${dayLabel}`}
-                              title="More actions"
+                            <Icon name="more" size={19} />
+                          </summary>
+                          <div>
+                            <Button
+                              icon="calendar"
+                              variant="plain"
+                              onClick={(e) => {
+                                closeDayMenu(e.currentTarget);
+                                onDetails(
+                                  item,
+                                  e.currentTarget,
+                                  "overview",
+                                  day.id,
+                                );
+                              }}
                             >
-                              <Icon name="more" size={19} />
-                            </summary>
-                            <div>
+                              Booking details
+                            </Button>
+                            {canEdit && (
                               <Button
+                                variant="plain"
+                                icon="edit"
+                                aria-label={`${editLabel} for ${dayLabel}`}
+                                onClick={(e) => {
+                                  closeDayMenu(e.currentTarget);
+                                  setKind("reschedule");
+                                  setDate("");
+                                  setError("");
+                                  setEditing({ item, day });
+                                }}
+                              >
+                                {editLabel}
+                              </Button>
+                            )}
+                            {canViewQuotation && (
+                              <Button
+                                icon="note"
                                 variant="plain"
                                 onClick={(e) => {
                                   closeDayMenu(e.currentTarget);
                                   onDetails(
                                     item,
                                     e.currentTarget,
-                                    "overview",
+                                    "quotation",
                                     day.id,
                                   );
                                 }}
                               >
-                                Booking details
+                                View quotation
                               </Button>
-                              {canViewQuotation && (
-                                <Button
-                                  variant="plain"
-                                  onClick={(e) => {
-                                    closeDayMenu(e.currentTarget);
-                                    onDetails(
-                                      item,
-                                      e.currentTarget,
-                                      "quotation",
-                                      day.id,
-                                    );
-                                  }}
-                                >
-                                  View quotation
-                                </Button>
-                              )}
-                              {pending && (
-                                <Button
-                                  variant="plain"
-                                  onClick={(e) => {
-                                    closeDayMenu(e.currentTarget);
-                                    setPendingView(pending);
-                                  }}
-                                >
-                                  View pending request
-                                </Button>
-                              )}
-                              {item.status === "needs_details" &&
-                                onOpenChat && (
-                                  <Button
-                                    variant="plain"
-                                    onClick={(e) => {
-                                      closeDayMenu(e.currentTarget);
-                                      onOpenChat(item.id);
-                                    }}
-                                  >
-                                    Open chat
-                                  </Button>
-                                )}
-                            </div>
-                          </details>
-                        </div>
+                            )}
+                            {pending && (
+                              <Button
+                                icon="clock"
+                                variant="plain"
+                                onClick={(e) => {
+                                  closeDayMenu(e.currentTarget);
+                                  setPendingView(pending);
+                                }}
+                              >
+                                View pending request
+                              </Button>
+                            )}
+                            {item.status === "needs_details" && onOpenChat && (
+                              <Button
+                                icon="message"
+                                variant="plain"
+                                onClick={(e) => {
+                                  closeDayMenu(e.currentTarget);
+                                  onOpenChat(item.id);
+                                }}
+                              >
+                                Open chat
+                              </Button>
+                            )}
+                          </div>
+                        </details>
+                        {day.status === "declined" && day.declineReason && (
+                          <p className="customer-day-reason">
+                            {day.declineReason}
+                          </p>
+                        )}
                       </li>
                     );
                   })}
                 </ul>
-              )}
-              {(!days.length ||
-                days.some(({ status }) => status === "requested")) && (
-                <div className="customer-booking-status">
-                  <BookingStatusBadge
-                    status={item.status}
-                    milestone={item.salesMilestone}
-                    eventDays={item.eventDays}
-                  />
-                </div>
               )}
               {history.length > 0 && (
                 <details className="customer-change-history">
