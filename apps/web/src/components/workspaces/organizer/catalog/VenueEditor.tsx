@@ -310,7 +310,7 @@ function VenueFields({
           <div className="full">
             <NumberField
               label="Daily booking limit"
-              description="Leave blank for no warning. Confirming above this number shows a warning."
+              description="Leave blank to turn off daily booking warnings."
               min="1"
               value={draft.dailyBookingLimit ?? ""}
               onChange={(dailyBookingLimit) => set({ dailyBookingLimit })}

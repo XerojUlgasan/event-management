@@ -91,8 +91,21 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       updatedAt: "2026-12-06T02:00:00Z",
     };
     const secondId = "71f54b82-038a-4377-a749-c5fae45cb8cd";
+    let booked = 2;
     globalThis.fetch = async (url) => {
       const request = new URL(url);
+
+      if (request.pathname.endsWith("/daily-capacity")) {
+        return Response.json({
+          venueId: day.venueId,
+          venueName: day.venueName,
+          date: request.searchParams.get("date"),
+          count: booked,
+          limit: 3,
+          projectedCount: booked + 1,
+          acknowledgement: "move-capacity",
+        });
+      }
 
       if (request.pathname.endsWith("/catalog")) {
         const kind = request.searchParams.get("kind");
@@ -167,6 +180,10 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       ),
     );
 
+    assert.match(
+      host.querySelector(".badge-success").textContent,
+      /2 of 3 booked/,
+    );
     const latest = host.querySelector(
       'button[aria-label="Use latest version of Private package"]',
     );
@@ -378,6 +395,29 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     const move = inquiryWorkflowActionSchema.parse(saved);
     assert.equal(move.kind, "move_day");
     assert.ok(!("checks" in move));
+
+    booked = 3;
+
+    // Select March 2 for both ends of the range to move the start date.
+    const selectSecond = () =>
+      act(async () =>
+        host.querySelector('button[aria-label*="March 2, 2099"]').click(),
+      );
+
+    await selectSecond();
+    await selectSecond();
+    const moveSubmit = host.querySelector('button[type="submit"]');
+    assert.equal(moveSubmit.disabled, true);
+    assert.equal(host.textContent.match(/3 of 3 booked/g)?.length, 1);
+    assert.match(
+      host.querySelector('[role="alert"]').textContent,
+      /4 if moved/,
+    );
+    await act(async () => host.querySelector('input[name="capacity"]').click());
+    assert.equal(moveSubmit.disabled, false);
+    await act(async () => moveSubmit.click());
+    assert.deepEqual(saved.acknowledgedDailyCapacity, ["move-capacity"]);
+    booked = 2;
 
     const first = { ...day, guestCount: 65 };
     const second = {

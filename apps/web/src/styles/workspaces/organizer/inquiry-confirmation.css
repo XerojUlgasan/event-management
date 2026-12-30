@@ -24,27 +24,6 @@
   margin: 4px 0 0;
 }
 
-.booking-confirmation-capacity {
-  border: 1px solid var(--border-default);
-  background: var(--surface-base);
-  border-radius: 12px;
-  padding: 12px;
-  width: 100%;
-}
-
-.booking-confirmation-capacity-warning {
-  border-color: var(--status-warning-border);
-  background: var(--status-warning-surface);
-}
-
-.booking-confirmation-ack {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.625rem;
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-
 .booking-confirmation-days,
 .booking-confirmation-blockers {
   display: grid;

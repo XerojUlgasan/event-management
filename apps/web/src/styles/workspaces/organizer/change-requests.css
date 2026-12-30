@@ -445,12 +445,6 @@
 .change-confirm p[role="alert"] {
   color: var(--status-danger-text);
 }
-.change-confirm .change-impact.warning {
-  border: 1px solid var(--status-warning-border);
-}
-.change-confirm .change-impact h3 {
-  font-weight: 700;
-}
 .change-review .change-blocked {
   margin-top: 1rem;
 }

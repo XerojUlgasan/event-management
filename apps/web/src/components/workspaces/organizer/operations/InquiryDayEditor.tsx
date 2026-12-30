@@ -38,6 +38,10 @@ import {
   Textarea,
 } from "@event-management/ui";
 import {
+  DailyCapacityCount,
+  DailyCapacityWarning,
+} from "./DailyCapacityNotice";
+import {
   eventDayPlanSchema,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
@@ -56,7 +60,6 @@ import {
   zonedInstant,
 } from "../../../../lib/utils/event-days/event-day-time";
 import {
-  dailyCapacityWarning,
   isOverDailyLimit,
   type DailyCapacityAdvisory,
   type DailyCapacityStatus,
@@ -564,13 +567,7 @@ export function InquiryDayEditor({
         return;
       }
 
-      if (overCapacity.length && !capacityAck) {
-        setError(
-          "Review the daily booking limit warning before moving this day.",
-        );
-
-        return;
-      }
+      if (overCapacity.length && !capacityAck) return;
 
       onSave({
         kind: "move_day",
@@ -885,41 +882,26 @@ export function InquiryDayEditor({
               </p>
             )}
             {visibleCapacityStatuses
-              .filter((status) => status.limit !== null)
+              .filter(
+                (status) =>
+                  !overCapacity.some(
+                    (warning) => warning.venueId === status.venueId,
+                  ),
+              )
               .map((status) => (
-                <p
+                <DailyCapacityCount
                   key={status.venueId}
-                  role="status"
-                  className="planning-muted"
-                >
-                  {status.venueName ?? "Venue"}: {status.count} of{" "}
-                  {status.limit} booked on {label(status.date)}.
-                </p>
-              ))}
-            {move &&
-              overCapacity.map((advisory) => (
-                <div
-                  key={advisory.acknowledgement}
-                  role="alert"
-                  className="planning-decision planning-decision-warning"
-                >
-                  <p>{dailyCapacityWarning(advisory)}</p>
-                </div>
-              ))}
-            {move && overCapacity.length > 0 && (
-              <label className="planning-capacity-ack">
-                <Input
-                  variant="plain"
-                  type="checkbox"
-                  checked={capacityAck}
-                  onChange={(event) => setCapacityAck(event.target.checked)}
+                  status={status}
+                  showVenue={capacityVenueIds.length > 1}
                 />
-                <span>
-                  I reviewed the daily booking limit warning and want to move
-                  this day anyway.
-                </span>
-              </label>
-            )}
+              ))}
+            <DailyCapacityWarning
+              advisories={overCapacity}
+              action="move"
+              checked={capacityAck}
+              disabled={pending}
+              onChange={setCapacityAck}
+            />
           </>
         )}
         {kind === "package" &&
@@ -1277,7 +1259,11 @@ export function InquiryDayEditor({
             aria-describedby={manageBlocked ? submitId : undefined}
             type="submit"
             pending={pending}
-            disabled={!!manageBlocked || loadingSelection}
+            disabled={
+              !!manageBlocked ||
+              loadingSelection ||
+              (overCapacity.length > 0 && !capacityAck)
+            }
           >
             {move ? "Move day" : day ? "Save changes" : "Add day"}
           </Button>

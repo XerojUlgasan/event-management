@@ -18,6 +18,7 @@ import {
   Input,
   Textarea,
 } from "@event-management/ui";
+import { DailyCapacityWarning } from "./DailyCapacityNotice";
 import { decideDayChange } from "../../../../lib/data/booking-requests/change-requests";
 import { ApiError } from "../../../../lib/http/request";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
@@ -375,23 +376,6 @@ export function DecisionDialog({
               to <strong>{bookingDate(request.proposedDate)}</strong> at the
               same time.
             </p>
-            {capacity.length > 0 && (
-              <div className="change-impact warning" role="alert">
-                <Icon name="alert" size={18} />
-                <div>
-                  <h3>Daily booking limit reached</h3>
-                  {capacity.map((advisory) => (
-                    <p key={advisory.acknowledgement}>
-                      {advisory.venueName ?? "This venue"} has {advisory.count}{" "}
-                      {advisory.count === 1 ? "booking" : "bookings"} on{" "}
-                      {bookingDate(advisory.date)}. The limit is{" "}
-                      {advisory.limit}. Approving this move will bring the total
-                      to {advisory.projectedCount}.
-                    </p>
-                  ))}
-                </div>
-              </div>
-            )}
             <label className="change-check">
               <Input
                 variant="plain"
@@ -408,23 +392,13 @@ export function DecisionDialog({
                 available.
               </span>
             </label>
-            {capacity.length > 0 && (
-              <label className="change-check">
-                <Input
-                  variant="plain"
-                  type="checkbox"
-                  name="capacity"
-                  required
-                  checked={capacityAck}
-                  disabled={busy}
-                  onChange={(event) => setCapacityAck(event.target.checked)}
-                />
-                <span>
-                  I reviewed the daily booking limit warning and want to approve
-                  this move anyway.
-                </span>
-              </label>
-            )}
+            <DailyCapacityWarning
+              advisories={capacity}
+              action="move"
+              checked={capacityAck}
+              disabled={busy}
+              onChange={setCapacityAck}
+            />
           </>
         ) : (
           <>

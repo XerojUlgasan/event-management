@@ -1,15 +1,15 @@
 import { useId } from "react";
-import {
-  dailyCapacityWarning,
-  overLimitAdvisories,
-} from "@event-management/contracts/daily-capacity";
+import { overLimitAdvisories } from "@event-management/contracts/daily-capacity";
 import {
   ActionLink,
   Badge,
   Button,
-  Input,
   PriceSummaryCard,
 } from "@event-management/ui";
+import {
+  DailyCapacityCount,
+  DailyCapacityWarning,
+} from "./DailyCapacityNotice";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { QuotationDayRow } from "../../../quotations/QuotationDayRow";
 import { quotationPaymentLines } from "../../../quotations/quotation-payment-lines";
@@ -141,43 +141,25 @@ export default function InquiryConfirmationPanel({
                 })}
               </ul>
             )}
-            {!booked &&
-              advisories.map((advisory) => (
-                <div
-                  key={advisory.acknowledgement}
-                  role={overAdvisories.includes(advisory) ? "alert" : "status"}
-                  className={
-                    overAdvisories.includes(advisory)
-                      ? "booking-confirmation-capacity booking-confirmation-capacity-warning"
-                      : "booking-confirmation-capacity"
-                  }
-                >
-                  <p>
-                    {advisory.venueName ?? "Venue"} on{" "}
-                    {bookingDate(advisory.date)}: {advisory.count} of{" "}
-                    {advisory.limit} booked
-                    {advisory.projectedCount > advisory.count &&
-                      ` · confirming brings it to ${advisory.projectedCount}`}
-                    .
-                  </p>
-                  {overAdvisories.includes(advisory) && (
-                    <p>{dailyCapacityWarning(advisory)}</p>
-                  )}
-                </div>
-              ))}
-            {!booked && overAdvisories.length > 0 && (
-              <label className="booking-confirmation-ack">
-                <Input
-                  variant="plain"
-                  type="checkbox"
+            {!booked && (
+              <>
+                {advisories
+                  .filter((advisory) => !overAdvisories.includes(advisory))
+                  .map((advisory) => (
+                    <DailyCapacityCount
+                      key={advisory.acknowledgement}
+                      status={advisory}
+                      showVenue
+                    />
+                  ))}
+                <DailyCapacityWarning
+                  advisories={overAdvisories}
+                  action="confirm"
                   checked={acknowledged}
-                  onChange={(event) => setAcknowledged(event.target.checked)}
+                  disabled={pending}
+                  onChange={setAcknowledged}
                 />
-                <span>
-                  I reviewed the daily booking limit warning and want to confirm
-                  anyway.
-                </span>
-              </label>
+              </>
             )}
             {quotation && (
               <ul className="booking-confirmation-days quotation-day-list">

@@ -415,22 +415,36 @@ test("racing for the third venue booking leaves the fourth for organizer review"
       planning.getByText("Start time", { exact: true }),
     ).toBeVisible();
     await expect(planning.getByText("End time", { exact: true })).toBeVisible();
-    await expect(planning.getByText(/3\s*(?:of|\/)\s*3/i)).toBeVisible();
+    const full = planning
+      .getByRole("status")
+      .filter({ hasText: "3 of 3 booked" });
+    await expect(full).toBeVisible();
+    await expect(full).toHaveCSS("background-color", "rgb(255, 243, 230)");
     await organizer.getByRole("tab", { name: "Booking", exact: true }).click();
     const confirmation = organizer.getByRole("region", {
       name: "Booking confirmation",
     });
+    const warning = confirmation.getByRole("alert");
+    await expect(warning).toHaveCount(1);
     await expect(
-      confirmation.getByText(/Daily booking limit reached/).first(),
+      warning.getByRole("heading", { name: "Daily booking limit reached" }),
     ).toBeVisible();
-    await expect(confirmation).toContainText(/bring the total to 4/i);
+
+    for (const date of ["Jul 9, 2032", "Jul 10, 2032"]) {
+      await expect(warning.getByText(date, { exact: false })).toHaveCount(1);
+    }
+
+    await expect(
+      confirmation.getByText("3 of 3 booked", { exact: true }),
+    ).toHaveCount(2);
+    await expect(warning.getByText("4 if confirmed")).toHaveCount(2);
     const confirm = confirmation.getByRole("button", {
       name: "Confirm booking",
     });
 
     await expect(confirm).toBeDisabled();
     const acknowledge = confirmation.getByRole("checkbox", {
-      name: /reviewed the daily booking limit warning/,
+      name: "Allow overbooking",
     });
 
     await acknowledge.focus();
@@ -585,18 +599,15 @@ test("a reschedule capacity warning is amber and requires acknowledgment", async
 
   await expect(heading).toHaveCount(1);
   await expect(heading).toHaveCSS("font-weight", "700");
-  await expect(warning).toContainText(
-    "Casa Amihan has 3 bookings on Jul 9, 2032. The limit is 3.",
-  );
-  await expect(warning).toContainText(
-    "Approving this move will bring the total to 4.",
-  );
+  await expect(warning.getByText("Casa Amihan · Jul 9, 2032")).toHaveCount(1);
+  await expect(warning.getByText("3 of 3 booked")).toHaveCount(1);
+  await expect(warning).toContainText("4 if moved");
   await expect(warning).toHaveCSS("background-color", "rgb(255, 243, 230)");
   await expect(warning).toHaveCSS("border-top-color", "rgb(239, 210, 178)");
   await expect(warning).toHaveCSS("color", "rgb(127, 74, 0)");
   await expect(approve).toBeDisabled();
   const acknowledgement = dialog.getByRole("checkbox", {
-    name: /reviewed the daily booking limit warning/,
+    name: "Allow overbooking",
   });
 
   await acknowledgement.check();
@@ -614,7 +625,8 @@ test("a reschedule capacity warning is amber and requires acknowledgment", async
     availabilityConfirmed: true,
     acknowledgedDailyCapacity: ["test-warning-3"],
   });
-  await expect(warning).toContainText("bring the total to 5");
+  await expect(warning).toContainText("4 of 3 booked");
+  await expect(warning).toContainText("5 if moved");
   await expect(acknowledgement).not.toBeChecked();
   await expect(approve).toBeDisabled();
   await dialog.getByRole("button", { name: "Go back" }).click();
