@@ -55,6 +55,7 @@ export const contentSchema = z
       .nullable()
       .optional(),
     venueId: z.string().uuid().nullable().optional(),
+    venueIds: z.array(z.string().uuid()).max(100).refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, "Venues must be unique").optional(),
     venueIsOptional: z.boolean().optional(),
     contents: packageContentsSchema.optional(),
     services: z

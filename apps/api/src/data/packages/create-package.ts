@@ -4,6 +4,7 @@ import { sql, type Transaction } from "kysely";
 import type { DB, JsonValue } from "../../db/types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
 import { insertPackageVersionServices } from "./replace-package-services.js";
+import { insertPackageVenues, requestedVenueIds } from "./package-venues.js";
 import { galleryIds } from "../../utils/catalog-gallery.js";
 
 export const packageColumns = (content: Content, slug: string) => ({
@@ -32,7 +33,7 @@ export const packageColumns = (content: Content, slug: string) => ({
   ...(content.defaultDownPaymentMinor !== undefined
     ? { default_down_payment_minor: content.defaultDownPaymentMinor }
     : {}),
-  ...(content.venueId !== undefined ? { venue_id: content.venueId } : {}),
+  ...(content.venueIds !== undefined ? { venue_id: content.venueIds[0] ?? null } : content.venueId !== undefined ? { venue_id: content.venueId } : {}),
   ...(content.venueIsOptional !== undefined
     ? { venue_is_optional: content.venueIsOptional }
     : {}),
@@ -100,6 +101,8 @@ export async function createPackageData(
     })
     .returningAll()
     .executeTakeFirstOrThrow();
+
+  await insertPackageVenues(db, row.organizer_id, versionId, requestedVenueIds(content));
 
   if (content.services?.length)
     await insertPackageVersionServices(db, row.organizer_id, row.id, versionId, content.services);

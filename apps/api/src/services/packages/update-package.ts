@@ -9,6 +9,7 @@ import {
 } from "../catalog-media/validate-catalog-images.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { packageDto } from "./package-response.js";
+import { packageVenueIds } from "../../data/packages/package-venues.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageServiceInput } from "./package-service-card.js";
 import {
@@ -55,7 +56,7 @@ export async function updatePackageService(
         content,
         organizerId ?? current.organizer_id ?? initialOrganizerId,
         {
-          venueId: current.venue_id,
+          venueIds: await packageVenueIds(trx, current.version_id),
           services: (
             await loadPackageServices(trx, [current.version_id])
           ).map(packageServiceInput),

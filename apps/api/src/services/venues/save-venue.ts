@@ -62,6 +62,21 @@ export async function saveVenueService(
           409,
         );
 
+      if (!Number.isInteger(input.maxGuests) || input.maxGuests == null || input.maxGuests <= 0)
+        return serviceError("Venue capacity must be a positive whole number.", 400);
+
+      if (previous) {
+        const affected = await sql<{ name: string }>`
+          select pv.name from packages p
+          join package_versions pv on pv.id = p.current_version_id and pv.organizer_id = p.organizer_id
+          join package_version_venues pvv on pvv.package_version_id = pv.id and pvv.organizer_id = p.organizer_id
+          where p.organizer_id = ${organizerId} and pvv.venue_id = ${previous.id}
+            and p.deleted_at is null and pv.max_guests > ${input.maxGuests}
+          order by pv.name`.execute(trx);
+        if (affected.rows.length)
+          return serviceError(`Venue capacity is too small for: ${affected.rows.map((row) => row.name).join(", ")}`, 400);
+      }
+
       const previousMedia = [...(previous?.gallery_media_ids ?? [])];
 
       if (previous?.thumbnail_media_id)
