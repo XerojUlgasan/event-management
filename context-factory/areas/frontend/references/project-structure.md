@@ -1,6 +1,6 @@
 # Frontend project structure
 
-This is the placement and naming contract for `apps/web`. Apply it to new files, moves, and edits. Inspect the affected flow and existing owners first. [Frontend](../SKILL.md) and [packages](../../packages/SKILL.md) remain mandatory for UI work. See [pages and application structure](pages-and-structure.md) for Astro document entry points and the React workspace history boundary.
+Use these placement and naming rules for new, moved, and edited files in `apps/web`. Inspect the affected flow first. See [pages and application structure](pages-and-structure.md) for Astro entry points and React workspace history.
 
 ## Placement
 

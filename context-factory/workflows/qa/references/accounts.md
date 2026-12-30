@@ -16,7 +16,7 @@ See the [local R2 setup](../../../areas/api/references/external-image-urls.md#lo
 
 ## Test rooms
 
-Check [local workspace resources](local-workspaces.md) before allocating a room. Select the intended checkout and revision. Reuse [local R2](../../../areas/api/references/external-image-urls.md#local-r2-for-seeds-and-edge-functions) when compatible, or start it in loopback mode for Node. From the primary repository checkout, give each room a unique prefix in the local bucket.
+Choose the checkout and room command in [local workspace resources](local-workspaces.md#choose-the-checkout-and-runtime). Reuse a compatible [local R2](../../../areas/api/references/external-image-urls.md#local-r2-for-seeds-and-edge-functions) or start it on loopback. From the primary repository checkout, give the room a unique storage prefix.
 
 ```sh
 room=seed-check
@@ -33,6 +33,6 @@ checkout=/path/to/assigned/worktree
 pnpm room start "$room" --worktree "$checkout"
 ```
 
-For local Edge tests, use loopback R2 and append `--edge` to the [room command](../../../../scripts/room.mjs) on each start. The room builds and serves the local `api` function, connects it to R2 on the room's Docker bridge, and points Astro at Edge. With a custom R2 port, read the settings from `.scratch/local-r2-PORT/.env.r2.local`. In room status, `edge` is the direct function URL and `api` is the Node URL. Without `--edge`, Astro uses Node.
+For local Edge tests, use loopback R2 and run [`pnpm room start NAME --worktree PATH --edge`](../../../../scripts/room.mjs). The room builds and serves the local `api` function, connects it to R2 on the room's Docker bridge, and points Astro at Edge. With a custom R2 port, read the settings from `.scratch/local-r2-PORT/.env.r2.local`. In room status, `edge` is the direct function URL and `api` is the Node URL. Without `--edge`, Astro uses Node.
 
-Use `pnpm room create NAME REVISION` when the task genuinely needs a new detached checkout. Verify the room applied migrations and seeded the selected revision's fixtures. Use the issued URL after readiness. Keep local R2 and the room overrides available when restarting so existing media references resolve. Stop a task-owned room with `pnpm room stop "$room"` and verify it with `pnpm room status "$room"`. Preserve its checkout and volumes.
+Verify the applied migrations, fixture revision, and issued URL before using the room. Reuse the same R2 settings and overrides when restarting so media still resolves. Follow [room cleanup](local-workspaces.md#release-resources) at handoff.

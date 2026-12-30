@@ -2,17 +2,11 @@
 
 `pnpm db:seed` runs the [fixture writer](../../../../apps/api/src/db/seed/rollout.ts) in one transaction. [Fixture accounts](accounts.md) explains local password and R2 setup.
 
-## What a fresh seed creates
+## Dates and reruns
 
-The three organizers each receive two inquiries from each of the ten customers. The 60 conversations cover all seven event types and 84 event days. Follow an inquiry from its catalog selections through a consultation, revised quotation, deposit, confirmation and event checklist. Other examples stop at review, a request for details, a decline or a cancellation.
+Find expected records and counts in the [seed test](../../../../apps/api/tests/seed.test.ts). Payment fixtures have no live checkout links. Fixture dates cover the previous, current, and next months in Asia/Manila. Set `SEED_CLOCK` to a UTC timestamp for a repeatable run. For example, `2028-01-31T16:00:00Z` is midnight on February 1 in Manila.
 
-Dates follow the previous, current and next calendar months in Asia/Manila. A February run spans January through March. To reproduce a boundary, set `SEED_CLOCK` to a UTC timestamp such as `2028-01-31T16:00:00Z` for midnight on February 1 in Manila.
-
-Every `pnpm db:seed` run recalculates the calendar on the same local database. For example, a March rerun moves the February examples into February through April. Existing demo bookings keep their IDs and prices. Their dates move together with their quotation snapshots, receipts, reminders, messages and preparation schedules. Rows created outside the seed keep their dates. If a requested date conflicts with a day you added, the transaction rolls back.
-
-The [calendar refresh](../../../../apps/api/src/db/seed/refresh-dates.ts) runs the same fixture writers against temporary tables without uploading media or hashing passwords again. It copies an explicit list of date fields and related values back to matching fixture IDs. Use the local table owner that ran the migrations. The seed briefly blocks writes to the affected tables and pauses only the named history triggers inside its transaction. It restores them before commit, and rollback undoes both the trigger changes and the writes. Foreign keys and other triggers stay active. No superuser grant or database reset is needed. When adding a dated fixture, register its key and fields in the refresh list and test a month change.
-
-The [seed test](../../../../apps/api/tests/seed.test.ts) lists fresh counts for all 43 tables. Payment examples have no live checkout links. The seed leaves sessions, jobs, outgoing emails and provider webhooks empty.
+Reruns move existing fixture dates together and preserve IDs, prices, and non-fixture records. A date conflict rolls back the transaction. Use the local table owner that ran the migrations. The [calendar refresh](../../../../apps/api/src/db/seed/refresh-dates.ts) briefly blocks writes and pauses named history triggers within the transaction. For new dated fixtures, register their keys and fields in the refresh list and check a month change.
 
 ## Choose the fixture module
 

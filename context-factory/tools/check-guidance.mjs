@@ -300,25 +300,28 @@ export async function checkGuidance(root = defaultRoot) {
   };
   for (const [from, targets] of Object.entries(requiredEdges))
     for (const target of targets) mustLink(from, target);
-  const routerTargets = [
-    "routing-checks.md",
-    "areas/packages/references/reuse.md",
-    "areas/api/references/auth-and-sessions.md",
-    "areas/contracts/references/api-type-sync.md",
-    "areas/contracts/references/shared-limits.md",
-    ...[
-      "api",
-      "background-jobs",
-      "frontend",
-      "packages",
-      "contracts",
-    ].map((name) => `areas/${name}/SKILL.md`),
-    ...["implement", "review", "qa", "tickets", "pull-requests"].map(
-      (name) => `workflows/${name}/SKILL.md`,
-    ),
-  ];
+  const routerTargets = new Set(
+    [
+      "routing-checks.md",
+      "areas/packages/references/reuse.md",
+      "areas/api/references/auth-and-sessions.md",
+      "areas/contracts/references/api-type-sync.md",
+      "areas/contracts/references/shared-limits.md",
+      ...["api", "background-jobs", "frontend", "packages", "contracts"].map(
+        (name) => `areas/${name}/SKILL.md`,
+      ),
+      ...["implement", "review", "qa", "tickets", "pull-requests"].map(
+        (name) => `workflows/${name}/SKILL.md`,
+      ),
+    ].map((target) => `context-factory/${target}`),
+  );
+  for (const file of skills) {
+    const path = local(file);
+    if (/^context-factory\/(?:areas|workflows)\/[^/]+\/SKILL\.md$/.test(path))
+      routerTargets.add(path);
+  }
   for (const target of routerTargets)
-    mustLink("context-factory/README.md", `context-factory/${target}`);
+    mustLink("context-factory/README.md", target);
   const routerLines = (documents.get(router) ?? "").split("\n");
   for (const [label, paths] of [
     [

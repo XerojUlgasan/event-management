@@ -23,8 +23,9 @@ Every row starts with [mandatory impact analysis](README.md#mandatory-impact-ana
 | Browser journey | QA → Playwright browser tests → test room fixtures. Check automatic discovery and the target website. Distinguish API login from browser sign-in and real-time delivery. Setup alone creates no test cases. |
 | Write or change a DOM test | QA → DOM tests. Compare booleans or text, never elements. Run the affected file while editing and the full related script before pushing. |
 | Repository guide edit | Task router → affected area or workflow → incoming references. Run both guidance checks and walk affected routing scenarios. |
-| Prepare/open PR | Pull requests → requested base/complete diff → review + relevant checks. PR preparation does not authorize merge/deploy. |
-| Create or remove a worktree, launch a container, or delegate a test run | Start at the [local workspace resources](workflows/qa/references/local-workspaces.md) route. Check the working checkout and active services, choose the smallest runtime, and record who owns cleanup. Use [test room fixtures](workflows/qa/references/accounts.md#test-rooms) for seeded Node acceptance. Verify shutdown and preserve persistent data before worktree removal. |
+| Prepare a PR without a linked issue | Pull requests → intended base and complete diff → review and mapped checks. Verify PR metadata when publication is authorized. Merge and deployment require their own authority. |
+| Edit a branch or verify a fixed revision in a test room | [Local workspaces](workflows/qa/references/local-workspaces.md) → [fixture setup](workflows/qa/references/accounts.md#test-rooms) if needed. Attach a runtime to the assigned branch when testing edits. A fresh detached room verifies a fixed revision. Confirm cleanup and preserve data. |
+| Choose an auth test | QA → API verification or frontend auth. Check both package scripts. The API auth suite starts the Firebase emulator. |
 | Resume unfinished work | Compare the issue, PR, or handoff with current Git state and verification evidence. Select the guides for the remaining task. Preserve unfinished work and authorization limits. |
 
 ## Checks
