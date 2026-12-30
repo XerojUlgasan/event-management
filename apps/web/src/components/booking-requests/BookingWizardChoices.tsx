@@ -14,7 +14,6 @@ import {
   additionalGuests,
   chargesPerGuest,
   includesService,
-  isSeparateVenue,
   packageEventMinutes,
   type PackageAddonChoice,
 } from "@event-management/contracts/booking-day-choices";
@@ -223,8 +222,7 @@ function CapacityWarning({
   return (
     <p className="choice-warning" role="status">
       {venue.name} holds up to {venue.maxGuests} guests and you have {guests}.
-      You can still send your request, and the organizer will help you sort it
-      out.
+      Choose another venue or No venue.
     </p>
   );
 }
@@ -611,14 +609,26 @@ export function BookingWizardChoices({
   const [changeVenue, setChangeVenue] = useState(false);
   const [addService, setAddService] = useState(false);
   const choice = day.selections;
-  const { pkg, packageItem, venueItem, keptVenue, normalized, estimate } =
-    model;
+  const { pkg, packageItem, venueItem, normalized, estimate } = model;
   const eventMinutes = pkg
     ? packageEventMinutes(pkg, normalized.packageAddons)
     : null;
-  const separate = Boolean(normalized.venueId);
-  const chooseSeparate = separate || choice.chooseVenue;
-  const actualVenue = separate ? venueItem : keptVenue;
+  const venueIds =
+    (
+      packageItem as
+        (StorefrontListing & { packageVenueIds?: string[] }) | undefined
+    )?.packageVenueIds ?? (pkg?.venueId ? [pkg.venueId] : []);
+  const requiredGuests = Math.max(
+    Number(day.guestCount) || 0,
+    pkg?.includedGuests ?? 0,
+  );
+  const fits = (item: StorefrontListing) =>
+    item.maxGuests == null || item.maxGuests >= requiredGuests;
+  const includedVenues = items.filter(
+    (item) => item.collection === "venues" && venueIds.includes(item.id),
+  );
+  const separate = choice.venueKind === "separate";
+  const actualVenue = venueItem;
 
   const guestRate = pkg?.addons.find(
     ({ unit }) => unit === "guest",
@@ -633,7 +643,27 @@ export function BookingWizardChoices({
     changes: Partial<InquirySelections>,
     guestCount = day.guestCount,
   ) {
-    onChange({ ...day, guestCount, selections: { ...choice, ...changes } });
+    const selections = { ...choice, ...changes };
+    const selected =
+      selections.venue &&
+      items.find(
+        (item) =>
+          item.collection === "venues" && item.id === selections.venue?.id,
+      );
+    const required = Math.max(
+      Number(guestCount) || 0,
+      pkg?.includedGuests ?? 0,
+    );
+    if (selected?.maxGuests != null && selected.maxGuests < required) {
+      selections.venue = undefined;
+      selections.venueHours = undefined;
+      selections.venueKind = items
+        .filter((item) => item.collection === "venues")
+        .some((item) => item.maxGuests == null || item.maxGuests >= required)
+        ? undefined
+        : "none";
+    }
+    onChange({ ...day, guestCount, selections });
   }
 
   function pickPackage(item: StorefrontListing | null) {
@@ -642,7 +672,36 @@ export function BookingWizardChoices({
 
     const selected = chooseInquiryPackage(day, item, model);
 
-    if (selected !== day) onChange(selected);
+    if (selected !== day) {
+      const ids =
+        (item as (StorefrontListing & { packageVenueIds?: string[] }) | null)
+          ?.packageVenueIds ??
+        (item?.packageVenueId ? [item.packageVenueId] : []);
+      const required = Math.max(
+        Number(day.guestCount) || 0,
+        item?.maxGuests ?? 0,
+      );
+      const options = items.filter(
+        (venue) =>
+          venue.collection === "venues" &&
+          ids.includes(venue.id) &&
+          (venue.maxGuests == null || venue.maxGuests >= required),
+      );
+      onChange({
+        ...selected,
+        selections: {
+          ...selected.selections,
+          ...(item && options.length === 1
+            ? {
+                venueKind: "included" as const,
+                venue: inquiryListingChoice(options[0]),
+              }
+            : item && options.length === 0
+              ? { venueKind: "none" as const }
+              : {}),
+        },
+      });
+    }
   }
 
   function setAddon(addonId: string, quantity: number) {
@@ -748,7 +807,13 @@ export function BookingWizardChoices({
                 normalized.guestCount,
                 pkg.includedGuests,
               )}
-              max={maxInquiryGuests - pkg.includedGuests}
+              max={Math.max(
+                0,
+                Math.min(
+                  maxInquiryGuests,
+                  actualVenue?.maxGuests ?? maxInquiryGuests,
+                ) - pkg.includedGuests,
+              )}
               amount={
                 estimate?.lines.find(
                   ({ source, part }) =>
@@ -861,16 +926,16 @@ export function BookingWizardChoices({
             <span>Optional</span>
           )}
         </legend>
-        {keptVenue && !separate && (
+        {actualVenue && !separate && (
           <SelectionPanel
-            item={keptVenue}
+            item={actualVenue}
             onPreview={onPreview}
             activeId={activeId}
             icon="location"
             price="Included"
             description={[
-              keptVenue.location,
-              keptVenue.maxGuests ? keptVenue.maxGuests + " guests" : "",
+              actualVenue.location,
+              actualVenue.maxGuests ? actualVenue.maxGuests + " guests" : "",
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -889,62 +954,93 @@ export function BookingWizardChoices({
         )}
         {changeVenue && (
           <>
-            {pkg?.venueId && (
-              <div className="choice-venue-mode">
-                <label>
+            <div className="choice-venue-mode">
+              {includedVenues.map((item) => (
+                <label key={item.id}>
                   <Input
                     type="radio"
                     variant="plain"
                     name={venueMode}
-                    checked={!chooseSeparate}
-                    onChange={() =>
-                      update({
-                        chooseVenue: false,
-                        venue: undefined,
-                        venueHours: undefined,
-                      })
+                    disabled={!fits(item)}
+                    checked={
+                      choice.venueKind === "included" &&
+                      choice.venue?.id === item.id
                     }
+                    onChange={() => {
+                      update({
+                        venueKind: "included",
+                        venue: inquiryListingChoice(item),
+                        venueHours: undefined,
+                        chooseVenue: false,
+                      });
+                      setChangeVenue(false);
+                    }}
                   />
                   <span>
-                    Use the package’s venue
+                    {item.name}
                     <small>
-                      {keptVenue?.name ?? "Included venue"} · Included in your
-                      package
+                      {fits(item)
+                        ? "Included in your package"
+                        : `Capacity ${item.maxGuests}; needs ${requiredGuests} guests`}
                     </small>
                   </span>
                 </label>
-                <label>
-                  <Input
-                    type="radio"
-                    variant="plain"
-                    name={venueMode}
-                    checked={Boolean(chooseSeparate)}
-                    onChange={() => update({ chooseVenue: true })}
-                  />
-                  <span>
-                    Choose my own venue
-                    <small>Charged separately, with its own hours.</small>
-                  </span>
-                </label>
-              </div>
-            )}
-            {(!pkg?.venueId || chooseSeparate) && (
-              <ListingPicker
-                onPreview={onPreview}
-                items={available("venues")}
-                collection="venues"
-                picked={choice.venue ? [choice.venue] : []}
-                onSelect={(item) => {
-                  setChangeVenue(false);
-                  const own = isSeparateVenue(item.id, pkg);
-                  update({
-                    chooseVenue: own,
-                    venue: own ? inquiryListingChoice(item) : undefined,
-                    venueHours: undefined,
-                  });
-                }}
-              />
-            )}
+              ))}
+              <label>
+                <Input
+                  type="radio"
+                  variant="plain"
+                  name={venueMode}
+                  checked={choice.venueKind === "none"}
+                  onChange={() => {
+                    update({
+                      venueKind: "none",
+                      venue: undefined,
+                      venueHours: undefined,
+                      chooseVenue: false,
+                    });
+                    setChangeVenue(false);
+                  }}
+                />
+                <span>
+                  No venue
+                  <small>No venue fee; package price remains unchanged.</small>
+                </span>
+              </label>
+              {available("venues")
+                .filter((item) => !venueIds.includes(item.id))
+                .map((item) => (
+                  <label key={item.id}>
+                    <Input
+                      type="radio"
+                      variant="plain"
+                      name={venueMode}
+                      disabled={!fits(item)}
+                      checked={
+                        choice.venueKind === "separate" &&
+                        choice.venue?.id === item.id
+                      }
+                      onChange={() => {
+                        update({
+                          venueKind: "separate",
+                          venue: inquiryListingChoice(item),
+                          venueHours: undefined,
+                          chooseVenue: true,
+                        });
+                        setChangeVenue(false);
+                      }}
+                    />
+                    <span>
+                      {item.name}
+                      <small>
+                        {fits(item)
+                          ? "Charged separately"
+                          : `Capacity ${item.maxGuests}; needs ${requiredGuests} guests`}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+            </div>
           </>
         )}
         {separate && venueItem && (
@@ -966,6 +1062,7 @@ export function BookingWizardChoices({
                   setChangeVenue(false);
                   update({
                     chooseVenue: false,
+                    venueKind: "none",
                     venue: undefined,
                     venueHours: undefined,
                   });
@@ -1006,6 +1103,7 @@ export function BookingWizardChoices({
             onClick={() =>
               update({
                 chooseVenue: false,
+                venueKind: "none",
                 venue: undefined,
                 venueHours: undefined,
               })
@@ -1013,6 +1111,13 @@ export function BookingWizardChoices({
           >
             Remove unavailable venue
           </Button>
+        )}
+        {choice.venueKind === "none" && <p role="status">No venue selected.</p>}
+        {!choice.venueKind && packageItem && (
+          <p role="status">
+            Choose a venue that fits the expected guests, or No venue. A venue
+            that no longer fits is cleared.
+          </p>
         )}
         <CapacityWarning venue={actualVenue} guests={normalized.guestCount} />
       </fieldset>

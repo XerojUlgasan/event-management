@@ -90,6 +90,28 @@ test("submission requires a positive whole guest count", () => {
   );
 });
 
+test("a venue that cannot fit attendance blocks the wizard", () => {
+  const venue: StorefrontListing = {
+    id: "venue",
+    slug: "venue",
+    name: "Venue",
+    collection: "venues",
+    maxGuests: 50,
+  };
+  const day: InquiryDay = {
+    ...newInquiryDay(),
+    guestCount: "60",
+    selections: {
+      venue: { id: venue.id, name: venue.name },
+      venueKind: "separate",
+      services: [],
+    },
+  };
+  assert.match(bookingWizardDay(day, [venue]).error, /fits/);
+  day.selections = { venueKind: "none", services: [] };
+  assert.match(bookingWizardDay(day, [venue]).error, /Choose a package/);
+});
+
 test("philippine mobile validation enforces ten digits starting with 9", () => {
   assert.equal(parsePhilippineMobileDigits("+63 912 345 6789"), "9123456789");
   assert.equal(isValidPhilippineMobile("9123456789"), true);

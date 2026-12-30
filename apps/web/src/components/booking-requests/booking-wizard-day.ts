@@ -185,7 +185,7 @@ export function bookingWizardDay(
     selections.packageAddons ?? [],
   );
 
-  const normalized = normalizeCustomerDay(
+  const baseNormalized = normalizeCustomerDay(
     {
       startsAt:
         day.startsAt && Number.isFinite(Date.parse(day.startsAt))
@@ -213,6 +213,13 @@ export function bookingWizardDay(
     },
     { package: pkg, venue, services: services.map(({ terms }) => terms) },
   );
+  const normalized = {
+    ...baseNormalized,
+    guestCount: /^\d+$/.test(day.guestCount)
+      ? positiveNumber(day.guestCount, maxInquiryGuests)
+      : null,
+    venueId: selections.venue?.id ?? null,
+  };
 
   const excessMinutes =
     venue && normalized.venueId
@@ -236,7 +243,7 @@ export function bookingWizardDay(
           : null,
       packageAddons: normalized.packageAddons,
       venue:
-        venueItem && normalized.venueId
+        venueItem && normalized.venueId && selections.venueKind !== "included"
           ? {
               id: venueItem.id,
               name: venueItem.name,
@@ -285,6 +292,18 @@ export function bookingWizardDay(
       : "") ||
     (selections.venue && !venueItem && normalized.venueId
       ? "Choose an available venue."
+      : "") ||
+    (packageItem &&
+    (pkg?.venueId ||
+      (packageItem as typeof packageItem & { packageVenueIds?: string[] })
+        .packageVenueIds?.length) &&
+    !selections.venueKind
+      ? "Choose a venue or No venue."
+      : "") ||
+    (venueItem?.maxGuests != null &&
+    venueItem.maxGuests <
+      Math.max(normalized.guestCount ?? 0, pkg?.includedGuests ?? 0)
+      ? "Choose a venue that fits the expected guests, or No venue."
       : "") ||
     (selections.chooseVenue && pkg?.venueId && !selections.venue
       ? "Choose a venue, or use the package’s venue."
@@ -391,6 +410,7 @@ export function chooseInquiryPackage(
           !includesService(pkg, id) && !includesService(nextPackage, id),
       ),
       chooseVenue: false,
+      venueKind: undefined,
       ...(item ? { venue: undefined, venueHours: undefined } : {}),
     },
   };
