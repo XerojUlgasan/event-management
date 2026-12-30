@@ -24,6 +24,7 @@ import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-
 import type {
   HouseRule,
   PackageAddon,
+  PackageContents,
 } from "@event-management/contracts/catalog-service-terms";
 import {
   priceBookingDay,
@@ -800,6 +801,20 @@ export function ServiceDetail({
   const id = useId();
   const [guestCount, setGuestCount] = useState<number | null>(null);
   const [hourCount, setHourCount] = useState<number | null>(null);
+  const [expectedGuests, setExpectedGuests] = useState(1);
+  const [itemQuantities, setItemQuantities] = useState<Record<string, number>>(
+    {},
+  );
+  const { addons = [], contents } = item as ServiceContent & {
+    addons?: PackageAddon[];
+    contents?: PackageContents;
+  };
+  const itemAddons = addons.filter((addon) => addon.unit === "item");
+  const addonQuantities = itemAddons.flatMap(({ id: addonId }) =>
+    itemQuantities[addonId]
+      ? [{ addonId, quantity: itemQuantities[addonId] }]
+      : [],
+  );
   const name = item.name || "Untitled service";
 
   const flat =
@@ -838,16 +853,19 @@ export function ServiceDetail({
   const maxHours = 999;
   const minHours = 1;
   const minGuests = 1;
-  const guests = guestCount ?? Math.min(maxGuests, includedPax ?? 1);
+  const guests =
+    guestCount ?? Math.min(maxGuests, includedPax ?? expectedGuests);
   const hours =
     hourCount ?? Math.min(maxHours, Math.max(1, (includedMinutes ?? 60) / 60));
   const estimateChoices: StorefrontEstimateChoices = {
     collection: "services",
+    guestCount: expectedGuests,
+    addonQuantities,
     requestedPax: asksGuests ? guests : undefined,
     requestedHours: asksHours ? hours : undefined,
   };
   const estimate = catalogEstimate({
-    guestCount: estimateChoices.requestedPax ?? null,
+    guestCount: expectedGuests,
     services: [
       {
         ...terms,
@@ -855,6 +873,8 @@ export function ServiceDetail({
         name,
         requestedPax: estimateChoices.requestedPax,
         requestedHours: estimateChoices.requestedHours,
+        addons,
+        addonQuantities,
       },
     ],
   });
@@ -863,7 +883,7 @@ export function ServiceDetail({
     .map((line) =>
       line.part === "base" && mode === "base_excess"
         ? `${amountLabel(line.amountMinor)} base`
-        : `${count(line.quantity, line.part === "hours" ? "extra hour" : line.part === "guests" ? "extra guest" : rateUnit === "hour" ? "hour" : "guest")} × ${amountLabel(line.unitRateMinor)}`,
+        : `${count(line.quantity, line.part === "item" ? "item" : line.part === "hours" ? "extra hour" : line.part === "guests" ? "extra guest" : rateUnit === "hour" ? "hour" : "guest")} × ${amountLabel(line.unitRateMinor)}`,
     )
     .join(" + ");
 
@@ -942,14 +962,65 @@ export function ServiceDetail({
         unit,
       }}
       main={
-        hasDetails && (
-          <Block id={`${id}details`} title="Service details" preview={preview}>
-            <DetailRows items={rows} />
-          </Block>
-        )
+        <>
+          {hasDetails && (
+            <Block
+              id={`${id}details`}
+              title="Service details"
+              preview={preview}
+            >
+              <DetailRows items={rows} />
+            </Block>
+          )}
+          {!!contents?.inclusions.length && (
+            <Block
+              id={`${id}inclusions`}
+              title="What's included"
+              preview={preview}
+            >
+              {contents.inclusions.map((entry, index) =>
+                entry.type === "note" ? (
+                  <p className="catalog-detail-note" key={index}>
+                    {entry.text}
+                  </p>
+                ) : (
+                  <ChecklistRows
+                    key={index}
+                    items={[
+                      {
+                        id: String(index),
+                        title: entry.name,
+                        detail: count(
+                          entry.quantity,
+                          INCLUSION_UNITS[entry.unit],
+                        ),
+                      },
+                    ]}
+                  />
+                ),
+              )}
+            </Block>
+          )}
+          {!!contents?.exclusions.length && (
+            <Block
+              id={`${id}exclusions`}
+              title="What's excluded"
+              preview={preview}
+            >
+              <ChecklistRows
+                tone="excluded"
+                variant="inline"
+                items={contents.exclusions.map((title, index) => ({
+                  id: String(index),
+                  title,
+                }))}
+              />
+            </Block>
+          )}
+        </>
       }
       aside={
-        showEstimator && (asksGuests || asksHours)
+        showEstimator
           ? (action) => (
               <PriceSummaryCard
                 title="Estimate your total"
@@ -961,10 +1032,22 @@ export function ServiceDetail({
                 }}
                 action={action}
               >
+                <PriceSummaryRow
+                  label="Expected guests"
+                  hint="Attendance for your event"
+                >
+                  <QuantityStepper
+                    label="Expected guests"
+                    value={expectedGuests}
+                    min={1}
+                    max={maxGuests}
+                    onChange={setExpectedGuests}
+                  />
+                </PriceSummaryRow>
                 {asksGuests && (
-                  <PriceSummaryRow label="Guests">
+                  <PriceSummaryRow label="Service guests">
                     <QuantityStepper
-                      label="Guests"
+                      label="Service guests"
                       value={guests}
                       min={minGuests}
                       max={maxGuests}
@@ -984,6 +1067,25 @@ export function ServiceDetail({
                     />
                   </PriceSummaryRow>
                 )}
+                {itemAddons.map((addon) => (
+                  <PriceSummaryRow
+                    key={addon.id}
+                    label={addon.label}
+                    hint={`${amountLabel(addon.priceMinor)} per item${itemQuantities[addon.id] ? ` · ${amountLabel(estimate?.lines.find((line) => line.source === "service" && line.addonId === addon.id)?.amountMinor)}` : ""}`}
+                  >
+                    <QuantityStepper
+                      label={`${name}: ${addon.label}`}
+                      value={itemQuantities[addon.id] ?? 0}
+                      max={9999}
+                      onChange={(quantity) =>
+                        setItemQuantities((current) => ({
+                          ...current,
+                          [addon.id]: quantity,
+                        }))
+                      }
+                    />
+                  </PriceSummaryRow>
+                ))}
               </PriceSummaryCard>
             )
           : undefined

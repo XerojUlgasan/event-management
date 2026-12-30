@@ -209,6 +209,29 @@ test("public service renders its structured detail and metadata", () => {
   assert.match(serviceHtml, /321/);
   assert.match(serviceHtml, /<strong>summary<\/strong>/);
 });
+test("fixed service shows ordered contents and item controls", () => {
+  const html = render(content.ServiceDetail, {
+    item: {
+      ...service,
+      pricingMode: "fixed",
+      basePriceMinor: 10000,
+      addons: [
+        { id: "fountain", label: "Fountain", unit: "item", priceMinor: 300000 },
+      ],
+      contents: {
+        inclusions: [
+          { type: "note", text: "First note" },
+          { type: "item", name: "Chairs", quantity: 2, unit: "item" },
+        ],
+        exclusions: ["Fireworks"],
+      },
+    },
+  });
+  assert.ok(html.indexOf("First note") < html.indexOf("Chairs"));
+  assert.match(html, /Fireworks/);
+  assert.match(html, /Fountain/);
+  assert.match(html, /Expected guests/);
+});
 test("SSR renders complete sanitized Markdown in the service description", () => {
   const html = render(publicDetails.PublicServiceDetail, {
     item: { ...service, description: markdown.source },

@@ -81,6 +81,32 @@ test("package estimates retain included service quantities and items in the inqu
   ]);
 });
 
+test("service estimate keeps attendance independent of service quantities and items", () => {
+  const choices = {
+    collection: "services",
+    guestCount: 50,
+    requestedPax: 80,
+    addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+  };
+  assert.deepEqual(
+    service.readCatalogEstimate(
+      JSON.stringify({ listingId: serviceItem.id, choices }),
+      serviceItem,
+    ),
+    choices,
+  );
+  const day = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    serviceItem,
+    choices,
+  );
+  assert.equal(day.guestCount, "50");
+  assert.equal(day.selections.services[0].requestedPax, "80");
+  assert.deepEqual(day.selections.services[0].addonQuantities, [
+    { addonId: "fountain", quantity: 1 },
+  ]);
+});
+
 const venue = {
   id: "44444444-4444-4444-8444-444444444444",
   slug: "pavilion",

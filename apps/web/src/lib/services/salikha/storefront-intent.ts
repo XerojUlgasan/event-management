@@ -40,7 +40,12 @@ export type StorefrontEstimateChoices = { guestCount?: number } & (
         addonQuantities?: PackageAddonChoice[];
       }[];
     }
-  | { collection: "services"; requestedPax?: number; requestedHours?: number }
+  | {
+      collection: "services";
+      requestedPax?: number;
+      requestedHours?: number;
+      addonQuantities?: PackageAddonChoice[];
+    }
   | { collection: "venues"; venueMinutes?: number }
 );
 
@@ -251,7 +256,14 @@ function validEstimateChoices(
         (!("requestedPax" in value) ||
           validQuantity(value.requestedPax, maxInquiryGuests)) &&
         (!("requestedHours" in value) ||
-          validQuantity(value.requestedHours, MAX_BOOKING_ADDON_HOURS, false))
+          validQuantity(
+            value.requestedHours,
+            MAX_BOOKING_ADDON_HOURS,
+            false,
+          )) &&
+        (!("addonQuantities" in value) ||
+          value.addonQuantities === undefined ||
+          packageAddonChoicesSchema.safeParse(value.addonQuantities).success)
       );
     case "venues":
       return (
@@ -309,9 +321,7 @@ export function applyStorefrontEstimate(
   )
     return day;
 
-  const guestCount =
-    estimate.guestCount ??
-    (estimate.collection === "services" ? estimate.requestedPax : undefined);
+  const guestCount = estimate.guestCount;
   const next: InquiryDay = {
     ...day,
     guestCount:
@@ -375,6 +385,8 @@ export function applyStorefrontEstimate(
                 ...entry,
                 requestedPax: estimate.requestedPax?.toString(),
                 requestedHours: estimate.requestedHours?.toString(),
+                addonQuantities:
+                  estimate.addonQuantities ?? entry.addonQuantities,
               }
             : entry,
         ),
