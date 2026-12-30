@@ -1,3 +1,5 @@
+import { sql } from "kysely";
+import type { JsonValue } from "../../db/types.js";
 import type { ServicePricingTerms } from "@event-management/contracts/catalog-service-terms";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { galleryIds } from "../../utils/catalog-gallery.js";
@@ -39,6 +41,8 @@ export const columns = (v: ServiceContent, slug: string) => {
     ...(v.minimumLeadDays !== undefined
       ? { minimum_lead_days: v.minimumLeadDays }
       : {}),
+    ...(v.contents !== undefined ? { contents: sql<JsonValue>`${JSON.stringify(v.contents)}::jsonb` } : {}),
+    ...(v.addons !== undefined ? { addons: sql<JsonValue>`${JSON.stringify(v.addons)}::jsonb` } : {}),
     pricing_mode: terms.pricingMode,
     base_price_minor: terms.basePriceMinor,
     included_pax: terms.includedPax,

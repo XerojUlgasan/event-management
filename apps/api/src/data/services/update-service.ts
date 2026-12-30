@@ -1,6 +1,6 @@
 import type { CatalogItem } from "../catalog/catalog-version.js";
-import type { Transaction } from "kysely";
-import type { DB } from "../../db/types.js";
+import { sql, type Transaction } from "kysely";
+import type { DB, JsonValue } from "../../db/types.js";
 import type { ServiceContent } from "../../controllers/services/schemas.js";
 import { columns } from "./service-columns.js";
 
@@ -19,7 +19,7 @@ export async function updateServiceData(
     .executeTakeFirstOrThrow();
   const version = await db
     .insertInto("service_versions")
-    .values({ ...previous, ...values, version_no: previous.version_no + 1, created_at: now })
+    .values({ ...previous, contents: sql<JsonValue>`${JSON.stringify(previous.contents)}::jsonb`, addons: sql<JsonValue>`${JSON.stringify(previous.addons)}::jsonb`, ...values, version_no: previous.version_no + 1, created_at: now })
     .returningAll()
     .executeTakeFirstOrThrow();
   const row = await db

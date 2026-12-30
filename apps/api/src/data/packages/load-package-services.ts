@@ -25,6 +25,7 @@ export function loadPackageServices(
       // The row and the service versions share column names, so alias the latter.
       .select([
         "v.name",
+        "v.addons as service_addons",
         "v.description",
         "s.slug",
         "s.thumbnail_media_id",

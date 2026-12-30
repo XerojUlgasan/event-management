@@ -4,6 +4,8 @@ import type { Services } from "../../db/types.js";
 import type { EventType } from "@event-management/contracts/catalog-filters";
 import {
   serviceCategorySchema,
+  packageContentsSchema,
+  packageAddonsSchema,
   type ServiceCategory,
   type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
@@ -22,6 +24,8 @@ export function serviceDto(
     value === null ? null : Number(value);
 
   const category = serviceCategorySchema.safeParse(s.category);
+  const contents = packageContentsSchema.safeParse(s.contents);
+  const addons = packageAddonsSchema.safeParse(s.addons);
 
   return {
     id: s.id,
@@ -43,6 +47,8 @@ export function serviceDto(
     extraHourRateMinor: minor(s.extra_hour_rate_minor),
     rateUnit: s.rate_unit as ServiceRateUnit | null,
     gallery: galleryDto(s.gallery_media_ids),
+    contents: contents.success ? contents.data : undefined,
+    addons: addons.success ? addons.data : [],
     description: s.description,
     imageUrl: thumbnailUrl,
     createdAt: s.created_at.toISOString(),

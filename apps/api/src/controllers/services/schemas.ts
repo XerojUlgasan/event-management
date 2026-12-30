@@ -5,6 +5,8 @@ import {
   ACTIVE_SERVICE_PRICING_MODES,
   serviceCategorySchema,
   serviceRateUnitSchema,
+  packageContentsSchema,
+  packageAddonsSchema,
 } from "@event-management/contracts/catalog-service-terms";
 import {
   catalogGalleryImageSchema,
@@ -45,6 +47,11 @@ export const contentSchema = z.object({
   extraHourRateMinor: optionalMinor,
   rateUnit: serviceRateUnitSchema.nullable().optional(),
   galleryMediaIds: galleryMediaIdsSchema.optional(),
+  contents: packageContentsSchema.optional(),
+  addons: packageAddonsSchema.refine(
+    (addons) => addons.every((addon) => addon.unit === "item"),
+    "Service add-ons must be items",
+  ).optional(),
 });
 
 export type ServiceContent = z.infer<typeof contentSchema>;
@@ -90,6 +97,8 @@ export const adminSchema = z.object({
   extraHourRateMinor: z.number().int().nullable(),
   rateUnit: serviceRateUnitSchema.nullable(),
   gallery: z.array(catalogGalleryImageSchema),
+  contents: packageContentsSchema.optional(),
+  addons: packageAddonsSchema.optional(),
   description: z.string(),
   imageUrl: z.string().nullable(),
   createdAt: z.string(),

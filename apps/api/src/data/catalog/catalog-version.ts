@@ -26,6 +26,8 @@ const catalogVersions = {
     versions: "service_versions",
     foreignKey: "service_id",
     columns: [
+      "contents",
+      "addons",
       "available_quantity",
       "available_unit",
       "base_price_minor",

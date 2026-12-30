@@ -1,5 +1,6 @@
 import {
   resolvePackageServiceTerms,
+  packageAddonsSchema,
   type PackageServiceCard,
   type PackageServiceInput,
   type PackageServiceVersion,
@@ -71,6 +72,8 @@ export const packageServiceCard = (
       ? `/v1/catalog-media/${row.thumbnail_media_id}`
       : null,
     standalone: pinnedTerms(row),
+    addons: packageAddonsSchema.safeParse(row.service_addons).success
+      ? packageAddonsSchema.parse(row.service_addons) : [],
   };
 };
 
