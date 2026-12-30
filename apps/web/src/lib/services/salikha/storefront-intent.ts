@@ -30,7 +30,16 @@ import {
 
 /** All quantities are totals except the explicitly selected package add-ons. */
 export type StorefrontEstimateChoices = { guestCount?: number } & (
-  | { collection: "packages"; packageAddons?: PackageAddonChoice[] }
+  | {
+      collection: "packages";
+      packageAddons?: PackageAddonChoice[];
+      services?: {
+        serviceId: string;
+        requestedPax?: number;
+        requestedHours?: number;
+        addonQuantities?: PackageAddonChoice[];
+      }[];
+    }
   | { collection: "services"; requestedPax?: number; requestedHours?: number }
   | { collection: "venues"; venueMinutes?: number }
 );
@@ -212,9 +221,30 @@ function validEstimateChoices(
   switch (value.collection) {
     case "packages":
       return (
-        !("packageAddons" in value) ||
-        value.packageAddons === undefined ||
-        packageAddonChoicesSchema.safeParse(value.packageAddons).success
+        (!("packageAddons" in value) ||
+          value.packageAddons === undefined ||
+          packageAddonChoicesSchema.safeParse(value.packageAddons).success) &&
+        (!("services" in value) ||
+          value.services === undefined ||
+          (Array.isArray(value.services) &&
+            value.services.length <= MAX_BOOKING_ADDON_SERVICES &&
+            new Set(value.services.map((s) => s?.serviceId)).size ===
+              value.services.length &&
+            value.services.every(
+              (s) =>
+                s &&
+                typeof s.serviceId === "string" &&
+                s.serviceId.length > 0 &&
+                validQuantity(s.requestedPax, maxInquiryGuests) &&
+                validQuantity(
+                  s.requestedHours,
+                  MAX_BOOKING_ADDON_HOURS,
+                  false,
+                ) &&
+                (s.addonQuantities === undefined ||
+                  packageAddonChoicesSchema.safeParse(s.addonQuantities)
+                    .success),
+            )))
       );
     case "services":
       return (
@@ -298,7 +328,26 @@ export function applyStorefrontEstimate(
     case "packages":
       next.selections = {
         package: { id: listing.id, name: listing.name },
-        services: [],
+        services: (estimate.services ?? []).flatMap((service) => {
+          const row = listing.packageServices?.find(
+            (entry) => entry.serviceId === service.serviceId,
+          );
+          if (!row) return [];
+          const existing = day.selections.services.find(
+            (entry) => entry.id === service.serviceId,
+          );
+          return [
+            {
+              ...existing,
+              id: row.serviceId,
+              name: row.name,
+              requestedPax: service.requestedPax?.toString(),
+              requestedHours: service.requestedHours?.toString(),
+              addonQuantities:
+                service.addonQuantities ?? existing?.addonQuantities,
+            },
+          ];
+        }),
         packageAddons: (estimate.packageAddons ?? []).filter(
           ({ addonId }) =>
             !listing.packageAddons ||

@@ -47,6 +47,40 @@ const replacement = {
   name: "City Wedding",
 };
 
+test("package estimates retain included service quantities and items in the inquiry", () => {
+  const pkg = {
+    ...listing,
+    packageServices: [{ serviceId: "catering", name: "Catering" }],
+  };
+  const choices = {
+    collection: "packages",
+    guestCount: 60,
+    services: [
+      {
+        serviceId: "catering",
+        requestedPax: 80,
+        requestedHours: 4,
+        addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+      },
+    ],
+  };
+  const day = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    pkg,
+    choices,
+  );
+  assert.equal(day.guestCount, "60");
+  assert.deepEqual(day.selections.services, [
+    {
+      id: "catering",
+      name: "Catering",
+      requestedPax: "80",
+      requestedHours: "4",
+      addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+    },
+  ]);
+});
+
 const venue = {
   id: "44444444-4444-4444-8444-444444444444",
   slug: "pavilion",

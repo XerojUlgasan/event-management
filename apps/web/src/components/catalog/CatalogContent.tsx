@@ -21,7 +21,10 @@ import type {
 } from "@event-management/contracts/catalog";
 import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
 import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-service-terms";
-import type { HouseRule } from "@event-management/contracts/catalog-service-terms";
+import type {
+  HouseRule,
+  PackageAddon,
+} from "@event-management/contracts/catalog-service-terms";
 import {
   priceBookingDay,
   type BookingDayPriceInput,
@@ -317,6 +320,39 @@ export function PackageDetail({
   );
 
   const includedGuests = item.maxGuests ?? 0;
+  const [serviceQuantities, setServiceQuantities] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const serviceExtras = services.flatMap((row) => {
+    if (!("standalone" in row)) return [];
+    const terms = resolvePackageServiceTerms(row.standalone, row);
+    const quantities = serviceQuantities[row.serviceId] ?? {};
+    const addons =
+      (row as typeof row & { addons?: PackageAddon[] }).addons ?? [];
+    return [
+      {
+        row,
+        terms,
+        addons,
+        requestedPax:
+          terms.includedPax == null
+            ? undefined
+            : terms.includedPax + (quantities["unit:pax"] ?? 0),
+        requestedHours:
+          terms.includedMinutes == null
+            ? undefined
+            : terms.includedMinutes / 60 + (quantities["unit:hours"] ?? 0),
+        addonQuantities: addons
+          .filter(
+            (addon) => addon.unit === "item" && quantities[`item:${addon.id}`],
+          )
+          .map((addon) => ({
+            addonId: addon.id,
+            quantity: quantities[`item:${addon.id}`],
+          })),
+      },
+    ];
+  });
 
   const [quantities, setQuantities] = useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
@@ -348,21 +384,30 @@ export function PackageDetail({
       includedServiceIds: services.map((entry) => entry.serviceId),
     },
     packageAddons,
-    services: services.flatMap((row) =>
-      "standalone" in row
-        ? [
-            {
-              ...row.standalone,
-              id: row.serviceId,
-              name: row.name,
-              packageTerms: resolvePackageServiceTerms(row.standalone, row),
-            },
-          ]
-        : [],
+    services: serviceExtras.map(
+      ({
+        row,
+        terms,
+        addons,
+        requestedPax,
+        requestedHours,
+        addonQuantities,
+      }) => ({
+        ...row.standalone,
+        id: row.serviceId,
+        name: row.name,
+        packageTerms: terms,
+        addons,
+        requestedPax,
+        requestedHours,
+        addonQuantities,
+      }),
     ),
   });
 
-  const baseLine = estimate?.lines.find(({ part }) => part === "base");
+  const baseLine = estimate?.lines.find(
+    ({ source, part }) => source === "package" && part === "base",
+  );
 
   const extraLines =
     estimate?.lines.filter(({ part }) => part !== "base") ?? [];
@@ -381,6 +426,14 @@ export function PackageDetail({
         ? initialGuests
         : guestCount) || undefined,
     packageAddons,
+    services: serviceExtras.map(
+      ({ row, requestedPax, requestedHours, addonQuantities }) => ({
+        serviceId: row.serviceId,
+        requestedPax,
+        requestedHours,
+        addonQuantities,
+      }),
+    ),
   };
 
   const hasInclusions =
@@ -602,7 +655,14 @@ export function PackageDetail({
                 />
               </Block>
             )
-          : addons.length
+          : showEstimator &&
+              (addons.length ||
+                serviceExtras.some(
+                  ({ terms, addons }) =>
+                    terms.allowExtraGuests ||
+                    terms.allowExtraHours ||
+                    addons.some((addon) => addon.unit === "item"),
+                ))
             ? (action) => (
                 <PriceSummaryCard
                   title="Optional add-ons"
@@ -644,6 +704,72 @@ export function PackageDetail({
                       />
                     </PriceSummaryRow>
                   ))}
+                  {serviceExtras.map(({ row, terms, addons }) => {
+                    const controls = [
+                      ...(terms.allowExtraGuests && terms.includedPax != null
+                        ? [
+                            {
+                              key: "unit:pax",
+                              label: "Additional guests",
+                              rate: terms.extraPaxRateMinor,
+                              unit: "Pax",
+                              allowance: terms.includedPax,
+                            },
+                          ]
+                        : []),
+                      ...(terms.allowExtraHours && terms.includedMinutes != null
+                        ? [
+                            {
+                              key: "unit:hours",
+                              label: "Additional hours",
+                              rate: terms.extraHourRateMinor,
+                              unit: "Hour",
+                              allowance: terms.includedMinutes / 60,
+                            },
+                          ]
+                        : []),
+                      ...addons
+                        .filter((addon) => addon.unit === "item")
+                        .map((addon) => ({
+                          key: `item:${addon.id}`,
+                          label: addon.label,
+                          rate: addon.priceMinor,
+                          unit: "Item",
+                          allowance: null,
+                        })),
+                    ];
+                    return controls.length ? (
+                      <div key={row.serviceId}>
+                        <strong>{row.name}</strong>
+                        {controls.map((control) => (
+                          <PriceSummaryRow
+                            key={control.key}
+                            label={control.label}
+                            hint={`${control.allowance == null ? "" : `${control.allowance} included · `}${amountLabel(control.rate)} per ${control.unit}${(serviceQuantities[row.serviceId]?.[control.key] ?? 0) ? ` · ${amountLabel(estimate?.lines.find((line) => line.source === "service" && line.sourceId === row.serviceId && (control.key === "unit:pax" ? line.part === "guests" : control.key === "unit:hours" ? line.part === "hours" : line.addonId === control.key.slice(5)))?.amountMinor)}` : ""}`}
+                          >
+                            <QuantityStepper
+                              label={`${row.name}: ${control.label}`}
+                              value={
+                                serviceQuantities[row.serviceId]?.[
+                                  control.key
+                                ] ?? 0
+                              }
+                              max={9999}
+                              onChange={(value) =>
+                                setServiceQuantities((current) => ({
+                                  ...current,
+                                  [row.serviceId]: {
+                                    ...current[row.serviceId],
+                                    [control.key]: value,
+                                  },
+                                }))
+                              }
+                            />
+                          </PriceSummaryRow>
+                        ))}
+                      </div>
+                    ) : null;
+                  })}
                 </PriceSummaryCard>
               )
             : undefined
