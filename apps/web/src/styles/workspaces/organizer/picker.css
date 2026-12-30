@@ -78,7 +78,6 @@
 }
 
 .organizer-picker-row-label > span,
-.organizer-setup-business > span,
 .organizer-picker-draft p,
 .organizer-picker-empty p {
   color: var(--text-secondary);
@@ -151,46 +150,6 @@
 
 .organizer-picker-actions:empty {
   display: none;
-}
-
-.modal.organizer-setup-dialog {
-  width: min(100%, 31rem);
-  padding: clamp(1.25rem, 5vw, 2rem);
-}
-
-.organizer-setup-body {
-  display: grid;
-  gap: 1rem;
-  overflow-wrap: anywhere;
-}
-
-.organizer-setup-dialog > .organizer-setup-body {
-  margin-top: 1.25rem;
-}
-
-.organizer-setup-body > p {
-  margin: 0;
-}
-
-.organizer-setup-plan {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  margin: 0;
-  padding: 0.875rem 1rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  background: var(--surface-subtle);
-}
-
-.organizer-setup-plan dt {
-  font-weight: 700;
-}
-
-.organizer-setup-plan dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 30rem) {

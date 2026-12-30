@@ -15,7 +15,7 @@ import {
 } from "../../../../lib/data/auth/session";
 import { LOGIN_PATH } from "../../../../lib/navigation/login-continuation";
 import {
-  organizerSetupDialogHref,
+  organizerCheckoutHref,
   organizerSetupLocation,
   organizerWorkspaceHref,
   organizerWorkspacesPath,
@@ -26,7 +26,7 @@ import {
   useWorkspaceLocation,
 } from "../../../../lib/navigation/workspace-navigation";
 import { initialsFromName } from "../../../../lib/utils/formatting/name";
-import { OrganizerOnboardingDialog } from "./OrganizerOnboardingDialog";
+import { OrganizerCheckoutPage } from "./OrganizerCheckoutPage";
 
 export function OrganizerWorkspacePicker({
   accountId,
@@ -41,6 +41,7 @@ export function OrganizerWorkspacePicker({
   draftUnavailable: boolean;
   initialLocation: string;
 }) {
+  const [ready, setReady] = useState(false);
   const [draft, setDraft] = useState(initialDraft);
   const { search } = useWorkspaceLocation(initialLocation);
   const params = new URLSearchParams(search);
@@ -52,46 +53,54 @@ export function OrganizerWorkspacePicker({
   const hasWorkspaces = memberships.length > 0;
   const setupOpen = setup !== null;
 
-  useEffect(
-    () =>
-      subscribeSignedOutElsewhere(() => window.location.replace(LOGIN_PATH)),
-    [],
-  );
+  useEffect(() => {
+    setReady(true);
+
+    return subscribeSignedOutElsewhere(() =>
+      window.location.replace(LOGIN_PATH),
+    );
+  }, []);
 
   useEffect(() => {
-    if (setupOpen || !restoreSetupFocus.current) return;
+    if (setupOpen) {
+      restoreSetupFocus.current = true;
+      document.title = "Set up your workspace · SALIKHA";
+      window.scrollTo({ top: 0, behavior: "instant" });
+
+      return;
+    }
+
+    if (!restoreSetupFocus.current) return;
+
+    document.title = "Organizer workspaces · SALIKHA";
+    openedFromPicker.current = false;
 
     restoreSetupFocus.current = false;
-    setupAction.current?.focus({ preventScroll: true });
+    setupAction.current?.focus();
   }, [setupOpen]);
 
   function openSetup(location?: OrganizerSetupLocation) {
     openedFromPicker.current = true;
-    navigateWorkspace(organizerSetupDialogHref(location));
+    navigateWorkspace(organizerCheckoutHref(location));
   }
 
   function closeSetup() {
-    // The draft action can replace the original launcher after saving.
-    restoreSetupFocus.current = true;
-
     if (openedFromPicker.current) {
       openedFromPicker.current = false;
       window.history.back();
     } else navigateWorkspace(organizerWorkspacesPath, true);
   }
 
-  function onSaved(organizer: OrganizerSummary) {
-    setDraft(organizer);
-    const current = new URLSearchParams(window.location.search);
-
-    if (current.get("setup") === "1")
-      navigateWorkspace(
-        organizerSetupDialogHref({
-          ...organizerSetupLocation(current),
-          organizerId: organizer.id,
-        }),
-        true,
-      );
+  if (setup) {
+    return (
+      <OrganizerCheckoutPage
+        key={search}
+        accountId={accountId}
+        {...setup}
+        onSaved={setDraft}
+        onClose={closeSetup}
+      />
+    );
   }
 
   return (
@@ -168,6 +177,7 @@ export function OrganizerWorkspacePicker({
             </div>
             <Button
               ref={setupAction}
+              disabled={!ready}
               onClick={() => openSetup({ organizerId: draft.id })}
             >
               Finish Setup
@@ -187,7 +197,12 @@ export function OrganizerWorkspacePicker({
             <p>
               Save your business name and storefront address to get started.
             </p>
-            <Button ref={setupAction} icon="plus" onClick={() => openSetup()}>
+            <Button
+              ref={setupAction}
+              disabled={!ready}
+              icon="plus"
+              onClick={() => openSetup()}
+            >
               Register as Organizer
             </Button>
           </Panel>
@@ -201,6 +216,7 @@ export function OrganizerWorkspacePicker({
           {hasWorkspaces && !draft && (
             <Button
               ref={setupAction}
+              disabled={!ready}
               variant="secondary"
               icon="plus"
               onClick={() => openSetup()}
@@ -215,18 +231,6 @@ export function OrganizerWorkspacePicker({
           )}
         </div>
       </main>
-      {setup && (
-        <OrganizerOnboardingDialog
-          accountId={accountId}
-          {...setup}
-          organizerId={
-            setup.organizerId ??
-            (setup.returningFromPayment ? undefined : draft?.id)
-          }
-          onSaved={onSaved}
-          onClose={closeSetup}
-        />
-      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { Button, useNotifications } from "@event-management/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import {
   getService,
   type PublicService,
@@ -20,14 +20,19 @@ import type { CatalogSelection } from "./catalog-navigation-context";
 export function CatalogPreviewContent({
   selection,
   inquiry = false,
+  detailProps,
 }: {
   selection:
     | CatalogSelection
     | { entity: "venue"; id: string; slug: string; organizerSlug: string };
   inquiry?: boolean;
+  detailProps?: Pick<
+    ComponentProps<typeof PackageDetail>,
+    "organizerName" | "bookingAction" | "initialGuests"
+  >;
 }) {
   const { id, entity } = selection;
-  const props = { preview: inquiry, showEstimator: !inquiry };
+  const props = { preview: inquiry, showEstimator: !inquiry, ...detailProps };
   const [detail, setDetail] = useState<
     | { entity: "service"; item: PublicService }
     | { entity: "package"; item: PublicPackage }

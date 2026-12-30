@@ -1,7 +1,10 @@
 import { z } from "zod";
+import { EVENT_TYPES } from "./catalog-filters.js";
+import { showcaseLinksSchema } from "./showcase.js";
 import {
   houseRulesSchema,
   packageAddonsSchema,
+  packageContentsSchema,
   packageServiceCardSchema,
   serviceCategorySchema,
   servicePricingTermsSchema,
@@ -46,6 +49,10 @@ const listingFields = {
 export const organizerCatalogItemSchema = z.object({
   ...listingFields,
   collection: catalogCollectionSchema,
+  eventType: z.enum(EVENT_TYPES).nullable().optional(),
+  contents: packageContentsSchema.optional(),
+  listingLinks: showcaseLinksSchema.optional(),
+  showcasePhotos: z.array(z.string()).optional(),
   /** Package and venue price. Services use `pricing`. */
   pricePesos: z.number().int().nullable(),
   includedServiceIds: z.array(z.guid()).optional(),

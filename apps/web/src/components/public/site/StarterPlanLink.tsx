@@ -1,4 +1,4 @@
-import { NotificationProvider } from "@event-management/ui";
+import { Icon, NotificationProvider } from "@event-management/ui";
 import { useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "../../../lib/auth/AuthProvider";
 import {
@@ -36,7 +36,7 @@ function StarterPlanAction() {
   return (
     <>
       <a
-        className="button button-primary salikha-primary"
+        className="landing-cta"
         href={profile ? starterEntryPath(profile) : starterLoginHref}
         aria-haspopup={profile ? undefined : "dialog"}
         data-login-dialog={profile ? undefined : ready ? "ready" : "pending"}
@@ -58,6 +58,7 @@ function StarterPlanAction() {
         }}
       >
         {label}
+        <Icon name="arrow" />
       </a>
       {open && (
         <AuthDialog

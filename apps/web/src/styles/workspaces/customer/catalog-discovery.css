@@ -1,0 +1,878 @@
+.customer-content.discovery {
+  max-width: 1256px;
+  gap: 0;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.discovery :is(h1, h2, h3, p),
+.discovery-dialog :is(h3, h4, p) {
+  margin: 0;
+}
+.discovery button,
+.discovery-dialog button,
+.discovery-saved {
+  cursor: pointer;
+}
+.discovery .ui-button-plain,
+.discovery-dialog .ui-button-plain,
+.discovery-saved {
+  background: none;
+  border: none;
+  color: inherit;
+  padding: 0;
+}
+.discovery .ui-catalog-thumbnail,
+.discovery-dialog .ui-catalog-thumbnail {
+  background: var(--surface-muted);
+}
+.customer-header-actions .discovery-saved,
+.discovery-filters,
+.discovery-controls,
+.discovery-search,
+.discovery .discovery-pill,
+.discovery-nav,
+.discovery-summary,
+.discovery-summary label,
+.discovery-reset,
+.discovery-reset button,
+.discovery-story span,
+.discovery-story button,
+.discovery-side button,
+.discovery-arrows,
+.discovery-tag,
+.discovery-rate,
+.discovery-rate span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.customer-header-actions .discovery-saved {
+  font: 600 14px var(--font-sans);
+  color: var(--accent);
+  padding: 9px 6px;
+}
+.discovery-filters {
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 25px;
+}
+.discovery h1,
+.discovery h2,
+.discovery-card h3,
+.discovery-dialog :is(h3, h4) {
+  font: 600 42px/1.13 var(--font-serif);
+  letter-spacing: -0.045em;
+  color: var(--accent);
+}
+.discovery h1 {
+  margin-right: auto;
+}
+.discovery-search,
+.discovery .discovery-pill {
+  background: var(--surface-base);
+  border-radius: 30px;
+  border: 1px solid var(--border-default);
+  min-height: 44px;
+  color: var(--accent);
+  padding: 0 16px;
+  font: 600 14px var(--font-sans);
+  position: relative;
+}
+.discovery-search {
+  width: min(360px, 30%);
+  color: var(--text-muted);
+  gap: 11px;
+}
+.discovery-search input {
+  flex: 1;
+  min-width: 0;
+  font: 400 14px var(--font-sans);
+  color: var(--text-primary);
+  border: 0;
+  background: none;
+  outline: 0;
+}
+.discovery-search:focus-within,
+.discovery label:focus-within,
+.discovery-card h3 button:focus-visible:after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.discovery-controls {
+  gap: 10px;
+}
+.discovery .discovery-pill[data-set="true"],
+.discovery .discovery-pill:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.discovery-pill svg:last-of-type,
+.discovery-summary svg {
+  transform: rotate(90deg);
+}
+.discovery label select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.discovery-hero {
+  height: clamp(260px, 22vw, 304px);
+  display: grid;
+  position: relative;
+  grid-template-columns: 1.97fr 0.87fr 1fr;
+  gap: 4px;
+  overflow: hidden;
+  border-radius: 20px;
+  color: var(--text-inverse);
+  background: var(--surface-page);
+}
+.discovery-hero[data-sides="1"] {
+  grid-template-columns: 2fr 1fr;
+}
+.discovery-hero[data-sides="0"] {
+  grid-template-columns: 1fr;
+}
+.discovery-cover,
+.discovery-side {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.discovery-cover:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--overlay) 62%, var(--transparent)),
+      var(--transparent) 94%
+    ),
+    linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--overlay) 52%, var(--transparent)),
+      var(--transparent) 86%
+    );
+}
+.discovery-story {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 32px clamp(24px, 3vw, 44px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-shadow: 0 1px 6px var(--overlay);
+}
+.discovery-story span {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: auto;
+}
+.discovery-story h2 {
+  font-size: clamp(34px, 3.1vw, 46px);
+  color: inherit;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.discovery-story p {
+  margin: 10px 0 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.discovery-story button.ui-button-plain,
+.discovery-arrows button.ui-button-plain,
+.discovery-side button span,
+.discovery-card button.discovery-heart {
+  background: var(--surface-base);
+  color: var(--accent);
+  border-radius: 32px;
+  box-shadow: 0 2px 10px
+    color-mix(in srgb, var(--overlay) 12%, var(--transparent));
+}
+.discovery-story button.ui-button-plain {
+  font: 600 13px var(--font-sans);
+  padding: 12px 18px;
+  gap: 12px;
+  min-height: 42px;
+}
+.discovery-side button {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 90%;
+  font-size: 12px;
+}
+.discovery-side button span,
+.discovery-arrows button,
+.discovery-heart,
+.discovery-remove {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+.discovery-side button span {
+  width: 32px;
+  height: 32px;
+  box-shadow: 0 0 0 6px
+    color-mix(in srgb, var(--text-inverse) 32%, var(--transparent));
+}
+.discovery-side strong {
+  max-width: 175px;
+  padding: 8px 12px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--overlay) 82%, var(--transparent));
+  color: var(--text-inverse);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.discovery-arrows {
+  position: absolute;
+  z-index: 2;
+  bottom: 18px;
+  right: 20px;
+}
+.discovery-arrows span {
+  display: flex;
+  gap: 6px;
+  margin-right: 6px;
+}
+.discovery-arrows i {
+  width: 6px;
+  height: 6px;
+  border-radius: 4px;
+  background: var(--surface-base);
+  opacity: 0.6;
+  box-shadow: 0 1px 5px var(--overlay);
+}
+.discovery-arrows i.on {
+  width: 20px;
+  opacity: 1;
+}
+.discovery-nav {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-default);
+  margin: 14px 0 22px;
+}
+.discovery-nav .tab-row {
+  overflow: visible;
+  border: 0;
+  gap: 30px;
+}
+.discovery-nav .tab-row button {
+  align-items: center;
+  font: 500 16px var(--font-sans);
+  padding: 18px 1px;
+  margin-bottom: -1px;
+  color: var(--text-muted);
+  border-bottom: 2px solid var(--transparent);
+}
+.discovery-nav .tab-row button.active {
+  color: var(--accent);
+  font-weight: 700;
+  border-color: currentColor;
+}
+.discovery-summary {
+  gap: 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.discovery-summary label {
+  position: relative;
+  font-weight: 600;
+  color: var(--accent);
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 16px;
+}
+.discovery-summary label span {
+  font-size: 17px;
+}
+.discovery-reset {
+  justify-content: flex-end;
+  margin: 0 0 18px;
+  color: var(--accent);
+  gap: 16px;
+}
+.discovery-reset .button {
+  margin-right: auto;
+}
+.discovery-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 34px 22px;
+}
+.discovery-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.discovery-art {
+  position: relative;
+  aspect-ratio: 1.59;
+  overflow: hidden;
+  border-radius: 15px;
+  margin-bottom: 14px;
+}
+.discovery-tag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--surface-base) 92%, var(--transparent));
+  border-radius: 30px;
+  padding: 6px 10px;
+  color: var(--accent);
+  gap: 5px;
+}
+.discovery-heart {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+}
+.discovery-heart[aria-pressed="true"] svg,
+.discovery-remove svg {
+  fill: currentColor;
+}
+.discovery button.discovery-heart:hover,
+.discovery-arrows button:hover,
+.discovery-story button:hover {
+  background: var(--accent-soft);
+}
+.discovery-card h3 {
+  font-size: clamp(19px, 1.55vw, 23px);
+  color: var(--text-primary);
+  letter-spacing: -0.038em;
+}
+.discovery-card h3 button {
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+.discovery-card h3 button:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 15px;
+}
+.discovery-card h3 button:hover {
+  color: var(--accent-hover);
+}
+.discovery-card p {
+  margin: 6px 1px 0;
+}
+.discovery-card strong,
+.discovery-rate b {
+  color: var(--accent);
+  font-weight: 600;
+}
+.discovery-card p span:before {
+  content: " · ";
+  white-space: pre;
+}
+.discovery-card .discovery-highlights {
+  margin-bottom: 13px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.discovery-rate {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
+  font-size: 12px;
+  gap: 4px;
+}
+.discovery-rate span {
+  gap: 5px;
+}
+.discovery-rate b {
+  font-weight: 700;
+  font-size: 16px;
+}
+.discovery-empty {
+  padding: 60px 0;
+  text-align: center;
+}
+.discovery-card small {
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .discovery-art img,
+  .discovery-side img {
+    transition: transform 0.35s ease;
+  }
+  .discovery-card:hover img,
+  .discovery-side:hover img {
+    transform: scale(1.04);
+  }
+}
+.modal.discovery-dialog {
+  width: min(570px, 100%);
+  min-width: 0;
+  padding: 0;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  font: 400 14px/1.5 var(--font-sans);
+  border-radius: 20px;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  max-height: calc(100dvh - 40px);
+}
+.discovery-dialog .modal-title {
+  padding: 18px 64px 18px 22px;
+  color: var(--accent);
+  font: 700 14px/20px var(--font-sans);
+  border-bottom: 1px solid var(--border-subtle);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-page);
+}
+.discovery-dialog button.modal-close {
+  position: sticky;
+  float: right;
+  top: 11px;
+  right: 15px;
+  z-index: 2;
+  background: var(--surface-base);
+  margin: 11px 15px 0 0;
+}
+.discovery-triptych {
+  display: flex;
+  gap: 3px;
+  height: clamp(144px, 25vh, 205px);
+}
+.discovery-triptych .ui-catalog-thumbnail {
+  flex: 1;
+}
+.discovery-triptych .ui-catalog-thumbnail:first-child {
+  flex: 1.8;
+}
+.discovery-body {
+  padding: 24px;
+}
+.discovery-body h3 {
+  font-size: 32px;
+  margin-bottom: 5px;
+}
+.discovery-body h4 {
+  font-size: 21px;
+  margin-bottom: 8px;
+}
+.discovery-body p {
+  margin: 14px 0 20px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+.discovery-body small {
+  font-size: 12px;
+  color: var(--text-muted);
+  display: block;
+}
+.discovery-body > .button,
+.discovery-body > .cl-action-link,
+.discovery-pair .button {
+  width: 100%;
+  border-radius: 34px;
+  min-height: 42px;
+  justify-content: center;
+  font-size: 14px;
+}
+.discovery-body > .cl-action-link {
+  display: flex;
+  align-items: center;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  margin-top: 18px;
+  gap: 8px;
+}
+.discovery-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--accent);
+}
+.discovery-row button:first-child {
+  display: grid;
+  grid-template-columns: 76px 1fr 20px;
+  text-align: left;
+  font: inherit;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+}
+.discovery-row .ui-catalog-thumbnail {
+  height: 66px;
+  border-radius: 10px;
+}
+.discovery-row strong {
+  display: block;
+  margin-block: 2px;
+  font-weight: 700;
+}
+.discovery-dialog.discovery-compare {
+  width: min(700px, 100%);
+}
+.discovery-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.discovery-pair section {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 9;
+  gap: 6px;
+  align-items: start;
+}
+
+.discovery-pair .ui-catalog-thumbnail {
+  height: auto;
+  aspect-ratio: 1.65;
+  border-radius: 12px;
+}
+.discovery-pair select {
+  max-width: 100%;
+}
+.discovery-pair h4 {
+  color: var(--text-primary);
+  margin: 0;
+}
+.discovery-pair ul {
+  margin: 6px 0 12px;
+  padding-left: 17px;
+  list-style: disc;
+  font-size: 13px;
+}
+.discovery-metrics {
+  padding-block: 10px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  border-block: 1px solid var(--border-subtle);
+  margin-block: 4px;
+}
+.discovery-metrics b {
+  font-size: 19px;
+  color: var(--accent);
+}
+.discovery-pair .button {
+  margin-top: auto;
+}
+.discovery-dialog.discovery-amount {
+  width: min(430px, 100%);
+}
+.discovery-amount form {
+  display: grid;
+  gap: 18px;
+}
+.discovery-amount input {
+  margin-top: 6px;
+  font-size: 16px;
+}
+.discovery-amount p {
+  margin: 0;
+}
+.discovery-amount [role="alert"] {
+  color: var(--status-danger-text);
+}
+@media (max-width: 1100px) {
+  .discovery-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .discovery-filters {
+    gap: 8px;
+  }
+  .discovery .discovery-pill {
+    padding-inline: 12px;
+  }
+  .discovery-story {
+    padding: 26px;
+  }
+  .discovery-story h2 {
+    font-size: 34px;
+  }
+  .discovery-side strong {
+    max-width: 130px;
+  }
+  .discovery-nav .tab-row {
+    gap: 18px;
+  }
+}
+@media (max-width: 900px) {
+  .discovery-filters {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px;
+  }
+  .discovery-search {
+    width: 100%;
+  }
+  .discovery-controls {
+    grid-column: 1/-1;
+    flex-wrap: wrap;
+  }
+  .discovery .discovery-pill {
+    flex: 1;
+    justify-content: center;
+  }
+  .discovery-hero[data-sides="2"] {
+    grid-template-columns: 1.75fr 1fr;
+  }
+  .discovery-side:nth-child(3) {
+    display: none;
+  }
+  .discovery-nav {
+    align-items: stretch;
+    flex-direction: column;
+    border-bottom: 0;
+    margin: 4px 0 18px;
+    gap: 13px;
+  }
+  .discovery-nav .tab-row {
+    border-bottom: 1px solid var(--border-default);
+    justify-content: space-between;
+  }
+  .discovery-summary {
+    justify-content: space-between;
+  }
+  .discovery-summary label {
+    border: 0;
+  }
+  .discovery-rate {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (max-width: 740px) {
+  .discovery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 26px 14px;
+  }
+  .discovery h1 {
+    font-size: 30px;
+  }
+  .discovery .discovery-hero[data-sides] {
+    display: block;
+    height: 230px;
+    border-radius: 16px;
+  }
+  .discovery-cover {
+    height: 100%;
+  }
+  .discovery-side {
+    display: none;
+  }
+  .discovery-story {
+    padding: 20px;
+  }
+  .discovery-story h2 {
+    font-size: 30px;
+  }
+  .discovery-story span {
+    font-size: 12px;
+  }
+  .discovery-story p {
+    margin: 8px 0 17px;
+    font-size: 12px;
+  }
+  .discovery-story button.ui-button-plain {
+    min-height: 38px;
+    padding: 9px 14px;
+    font-size: 12px;
+    gap: 8px;
+  }
+  .discovery-arrows {
+    bottom: 20px;
+    right: 15px;
+    gap: 6px;
+  }
+  .discovery-arrows button {
+    width: 36px;
+    height: 36px;
+  }
+  .discovery-controls {
+    gap: 6px;
+  }
+  .discovery-search input::placeholder {
+    color: var(--transparent);
+  }
+  .discovery-search:has(:placeholder-shown):not(:focus-within):after {
+    content: "Search catalogs…";
+    position: absolute;
+    left: 36px;
+    pointer-events: none;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .discovery .discovery-pill {
+    padding: 0 8px;
+    min-height: 39px;
+    font-size: 12px;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .discovery .discovery-pill svg {
+    width: 14px;
+  }
+  .discovery-search {
+    min-height: 40px;
+    gap: 7px;
+    padding: 0 11px;
+  }
+  .discovery-search input {
+    font-size: 13px;
+  }
+  .discovery-filters {
+    margin-bottom: 16px;
+    gap: 11px 14px;
+  }
+  .discovery-nav .tab-row {
+    gap: 6px;
+  }
+  .discovery-nav .tab-row button {
+    font-size: 13px;
+    padding: 17px 0 14px;
+  }
+  .discovery-nav .tab-row svg {
+    display: none;
+  }
+  .discovery-summary {
+    font-size: 12px;
+  }
+  .discovery-tag {
+    top: 7px;
+    left: 7px;
+    padding: 5px 8px;
+    font-size: 10px;
+  }
+  .discovery-tag svg {
+    display: none;
+  }
+  .discovery-heart {
+    width: 33px;
+    height: 33px;
+    top: 5px;
+    right: 5px;
+  }
+  .discovery-heart svg {
+    width: 19px;
+  }
+  .discovery-art {
+    aspect-ratio: 1.22;
+    border-radius: 13px;
+    margin-bottom: 10px;
+  }
+  .discovery-card {
+    font-size: 12px;
+  }
+  .discovery-card p {
+    margin-top: 5px;
+  }
+  .discovery-card p span {
+    display: block;
+  }
+  .discovery-card p span:before {
+    content: none;
+  }
+  .discovery-card h3 {
+    font-size: 18px;
+  }
+  .discovery-card .discovery-highlights {
+    line-height: 1.45;
+    -webkit-line-clamp: 3;
+    margin-bottom: 10px;
+  }
+  .discovery-rate b {
+    font-size: 15px;
+  }
+  .discovery-rate {
+    font-size: 11px;
+    padding-top: 8px;
+    gap: 1px;
+  }
+  .discovery-body {
+    padding: 18px;
+  }
+  .discovery-body h3 {
+    font-size: 26px;
+  }
+  .discovery-body h4 {
+    font-size: 18px;
+  }
+  .discovery-row button:first-child {
+    grid-template-columns: 58px 1fr 15px;
+    gap: 10px;
+  }
+  .discovery-row .ui-catalog-thumbnail {
+    height: 56px;
+  }
+  .discovery-pair {
+    gap: 12px;
+  }
+  .discovery-pair .button {
+    font-size: 12px;
+    padding-inline: 8px;
+    white-space: normal;
+  }
+  .discovery-pair ul,
+  .discovery-metrics {
+    font-size: 12px;
+  }
+  .discovery-reset {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .discovery-reset .button {
+    font-size: 12px;
+  }
+  .customer-header-actions .discovery-saved {
+    padding-inline: 2px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .customer-header:has(.discovery-saved) .brand {
+    --brand-width: 120px;
+  }
+}
+@media (max-width: 400px) {
+  .discovery-arrows span {
+    display: none;
+  }
+  .discovery-controls .discovery-pill {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .discovery-controls .discovery-pill svg:first-child {
+    width: 13px;
+  }
+  .discovery-nav .tab-row button {
+    font-size: 12px;
+  }
+  .customer-header:has(.discovery-saved) .customer-profile > svg {
+    display: none;
+  }
+}

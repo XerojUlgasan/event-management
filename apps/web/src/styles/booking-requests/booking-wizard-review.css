@@ -1,0 +1,251 @@
+.wizard-review {
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.wizard-receipt {
+  --receipt-padding: 22px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-base);
+  border-radius: 13px;
+  overflow: hidden;
+}
+.wizard-review-heading,
+.wizard-day-estimate,
+.wizard-grand-estimate,
+.wizard-review-date {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.wizard-receipt button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 9px;
+  color: var(--accent);
+}
+.wizard-receipt button:hover {
+  background: var(--accent-soft);
+}
+.wizard-receipt header {
+  position: relative;
+  isolation: isolate;
+  color: var(--surface-base);
+  background: var(--accent);
+  padding: 20px var(--receipt-padding);
+}
+.wizard-engraving {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  opacity: 0.78;
+}
+.wizard-receipt header h3 {
+  font: 550 26px/1.2 var(--font-serif);
+  letter-spacing: -0.02em;
+  color: inherit;
+}
+.wizard-receipt header p {
+  font-size: 13px;
+  margin-top: 6px;
+  color: var(--pine-100);
+  white-space: pre-line;
+}
+.wizard-receipt header button {
+  background: var(--accent);
+  color: var(--surface-base);
+  border: 1px solid var(--pine-500);
+}
+.wizard-receipt header button:hover {
+  background: var(--pine-700);
+}
+.wizard-receipt header button:focus-visible {
+  outline-color: var(--surface-base);
+}
+.wizard-review-count {
+  padding: 8px var(--receipt-padding);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.wizard-receipt article {
+  padding: 18px var(--receipt-padding);
+}
+.wizard-receipt article + article {
+  border-top: 1px solid var(--border-subtle);
+}
+.wizard-review-date > div {
+  flex: 1;
+}
+.wizard-review-date h4 {
+  font-size: 15px;
+  font-weight: 650;
+}
+.wizard-review-date p,
+.wizard-receipt .wizard-day-note,
+.wizard-price-line p {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  white-space: pre-line;
+}
+.wizard-calendar-tile {
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border-radius: 9px;
+  font-weight: 700;
+  color: var(--accent);
+  line-height: 1.05;
+  min-width: 48px;
+  padding: 7px 5px 6px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.wizard-calendar-tile small {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  margin-bottom: 2px;
+}
+.wizard-receipt article .wizard-review-heading {
+  border-top: 1px solid var(--border-subtle);
+  margin: 15px 0 6px;
+  padding-top: 10px;
+  color: var(--accent);
+}
+.wizard-review-heading h4 {
+  font-size: 14px;
+  font-weight: 700;
+}
+.wizard-price-line {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 8px 0;
+  font-weight: 550;
+}
+.wizard-price-line > svg {
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+.wizard-price-line small,
+.wizard-price-line p {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-weight: 400;
+  margin-top: 2px;
+}
+.wizard-price-line[data-extra] {
+  padding: 0 0 8px 28px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 450;
+}
+.wizard-price-line > strong,
+.wizard-day-estimate,
+.wizard-grand-estimate {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.wizard-price-line[data-extra] strong {
+  font-weight: 550;
+}
+.wizard-day-estimate {
+  padding-top: 10px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+.wizard-perforation {
+  position: relative;
+  height: 1px;
+  background: repeating-linear-gradient(
+    to right,
+    var(--transparent) 0 4px,
+    var(--border-default) 4px 8px
+  );
+}
+.wizard-perforation::before,
+.wizard-perforation::after {
+  position: absolute;
+  top: -8px;
+  content: "";
+  width: 8px;
+  height: 16px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+.wizard-perforation::before {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+.wizard-perforation::after {
+  right: 0;
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+}
+.wizard-grand-estimate {
+  padding: 19px var(--receipt-padding);
+  color: var(--accent);
+  font-size: 16px;
+  flex-wrap: wrap;
+}
+.wizard-grand-estimate strong:last-child {
+  font-size: 26px;
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+}
+.wizard-review-terms {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  font-size: 13px;
+}
+.wizard-review-terms svg {
+  flex: none;
+  margin-top: 2px;
+}
+@container workspace (max-width:560px) {
+  .wizard-receipt {
+    --receipt-padding: 14px;
+  }
+  .wizard-receipt header {
+    padding-block: 16px;
+  }
+  .wizard-receipt header h3 {
+    font-size: 23px;
+  }
+  .wizard-receipt article {
+    padding-block: 14px;
+  }
+  .wizard-review-date {
+    gap: 8px;
+  }
+  .wizard-price-line {
+    gap: 6px;
+    font-size: 13px;
+    grid-template-columns: 16px minmax(0, 1fr) fit-content(36%);
+  }
+  .wizard-price-line[data-extra] {
+    padding-left: 22px;
+    font-size: 12px;
+  }
+  .wizard-grand-estimate {
+    font-size: 14px;
+    padding-block: 15px;
+  }
+  .wizard-grand-estimate strong:last-child {
+    font-size: 21px;
+  }
+}

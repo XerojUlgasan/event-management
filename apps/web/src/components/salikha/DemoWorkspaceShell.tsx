@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Badge,
   Button,
@@ -6,12 +12,14 @@ import {
   WorkspaceLayout,
   type IconName,
 } from "@event-management/ui";
+import { OrganizerBrand } from "./OrganizerBrand";
 
 export type DemoNavItem = {
   href: string;
   label: string;
   icon: IconName;
   count?: number;
+  separated?: boolean;
 };
 
 export function DemoWorkspaceShell({
@@ -21,8 +29,10 @@ export function DemoWorkspaceShell({
   homeHref,
   homeLabel,
   organizerNavigation = false,
+  organizer,
   headerAction,
   onSignOut,
+  signOutError,
   children,
 }: {
   title: string;
@@ -31,30 +41,51 @@ export function DemoWorkspaceShell({
   homeHref: string;
   homeLabel: string;
   organizerNavigation?: boolean;
+  organizer?: {
+    slug: string;
+    heading?: string;
+    homeIcon: IconName;
+  };
   headerAction?: ReactNode;
   onSignOut?: () => void;
+  signOutError?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
 
-  const close = () => {
-    setOpen(false);
-    opener.current?.focus();
-  };
+  const drawerOpen = open && !!organizer;
+
+  const close = () => setOpen(false);
 
   useLayoutEffect(() => {
-    if (open) closer.current?.focus();
+    if (!open) return;
+
+    closer.current?.focus();
+    const desktop = window.matchMedia("(width > 1100px)");
+    desktop.addEventListener("change", close);
+
+    return () => {
+      desktop.removeEventListener("change", close);
+      opener.current?.focus();
+    };
   }, [open]);
 
   return (
     <div
-      className="demo-workspace"
+      className={
+        organizer ? "demo-workspace organizer-workspace" : "demo-workspace"
+      }
       onKeyDown={(event) => {
         if (event.key === "Escape" && open) close();
       }}
     >
+      {organizer && !open && (
+        <a className="organizer-skip" href="#organizer-content">
+          Skip to content
+        </a>
+      )}
       <WorkspaceLayout
         sidebar={
           <>
@@ -62,8 +93,16 @@ export function DemoWorkspaceShell({
               className={`sidebar demo-sidebar${open ? " sidebar-open" : ""}`}
             >
               <div className="sidebar-top">
-                <a className="demo-wordmark" href="/">
-                  SALIKHA
+                <a
+                  className={organizer ? "organizer-brand" : "demo-wordmark"}
+                  href="/"
+                  translate="no"
+                >
+                  {organizer ? (
+                    <OrganizerBrand slug={organizer.slug} name={title} />
+                  ) : (
+                    "SALIKHA"
+                  )}
                 </a>
                 <Button
                   ref={closer}
@@ -75,30 +114,58 @@ export function DemoWorkspaceShell({
                   onClick={close}
                 />
               </div>
-              <div className="workspace-label">{title}</div>
+              {!organizer && <div className="workspace-label">{title}</div>}
               <nav
                 id="demo-workspace-nav"
                 className="side-nav"
-                aria-label={`${title} navigation`}
+                aria-label={
+                  organizer ? "Organizer navigation" : `${title} navigation`
+                }
               >
-                {nav.map(({ href, label, icon, count }) => (
-                  <a
-                    key={href}
-                    href={href}
-                    aria-current={activeHref === href ? "page" : undefined}
-                  >
-                    <Icon name={icon} size={17} />
-                    {label}
-                    {count !== undefined && <Badge tone="cream">{count}</Badge>}
-                  </a>
+                {nav.map(({ href, label, icon, count, separated }) => (
+                  <Fragment key={href}>
+                    {separated && <hr />}
+                    <a
+                      href={href}
+                      aria-current={activeHref === href ? "page" : undefined}
+                    >
+                      <Icon
+                        name={icon}
+                        size={organizer ? 19 : 17}
+                        fill={
+                          organizer && icon === "grid" && activeHref === href
+                            ? "currentColor"
+                            : "none"
+                        }
+                      />
+                      {label}
+                      {count !== undefined && (
+                        <Badge
+                          tone="cream"
+                          variant={organizer ? "counter" : "pill"}
+                        >
+                          {count}
+                        </Badge>
+                      )}
+                    </a>
+                  </Fragment>
                 ))}
               </nav>
               <div className="sidebar-user">
-                <a className="demo-muted" href={homeHref}>
+                <a
+                  className={organizer ? "organizer-store" : "demo-muted"}
+                  href={homeHref}
+                >
+                  {organizer && <Icon name={organizer.homeIcon} size={19} />}
                   {homeLabel}
+                  {organizer && <Icon name="arrowUpRight" size={18} />}
                 </a>
+                {organizer && signOutError && (
+                  <p role="alert">{signOutError}</p>
+                )}
                 {onSignOut && (
                   <Button variant="plain" onClick={onSignOut}>
+                    {organizer && <Icon name="signOut" size={19} />}
                     Sign out
                   </Button>
                 )}
@@ -124,7 +191,7 @@ export function DemoWorkspaceShell({
           </>
         }
         header={
-          <header className="app-header">
+          <header className="app-header" inert={drawerOpen}>
             <div className="app-header-leading">
               <Button
                 ref={opener}
@@ -137,14 +204,24 @@ export function DemoWorkspaceShell({
                 aria-controls="demo-workspace-nav"
                 onClick={() => setOpen(true)}
               />
-              <div className="app-header-title">{title}</div>
+              {organizer ? (
+                organizer.heading && <h1>{organizer.heading}</h1>
+              ) : (
+                <div className="app-header-title">{title}</div>
+              )}
             </div>
             {headerAction}
             {!onSignOut && <Badge tone="cream">Demo only</Badge>}
           </header>
         }
       >
-        <div className="demo-workspace-content content-stack">
+        <div
+          className="demo-workspace-content content-stack"
+          id={organizer ? "organizer-content" : undefined}
+          tabIndex={organizer ? -1 : undefined}
+          inert={drawerOpen}
+        >
+          {!organizer && signOutError && <p role="alert">{signOutError}</p>}
           {!onSignOut && (
             <p className="demo-note" role="note">
               Prototype · Changes are stored in this browser.

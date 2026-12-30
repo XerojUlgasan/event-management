@@ -530,6 +530,72 @@ test("My events shows public day arrangements and restores focus after viewing d
       /January (18|19|20|21)|Jan (18|19|20|21)/,
     );
     assert.ok(!current.querySelector('button[aria-label^="Edit times"]'));
+
+    // In Manila it is already December 31. Keep one card across the year boundary.
+    const { CustomerEventTimeline } = await server.ssrLoadModule(
+      "/src/components/booking-requests/CustomerEventTimeline.tsx",
+    );
+    const newYearBooking = {
+      ...common,
+      eventDays: [
+        {
+          ...eventDay,
+          id: "next",
+          date: "2027-01-01",
+          startsAt: null,
+          endsAt: null,
+        },
+        {
+          ...eventDay,
+          id: "today",
+          date: "2026-12-31",
+          status: "scheduled",
+          startsAt: null,
+          endsAt: null,
+        },
+        {
+          ...eventDay,
+          id: "cancelled",
+          date: "2026-12-30",
+          status: "cancelled",
+        },
+      ],
+    };
+
+    await act(async () =>
+      root.render(
+        createElement(
+          NotificationProvider,
+          null,
+          createElement(CustomerEventTimeline, {
+            items: [newYearBooking],
+            now: new Date("2026-12-30T16:05:00Z"),
+            onDetails: () => {},
+            onSaved: () => {},
+          }),
+        ),
+      ),
+    );
+    const card = document.querySelector(".customer-itinerary");
+    assert.equal(
+      card.querySelector(".customer-event-year").textContent,
+      "2026",
+    );
+    assert.match(card.textContent, /1 of 2 days confirmed/);
+    assert.equal(card.querySelectorAll(".customer-day").length, 2);
+    assert.equal(
+      card.querySelector(".customer-day[data-today=true] time").dateTime,
+      "2026-12-31",
+    );
+    assert.match(
+      card.querySelector(".customer-day:last-child .customer-date-stamp")
+        .textContent,
+      /2027Jan1/,
+    );
+    assert.equal(
+      card.querySelector(".customer-time-full").textContent,
+      "Time to be arranged",
+    );
   } finally {
     await unmount?.();
     await server.close();

@@ -8,6 +8,7 @@ export const updateShowcaseRecordData = (
     title: string;
     description: string;
     cover_media_id: string;
+    listing_links?: string;
     updated_at: Date;
   },
 ) =>

@@ -9,7 +9,10 @@ import { DemoWorkspaceShell } from "./DemoWorkspaceShell";
 export function WorkspaceSessionShell({
   children,
   ...props
-}: Omit<ComponentProps<typeof DemoWorkspaceShell>, "onSignOut">) {
+}: Omit<
+  ComponentProps<typeof DemoWorkspaceShell>,
+  "onSignOut" | "signOutError"
+>) {
   const [error, setError] = useState("");
 
   useEffect(
@@ -28,8 +31,11 @@ export function WorkspaceSessionShell({
   }
 
   return (
-    <DemoWorkspaceShell {...props} onSignOut={() => void signOut()}>
-      {error && <p role="alert">{error}</p>}
+    <DemoWorkspaceShell
+      {...props}
+      onSignOut={() => void signOut()}
+      signOutError={error}
+    >
       {children}
     </DemoWorkspaceShell>
   );

@@ -23,6 +23,7 @@ type Props = Workspace & {
   requestLoading: boolean;
   requestError: string;
   reloadRequests: () => void;
+  onTodayChange: (today?: string) => void;
 };
 
 function EventDetails({
@@ -100,6 +101,7 @@ export function OrganizerOverview(props: Props) {
     requestError,
     requests,
     reloadRequests,
+    onTodayChange,
   } = props;
   const [selected, select] = useState<OrganizerEventDay>();
   const [reports, showReports] = useState(false);
@@ -109,6 +111,10 @@ export function OrganizerOverview(props: Props) {
   const inbox = useOperation(() => getOverviewAttention(slug), slug, true);
 
   const data = week.data;
+
+  useEffect(() => {
+    onTodayChange(data?.today);
+  }, [data?.today, onTodayChange]);
 
   const pending = requests.filter((item) => item.status === "pending");
 
@@ -142,15 +148,6 @@ export function OrganizerOverview(props: Props) {
 
   return (
     <div className="organizer-home">
-      <header className="home-title">
-        <h1>Overview</h1>
-        {data && (
-          <time dateTime={data.today}>
-            <Icon name="calendar" size={17} />
-            {dateLabel(data.today, "full")}
-          </time>
-        )}
-      </header>
       {error && (
         <div className="home-error" role="alert">
           <span>

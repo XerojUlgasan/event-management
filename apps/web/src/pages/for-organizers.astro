@@ -1,20 +1,22 @@
 ---
 import { Icon } from "@event-management/ui";
 import { LoginContinuationLink } from "../components/auth/LoginContinuationLink";
+import { OrganizerTools } from "../components/public/site/OrganizerTools";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
+import "../styles/public/for-organizers.css";
 
 const steps = [
   {
     title: "Choose Starter",
-    text: "Sign in with your SALIKHA account and complete your first monthly payment.",
+    text: "Sign in to SALIKHA and pay for your first month.",
   },
   {
-    title: "Set up your business",
-    text: "Name your workspace and prepare your storefront privately.",
+    title: "Set up in private",
+    text: "Name your workspace and add your photos, offers, and prices.",
   },
   {
-    title: "Get ready to publish",
-    text: "Complete business verification before sharing your storefront with customers.",
+    title: "Verify and publish",
+    text: "Complete business verification, then publish your storefront and share it with clients.",
   },
 ];
 ---
@@ -23,44 +25,79 @@ const steps = [
   title="For event organizers"
   description="Set up your event business, publish a branded storefront, and manage customer inquiries on SALIKHA."
 >
-  <section class="salikha-hero salikha-wrap">
-    <div class="salikha-hero-copy">
-      <h1>
-        A storefront for <em>your event business.</em>
-      </h1>
-      <p>
-        Show what your team does best, from packages and venues to the
-        celebrations you’ve brought to life.
-      </p>
-      <div class="salikha-actions">
-        <a href="/pricing" class="button button-primary salikha-primary">
-          View plans <Icon name="arrow" size={18} />
-        </a>
-        <LoginContinuationLink
-          intent={{ action: "open" }}
-          label="Open my workspace"
-        />
+  <section class="organizer-hero">
+    <img
+      class="organizer-photo"
+      fetchpriority="high"
+      width="2200"
+      height="1467"
+      src="/images/organizer-dance.jpg"
+      alt="A newlywed couple sharing their first dance under strings of warm lights"
+    />
+    <div class="salikha-wrap organizer-cover">
+      <div class="organizer-copy">
+        <div class="salikha-kicker">
+          <Icon name="spark" size={19} /> For event organizers
+        </div>
+        <h1>
+          From first inquiry
+          <br />
+          <em>to the last dance.</em>
+        </h1>
+        <p>
+          Show clients what you offer, answer inquiries, and send quotes. Keep
+          every booking on one calendar.
+        </p>
+        <div class="organizer-actions">
+          <a href="/pricing" class="landing-cta">
+            View plans <Icon name="arrow" />
+          </a>
+          <LoginContinuationLink
+            intent={{ action: "open" }}
+            label="Open my workspace"
+          />
+        </div>
       </div>
+      <aside
+        class="organizer-booking"
+        aria-label="Example of a confirmed booking"
+      >
+        <div class="organizer-date">
+          <strong>14</strong>
+          <span>Jun</span>
+        </div>
+        <div>
+          <b>Wedding reception</b>
+          <div class="organizer-confirmed">
+            <span>
+              <Icon name="check" size={12} strokeWidth={2.8} />
+            </span>{" "}
+            Booking confirmed
+          </div>
+        </div>
+      </aside>
     </div>
-    <figure class="salikha-hero-media">
-      <img
-        src="/images/catalog-ballroom.jpg"
-        width="960"
-        height="1120"
-        alt="A ballroom set for an event"
-        fetchpriority="high"
-      />
-    </figure>
   </section>
-  <section class="salikha-section salikha-wrap">
-    <h2>From setup to your first inquiry</h2>
-    <ol class="salikha-steps">
-      {steps.map((step) => (
-        <li>
-          <h3>{step.title}</h3>
-          <p>{step.text}</p>
-        </li>
-      ))}
-    </ol>
+  <OrganizerTools client:load />
+  <section class="organizer-steps">
+    <div class="salikha-wrap">
+      <div class="organizer-intro">
+        <h2>Opening your storefront</h2>
+        <a href="/pricing" class="landing-cta">
+          See Starter <Icon name="arrow" />
+        </a>
+      </div>
+      <ol>
+        {steps.map((step, index) => (
+          <li>
+            <span aria-hidden="true">{index + 1}</span>
+            <div>
+              <h3>{step.title}</h3>
+              <p>{step.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
   </section>
 </SalikhaDocument>

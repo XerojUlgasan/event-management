@@ -1,39 +1,131 @@
 ---
-import { Icon, Panel } from "@event-management/ui";
+import { Icon } from "@event-management/ui";
+import { LoginContinuationLink } from "../components/auth/LoginContinuationLink";
 import { StarterPlanLink } from "../components/public/site/StarterPlanLink";
 import SalikhaDocument from "../layouts/SalikhaDocument.astro";
 import { starterPlanPrice } from "../lib/services/salikha/starter-plan";
+import "../styles/public/pricing.css";
 
 const features = [
-  "Branded storefront for your event business",
-  "Packages, services, venues, and showcases",
-  "Inquiry inbox, quotations, and scheduling",
-];
+  {
+    icon: "storefront",
+    title: "A branded storefront",
+    text: "Share your business details and portfolio in one link.",
+  },
+  {
+    icon: "grid",
+    title: "Your event catalog",
+    text: "List packages, services, and venues. Show past events.",
+  },
+  {
+    icon: "message",
+    title: "Inquiries and quotations",
+    text: "Talk to clients and send itemized quotes.",
+  },
+  {
+    icon: "calendar",
+    title: "Event scheduling",
+    text: "Keep track of confirmed bookings on your calendar.",
+  },
+] as const;
 ---
 
 <SalikhaDocument
   title="Organizer plans"
   description="Get a SALIKHA organizer workspace and storefront with Starter."
 >
-  <section class="salikha-wrap salikha-section salikha-pricing">
-    <header class="salikha-page-intro">
-      <h1>Starter for event organizers</h1>
-      <p>Show your work, manage inquiries, and keep your events organized.</p>
-    </header>
-    <Panel className="salikha-plan">
-      <h2>Starter</h2>
-      <p class="salikha-plan-price">
-        <strong>{starterPlanPrice}</strong> <span>per month</span>
-      </p>
+  <section class="pricing-hero">
+    <img
+      fetchpriority="high"
+      width="1152"
+      height="768"
+      src="/images/organizer-toast.jpg"
+      alt="Guests raising their glasses over a candlelit dinner"
+    />
+    <div class="salikha-wrap">
+      <div class="salikha-kicker">
+        <Icon name="spark" size={19} /> Organizer pricing
+      </div>
+      <h1>One plan for your event business.</h1>
+    </div>
+  </section>
+  <section class="pricing-ticket" aria-label="Starter subscription">
+    <div class="pricing-stub">
+      <svg
+        class="pricing-seal"
+        viewBox="-155 -155 310 310"
+        fill="none"
+        stroke="currentColor"
+        stroke-width=".65"
+        aria-hidden="true"
+      >
+        {Array.from({ length: 45 }, (_, i) => (
+          <g transform={`rotate(${i * 4})`}>
+            <ellipse rx="151" ry="77" />
+            <ellipse rx="124" ry="57" />
+          </g>
+        ))}
+      </svg>
+      <div class="pricing-plan">
+        <h2>Starter</h2>
+        <Icon name="spark" size={30} />
+      </div>
+      <div class="pricing-amount">
+        <strong>{starterPlanPrice}</strong>
+        <span>per month</span>
+      </div>
       <p>You choose when to renew.</p>
+      <StarterPlanLink client:load />
+    </div>
+    <div class="pricing-included">
+      <h2>What’s included</h2>
       <ul>
-        {features.map((feature) => (
+        {features.map(({ icon, title, text }) => (
           <li>
-            <Icon name="check" size={17} /> {feature}
+            <Icon name={icon} size={22} />
+            <span>
+              <b>{title}</b>
+              {text}
+            </span>
           </li>
         ))}
       </ul>
-      <StarterPlanLink client:load />
-    </Panel>
+    </div>
+  </section>
+  <section class="pricing-faq" aria-labelledby="pricing-questions">
+    <h2 id="pricing-questions">Before you start</h2>
+    <div>
+      <details>
+        <summary>
+          Does Starter renew automatically? <Icon name="plus" size={22} />
+        </summary>
+        <p>
+          No. When you’re ready for another month, renew manually from Billing
+          in your organizer workspace.
+        </p>
+      </details>
+      <details>
+        <summary>
+          When can clients see my storefront? <Icon name="plus" size={22} />
+        </summary>
+        <p>
+          You can prepare your storefront in private after your first payment.
+          Complete business verification before publishing it for clients.
+        </p>
+      </details>
+      <details>
+        <summary>
+          What if I already have a workspace? <Icon name="plus" size={22} />
+        </summary>
+        <p>
+          Sign in with your existing account to finish setup or open organizer
+          billing.
+        </p>
+        <LoginContinuationLink
+          intent={{ action: "open" }}
+          label="Open my workspace"
+        />
+      </details>
+    </div>
   </section>
 </SalikhaDocument>
