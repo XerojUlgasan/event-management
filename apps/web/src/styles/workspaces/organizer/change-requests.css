@@ -442,7 +442,7 @@
   margin-top: 1rem;
 }
 .change-blocked,
-.change-confirm [role="alert"] {
+.change-confirm p[role="alert"] {
   color: var(--status-danger-text);
 }
 .change-review .change-blocked {

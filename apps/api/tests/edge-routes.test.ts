@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { dailyCapacityAcknowledgement } from "@event-management/contracts/daily-capacity";
 import { confirmInquirySchema } from "@event-management/contracts/inquiry-confirmation";
 import { createBookingRequestSchema } from "@event-management/contracts/booking-requests";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
@@ -12,6 +13,7 @@ import {
   messageBodyLimit,
   MESSAGE_UPLOAD_BODY_LIMIT_BYTES,
   bookingBodyLimit,
+  INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES,
   ORGANIZER_INQUIRY_JSON_BODY_LIMIT_BYTES,
   BOOKING_CREATE_JSON_BODY_LIMIT_BYTES,
   CATALOG_JSON_BODY_LIMIT_BYTES,
@@ -71,6 +73,7 @@ test("Node and Edge path policies accept the cap and reject the first extra byte
     for (const [route, capFor] of [
       ["/booking-requests", bookingBodyLimit],
       ["/organizer-operations/inquiries/id/workflow", inquiryBodyLimit],
+      ["/organizer-operations/inquiries/id/confirmation", inquiryBodyLimit],
       ["/organizer-operations/inquiries/id/quotations/send", inquiryBodyLimit],
     ] as const) {
       const path = prefix + route;
@@ -261,11 +264,36 @@ test("message image reads and multipart send caps agree in Node and Edge paths",
   );
 });
 
-test("confirmation uses a small day-scoped body in both runtime path formats", () => {
+test("large whole-booking acknowledgements fit both confirmation paths", () => {
   const confirmation = confirmInquirySchema.parse({
-    eventDayId: randomUUID(),
     quotationId: randomUUID(),
+    acknowledgedDailyCapacity: Array.from({ length: 300 }, () =>
+      dailyCapacityAcknowledgement({
+        venueId: randomUUID(),
+        date: "2027-04-10",
+        count: 3,
+        limit: 3,
+        projectedCount: 4,
+      }),
+    ),
   });
+
+  const bodyBytes = Buffer.byteLength(JSON.stringify(confirmation));
+  assert.ok(bodyBytes > SMALL_JSON_BODY_LIMIT_BYTES);
+
+  const largest = confirmInquirySchema.parse({
+    quotationId: confirmation.quotationId,
+    acknowledgedDailyCapacity: Array(1000).fill("\u0001".repeat(300)),
+  });
+  const escapedBytes = Buffer.byteLength(JSON.stringify(largest));
+
+  assert.equal(
+    confirmInquirySchema.safeParse({
+      ...confirmation,
+      eventDayId: randomUUID(),
+    }).success,
+    false,
+  );
   assert.equal(
     confirmInquirySchema.safeParse({
       ...confirmation,
@@ -278,8 +306,13 @@ test("confirmation uses a small day-scoped body in both runtime path formats", (
     const path = prefix + "/organizer-operations/inquiries/id";
 
     const cap = inquiryBodyLimit(path + "/confirmation");
-    assert.equal(cap, SMALL_JSON_BODY_LIMIT_BYTES);
-    assert.ok(Buffer.byteLength(JSON.stringify(confirmation)) <= cap);
+    assert.equal(cap, INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES);
+    assert.ok(bodyBytes <= cap);
+    assert.ok(escapedBytes <= cap);
+    assert.equal(
+      inquiryBodyLimit(path + "/clear-wait"),
+      SMALL_JSON_BODY_LIMIT_BYTES,
+    );
 
     assert.equal(
       inquiryBodyLimit(path + "/quotations/draft"),

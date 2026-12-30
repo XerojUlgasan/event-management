@@ -72,27 +72,61 @@ test("Edge OpenAPI loads every router including auth", async () => {
   assert.equal(document.paths[`${adminBooking}/addons`], undefined);
   assert.equal(document.paths[`${adminBooking}/addons/{addonId}`], undefined);
   assert.equal(document.paths[`${adminBooking}/package`].post, undefined);
-  const daily = "/v1/organizer-operations/inquiries/{id}/quotations";
+  const inquiry = "/v1/organizer-operations/inquiries/{id}";
+  const quotes = `${inquiry}/quotations`;
 
   for (const suffix of ["draft", "send", "keep"])
-    assert.ok(document.paths[`${daily}/${suffix}`].post);
+    assert.ok(document.paths[`${quotes}/${suffix}`].post);
+
+  function queryParameters(path: string) {
+    const parameters: { in: string; name: string; required: boolean }[] =
+      document.paths[path].get.parameters;
+
+    return parameters.filter((param) => param.in === "query");
+  }
 
   for (const path of [
-    daily,
-    `${daily}/prepare`,
-    `${daily}/comparison`,
-    `${adminBooking}/package`,
+    quotes,
+    `${adminBooking}/quotations`,
     "/v1/booking-requests/{id}/quotations",
   ]) {
-    const parameters: { name: string; required: boolean }[] =
-      document.paths[path].get.parameters;
+    const params = queryParameters(path);
+    assert.equal(
+      params.some(({ name }) => name === "eventDayId"),
+      false,
+      path,
+    );
     assert.ok(
-      parameters.some(
+      params.some(({ name, required }) => name === "quotationId" && !required),
+      path,
+    );
+  }
+
+  for (const path of [
+    `${quotes}/prepare`,
+    `${quotes}/comparison`,
+    `${adminBooking}/quotations/prepare`,
+    `${adminBooking}/package`,
+  ]) {
+    assert.ok(
+      queryParameters(path).some(
         ({ name, required }) => name === "eventDayId" && required,
       ),
       path,
     );
   }
+
+  const confirm = document.paths[`${inquiry}/confirmation`].post;
+  const body = confirm.requestBody.content["application/json"].schema;
+  assert.deepEqual(body.required, ["quotationId"]);
+  assert.equal(body.properties.eventDayId, undefined);
+  assert.equal(body.properties.acknowledgedDailyCapacity.items.type, "string");
+  const conflict = confirm.responses[409].content["application/json"].schema;
+  assert.ok(
+    conflict.properties.dailyCapacity.items.required.includes(
+      "acknowledgement",
+    ),
+  );
 
   assert.equal(
     document.paths[`${adminBooking}/custom-package/addons/{addonId}`],
@@ -107,8 +141,14 @@ test("Edge OpenAPI loads every router including auth", async () => {
     document.paths["/v1/quotations/{id}"].get.responses[200].content[
       "application/json"
     ].schema.properties.quotation;
-  assert.deepEqual(quotation.properties.status.enum, ["sent", "superseded"]);
-  assert.ok(quotation.required.includes("eventDayId"));
+  assert.deepEqual(quotation.properties.status.enum, [
+    "sent",
+    "superseded",
+    "outdated",
+  ]);
+  assert.equal(quotation.properties.eventDayId, undefined);
+  assert.ok(quotation.required.includes("days"));
+  assert.ok(quotation.properties.days.items.required.includes("eventDayId"));
   assert.equal("acceptedAt" in quotation.properties, false);
   assert.equal(quotation.required.includes("acceptedAt"), false);
 });

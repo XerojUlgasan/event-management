@@ -102,6 +102,7 @@ routes.openapi(
         venues: venues.map((venue) => ({
           ...catalogCard(venue),
           fixedPricePesos: venue.fixed_price_pesos,
+          dailyBookingLimit: venue.daily_booking_limit,
         })),
       },
       200,

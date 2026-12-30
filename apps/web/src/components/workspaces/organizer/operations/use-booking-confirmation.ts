@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { overLimitAdvisories } from "@event-management/contracts/daily-capacity";
 import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
 import {
   confirmInquiry,
   getInquiryConfirmation,
 } from "../../../../lib/data/booking-requests/inquiry-confirmation";
+import { ApiError } from "../../../../lib/http/request";
 import { useWriteAccess } from "../subscription/write-access";
 
 export function useBookingConfirmation({
@@ -23,6 +25,7 @@ export function useBookingConfirmation({
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState("");
   const [pending, setPending] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const submitting = useRef(false);
   const key = JSON.stringify([organizerId, inquiryId, refreshVersion, attempt]);
@@ -63,6 +66,14 @@ export function useBookingConfirmation({
     };
   }, [organizerId, inquiryId, enabled, key, loading, pending]);
 
+  const advisoryKey = (data?.dailyCapacity ?? [])
+    .map((advisory) => advisory.acknowledgement)
+    .join("|");
+
+  useEffect(() => {
+    setAcknowledged(false);
+  }, [advisoryKey]);
+
   function retry() {
     setError("");
     setAttempt((value) => value + 1);
@@ -86,8 +97,17 @@ export function useBookingConfirmation({
 
     try {
       const quotationId = data.currentQuotation.id;
+      const over = overLimitAdvisories(data.dailyCapacity ?? []);
+
       const result = await confirmInquiry(organizerId, inquiryId, {
         quotationId,
+        ...(over.length && acknowledged
+          ? {
+              acknowledgedDailyCapacity: over.map(
+                (advisory) => advisory.acknowledgement,
+              ),
+            }
+          : {}),
       });
 
       if (
@@ -101,6 +121,17 @@ export function useBookingConfirmation({
       setData(result);
       onConfirmed();
     } catch (cause) {
+      if (
+        cause instanceof ApiError &&
+        cause.status === 409 &&
+        cause.dailyCapacity
+      ) {
+        setAcknowledged(false);
+        setData({ ...data, dailyCapacity: cause.dailyCapacity });
+
+        return;
+      }
+
       setError(
         cause instanceof Error
           ? cause.message
@@ -113,5 +144,14 @@ export function useBookingConfirmation({
     }
   }
 
-  return { data, error, loading, pending, confirm, retry };
+  return {
+    data,
+    error,
+    loading,
+    pending,
+    acknowledged,
+    setAcknowledged,
+    confirm,
+    retry,
+  };
 }

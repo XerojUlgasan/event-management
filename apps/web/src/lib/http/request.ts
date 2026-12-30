@@ -1,3 +1,7 @@
+import {
+  dailyCapacityAdvisorySchema,
+  type DailyCapacityAdvisory,
+} from "@event-management/contracts/daily-capacity";
 import { config } from "../../env";
 
 const { PUBLIC_API_URL = "http://localhost:3000/v1" } = config;
@@ -25,6 +29,7 @@ export class ApiError extends Error {
     public resourceId?: string,
     public fieldErrors?: Record<string, string>,
     public packages?: { id: string; name: string }[],
+    public dailyCapacity?: DailyCapacityAdvisory[],
   ) {
     super(message);
   }
@@ -74,6 +79,7 @@ export async function request<T>(
       error?:
         | string
         | { issues?: { path?: (string | number)[]; message?: string }[] };
+      dailyCapacity?: unknown;
     };
 
     if (
@@ -83,6 +89,10 @@ export async function request<T>(
     ) {
       window.dispatchEvent(new Event("clemora:subscription-inactive"));
     }
+
+    const capacity = Array.isArray(result.dailyCapacity)
+      ? dailyCapacityAdvisorySchema.array().safeParse(result.dailyCapacity)
+      : undefined;
 
     throw new ApiError(
       typeof result.error === "string"
@@ -102,6 +112,7 @@ export async function request<T>(
       typeof result.resourceId === "string" ? result.resourceId : undefined,
       result.fieldErrors,
       result.packages,
+      capacity?.success && capacity.data.length ? capacity.data : undefined,
     );
   }
 

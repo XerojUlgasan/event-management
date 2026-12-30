@@ -199,6 +199,13 @@ export const venueInputSchema = z
     description: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH),
     location: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH).nullable(),
     maxGuests: z.number().int().positive().max(2147483647).nullable(),
+    dailyBookingLimit: z
+      .number()
+      .int()
+      .positive()
+      .max(2147483647)
+      .nullable()
+      .optional(),
     fixedPricePesos: z
       .number()
       .int()
@@ -224,6 +231,7 @@ export const venueUpdateSchema = venueInputSchema.extend({
 export const adminVenueSchema = z.object({
   ...listingFields,
   fixedPricePesos: z.number().int().nullable(),
+  dailyBookingLimit: z.number().int().positive().max(2147483647).nullable(),
   includedMinutes: z.number().int().nullable().optional(),
   overtimeRateMinor: z.number().int().nullable().optional(),
   setupMinutes: z.number().int().nullable().optional(),

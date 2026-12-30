@@ -9,9 +9,17 @@ import {
   getInquiryConfirmation,
 } from "../../services/organizers/inquiry-confirmation.js";
 import type { HonoEnv } from "../../types/hono.js";
-import { jsonError } from "../../utils/service-result.js";
+import {
+  jsonDailyCapacityError,
+  jsonError,
+} from "../../utils/service-result.js";
 import { idParams } from "../booking-requests/schemas.js";
-import { errors, body, json } from "../booking-requests/http.js";
+import {
+  errors,
+  body,
+  dailyCapacityConflict,
+  json,
+} from "../booking-requests/http.js";
 
 const path = "/organizer-operations/inquiries/{id}/confirmation";
 
@@ -63,7 +71,7 @@ export function registerInquiryConfirmationRoutes(
       method: "post",
       path,
       tags,
-      responses,
+      responses: { ...responses, 409: dailyCapacityConflict },
       request: { params: idParams, body: body(confirmInquirySchema) },
     }),
     async (c) => {
@@ -73,9 +81,12 @@ export function registerInquiryConfirmationRoutes(
         c.req.valid("json"),
       );
 
-      return "status" in result
-        ? jsonError(c, result.message, result.status)
-        : c.json(result, 200);
+      if ("status" in result)
+        return "dailyCapacity" in result
+          ? jsonDailyCapacityError(c, result.message, 409, result.dailyCapacity)
+          : jsonError(c, result.message, result.status);
+
+      return c.json(result, 200);
     },
   );
 }

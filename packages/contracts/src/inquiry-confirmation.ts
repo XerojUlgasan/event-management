@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  acknowledgedDailyCapacitySchema,
+  dailyCapacityAdvisorySchema,
+} from "./daily-capacity.js";
 import { bookingQuotationSchema } from "./quotations.js";
 
 const id = z.uuid().toLowerCase();
@@ -11,6 +15,7 @@ const taskSchema = z.strictObject({
 // Confirms the whole booking against one accepted quotation version.
 export const confirmInquirySchema = z.strictObject({
   quotationId: id,
+  acknowledgedDailyCapacity: acknowledgedDailyCapacitySchema.optional(),
 });
 
 export const confirmationStateSchema = z
@@ -29,6 +34,9 @@ export const confirmationStateSchema = z
     ),
     // Latest sent version, whether or not the customer has answered it.
     currentQuotation: bookingQuotationSchema.nullable(),
+    // Organizer-only daily-limit totals for the venues/dates this
+    // confirmation would schedule. Empty when no affected venue has a limit.
+    dailyCapacity: z.array(dailyCapacityAdvisorySchema).default([]),
     // Version the scheduled days are currently held to.
     confirmed: z
       .strictObject({

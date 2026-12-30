@@ -68,7 +68,6 @@ const iconPaths = {
     </>
   ),
   spinner: <path d="M12 3a9 9 0 1 0 9 9" />,
-  swap: <path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4 4-4-4 4-4" />,
   refresh: (
     <>
       <path d="M21 7v5h-5" />

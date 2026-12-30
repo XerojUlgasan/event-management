@@ -21,12 +21,14 @@ export async function quotationMoney(
   const appliedCreditMinor = sumMinor(
     await listQuotationCreditsData(db, header.id),
   );
+
   // A payment held for review never counts toward the version it was made for.
   const paidMinor = sumMinor(
     receipts.filter(
       (row) => row.booking_quotation_id === header.id && !row.review_reason,
     ),
   );
+
   const depositMinor = Number(header.down_payment_minor ?? 0);
   const coveredMinor = appliedCreditMinor + paidMinor;
 

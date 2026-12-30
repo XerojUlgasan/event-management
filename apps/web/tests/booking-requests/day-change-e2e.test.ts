@@ -3,8 +3,17 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIResponse, type Page } from "@playwright/test";
-import { bookingRequestSchema } from "@event-management/contracts/booking-requests";
+import {
+  expect,
+  test,
+  type APIResponse,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+import {
+  bookingRequestSchema,
+  type DayChangeRequest,
+} from "@event-management/contracts/booking-requests";
 import {
   type InquiryWorkflow,
   type InquiryWorkflowAction,
@@ -34,7 +43,15 @@ async function read<T>(response: APIResponse): Promise<T> {
 }
 
 /** Creates real room data; the caller owns the room and its eventual cleanup. */
-async function prepareChangeBooking(customer: Page, organizer: Page) {
+async function prepareChangeBooking(
+  customer: Page,
+  organizer: Page,
+  options: {
+    venueId?: string;
+    dailyBookingLimit?: number;
+    confirm?: boolean;
+  } = {},
+) {
   const checkout = resolve(
     fileURLToPath(new URL("../../../../", import.meta.url)),
   );
@@ -114,6 +131,7 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
           location: "Davao",
           maxGuests: 100,
           fixedPricePesos: 15000,
+          dailyBookingLimit: options.dailyBookingLimit,
           thumbnailMediaId: media.id,
           published: true,
         },
@@ -121,7 +139,9 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
     );
   }
 
-  const venue = await createVenue(`Day change venue ${suffix}`);
+  const venue = options.venueId
+    ? { id: options.venueId }
+    : await createVenue(`Day change venue ${suffix}`);
 
   const created = await read<{ bookingRequest: unknown }>(
     await customer.request.post(api("booking-requests"), {
@@ -258,18 +278,24 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
   );
   expect(accepted.customerResponse).toBe("accepted");
 
-  const confirmation = confirmationStateSchema.parse(
-    await read<unknown>(
-      await organizer.request.post(api(`${path}/confirmation`), {
-        headers,
-        data: { quotationId: quotation.id },
-      }),
-    ),
-  );
-  expect(confirmation.confirmed?.quotation.id).toBe(quotation.id);
-  expect(
-    confirmation.confirmed?.quotation.days.map(({ eventDayId }) => eventDayId),
-  ).toEqual(booking.eventDays.map(({ id }) => id));
+  const confirm = options.confirm ?? true;
+
+  if (confirm) {
+    const confirmation = confirmationStateSchema.parse(
+      await read<unknown>(
+        await organizer.request.post(api(`${path}/confirmation`), {
+          headers,
+          data: { quotationId: quotation.id },
+        }),
+      ),
+    );
+    expect(confirmation.confirmed?.quotation.id).toBe(quotation.id);
+    expect(
+      confirmation.confirmed?.quotation.days.map(
+        ({ eventDayId }) => eventDayId,
+      ),
+    ).toEqual(booking.eventDays.map(({ id }) => id));
+  }
 
   const saved = bookingRequestSchema.parse(
     (
@@ -278,10 +304,9 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
       )
     ).bookingRequest,
   );
-  expect(saved.eventDays.map((day) => day.status)).toEqual([
-    "scheduled",
-    "scheduled",
-  ]);
+  expect(saved.eventDays.map((day) => day.status)).toEqual(
+    dates.map(() => (confirm ? "scheduled" : "requested")),
+  );
 
   return {
     bookingId: booking.id,
@@ -314,6 +339,312 @@ async function login(page: Page, email: string) {
 
   return new URL("../", response.url());
 }
+
+test("racing for the third venue booking leaves the fourth for organizer review", async ({
+  page: organizer,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({ baseURL });
+
+  try {
+    const customer = await context.newPage();
+    const api = await login(organizer, fixtures.organizerAdminEmails.amac);
+    await login(customer, fixtures.customerEmails[0]!);
+
+    const { venueId } = await prepareChangeBooking(customer, organizer, {
+      dailyBookingLimit: 3,
+    });
+    await prepareChangeBooking(customer, organizer, { venueId });
+
+    const contender = () =>
+      prepareChangeBooking(customer, organizer, { venueId, confirm: false });
+
+    const contenders = [await contender(), await contender()];
+
+    const results = await Promise.all(
+      contenders.map(({ bookingId, organizerId, quotationId }) =>
+        organizer.request.post(
+          new URL(
+            `organizer-operations/inquiries/${bookingId}/confirmation`,
+            api,
+          ).href,
+          {
+            headers: { "X-Organizer-Id": organizerId },
+            data: { quotationId },
+          },
+        ),
+      ),
+    );
+
+    const refused = results.findIndex((response) => response.status() === 409);
+
+    expect(results.map((response) => response.status()).sort()).toEqual([
+      200, 409,
+    ]);
+    expect((await results[refused]!.json()).dailyCapacity).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          venueId,
+          count: 3,
+          limit: 3,
+          projectedCount: 4,
+        }),
+      ]),
+    );
+    const fourth = contenders[refused]!;
+    const countUrl = new URL(
+      `organizer-operations/venues/${venueId}/daily-capacity`,
+      api,
+    );
+
+    countUrl.searchParams.set("date", fourth.dates[0]);
+    const denied = await customer.request.get(countUrl.href, {
+      headers: { "X-Organizer-Id": fourth.organizerId },
+    });
+
+    expect(denied.status()).toBe(403);
+    expect(await denied.text()).not.toContain("projectedCount");
+
+    await organizer.goto(
+      `/app/organizers/${fourth.organizerId}/messages?inquiry=${fourth.bookingId}`,
+    );
+    await organizer.getByRole("button", { name: "Event details" }).click();
+    await organizer.getByRole("tab", { name: "Planning", exact: true }).click();
+    const planning = organizer.getByRole("region", { name: "Event planning" });
+    await planning.getByRole("button", { name: /July 9, 2032/ }).click();
+    await planning.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(
+      planning.getByText("Start time", { exact: true }),
+    ).toBeVisible();
+    await expect(planning.getByText("End time", { exact: true })).toBeVisible();
+    const full = planning
+      .getByRole("status")
+      .filter({ hasText: "3 of 3 booked" });
+    await expect(full).toBeVisible();
+    await expect(full).toHaveCSS("background-color", "rgb(255, 243, 230)");
+    await organizer.getByRole("tab", { name: "Booking", exact: true }).click();
+    const confirmation = organizer.getByRole("region", {
+      name: "Booking confirmation",
+    });
+    const warning = confirmation.getByRole("alert");
+    await expect(warning).toHaveCount(1);
+    await expect(
+      warning.getByRole("heading", { name: "Daily booking limit reached" }),
+    ).toBeVisible();
+
+    for (const date of ["Jul 9, 2032", "Jul 10, 2032"]) {
+      await expect(warning.getByText(date, { exact: false })).toHaveCount(1);
+    }
+
+    await expect(
+      confirmation.getByText("3 of 3 booked", { exact: true }),
+    ).toHaveCount(2);
+    await expect(warning.getByText("4 if confirmed")).toHaveCount(2);
+    const confirm = confirmation.getByRole("button", {
+      name: "Confirm booking",
+    });
+
+    await expect(confirm).toBeDisabled();
+    const acknowledge = confirmation.getByRole("checkbox", {
+      name: "Allow overbooking",
+    });
+
+    await acknowledge.focus();
+    await expect(acknowledge).toBeFocused();
+    await acknowledge.press("Space");
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(
+      confirmation.getByRole("heading", { name: "Booking confirmed" }),
+    ).toBeVisible();
+
+    const response = await customer.request.get(
+      new URL(`booking-requests/${fourth.bookingId}`, api).href,
+    );
+    const saved = await read<{ bookingRequest: unknown }>(response);
+    expect(await response.text()).not.toContain("dailyBookingLimit");
+    expect(
+      bookingRequestSchema
+        .parse(saved.bookingRequest)
+        .eventDays.map((day) => day.status),
+    ).toEqual(["scheduled", "scheduled"]);
+
+    const catalogHeaders = { "X-Organizer-Slug": fourth.organizerSlug };
+    const venueUrl = new URL(`admin/venues/${venueId}`, api).href;
+    const venue = await read<{
+      name: string;
+      dailyBookingLimit: number | null;
+    }>(await organizer.request.get(venueUrl, { headers: catalogHeaders }));
+    expect(venue.dailyBookingLimit).toBe(3);
+    await organizer.goto(`/app/organizers/${fourth.organizerId}/catalog`);
+
+    const openVenue = async () => {
+      await organizer
+        .getByRole("group", { name: "Listings", exact: true })
+        .getByRole("button", { name: venue.name })
+        .click();
+      await organizer
+        .getByRole("button", { name: `Edit ${venue.name}`, exact: true })
+        .click();
+    };
+
+    await openVenue();
+    const editor = organizer.getByRole("dialog", { name: "Venue editor" });
+    await expect(
+      editor.getByRole("complementary", { name: "Live preview" }),
+    ).toContainText(venue.name);
+    const limit = editor.getByLabel("Daily booking limit", { exact: true });
+    await expect(limit).toHaveValue("3");
+    await limit.fill("");
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect(editor).toHaveCount(0);
+    await openVenue();
+    await expect(limit).toHaveValue("");
+    const cleared = await read<{ dailyBookingLimit: number | null }>(
+      await organizer.request.get(venueUrl, { headers: catalogHeaders }),
+    );
+    expect(cleared.dailyBookingLimit).toBeNull();
+  } finally {
+    await context.close();
+  }
+});
+
+test("a reschedule capacity warning is amber and requires acknowledgment", async ({
+  page,
+}) => {
+  const api = await login(page, fixtures.organizerAdminEmails.amac);
+  const profile = await read<Profile>(
+    await page.request.get(new URL("me", api).href),
+  );
+
+  const organizer = profile.organizerMemberships.find(
+    ({ slug, role }) => slug === "styled-by-amac" && role === "admin",
+  );
+
+  if (!organizer) throw new Error("Expected an AMAC organizer admin session");
+
+  const move = {
+    id: randomUUID(),
+    bookingId: randomUUID(),
+    eventDayId: randomUUID(),
+    customerName: "Reschedule customer",
+    eventType: "Reschedule fixture",
+    kind: "reschedule",
+    status: "pending",
+    date: "2032-07-12",
+    proposedDate: "2032-07-09",
+    startsAt: null,
+    endsAt: null,
+    timeZone: "Asia/Manila",
+    declineReason: null,
+    replacementDayId: null,
+    createdAt: "2032-07-01T02:00:00Z",
+    decidedAt: null,
+  } satisfies DayChangeRequest;
+  const cancel = {
+    ...move,
+    id: randomUUID(),
+    eventType: "Cancellation fixture",
+    kind: "cancel",
+    proposedDate: null,
+  } satisfies DayChangeRequest;
+  const queue = new URL(`organizers/${organizer.slug}/change-requests`, api);
+  const cors = {
+    "access-control-allow-origin": new URL(page.url()).origin,
+    "access-control-allow-credentials": "true",
+  };
+
+  await page.route(queue.href, (route) =>
+    route.fulfill({ headers: cors, json: { requests: [move, cancel] } }),
+  );
+  const decisionUrl = `${queue.href}/${move.id}/decision`;
+  const venueId = randomUUID();
+  let count = 3;
+
+  await page.route(decisionUrl, (route) =>
+    route.fulfill({
+      status: 409,
+      headers: cors,
+      json: {
+        error: "Daily booking limit reached",
+        dailyCapacity: [
+          {
+            venueId,
+            venueName: "Casa Amihan",
+            date: move.proposedDate,
+            count,
+            limit: 3,
+            projectedCount: count + 1,
+            acknowledgement: `test-warning-${count}`,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto(`/app/organizers/${organizer.id}/change-requests`);
+  const review = page.getByRole("complementary", { name: "Request details" });
+  await review.getByRole("button", { name: "Approve reschedule" }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve reschedule?" });
+  const approve = dialog.getByRole("button", { name: "Approve reschedule" });
+  const availability = dialog.getByRole("checkbox", {
+    name: /verified the proposed date/,
+  });
+
+  await expect(approve).toBeDisabled();
+  await availability.check();
+  await approve.click();
+
+  const warning = dialog.getByRole("alert");
+  const heading = warning.getByRole("heading", {
+    name: "Daily booking limit reached",
+  });
+
+  await expect(heading).toHaveCount(1);
+  await expect(heading).toHaveCSS("font-weight", "700");
+  await expect(warning.getByText("Casa Amihan · Jul 9, 2032")).toHaveCount(1);
+  await expect(warning.getByText("3 of 3 booked")).toHaveCount(1);
+  await expect(warning).toContainText("4 if moved");
+  await expect(warning).toHaveCSS("background-color", "rgb(255, 243, 230)");
+  await expect(warning).toHaveCSS("border-top-color", "rgb(239, 210, 178)");
+  await expect(warning).toHaveCSS("color", "rgb(127, 74, 0)");
+  await expect(approve).toBeDisabled();
+  const acknowledgement = dialog.getByRole("checkbox", {
+    name: "Allow overbooking",
+  });
+
+  await acknowledgement.check();
+  await expect(approve).toBeEnabled();
+  await availability.uncheck();
+  await expect(approve).toBeDisabled();
+
+  // A competing booking changes the warning before approval commits.
+  count = 4;
+  await availability.check();
+  const retry = page.waitForRequest(decisionUrl);
+  await approve.click();
+  expect((await retry).postDataJSON()).toEqual({
+    decision: "approve",
+    availabilityConfirmed: true,
+    acknowledgedDailyCapacity: ["test-warning-3"],
+  });
+  await expect(warning).toContainText("4 of 3 booked");
+  await expect(warning).toContainText("5 if moved");
+  await expect(acknowledgement).not.toBeChecked();
+  await expect(approve).toBeDisabled();
+  await dialog.getByRole("button", { name: "Go back" }).click();
+
+  await page.getByRole("button", { name: /Cancellation fixture/ }).click();
+  await review.getByRole("button", { name: "Approve cancellation" }).click();
+  const cancellation = page.getByRole("dialog", {
+    name: "Approve cancellation?",
+  });
+  await expect(
+    cancellation.getByText(/the entire booking will be cancelled/),
+  ).toHaveCSS("color", "rgb(148, 50, 48)");
+  await expect(cancellation.getByRole("alert")).toHaveCount(0);
+});
 
 test("My events keeps filters and day actions available across screen sizes", async ({
   page,
@@ -375,10 +706,27 @@ test("My events keeps filters and day actions available across screen sizes", as
     await expect(first.getByText("Booking details")).toBeHidden();
   }
 
+  // New bookings can push the seeded requests beyond the first page.
+  async function loadThrough(target: Locator) {
+    const earlier = events.getByRole("button", {
+      name: "Load earlier requests",
+    });
+    const requests = events.locator(".customer-itinerary");
+
+    while (!(await target.count()) && (await earlier.isVisible())) {
+      const previous = await requests.count();
+      await earlier.click();
+      await expect(requests.nth(previous)).toBeAttached();
+    }
+
+    await expect(target).toBeVisible();
+  }
+
   const pendingDay = events
     .locator(".customer-day")
     .filter({ hasText: "Change pending" })
     .first();
+  await loadThrough(pendingDay);
   const pendingMenu = pendingDay.locator("summary");
   await pendingMenu.click();
   await pendingDay
@@ -401,6 +749,7 @@ test("My events keeps filters and day actions available across screen sizes", as
   const needsDetails = events
     .getByRole("button", { name: "Needs details" })
     .first();
+  await loadThrough(needsDetails);
   const contact = await events
     .locator(".customer-itinerary")
     .filter({ has: page.getByRole("button", { name: "Needs details" }) })
@@ -826,8 +1175,9 @@ test("customer cancellation closes a pending day change in both histories", asyn
       `/app/organizers/${booking.organizerId}/change-requests`,
     );
     await expect(requests).toHaveCount(1);
-    const pendingCount = pendingTab.locator("span");
+    const pendingCount = pendingTab.getByText(/^\d+$/);
     const pendingBefore = Number(await pendingCount.innerText());
+    expect(pendingBefore).toBeGreaterThan(0);
     const noticesBefore = await noticeCounts();
 
     await itinerary

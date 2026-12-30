@@ -91,8 +91,37 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       updatedAt: "2026-12-06T02:00:00Z",
     };
     const secondId = "71f54b82-038a-4377-a749-c5fae45cb8cd";
+    const hall = "94d99ed1-4097-494b-adcb-e800866b75f4";
+    let hallResponse;
+    let booked = 2;
+
+    const capacity = (venueId, date, count) => ({
+      venueId,
+      venueName: venueId === hall ? "Package hall" : day.venueName,
+      date,
+      count,
+      limit: 3,
+      projectedCount: count + 1,
+      acknowledgement: venueId + ":" + count,
+    });
+
     globalThis.fetch = async (url) => {
       const request = new URL(url);
+
+      if (request.pathname.endsWith("/daily-capacity")) {
+        const isHall = request.pathname.includes(hall);
+
+        if (isHall && hallResponse)
+          return hallResponse(request.searchParams.get("date"));
+
+        return Response.json(
+          capacity(
+            isHall ? hall : day.venueId,
+            request.searchParams.get("date"),
+            booked,
+          ),
+        );
+      }
 
       if (request.pathname.endsWith("/catalog")) {
         const kind = request.searchParams.get("kind");
@@ -167,6 +196,10 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       ),
     );
 
+    assert.match(
+      host.querySelector(".badge-success").textContent,
+      /2 of 3 booked/,
+    );
     const latest = host.querySelector(
       'button[aria-label="Use latest version of Private package"]',
     );
@@ -339,33 +372,45 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     );
     assert.equal(saved.eventDayId, secondId);
     assert.equal(saved.day.packageId, day.packageId);
-    await act(async () =>
-      root.render(
-        createElement(InquiryDayEditor, {
-          key: "move",
-          organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
-          organizerSlug: "test-organizer",
-          inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
-          day: {
-            ...day,
-            status: "scheduled",
-            startsAt: "2099-03-01T10:00:00.000Z",
-            endsAt: "2099-03-01T13:00:00.000Z",
-          },
-          move: true,
-          state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
-          pending: false,
-          feedback: null,
-          onSave: (action) => {
-            saved = action;
-          },
-          onCancel() {},
-        }),
-      ),
-    );
-    await act(async () =>
-      host.querySelector('[role="grid"] button:not([disabled])').click(),
-    );
+
+    const renderMove = (withHall = false, capacityAdvisories = []) =>
+      act(async () =>
+        root.render(
+          createElement(InquiryDayEditor, {
+            key: withHall ? "move-with-hall" : "move",
+            capacityAdvisories,
+            organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+            organizerSlug: "test-organizer",
+            inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
+            day: {
+              ...day,
+              ...(withHall && {
+                packageVenueId: hall,
+                packageVenueName: "Package hall",
+              }),
+              status: "scheduled",
+              startsAt: "2099-03-01T10:00:00.000Z",
+              endsAt: "2099-03-01T13:00:00.000Z",
+            },
+            move: true,
+            state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
+            pending: false,
+            feedback: null,
+            onSave: (action) => {
+              saved = action;
+            },
+            onCancel() {},
+          }),
+        ),
+      );
+
+    const pickDate = () =>
+      act(async () =>
+        host.querySelector('[role="grid"] button:not([disabled])').click(),
+      );
+
+    await renderMove();
+    await pickDate();
 
     assert.ok(!host.querySelector('input[type="checkbox"]'));
     await act(async () =>
@@ -378,6 +423,86 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     const move = inquiryWorkflowActionSchema.parse(saved);
     assert.equal(move.kind, "move_day");
     assert.ok(!("checks" in move));
+
+    booked = 3;
+
+    // Select March 2 for both ends of the range to move the start date.
+    const selectSecond = () =>
+      act(async () =>
+        host.querySelector('button[aria-label*="March 2, 2099"]').click(),
+      );
+
+    await selectSecond();
+    await selectSecond();
+    const moveSubmit = host.querySelector('button[type="submit"]');
+    assert.equal(moveSubmit.disabled, true);
+    assert.equal(host.textContent.match(/3 of 3 booked/g)?.length, 1);
+    assert.match(
+      host.querySelector('[role="alert"]').textContent,
+      /4 if moved/,
+    );
+    await act(async () => host.querySelector('input[name="capacity"]').click());
+    assert.equal(moveSubmit.disabled, false);
+    await act(async () => moveSubmit.click());
+    assert.deepEqual(saved.acknowledgedDailyCapacity, [day.venueId + ":3"]);
+    booked = 2;
+
+    // One failed venue must not hide the other venue or look like an unset limit.
+    hallResponse = () => new Response(null, { status: 503 });
+    await renderMove(true);
+    await pickDate();
+    assert.match(host.textContent, /Garden .*2 of 3 booked/);
+    assert.match(
+      host.textContent,
+      /Daily booking count unavailable for Package hall/,
+    );
+    hallResponse = undefined;
+    await act(async () => button("Retry").click());
+    assert.ok(!button("Retry"));
+    assert.match(host.textContent, /Package hall .*2 of 3 booked/);
+
+    // A move conflict replaces all counts, including any venue now below its limit.
+    const full = capacity(day.venueId, day.date, 3);
+    await renderMove(true, [full, capacity(hall, day.date, 1)]);
+    assert.match(
+      host.querySelector('[role="alert"]').textContent,
+      /4 if moved/,
+    );
+    assert.match(host.textContent, /Package hall .*1 of 3 booked/);
+    assert.doesNotMatch(host.textContent, /2 of 3 booked/);
+    assert.ok(host.querySelector('button[type="submit"]').disabled);
+    await act(async () => host.querySelector('input[name="capacity"]').click());
+    await act(async () => host.querySelector('button[type="submit"]').click());
+    assert.deepEqual(saved.acknowledgedDailyCapacity, [full.acknowledgement]);
+
+    // If the hall no longer has a limit it is omitted from the next conflict.
+    await renderMove(true, [capacity(day.venueId, day.date, 4)]);
+    assert.ok(!host.querySelector(".daily-capacity-count"));
+    assert.ok(!host.querySelector('input[name="capacity"]').checked);
+
+    // A late failure for the old date must not replace a successful, unlimited lookup.
+    const delayed = Promise.withResolvers();
+    hallResponse = (date) =>
+      date === day.date
+        ? delayed.promise
+        : Response.json({
+            ...capacity(hall, date, 0),
+            limit: null,
+            acknowledgement: null,
+          });
+    await renderMove();
+    await renderMove(true);
+    await pickDate();
+    await selectSecond();
+    await selectSecond();
+    await act(async () => delayed.resolve(new Response(null, { status: 503 })));
+    assert.ok(!button("Retry"));
+    assert.equal(host.querySelectorAll(".daily-capacity-count").length, 1);
+    assert.match(
+      host.querySelector(".daily-capacity-count").textContent,
+      /Garden .*Mar 2.*2 of 3 booked/,
+    );
+    hallResponse = undefined;
 
     const first = { ...day, guestCount: 65 };
     const second = {

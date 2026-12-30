@@ -8,6 +8,7 @@ import {
   dayChangeDeclineReasonSchema,
   inquiryTerminalStateSchema,
 } from "./booking-requests.js";
+import { acknowledgedDailyCapacitySchema } from "./daily-capacity.js";
 import { MAX_BOOKING_REASON_LENGTH } from "./limits/booking-requests.js";
 
 export const INQUIRY_WORKFLOW_LIMITS = {
@@ -216,6 +217,7 @@ export const inquiryWorkflowActionSchema = z
       kind: z.literal("move_day"),
       eventDayId,
       day: eventDayPlanSchema,
+      acknowledgedDailyCapacity: acknowledgedDailyCapacitySchema.optional(),
     }),
     z.strictObject({
       kind: z.literal("cancel_booking"),

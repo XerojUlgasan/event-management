@@ -1385,6 +1385,7 @@ test("venue uploads and saves in organizer scope", async (t) => {
     assert.equal(draft.thumbnailMediaId, image.id);
     assert.equal(draft.location, "Cavite");
     assert.equal(draft.fixedPricePesos, 12500);
+    assert.equal(draft.dailyBookingLimit, 3);
     assert.equal("sections" in draft, false);
     assert.deepEqual(draft.galleryMediaIds, [image.id]);
     assert.deepEqual(draft.houseRules, [
@@ -1405,6 +1406,7 @@ test("venue uploads and saves in organizer scope", async (t) => {
   await change("Description", "Reception space");
   await change("Address", "Cavite");
   await change("Venue rate", "12500");
+  await change("Daily booking limit", "3");
   await choosePhoto(thumbnailFile);
   await click("Add rule");
   await change("Title", "Curfew");
@@ -1415,6 +1417,67 @@ test("venue uploads and saves in organizer scope", async (t) => {
     ["/v1/admin/catalog-media", "POST", "garden"],
     ["/v1/admin/venues", "POST", "garden"],
   ]);
+});
+
+test("venue editor validates, updates, and clears the daily booking limit", async (t) => {
+  const venue = {
+    id: "44444444-4444-4444-8444-444444444444",
+    slug: "garden",
+    name: "Garden",
+    description: "Reception space",
+    imageUrl: null,
+    publishedAt: null,
+    archivedAt: null,
+    location: "Cavite",
+    maxGuests: 120,
+    dailyBookingLimit: 3,
+    fixedPricePesos: 12500,
+    includedMinutes: 240,
+    overtimeRateMinor: 50000,
+    setupMinutes: 60,
+    cleanupMinutes: 30,
+    houseRules: [],
+    gallery: [],
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const payloads = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    payloads.push(payload);
+
+    return json({ ...venue, ...payload });
+  });
+  let saved = 0;
+  await render(VenueEditor, {
+    organizerSlug: "garden",
+    venue,
+    onClose: () => {},
+    onSaved: () => {
+      saved += 1;
+    },
+  });
+  assert.equal(input("Daily booking limit").value, "3");
+  assert.match(
+    document.querySelector(".pes-preview-card")?.textContent ?? "",
+    /Garden/,
+  );
+  await change("Daily booking limit", "1.5");
+  await click("Save changes");
+  assert.match(
+    errorText(),
+    /Daily booking limit must be a positive whole number/,
+  );
+  assert.equal(payloads.length, 0);
+  await change("Daily booking limit", "4");
+  await click("Save changes");
+  assert.equal(payloads.length, 1);
+  assert.equal(payloads[0].dailyBookingLimit, 4);
+  assert.equal(payloads[0].expectedUpdatedAt, venue.updatedAt);
+  await change("Daily booking limit", "");
+  await click("Save changes");
+  assert.equal(payloads.length, 2);
+  assert.equal(payloads[1].dailyBookingLimit, null);
+  assert.equal(saved, 2);
 });
 
 test("an organizer listing edits details in the studio editor and persists in this browser", async () => {
@@ -1622,12 +1685,14 @@ test("Messages keeps the chosen storefront package across searches and submits t
   await click("Done");
   await click("Continue");
 
+  await click("Choose a package");
+
   const choice = [...document.querySelectorAll("label")].find((label) =>
     label.textContent.includes(packageItem.name),
   );
 
   await act(async () => choice.querySelector("input").click());
-  await click("Change");
+  await click("Change package");
   await change("Search packages", "no match");
   assert.doesNotMatch(document.body.textContent, /Other 1/);
   assert.equal(catalogLoads, 1);

@@ -30,11 +30,17 @@ export const QUOTATION_JSON_BODY_LIMIT_BYTES = 5 * 1024 * 1024;
 export const INQUIRY_WORKFLOW_JSON_BODY_LIMIT_BYTES =
   BOOKING_CREATE_JSON_BODY_LIMIT_BYTES;
 
+// Up to 1,000 acknowledgements of 300 UTF-16 units, each escaped in six bytes.
+export const INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
+
 export function inquiryBodyLimit(path: string) {
   if (path.endsWith("/quotations/send") || path.endsWith("/quotations/draft"))
     return QUOTATION_JSON_BODY_LIMIT_BYTES;
 
   if (path.endsWith("/workflow")) return INQUIRY_WORKFLOW_JSON_BODY_LIMIT_BYTES;
+
+  if (path.endsWith("/confirmation"))
+    return INQUIRY_CONFIRMATION_JSON_BODY_LIMIT_BYTES;
 
   if (path.endsWith("/custom-package")) return CATALOG_JSON_BODY_LIMIT_BYTES;
 

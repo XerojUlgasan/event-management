@@ -44,6 +44,9 @@ function validateVenue(draft: VenueInput) {
   if (!positive(draft.maxGuests))
     return "Capacity must be a positive whole number within the allowed range.";
 
+  if (!positive(draft.dailyBookingLimit))
+    return "Daily booking limit must be a positive whole number within the allowed range.";
+
   if (!positive(draft.includedMinutes))
     return "Included time must be more than zero.";
 
@@ -65,6 +68,8 @@ function NumberField({
   onChange,
   unit,
   leading,
+  description,
+  min = "0",
   step = "1",
 }: {
   label: string;
@@ -72,10 +77,12 @@ function NumberField({
   onChange: (value: number | null) => void;
   unit?: string;
   leading?: ReactNode;
+  description?: ReactNode;
+  min?: string;
   step?: string;
 }) {
   return (
-    <FormField label={label}>
+    <FormField label={label} description={description}>
       {(field) => (
         <InputGroup
           leading={leading}
@@ -85,7 +92,7 @@ function NumberField({
             {...field}
             variant="plain"
             type="number"
-            min="0"
+            min={min}
             step={step}
             value={value}
             onChange={(event) =>
@@ -300,6 +307,15 @@ function VenueFields({
             value={draft.cleanupMinutes ?? ""}
             onChange={(cleanupMinutes) => set({ cleanupMinutes })}
           />
+          <div className="full">
+            <NumberField
+              label="Daily booking limit"
+              description="Leave blank to turn off daily booking warnings."
+              min="1"
+              value={draft.dailyBookingLimit ?? ""}
+              onChange={(dailyBookingLimit) => set({ dailyBookingLimit })}
+            />
+          </div>
         </div>
       </section>
       <section className="pes-section">
@@ -333,6 +349,7 @@ export function VenueEditor({
     description: venue?.description ?? "",
     location: venue?.location ?? null,
     maxGuests: venue?.maxGuests ?? null,
+    dailyBookingLimit: venue?.dailyBookingLimit ?? null,
     fixedPricePesos: venue?.fixedPricePesos ?? null,
     includedMinutes: venue?.includedMinutes ?? undefined,
     overtimeRateMinor: venue?.overtimeRateMinor ?? undefined,

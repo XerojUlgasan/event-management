@@ -13,6 +13,11 @@ import {
   venueExcessMinutes,
 } from "@event-management/contracts/booking-day-choices";
 import {
+  dailyCapacityWarning,
+  unacknowledgedAdvisories,
+  type DailyCapacityAdvisory,
+} from "@event-management/contracts/daily-capacity";
+import {
   inquiryPlanningScope,
   noInquiryPlanning,
   type EventDayPlan,
@@ -22,6 +27,11 @@ import {
 import { sql, type Selectable, type Transaction } from "kysely";
 import type { BookingRequests, DB, JsonObject } from "../../db/types.js";
 import { addStatusHistoryData } from "../../data/booking-requests/add-status-history.js";
+import {
+  loadDailyCapacityAdvisories,
+  lockVenueDailyLimits,
+  venueIdsForProposedPlan,
+} from "../../data/booking-requests/daily-capacity.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageServiceTerms } from "../packages/package-service-card.js";
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
@@ -89,8 +99,9 @@ async function savePlan(
   actorId: string,
   day: EventDayPlan,
   previous: Day | undefined,
-  moving = false,
+  move?: { acknowledgedDailyCapacity?: string[] },
 ) {
+  const moving = !!move;
   day = {
     ...day,
     startsAt: day.startsAt ? new Date(day.startsAt).toISOString() : null,
@@ -158,6 +169,18 @@ async function savePlan(
       [previous?.packageId, day.packageId].filter((id): id is string => !!id),
     ),
   ];
+
+  const capacityTargets = move
+    ? (
+        await venueIdsForProposedPlan(trx, booking.organizer_id, day, previous)
+      ).map((venueId) => ({ venueId, date: day.date }))
+    : [];
+
+  if (move)
+    await lockVenueDailyLimits(trx, booking.organizer_id, [
+      ...venueIds,
+      ...capacityTargets.map(({ venueId }) => venueId),
+    ]);
 
   const serviceIds = [
     ...new Set(
@@ -434,6 +457,22 @@ async function savePlan(
       : requestedDayReadinessError(day, state.bookingTimeZone);
 
     if (error) return dayError(error, 409);
+
+    const advisories = await loadDailyCapacityAdvisories(trx, {
+      organizerId: booking.organizer_id,
+      bookingId: booking.id,
+      targets: capacityTargets,
+    });
+    const [warning] = unacknowledgedAdvisories(
+      advisories,
+      move?.acknowledgedDailyCapacity,
+    );
+
+    if (warning)
+      return {
+        ...dayError(dailyCapacityWarning(warning), 409),
+        dailyCapacity: advisories,
+      };
   }
 
   const oldRows = previous
@@ -754,7 +793,15 @@ export async function applyInquiryDayAction(
   actorId: string,
   action: DayAction,
   at: string,
-): Promise<PrivateUpdate | { error: string; status: 400 | 404 | 409 } | null> {
+): Promise<
+  | PrivateUpdate
+  | {
+      error: string;
+      status: 400 | 404 | 409;
+      dailyCapacity?: DailyCapacityAdvisory[];
+    }
+  | null
+> {
   const eventDayId = "eventDayId" in action ? action.eventDayId : null;
 
   const previous = eventDayId
@@ -951,7 +998,7 @@ ${action.reason}`,
         actorId,
         action.day,
         previous,
-        true,
+        { acknowledgedDailyCapacity: action.acknowledgedDailyCapacity },
       );
 
       if ("error" in result) return result;

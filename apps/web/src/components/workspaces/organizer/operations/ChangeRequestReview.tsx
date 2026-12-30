@@ -5,6 +5,10 @@ import {
   type DayChangeRequest,
 } from "@event-management/contracts/booking-requests";
 import {
+  overLimitAdvisories,
+  type DailyCapacityAdvisory,
+} from "@event-management/contracts/daily-capacity";
+import {
   Avatar,
   Badge,
   Button,
@@ -14,7 +18,9 @@ import {
   Input,
   Textarea,
 } from "@event-management/ui";
+import { DailyCapacityWarning } from "./DailyCapacityNotice";
 import { decideDayChange } from "../../../../lib/data/booking-requests/change-requests";
+import { ApiError } from "../../../../lib/http/request";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import {
@@ -262,6 +268,8 @@ export function DecisionDialog({
   const { manageBlocked } = useWriteAccess();
   const blockedId = useId();
   const [confirmed, setConfirmed] = useState(false);
+  const [capacity, setCapacity] = useState<DailyCapacityAdvisory[]>([]);
+  const [capacityAck, setCapacityAck] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -273,7 +281,7 @@ export function DecisionDialog({
   const move = request.kind === "reschedule";
   const valid = decline
     ? dayChangeDeclineReasonSchema.safeParse(reason).success
-    : !move || confirmed;
+    : !move || (confirmed && (!capacity.length || capacityAck));
 
   async function submit() {
     if (!valid || busy || manageBlocked) return;
@@ -287,11 +295,29 @@ export function DecisionDialog({
         request.id,
         decline
           ? { decision, declineReason: reason.trim() }
-          : { decision, availabilityConfirmed: move ? confirmed : undefined },
+          : {
+              decision,
+              availabilityConfirmed: move ? confirmed : undefined,
+              acknowledgedDailyCapacity: capacityAck
+                ? capacity.map((advisory) => advisory.acknowledgement)
+                : undefined,
+            },
       );
+
       onDecided(updated);
-    } catch {
-      setError("Could not update this request. Please try again.");
+    } catch (cause) {
+      const warnings =
+        move && !decline && cause instanceof ApiError
+          ? overLimitAdvisories(cause.dailyCapacity ?? [])
+          : [];
+
+      if (warnings.length) {
+        setCapacity(warnings);
+        setCapacityAck(false);
+      } else {
+        setError("Could not update this request. Please try again.");
+      }
+
       setBusy(false);
     }
   }
@@ -366,6 +392,13 @@ export function DecisionDialog({
                 available.
               </span>
             </label>
+            <DailyCapacityWarning
+              advisories={capacity}
+              action="move"
+              checked={capacityAck}
+              disabled={busy}
+              onChange={setCapacityAck}
+            />
           </>
         ) : (
           <>

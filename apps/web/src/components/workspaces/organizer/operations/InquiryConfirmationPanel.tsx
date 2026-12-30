@@ -1,10 +1,15 @@
 import { useId } from "react";
+import { overLimitAdvisories } from "@event-management/contracts/daily-capacity";
 import {
   ActionLink,
   Badge,
   Button,
   PriceSummaryCard,
 } from "@event-management/ui";
+import {
+  DailyCapacityCount,
+  DailyCapacityWarning,
+} from "./DailyCapacityNotice";
 import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
 import { QuotationDayRow } from "../../../quotations/QuotationDayRow";
 import { quotationPaymentLines } from "../../../quotations/quotation-payment-lines";
@@ -32,7 +37,18 @@ export default function InquiryConfirmationPanel({
 }) {
   const lineId = useId();
   const { manageBlocked } = useWriteAccess();
-  const { data, loading, error, pending, retry, confirm } = confirmation;
+  const {
+    data,
+    loading,
+    error,
+    pending,
+    acknowledged,
+    setAcknowledged,
+    retry,
+    confirm,
+  } = confirmation;
+  const advisories = data?.dailyCapacity ?? [];
+  const overAdvisories = overLimitAdvisories(advisories);
   const booked = data?.confirmed && data.readOnly ? data.confirmed : null;
   const closed =
     terminal === "cancelled" ||
@@ -125,6 +141,26 @@ export default function InquiryConfirmationPanel({
                 })}
               </ul>
             )}
+            {!booked && (
+              <>
+                {advisories
+                  .filter((advisory) => !overAdvisories.includes(advisory))
+                  .map((advisory) => (
+                    <DailyCapacityCount
+                      key={advisory.acknowledgement}
+                      status={advisory}
+                      showVenue
+                    />
+                  ))}
+                <DailyCapacityWarning
+                  advisories={overAdvisories}
+                  action="confirm"
+                  checked={acknowledged}
+                  disabled={pending}
+                  onChange={setAcknowledged}
+                />
+              </>
+            )}
             {quotation && (
               <ul className="booking-confirmation-days quotation-day-list">
                 {quotation.days.map((day) => (
@@ -161,7 +197,11 @@ export default function InquiryConfirmationPanel({
                 !closed && (
                   <>
                     <Button
-                      disabled={!data.canConfirm || !!manageBlocked}
+                      disabled={
+                        !data.canConfirm ||
+                        !!manageBlocked ||
+                        (overAdvisories.length > 0 && !acknowledged)
+                      }
                       aria-describedby={manageBlocked ? lineId : undefined}
                       pending={pending}
                       onClick={() => void confirm()}

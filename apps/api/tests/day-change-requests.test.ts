@@ -1091,3 +1091,204 @@ test("Node and the Edge dispatcher document all four routes", async () => {
     assert.match(JSON.stringify(doc.paths[paths[0]![0]!]), /"closed"/);
   }
 });
+
+test("daily venue limit warns before a reschedule approval and proceeds after acknowledgement", async () => {
+  const tenant = await organizer();
+  const venue = await insertVenueFixture(db, {
+    organizer_id: tenant.id,
+    slug: randomUUID(),
+    name: "Limited venue",
+    included_minutes: 300,
+  });
+  await pool.query("update venues set daily_booking_limit = 3 where id = $1", [
+    venue.id,
+  ]);
+
+  const targetDate = "2027-04-10";
+
+  async function scheduledBooking(date: string) {
+    const customer = await account();
+    const booking = await db
+      .insertInto("booking_requests")
+      .values({
+        organizer_id: tenant.id,
+        customer_id: customer.id,
+        contact_name: "Test customer",
+        phone_number: "09170000000",
+        event_type: "Wedding",
+        time_zone: "America/New_York",
+        submitted_at: new Date(),
+        status: "accepted",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const day = await db
+      .insertInto("event_days")
+      .values({
+        booking_request_id: booking.id,
+        status: "scheduled",
+        event_date: date,
+        starts_at: `${date}T17:00:00Z`,
+        ends_at: `${date}T18:00:00Z`,
+        guest_count: 25,
+        setup: "Reception",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await insertDayVenueFixture(db, {
+      event_day_id: day.id,
+      venue_id: venue.id,
+      added_by: "organizer",
+      notes: null,
+      excess_minutes: 0,
+    });
+
+    return { booking: booking.id, customer: customer.cookie, day: day.id };
+  }
+
+  const packageWithVenue = await insertPackageFixture(db, {
+    organizer_id: tenant.id,
+    slug: randomUUID(),
+    name: "Package with venue",
+    venue_id: venue.id,
+    price: 1000,
+    max_guests: 100,
+  });
+  const dualSelection = await scheduledBooking(targetDate);
+  const packageOnly = await scheduledBooking(targetDate);
+  const overnight = await scheduledBooking(targetDate);
+
+  for (const { day } of [dualSelection, packageOnly])
+    await insertDayPackageFixture(db, {
+      event_day_id: day,
+      package_id: packageWithVenue.id,
+      added_by: "organizer",
+    });
+
+  await db
+    .deleteFrom("event_days_venue")
+    .where("event_day_id", "=", packageOnly.day)
+    .execute();
+
+  await db
+    .updateTable("event_days")
+    .set({
+      starts_at: "2027-04-10T23:30:00-04:00",
+      ends_at: "2027-04-11T01:00:00-04:00",
+    })
+    .where("id", "=", overnight.day)
+    .execute();
+
+  for (const status of ["cancelled", "postponed"] as const) {
+    const { day } = await scheduledBooking(targetDate);
+
+    await db
+      .updateTable("event_days")
+      .set({ status })
+      .where("id", "=", day)
+      .execute();
+  }
+
+  const target = await scheduledBooking("2027-03-13");
+  const submit = `/booking-requests/${target.booking}/days/${target.day}/change-requests`;
+  const submitted = await request(
+    await call(submit, target.customer, {
+      kind: "reschedule",
+      proposedDate: targetDate,
+    }),
+    201,
+  );
+  const decision = `${tenant.queue}/${submitted.id}/decision`;
+
+  const warned = await json<{
+    error: string;
+    dailyCapacity: {
+      venueId: string;
+      date: string;
+      count: number;
+      limit: number;
+      projectedCount: number;
+      acknowledgement: string;
+    }[];
+  }>(await call(decision, tenant.manager, confirmMove), 409);
+  assert.match(warned.error, /Daily booking limit reached/);
+  assert.equal(warned.dailyCapacity.length, 1);
+  assert.equal(warned.dailyCapacity[0]!.venueId, venue.id);
+  assert.equal(warned.dailyCapacity[0]!.date, targetDate);
+  assert.equal(warned.dailyCapacity[0]!.count, 3);
+  assert.equal(warned.dailyCapacity[0]!.limit, 3);
+  assert.equal(warned.dailyCapacity[0]!.projectedCount, 4);
+  assert.equal((await persistedDay(target.day)).status, "scheduled");
+  assert.deepEqual(
+    (await list(await call(tenant.queue, tenant.manager))).map(
+      ({ id, status }) => ({ id, status }),
+    ),
+    [{ id: submitted.id, status: "pending" }],
+  );
+
+  // A stale acknowledgement for a different advisory does not proceed.
+  await json(
+    await call(decision, tenant.manager, {
+      ...confirmMove,
+      acknowledgedDailyCapacity: ["stale-token"],
+    }),
+    409,
+  );
+  assert.equal((await persistedDay(target.day)).status, "scheduled");
+
+  const approved = await request(
+    await call(decision, tenant.manager, {
+      ...confirmMove,
+      acknowledgedDailyCapacity: [warned.dailyCapacity[0]!.acknowledgement],
+    }),
+    200,
+  );
+  assert.equal(approved.status, "approved");
+  assert.ok(approved.replacementDayId);
+  const replacement = await pool.query<{ status: string; date: string }>(
+    "select status, event_date::text as date from event_days where id = $1",
+    [approved.replacementDayId],
+  );
+  assert.deepEqual(replacement.rows[0], {
+    status: "scheduled",
+    date: targetDate,
+  });
+
+  async function venueCount(
+    date: string,
+    workspace: typeof tenant,
+    scope = workspace.id,
+  ) {
+    return fetch(
+      `${origin}/v1/organizer-operations/venues/${venue.id}/daily-capacity?date=${date}`,
+      {
+        headers: { Cookie: workspace.manager, "X-Organizer-Id": scope },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+  }
+
+  assert.equal(
+    (await json<{ count: number }>(await venueCount("2027-03-13", tenant), 200))
+      .count,
+    0,
+  );
+  assert.equal(
+    (await json<{ count: number }>(await venueCount(targetDate, tenant), 200))
+      .count,
+    4,
+  );
+
+  const unrelated = await organizer();
+  const denied = await venueCount(targetDate, unrelated, tenant.id);
+  const unknown = await venueCount(targetDate, unrelated);
+
+  for (const [response, status] of [
+    [denied, 403],
+    [unknown, 404],
+  ] as const) {
+    const body = await json<Record<string, unknown>>(response, status);
+
+    assert.equal("projectedCount" in body, false);
+  }
+});

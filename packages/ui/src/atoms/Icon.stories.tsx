@@ -17,7 +17,6 @@ const names = [
   "chart",
   "settings",
   "spinner",
-  "swap",
   "refresh",
   "flask",
   "search",

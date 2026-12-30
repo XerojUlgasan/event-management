@@ -1,5 +1,6 @@
 import {
   useId,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -23,6 +24,7 @@ import {
   updateInquiryWorkflow,
   useLatestInquiryDayVersion,
 } from "../../../../lib/data/booking-requests/inquiry-workflow";
+import type { DailyCapacityAdvisory } from "@event-management/contracts/daily-capacity";
 import { ApiError } from "../../../../lib/http/request";
 import "../../../../styles/workspaces/organizer/inquiry-workflow.css";
 import {
@@ -140,6 +142,15 @@ function WorkflowContent({
   const [error, setError] = useState("");
   const [errorSection, setErrorSection] = useState<WorkflowSection>();
   const [busy, setBusy] = useState(false);
+  const [capacityAdvisories, setCapacityAdvisories] = useState<
+    DailyCapacityAdvisory[]
+  >([]);
+
+  const clearCapacityAdvisories = useCallback(
+    () => setCapacityAdvisories([]),
+    [],
+  );
+
   const [historyBusy, setHistoryBusy] = useState(false);
   const generation = useRef(0);
   const locked = useRef(false);
@@ -347,10 +358,15 @@ function WorkflowContent({
 
       return true;
     } catch (cause) {
-      if (ticket === generation.current)
-        setError(
-          notifyError(cause, "Unable to save. Your entries are still here."),
-        );
+      if (ticket === generation.current) {
+        if (cause instanceof ApiError && cause.dailyCapacity?.length) {
+          setCapacityAdvisories(cause.dailyCapacity);
+          setError("");
+        } else
+          setError(
+            notifyError(cause, "Unable to save. Your entries are still here."),
+          );
+      }
 
       return false;
     } finally {
@@ -520,6 +536,8 @@ function WorkflowContent({
             day={day}
             move={editor.kind === "move"}
             pending={pending}
+            capacityAdvisories={capacityAdvisories}
+            onCapacityTargetChange={clearCapacityAdvisories}
             feedback={feedback("days")}
             navigationRef={editorNavigationRef}
             onUseLatestVersion={(input) => void useLatestVersion(input)}
