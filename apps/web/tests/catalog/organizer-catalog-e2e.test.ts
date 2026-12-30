@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
@@ -1338,6 +1339,366 @@ test("organizer creates a private showcase, edits, publishes and unpublishes on 
       expect((await visitor.request.get(url)).status()).toBe(404);
   } finally {
     await visitor.close();
+    await logout(page, api);
+  }
+});
+
+test("catalog discovery links only the organizer's published listings", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90000);
+  page.setDefaultTimeout(8000);
+  const { api, organizer } = await signInOrganizer(
+    page,
+    fixtures.organizerAdminEmails.amac,
+    "styled-by-amac",
+  );
+  const headers = { "X-Organizer-Slug": organizer.slug };
+
+  const catalog = async (slug: string) => {
+    const response = await page.request.get(
+      new URL("organizers/" + slug + "/catalog", api).href,
+    );
+    expect(response.ok()).toBe(true);
+
+    return (await response.json())
+      .items as import("@event-management/contracts/organizer-catalog").OrganizerCatalogItem[];
+  };
+
+  const items = await catalog(organizer.slug);
+
+  const setup = items.find(
+    (item) => item.name === "Mara & Liam's Garden Wedding",
+  )!;
+
+  const path = new URL("admin/organizer-catalog/showcases/" + setup.id, api)
+    .href;
+  async function getRecord() {
+    const r = await page.request.get(path, { headers });
+    expect(r.ok()).toBe(true);
+
+    return (await r.json()) as import("@event-management/contracts/showcase").ShowcaseRecord;
+  }
+  const before = await getRecord();
+
+  const payload = {
+    title: before.title,
+    description: before.description,
+    coverMediaId: before.coverMediaId,
+    mediaIds: before.media.map((m) => m.id),
+    expectedUpdatedAt: before.updatedAt,
+  };
+
+  const buyer = await browser.newContext({ baseURL });
+  const customer = await buyer.newPage();
+  let savedAt: string | undefined;
+
+  try {
+    const foreign = (await catalog("luntian-studio-events")).find(
+      (item) => item.collection === "packages",
+    )!;
+
+    const link = { collection: foreign.collection, id: foreign.id };
+
+    for (const listingLinks of [[link], [link, link]]) {
+      const rejected = await page.request.patch(path, {
+        headers,
+        data: { ...payload, listingLinks },
+      });
+      expect(rejected.status()).toBe(400);
+    }
+
+    expect((await getRecord()).updatedAt).toBe(before.updatedAt);
+    await page.goto("/app/organizers/" + organizer.id + "/catalog");
+
+    const edit = async () => {
+      await page
+        .getByRole("button", { name: "Showcases", exact: true })
+        .click();
+
+      await page.getByRole("button", { name: "Edit " + setup.name }).click();
+    };
+
+    await edit();
+    const editor = page.getByRole("dialog", { name: "Showcase editor" });
+    // Also exercise removing existing tags when running against an already tagged fixture.
+    const tagged = editor.getByRole("checkbox", { checked: true });
+
+    while (await tagged.count()) await tagged.first().uncheck();
+
+    const names = [
+      "Hiraya Garden Wedding Reception",
+      "Hiraya Collection: Reception Table Florals",
+      "Hiraya Garden Pavilion",
+    ];
+
+    for (const name of names) {
+      await editor
+        .getByRole("searchbox", { name: "Find listings to tag" })
+        .fill(name);
+      await editor.getByRole("checkbox", { name: new RegExp(name) }).check();
+    }
+
+    await expect(editor.getByText("In this setup")).toBeVisible();
+
+    const response = page.waitForResponse(
+      (r) => r.request().method() === "PATCH" && r.url() === path,
+    );
+
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    const saved = await response;
+    expect(saved.status()).toBe(200);
+    savedAt = (await saved.json()).updatedAt;
+    await expect(editor).toBeHidden();
+    await page.reload();
+    await edit();
+
+    for (const name of names)
+      await expect(
+        editor.getByRole("checkbox", { name: new RegExp(name) }),
+      ).toBeChecked();
+
+    await signIn(customer, fixtures.customerEmails[2]!);
+    await customer.goto("/app/catalogs");
+    await customer.getByRole("button", { name: "View this setup" }).click();
+    const modal = customer.getByRole("dialog", { name: "Organizer showcase" });
+    await expect(modal).toContainText(setup.name);
+
+    for (const name of names) await expect(modal).toContainText(name);
+
+    await modal
+      .getByRole("button", { name: /Hiraya Garden Wedding Reception/ })
+      .click();
+    await expect(
+      customer.getByRole("dialog", { name: "Package preview" }),
+    ).toContainText(names[0]!);
+    const denied = await customer.request.patch(path, {
+      headers,
+      data: { ...payload, expectedUpdatedAt: savedAt, listingLinks: [] },
+    });
+    expect([401, 403]).toContain(denied.status());
+    expect((await getRecord()).updatedAt).toBe(savedAt);
+    // Use a new service so the test never archives one of the organizer's real offers.
+    const services = new URL("admin/organizer-catalog/services", api).href;
+    const photo = await page.request.post(
+      new URL("admin/catalog-media", api).href,
+      {
+        headers,
+        multipart: {
+          file: {
+            name: "wedding.jpg",
+            mimeType: "image/jpeg",
+            buffer: await readFile(photoPaths[0]!),
+          },
+        },
+      },
+    );
+    expect(photo.status()).toBe(201);
+    const media = await photo.json();
+    const added = await page.request.post(services, {
+      headers,
+      data: {
+        thumbnailMediaId: media.id,
+        galleryMediaIds: [media.id],
+        name: "Showcase test " + randomUUID(),
+        description: "Temporary service",
+        pricingMode: "fixed",
+        basePriceMinor: 100000,
+      },
+    });
+    expect(added.status(), await added.text()).toBe(201);
+    const serviceId = (await added.json()).id;
+    const temporary = services + "/" + serviceId;
+
+    try {
+      const listingLinks = [{ collection: "services", id: serviceId }];
+
+      const update = () =>
+        page.request.patch(path, {
+          headers,
+          data: { ...payload, listingLinks, expectedUpdatedAt: savedAt },
+        });
+
+      const linked = await update();
+      expect(linked.ok()).toBe(true);
+      savedAt = (await linked.json()).updatedAt;
+
+      const publicLinks = async () =>
+        (await catalog(organizer.slug)).find((item) => item.id === setup.id)
+          ?.listingLinks;
+
+      expect(await publicLinks()).toEqual(listingLinks);
+      const archived = await page.request.post(temporary + "/archive", {
+        headers,
+        data: {},
+      });
+      expect(archived.ok()).toBe(true);
+      expect(await publicLinks()).toEqual([]);
+      expect((await update()).status()).toBe(400);
+    } finally {
+      expect((await page.request.delete(temporary, { headers })).ok()).toBe(
+        true,
+      );
+    }
+  } finally {
+    if (savedAt) {
+      const restored = await page.request.patch(path, {
+        headers,
+        data: {
+          ...payload,
+          listingLinks: before.listingLinks ?? [],
+          expectedUpdatedAt: savedAt,
+        },
+      });
+      expect(restored.ok()).toBe(true);
+    }
+
+    await logout(page, api);
+    await logout(customer, api);
+    await buyer.close();
+  }
+});
+
+test("catalog discovery filters, saves, compares and carries a guest estimate into an inquiry", async ({
+  page,
+}) => {
+  test.setTimeout(65000);
+  page.setDefaultTimeout(8000);
+  const api = await signIn(page, fixtures.customerEmails[3]!);
+
+  try {
+    expect(
+      (await (await page.request.get(new URL("me", api).href)).json()).role,
+    ).toBe("customer");
+    await page.route("**/v1/organizer-directory", (route) => route.abort(), {
+      times: 1,
+    });
+    await page.goto("/app/catalogs");
+    await expect(
+      page.getByText("Some catalogs couldn’t be loaded."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+
+    const tab = (name: string) => page.getByRole("tab", { name });
+
+    const query = page.getByLabel("Search catalogs");
+    const cards = page.locator(".discovery-card");
+    await expect(cards.first()).toBeVisible();
+    const title = page.locator(".discovery-story h2");
+    const first = await title.innerText();
+    await button("Next showcase").click();
+    await expect(title).not.toHaveText(first);
+    await button("Previous showcase").click();
+    await expect(title).toHaveText(first);
+    await page.getByLabel("Event type").selectOption("Wedding");
+    await expect(page.locator(".discovery-hero")).toHaveCount(0);
+    await expect(cards.first()).toContainText("Wedding");
+    await button("Clear filters").click();
+    await query.fill("Recognition Night and Awards");
+    await expect(cards).toHaveCount(3);
+    await button("Budget").click();
+    await page.getByLabel("Maximum budget").fill("289,000");
+    await button("Apply").click();
+    await expect(cards).toHaveCount(2);
+    await page.getByLabel("Sort by").selectOption("low");
+    await expect(cards.first()).toContainText("₱285,000");
+    await button("Compare both packages").click();
+    const comparison = page.getByRole("dialog", { name: "Package comparison" });
+    await expect(comparison).toContainText("₱2,500 less");
+    await expect(comparison).toContainText("Not included");
+    await page.keyboard.press("Escape");
+    await expect(button("Compare both packages")).toBeFocused();
+
+    for (const card of await cards.all())
+      await card.getByRole("button", { name: /^Save / }).click();
+
+    await page.reload();
+    await button("Saved (2)").click();
+    await button("Compare packages").click();
+    await expect(comparison).toBeVisible();
+    await page.keyboard.press("Escape");
+    await button("Saved (2)").click();
+    await page
+      .getByRole("button", { name: /^Remove .* from saved/ })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("button", { name: /^Remove .* from saved/ }),
+    ).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    for (const name of ["Services", "Venues", "Organizers", "Packages"]) {
+      await tab(name).click();
+      await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+      await expect(
+        page.getByRole("tabpanel").locator("article").first(),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+
+      if (name === "Services" || name === "Venues") {
+        const entity = name === "Services" ? "Service" : "Venue";
+        const trigger = cards.first().getByRole("button", { name: /^Open / });
+        await trigger.click();
+        const detail = page.getByRole("dialog", { name: entity + " preview" });
+        await expect(
+          detail.getByRole("button", {
+            name: "Inquire about this " + entity.toLowerCase(),
+          }),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+      }
+
+      if (name === "Venues") {
+        await query.fill("Tagaytay");
+        await expect(cards.first()).toContainText("Tagaytay");
+        await button("Guests").click();
+        await page.getByLabel("Number of guests").fill("10000");
+        await button("Apply").click();
+        await expect(page.getByText(/No venues match/)).toBeVisible();
+        await button("Clear filters").click();
+      }
+    }
+
+    await query.fill("no matching events here");
+    await expect(page.getByText(/No packages match/)).toBeVisible();
+    await query.fill("Hiraya Garden Wedding Reception");
+    await button("Guests").click();
+    const guests = page.getByLabel("Number of guests");
+    await guests.fill("0");
+    await button("Apply").click();
+    await expect(guests).toHaveAttribute("aria-invalid", "true");
+    await guests.fill("60");
+    await button("Apply").click();
+    await expect(cards.first()).toContainText(
+      "Hiraya Garden Wedding Reception",
+    );
+    await expect(cards.first()).toContainText("₱154,500");
+    await expect(cards.first()).toContainText("10 × ₱650");
+    await button("Open Hiraya Garden Wedding Reception").click();
+    const preview = page.getByRole("dialog", { name: "Package preview" });
+    await expect(preview).toContainText("₱154,500");
+    await preview
+      .getByRole("button", { name: "Inquire with this estimate" })
+      .first()
+      .click();
+    const wizard = page.getByRole("dialog", {
+      name: "Tell us about your event",
+    });
+    await expect(wizard).toContainText(
+      "Hiraya Garden Wedding Reception, 60 guests",
+    );
+  } finally {
     await logout(page, api);
   }
 });

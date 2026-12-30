@@ -263,18 +263,20 @@ const INCLUSION_UNITS = {
 
 export function PackageDetail({
   item,
+  initialGuests,
   showEstimator = true,
   preview = false,
   bookingAction,
   organizerName,
 }: DetailProps & {
+  initialGuests?: number;
   item: (PackageContent | CatalogPackage) & {
     id?: string;
     imageUrl?: string | null;
   };
 }) {
   const id = useId();
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
+
   const name = item.name || "Untitled package";
   const inclusions = item.contents?.inclusions ?? [];
   const rows: ChecklistItem[] = [];
@@ -310,6 +312,16 @@ export function PackageDetail({
   );
 
   const includedGuests = item.maxGuests ?? 0;
+
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => {
+    const initial: Record<string, number> = {};
+
+    if (guestAddon && initialGuests && initialGuests > includedGuests)
+      initial[guestAddon.id] = Math.min(initialGuests - includedGuests, 9999);
+
+    return initial;
+  });
+
   const guestCount =
     includedGuests + (guestAddon ? (quantities[guestAddon.id] ?? 0) : 0);
 
@@ -357,7 +369,12 @@ export function PackageDetail({
 
   const estimateChoices: StorefrontEstimateChoices = {
     collection: "packages",
-    guestCount: guestCount || undefined,
+    guestCount:
+      (initialGuests &&
+      initialGuests < includedGuests &&
+      guestCount === includedGuests
+        ? initialGuests
+        : guestCount) || undefined,
     packageAddons,
   };
 

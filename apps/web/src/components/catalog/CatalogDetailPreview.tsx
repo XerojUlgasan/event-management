@@ -11,7 +11,7 @@ export function CatalogDetailPreview({
   onClose,
   publicDetailLayout,
 }: {
-  entity: "service" | "package";
+  entity: "service" | "package" | "venue";
   children: ReactNode;
   onClose: () => void;
   publicDetailLayout?: "catalog" | "reference";
@@ -60,7 +60,13 @@ export function CatalogDetailPreview({
       <div className="package-preview-scroll">
         {publicDetailLayout ? (
           <CatalogDetailSurface
-            catalog={entity === "package" ? "packages" : "services"}
+            catalog={
+              entity === "package"
+                ? "packages"
+                : entity === "venue"
+                  ? "venues"
+                  : "services"
+            }
             backLabel={publicDetailLayout === "reference" ? "Back" : undefined}
             onBack={onClose}
           >

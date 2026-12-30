@@ -602,6 +602,7 @@ export interface ShowcaseRecords {
   created_by: string | null;
   description: string;
   id: Generated<string>;
+  listing_links: Generated<Json>;
   organizer_id: Generated<string>;
   published_at: Timestamp | null;
   slug: string;
