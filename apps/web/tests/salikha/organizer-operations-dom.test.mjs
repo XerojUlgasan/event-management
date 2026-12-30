@@ -227,6 +227,8 @@ test("Planning shows the selected day's package, venue and service extras", asyn
     packageMaxGuests: 50,
     packageIncludedMinutes: 240,
     packageVenueName: "Reception hall",
+    venueId: "reception-hall",
+    venueName: "Reception hall",
     services: [],
   };
   const second = {
@@ -308,6 +310,9 @@ test("Planning shows the selected day's package, venue and service extras", asyn
   assert.ok(!confirm().disabled);
   await render(first, 1);
   assert.match(container.textContent, /Reception hallIncluded in package/);
+  await render({ ...first, venueId: null, venueName: null }, 1);
+  assert.match(container.textContent, /No venue/);
+  assert.doesNotMatch(container.textContent, /Reception hallIncluded in package/);
   assert.doesNotMatch(
     container.textContent,
     /Garden|Table × 3|End time is missing/,

@@ -62,8 +62,8 @@ export function InquiryDayDetails({
   );
 
   const thumbnail = { organizerId, inquiryId };
-  const venueName = day.venueName ?? day.packageVenueName;
-  const venueId = day.venueId ?? day.packageVenueId;
+  const venueName = day.venueName;
+  const venueId = day.venueId;
   const addons = day.packageAddons ?? [];
   const unavailableAddons = day.unavailablePackageAddonCount ?? 0;
 
