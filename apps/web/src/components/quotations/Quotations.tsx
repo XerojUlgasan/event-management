@@ -582,6 +582,11 @@ function Offer({
                   ? "Down payment covered. The booking is awaiting automatic confirmation."
                   : "Quotation accepted. The organizer confirms the booking separately."}
             </p>
+          ) : !admin && q.customerResponse === "changes_requested" ? (
+            <p>
+              Your changes were requested. Wait for the organizer to respond
+              with an updated quotation.
+            </p>
           ) : state === "Unavailable" ? (
             <p>
               This quotation is closed for responses. Contact the organizer to
@@ -606,9 +611,11 @@ function Offer({
             staffAction ||
             (!admin && ready ? (
               <div className="quotation-customer-actions">
-                <Button icon="check" onClick={() => setAction("accepted")}>
-                  Accept quotation
-                </Button>
+                {!conversationFooter && (
+                  <Button icon="check" onClick={() => setAction("accepted")}>
+                    Accept quotation
+                  </Button>
+                )}
                 <Button
                   variant="secondary"
                   onClick={() => setAction("changes_requested")}
@@ -640,6 +647,21 @@ function Offer({
           </strong>
         </PriceSummaryCard>
       </div>
+      {conversationFooter &&
+        !admin &&
+        ready &&
+        createPortal(
+          <footer className="event-actions">
+            <div>
+              <span>Quotation total</span>
+              <strong>{formatQuotationMoney(q.totalAmountMinor)}</strong>
+            </div>
+            <Button icon="check" onClick={() => setAction("accepted")}>
+              Accept quotation
+            </Button>
+          </footer>,
+          conversationFooter,
+        )}
       {conversationFooter &&
         canPay &&
         payment &&
