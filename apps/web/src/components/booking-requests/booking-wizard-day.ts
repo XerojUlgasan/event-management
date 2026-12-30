@@ -423,6 +423,7 @@ export function copyInquiryDay(
       services: previous.selections.services.map((entry) => ({
         ...entry,
         notes: undefined,
+        addonQuantities: undefined,
       })),
     },
   };
@@ -444,6 +445,13 @@ export function shareInquiryDay(
     endsAt: undefined,
     selections: {
       ...first.selections,
+      services: first.selections.services.map((entry) => ({
+        ...entry,
+        addonQuantities: keepDayItems
+          ? other.selections.services.find((saved) => saved.id === entry.id)
+              ?.addonQuantities
+          : undefined,
+      })),
       packageAddons: [
         ...(first.selections.packageAddons ?? []).filter(
           (addon) => !firstItems.includes(addon),
