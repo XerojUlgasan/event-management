@@ -103,6 +103,8 @@ export async function buildNotificationEmail(
     type: notification.type,
     payload: notification.payload,
   });
+  if (content.type === "payment_received" || content.type === "payment_sent")
+    return null;
   const organizerName = notification.organizer_name;
   const workspace = `/app/organizers/${notification.organizer_id}`;
 

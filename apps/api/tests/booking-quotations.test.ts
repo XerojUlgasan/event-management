@@ -1134,8 +1134,41 @@ test("verified captures are recorded once and a superseded checkout cannot confi
     status: "pending",
     review_reason: null,
   });
+  const paymentNotices = async () =>
+    (
+      await pool.query(
+        `SELECT n.type, n.recipient_user_id, n.payload, e.notification_id AS email
+       FROM notifications n LEFT JOIN notification_emails e ON e.notification_id = n.id
+      WHERE n.source_event_id = $1 ORDER BY n.type`,
+        [reference],
+      )
+    ).rows;
+  assert.deepEqual(await paymentNotices(), []);
   await apply(providerPayment);
   await apply(providerPayment);
+  assert.deepEqual(await paymentNotices(), [
+    {
+      type: "payment_received",
+      recipient_user_id: adminId,
+      payload: {
+        bookingRequestId: bookingId,
+        organizerId: testOrganizerId,
+        amountMinor: 200000,
+        currency: "PHP",
+      },
+      email: null,
+    },
+    {
+      type: "payment_sent",
+      recipient_user_id: customerId,
+      payload: {
+        bookingRequestId: bookingId,
+        amountMinor: 200000,
+        currency: "PHP",
+      },
+      email: null,
+    },
+  ]);
   assert.deepEqual(await bookingPayment(), {
     status: "paid",
     review_reason: "superseded",

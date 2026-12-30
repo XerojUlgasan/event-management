@@ -15,6 +15,7 @@ export async function createNotificationData(
     | { role: "admin" | "member"; organizerId: string },
   sourceEventId: string,
   content: NotificationContent,
+  options?: { inAppOnly?: boolean },
 ) {
   const { type, payload } = notificationContentSchema.parse(content);
   const users = trx.selectFrom("users");
@@ -75,7 +76,7 @@ export async function createNotificationData(
     .returning(["id", "organizer_id"])
     .execute();
 
-  if (!created.length) return;
+  if (!created.length || options?.inAppOnly) return;
 
   // Every member can see a storefront inquiry, but only managers are emailed.
   const emails = await trx
