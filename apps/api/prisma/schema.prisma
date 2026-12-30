@@ -296,6 +296,9 @@ model PackageVersion {
   venueVersionId String? @map("venue_version_id") @db.Uuid
   venueVersion VenueVersion? @relation(fields: [organizerId, venueId, venueVersionId], references: [organizerId, venueId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_versions_venue_version_fkey")
   services PackageVersionService[]
+  venueOptions PackageVersionVenue[]
+
+  @@unique([organizerId, id], map: "package_versions_organizer_id_key")
 
   @@unique([packageId, versionNo], map: "package_versions_number_key")
   @@unique([packageId, id], map: "package_versions_item_key")
@@ -303,6 +306,21 @@ model PackageVersion {
   @@map("package_versions")
 }
 
+
+model PackageVersionVenue {
+  organizerId String @map("organizer_id") @db.Uuid
+  packageVersionId String @map("package_version_id") @db.Uuid
+  venueId String @map("venue_id") @db.Uuid
+  venueVersionId String @map("venue_version_id") @db.Uuid
+  sortOrder Int @map("sort_order")
+  packageVersion PackageVersion @relation(fields: [organizerId, packageVersionId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_version_venues_package_fkey")
+  venueVersion VenueVersion @relation(fields: [organizerId, venueId, venueVersionId], references: [organizerId, venueId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_version_venues_venue_fkey")
+
+  @@id([packageVersionId, venueId])
+  @@unique([packageVersionId, sortOrder], map: "package_version_venues_order_key")
+  @@index([organizerId, venueId], map: "package_version_venues_venue_idx")
+  @@map("package_version_venues")
+}
 
 model PackageVersionService {
   organizerId String @map("organizer_id") @db.Uuid
@@ -353,6 +371,8 @@ model Service {
 }
 
 model ServiceVersion {
+  addons Json @default("[]") @db.JsonB
+  contents Json @default("{\"inclusions\":[],\"exclusions\":[]}") @db.JsonB
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   serviceId String @map("service_id") @db.Uuid
@@ -412,6 +432,7 @@ model Venue {
 }
 
 model VenueVersion {
+  packageOptions PackageVersionVenue[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizerId String @map("organizer_id") @db.Uuid
   venueId String @map("venue_id") @db.Uuid
@@ -425,7 +446,7 @@ model VenueVersion {
   name String
   description String @default("")
   location String?
-  maxGuests Int? @map("max_guests")
+  maxGuests Int @map("max_guests")
   fixedPricePesos Int? @map("fixed_price_pesos")
   includedMinutes Int? @map("included_minutes")
   overtimeRateMinor BigInt? @map("overtime_rate_minor")
@@ -536,6 +557,7 @@ model BookingRequestStatusHistory {
 
 // SQL keeps requested dates unique and checks schedules in the booking's time zone.
 model EventDay {
+  venueKind String? @map("venue_kind")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
   eventDate DateTime @map("event_date") @db.Date
@@ -629,6 +651,7 @@ model EventDayPackage {
 }
 
 model EventDayService {
+  addonQuantities Json @default("[]") @map("addon_quantities") @db.JsonB
   serviceVersionId String @map("service_version_id") @db.Uuid
   serviceVersion ServiceVersion @relation(fields: [serviceId, serviceVersionId], references: [serviceId, id], onDelete: Restrict, onUpdate: NoAction, map: "event_days_services_version_fkey")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

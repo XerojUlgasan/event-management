@@ -20,7 +20,8 @@ export type PricedPackage = {
   priceMinor: number | null;
   includedGuests: number;
   addons: readonly PackageAddon[];
-  venueId: string | null;
+  venueId?: string | null;
+  venueIds?: readonly string[];
   includedServiceIds: readonly string[];
 };
 
@@ -33,6 +34,8 @@ export type PricedVenue = {
 };
 
 export type PricedService = {
+  addons?: readonly PackageAddon[];
+  addonQuantities?: readonly PackageAddonChoice[];
   id: string;
   name: string;
   pricingMode: ServicePricingMode;
@@ -330,6 +333,26 @@ export function priceBookingDay(
         quantity: extras.extraHours,
         unitRateMinor: service.extraHourRateMinor,
       });
+  }
+
+  // Service items apply to every pricing mode, including zero-base inclusions.
+  for (const service of input.services) {
+    for (const addon of service.addons ?? []) {
+      if (addon.unit !== "item") continue;
+      const choice = service.addonQuantities?.find(
+        ({ addonId }) => addonId === addon.id,
+      );
+      if (!choice?.quantity) continue;
+      add({
+        source: "service",
+        sourceId: service.id,
+        addonId: addon.id,
+        part: "item",
+        name: service.name + ": " + addon.label,
+        quantity: choice.quantity,
+        unitRateMinor: addon.priceMinor,
+      });
+    }
   }
 
   const result = {

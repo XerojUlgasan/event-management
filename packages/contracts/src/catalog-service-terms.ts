@@ -376,6 +376,7 @@ export const packageServiceInputSchema = packageServiceRowSchema.extend({
 export type PackageServiceInput = z.infer<typeof packageServiceInputSchema>;
 
 export const packageServiceCardSchema = packageServiceRowSchema.extend({
+  addons: packageAddonsSchema.optional(),
   name: z.string(),
   slug: z.string(),
   imageUrl: z.string().nullable(),

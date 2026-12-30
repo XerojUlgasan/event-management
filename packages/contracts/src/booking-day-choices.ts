@@ -13,7 +13,8 @@ export type DayPackage = {
   includedGuests: number;
   durationMinutes: number | null;
   addons: readonly PackageAddon[];
-  venueId: string | null;
+  venueId?: string | null;
+  venueIds?: readonly string[];
   includedServiceIds: readonly string[];
 };
 
@@ -41,6 +42,7 @@ export type CustomerDayChoices = {
   packageId?: string | null;
   packageAddons?: PackageAddonChoice[];
   venueId?: string | null;
+  venueKind?: "included" | "separate" | "none";
   venueMinutes?: number | null;
   services?: DayServiceChoice[];
 };
@@ -56,9 +58,24 @@ export const includesService = (
 /** A venue is charged separately unless it is the package's own venue. */
 export function isSeparateVenue(
   venueId: string | null | undefined,
-  pkg: Pick<DayPackage, "venueId"> | null,
+  pkg: Pick<DayPackage, "venueId" | "venueIds"> | null,
 ): venueId is string {
-  return Boolean(venueId) && !(pkg?.venueId && sameId(pkg.venueId, venueId!));
+  if (!venueId) return false;
+  const options = pkg?.venueIds ?? (pkg?.venueId ? [pkg.venueId] : []);
+  return !options.some((id) => sameId(id, venueId));
+}
+
+/** Service quantities count deliveries, never seats. */
+export function venueFits(
+  maxGuests: number | null | undefined,
+  guestCount: number | null | undefined,
+  includedGuests = 0,
+) {
+  return (
+    maxGuests != null &&
+    maxGuests > 0 &&
+    maxGuests >= Math.max(guestCount ?? 0, includedGuests)
+  );
 }
 
 export function additionalGuests(
@@ -174,13 +191,11 @@ export function normalizeCustomerDay<Day extends CustomerDayChoices>(
   const pkg = catalog.package;
   const packageAddons = pkg ? (day.packageAddons ?? []) : [];
 
-  const guestCount = pkg
-    ? Math.max(pkg.includedGuests, day.guestCount ?? 0)
-    : (day.guestCount ?? null);
+  const guestCount = day.guestCount ?? null;
 
   const packageMinutes = pkg ? packageEventMinutes(pkg, packageAddons) : null;
-  const venueId = isSeparateVenue(day.venueId, pkg) ? day.venueId : null;
-  const venue = venueId ? catalog.venue : null;
+  const venueId = day.venueKind === "none" ? null : (day.venueId ?? null);
+  const venue = isSeparateVenue(venueId, pkg) ? catalog.venue : null;
 
   const venueMinutes = venue
     ? separateVenueMinutes(venue, day.venueMinutes, packageMinutes)
