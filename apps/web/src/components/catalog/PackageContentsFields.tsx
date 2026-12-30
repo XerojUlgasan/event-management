@@ -282,9 +282,11 @@ export function PackageInclusionsFields({
   onClearFieldErrors,
   pricingTypes,
   onPricingTypeChange,
+  contentOnly = false,
 }: FieldsProps & {
   /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
+  contentOnly?: boolean;
   /** Included services as last saved, with their pinned and latest terms. */
   savedServices?: CatalogPackage["services"];
   fieldErrors?: Record<string, string>;
@@ -308,65 +310,71 @@ export function PackageInclusionsFields({
 
   return (
     <>
-      <section className="pes-section">
-        <h3>Included venues</h3>
-        <ReferenceGrid
-          label="Venues"
-          type="checkbox"
-          icon="location"
-          minimumGuests={content.maxGuests}
-          options={[
-            ...venues,
-            ...venueIds
-              .filter((id) => !venues.some((venue) => venue.id === id))
-              .map((id) => ({ id, name: "Linked venue" })),
-          ]}
-          selected={venueIds}
-          onSelect={(id, checked) => {
-            const next = checked
-              ? [...venueIds, id]
-              : venueIds.filter((value) => value !== id);
-
-            onChange({
-              ...content,
-              venueIds: next,
-              venueId: next[0] ?? null,
-              venueIsOptional: false,
-            } as PackageContent);
-          }}
-        />
-        {!venueIds.length && <p>No included venues selected.</p>}
-      </section>
-      <section className="pes-section">
-        <h3>What’s included</h3>
-        {services.length > 0 ? (
+      {!contentOnly && (
+        <section className="pes-section">
+          <h3>Included venues</h3>
           <ReferenceGrid
-            label="Services"
+            label="Venues"
             type="checkbox"
-            icon="spark"
-            options={services}
-            selected={(content.services ?? []).map((row) => row.serviceId)}
-            onSelect={(serviceId, checked) => {
-              const rows = content.services ?? [];
-
-              const service = services.find(
-                (option) => option.id === serviceId,
-              );
-
-              const next =
-                checked && service
-                  ? [...rows, addedRow(service, rows.length)]
-                  : rows.filter((row) => row.serviceId !== serviceId);
+            icon="location"
+            minimumGuests={content.maxGuests}
+            options={[
+              ...venues,
+              ...venueIds
+                .filter((id) => !venues.some((venue) => venue.id === id))
+                .map((id) => ({ id, name: "Linked venue" })),
+            ]}
+            selected={venueIds}
+            onSelect={(id, checked) => {
+              const next = checked
+                ? [...venueIds, id]
+                : venueIds.filter((value) => value !== id);
 
               onChange({
                 ...content,
-                services: next.map((row, sortOrder) => ({ ...row, sortOrder })),
-              });
+                venueIds: next,
+                venueId: next[0] ?? null,
+                venueIsOptional: false,
+              } as PackageContent);
             }}
           />
-        ) : (
-          <p>No services available to add.</p>
-        )}
+          {!venueIds.length && <p>No included venues selected.</p>}
+        </section>
+      )}
+      <section className="pes-section">
+        <h3>What’s included</h3>
+        {!contentOnly &&
+          (services.length > 0 ? (
+            <ReferenceGrid
+              label="Services"
+              type="checkbox"
+              icon="spark"
+              options={services}
+              selected={(content.services ?? []).map((row) => row.serviceId)}
+              onSelect={(serviceId, checked) => {
+                const rows = content.services ?? [];
+
+                const service = services.find(
+                  (option) => option.id === serviceId,
+                );
+
+                const next =
+                  checked && service
+                    ? [...rows, addedRow(service, rows.length)]
+                    : rows.filter((row) => row.serviceId !== serviceId);
+
+                onChange({
+                  ...content,
+                  services: next.map((row, sortOrder) => ({
+                    ...row,
+                    sortOrder,
+                  })),
+                });
+              }}
+            />
+          ) : (
+            <p>No services available to add.</p>
+          ))}
         {(content.services ?? []).map((row, index) => {
           const service = services.find(
             (option) => option.id === row.serviceId,
@@ -544,7 +552,11 @@ export function PackageExclusionsFields({ content, onChange }: FieldsProps) {
   );
 }
 
-export function PackageAddonsFields({ content, onChange }: FieldsProps) {
+export function PackageAddonsFields({
+  content,
+  onChange,
+  itemsOnly = false,
+}: FieldsProps & { itemsOnly?: boolean }) {
   const addons = content.addons ?? [];
 
   const set = (next: PackageAddon[]) => onChange({ ...content, addons: next });
@@ -620,7 +632,10 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
                         })
                       }
                     >
-                      {PACKAGE_ADDON_UNITS.map((unit) => (
+                      {(itemsOnly
+                        ? ["item" as const]
+                        : PACKAGE_ADDON_UNITS
+                      ).map((unit) => (
                         <option key={unit} value={unit}>
                           {unit[0].toUpperCase() + unit.slice(1)}
                         </option>
@@ -651,7 +666,7 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
               {
                 id: crypto.randomUUID(),
                 label: "",
-                unit: "guest",
+                unit: itemsOnly ? "item" : "guest",
                 priceMinor: 0,
               },
             ])

@@ -41,7 +41,7 @@ function validateVenue(draft: VenueInput) {
   if (!positive(draft.fixedPricePesos))
     return "Price must be a positive whole peso amount within the allowed range.";
 
-  if (!positive(draft.maxGuests))
+  if (draft.maxGuests == null || !positive(draft.maxGuests))
     return "Capacity must be a positive whole number within the allowed range.";
 
   if (!positive(draft.includedMinutes))

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Dialog } from "@event-management/ui";
+import { Button, Dialog, Tabs } from "@event-management/ui";
 import { ApiError } from "../../lib/http/request";
 import type {
   AdminService,
@@ -18,13 +18,34 @@ import { validateServiceTerms } from "../../lib/utils/catalog/service-terms";
 import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import { ServiceDetail } from "./CatalogContent";
+import type { PackageContent } from "@event-management/contracts/catalog";
+import type {
+  PackageAddon,
+  PackageContents,
+} from "@event-management/contracts/catalog-service-terms";
+import {
+  PackageInclusionsFields,
+  PackageExclusionsFields,
+  PackageAddonsFields,
+} from "./PackageContentsFields";
+import { NumberField, baseExcessUnit } from "./PricingFields";
 import { CatalogPhotosField } from "./CatalogPhotosField";
 import {
   ServiceDetailsFields,
   type ServiceDraft,
 } from "./ServiceDetailsFields";
 
-const content = (version: AdminService | null): ServiceDraft => ({
+type ServiceEditorDraft = ServiceDraft & {
+  contents?: PackageContents;
+  addons?: PackageAddon[];
+};
+
+const content = (version: AdminService | null): ServiceEditorDraft => ({
+  contents: (version as (AdminService & { contents?: PackageContents }) | null)
+    ?.contents ?? { inclusions: [], exclusions: [] },
+  addons:
+    (version as (AdminService & { addons?: PackageAddon[] }) | null)?.addons ??
+    [],
   name: version?.name ?? "",
   description: version?.description ?? "",
   eventType: version?.eventType ?? null,
@@ -110,6 +131,8 @@ export function ServiceEditor({
 }) {
   const [draft] = useState(() => content(initial));
 
+  const [tab, setTab] = useState("overview");
+
   const gallery = useGallery(initial, organizerSlug);
   const [packages, setPackages] = useState<
     { id: string; name: string }[] | null
@@ -181,7 +204,7 @@ export function ServiceEditor({
 
   return (
     <>
-      <CatalogStudioEditor<ServiceDraft>
+      <CatalogStudioEditor<ServiceEditorDraft>
         blockedReason={blockedReason}
         initial={draft}
         entity="service"
@@ -219,16 +242,129 @@ export function ServiceEditor({
         }}
         validate={(form) =>
           validateServiceDetails(form) ??
+          (form.contents?.inclusions.some((item) =>
+            item.type === "item"
+              ? !item.name.trim()
+              : item.type === "note"
+                ? !item.text.trim()
+                : false,
+          )
+            ? "Complete each inclusion."
+            : undefined) ??
+          (form.contents?.exclusions.some((item) => !item.trim())
+            ? "Complete each exclusion."
+            : undefined) ??
+          (form.addons?.some((item) => !item.label.trim())
+            ? "Every add-on needs a name."
+            : undefined) ??
           validateServiceTerms({ ...form, rateUnit: form.rateUnit ?? "pax" }) ??
           (!initial && !gallery.coverId ? "Add at least one photo." : undefined)
         }
-        renderFields={(form, setForm) => (
-          <ServiceDetailsFields
-            content={form}
-            onChange={setForm}
-            photos={<CatalogPhotosField gallery={gallery} name={form.name} />}
-          />
-        )}
+        renderFields={(form, setForm) => {
+          const packageForm = form as unknown as PackageContent;
+
+          const setPackage = (next: PackageContent) =>
+            setForm({ ...form, contents: next.contents, addons: next.addons });
+
+          const unit = baseExcessUnit(form);
+
+          return (
+            <>
+              <Tabs
+                role="tablist"
+                className="pes-tabs"
+                aria-label="Service sections"
+                active={tab}
+                onChange={setTab}
+                items={[
+                  { value: "overview", label: "Overview" },
+                  {
+                    value: "inclusions",
+                    label: "Inclusions",
+                    count: form.contents?.inclusions.length ?? 0,
+                  },
+                  {
+                    value: "exclusions",
+                    label: "Exclusions",
+                    count: form.contents?.exclusions.length ?? 0,
+                  },
+                  {
+                    value: "addons",
+                    label: "Add-ons",
+                    count: form.addons?.length ?? 0,
+                  },
+                ].map((item) => ({
+                  ...item,
+                  id: `service-tab-${item.value}`,
+                  panelId: "service-panel",
+                }))}
+              />
+              <div
+                id="service-panel"
+                role="tabpanel"
+                aria-labelledby={`service-tab-${tab}`}
+              >
+                {tab === "overview" ? (
+                  <ServiceDetailsFields
+                    content={form}
+                    onChange={(next) => setForm({ ...form, ...next })}
+                    photos={
+                      <CatalogPhotosField gallery={gallery} name={form.name} />
+                    }
+                  />
+                ) : tab === "inclusions" ? (
+                  <PackageInclusionsFields
+                    content={packageForm}
+                    onChange={setPackage}
+                    contentOnly
+                    pricingTypes={{}}
+                    onPricingTypeChange={() => {}}
+                  />
+                ) : tab === "exclusions" ? (
+                  <PackageExclusionsFields
+                    content={packageForm}
+                    onChange={setPackage}
+                  />
+                ) : (
+                  <>
+                    {(form.pricingMode ?? "base_excess") === "base_excess" && (
+                      <section className="pes-section">
+                        <h3>Excess rates</h3>
+                        <div className="form-grid">
+                          {(unit === "pax" || unit === "both") && (
+                            <NumberField
+                              money
+                              label="Excess rate per guest"
+                              value={form.extraPaxRateMinor}
+                              onChange={(value) =>
+                                setForm({ ...form, extraPaxRateMinor: value })
+                              }
+                            />
+                          )}
+                          {(unit === "hour" || unit === "both") && (
+                            <NumberField
+                              money
+                              label="Excess rate per hour"
+                              value={form.extraHourRateMinor}
+                              onChange={(value) =>
+                                setForm({ ...form, extraHourRateMinor: value })
+                              }
+                            />
+                          )}
+                        </div>
+                      </section>
+                    )}
+                    <PackageAddonsFields
+                      content={packageForm}
+                      onChange={setPackage}
+                      itemsOnly
+                    />
+                  </>
+                )}
+              </div>
+            </>
+          );
+        }}
         renderPreview={(form) => (
           <ServiceDetail
             preview
