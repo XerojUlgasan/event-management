@@ -3,7 +3,6 @@ import {
   resolvePackageServiceTerms,
 } from "@event-management/contracts/catalog-service-terms";
 import {
-  additionalGuests,
   chargesPerGuest,
   includesService,
   normalizeCustomerDay,
@@ -375,24 +374,13 @@ export function inquiryChoicesAreShared({ applyToAll, days }: InquiryDraft) {
 export function chooseInquiryPackage(
   day: InquiryDay,
   item: StorefrontListing | null,
-  { pkg, normalized }: Pick<BookingWizardDay, "pkg" | "normalized">,
+  { pkg }: Pick<BookingWizardDay, "pkg" | "normalized">,
 ): InquiryDay {
   if (item?.id === day.selections.package?.id) return day;
 
   const nextPackage = item ? packageTerms(item) : null;
-  const guests = nextPackage
-    ? pkg
-      ? Math.min(
-          maxInquiryGuests,
-          nextPackage.includedGuests +
-            additionalGuests(normalized.guestCount, pkg.includedGuests),
-        )
-      : Math.max(nextPackage.includedGuests, normalized.guestCount ?? 0)
-    : normalized.guestCount;
-
   return {
     ...day,
-    guestCount: guests == null ? "" : String(guests),
     endsAt: undefined,
     selections: {
       ...day.selections,

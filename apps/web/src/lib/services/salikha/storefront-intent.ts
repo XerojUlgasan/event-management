@@ -456,8 +456,10 @@ export function inquiryFieldErrors(
     const guests = Number(day.guestCount);
 
     if (
-      day.guestCount &&
-      (!Number.isInteger(guests) || guests < 1 || guests > maxInquiryGuests)
+      !/^\d+$/.test(day.guestCount) ||
+      !Number.isInteger(guests) ||
+      guests < 1 ||
+      guests > maxInquiryGuests
     )
       errors[`guestCount-${day.id}`] =
         `Enter a whole number from 1 to ${maxInquiryGuests}.`;

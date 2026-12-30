@@ -1,6 +1,10 @@
-import { bookingWizardDay } from "../../src/components/booking-requests/booking-wizard-day";
+import {
+  bookingWizardDay,
+  chooseInquiryPackage,
+} from "../../src/components/booking-requests/booking-wizard-day";
 import {
   newInquiryDay,
+  inquiryFieldErrors,
   type InquiryDay,
 } from "../../src/lib/services/salikha/storefront-intent";
 import type { StorefrontListing } from "../../src/lib/data/salikha/storefront";
@@ -23,6 +27,67 @@ test("person name validation allows expected characters", () => {
   assert.equal(isValidPersonName("Mary-Jane O'Connor"), true);
   assert.match(personNameValidationMessage("   "), /Enter a name/);
   assert.match(personNameValidationMessage("1234"), /letters/);
+});
+
+test("switching packages preserves entered attendance", () => {
+  const first: StorefrontListing = {
+    id: "first",
+    slug: "first",
+    name: "First",
+    collection: "packages",
+    maxGuests: 50,
+  };
+  const second: StorefrontListing = {
+    id: "second",
+    slug: "second",
+    name: "Second",
+    collection: "packages",
+    maxGuests: 100,
+  };
+  const day: InquiryDay = {
+    ...newInquiryDay(),
+    guestCount: "60",
+    selections: { package: { id: first.id, name: first.name }, services: [] },
+  };
+  const changed = chooseInquiryPackage(
+    day,
+    second,
+    bookingWizardDay(day, [first, second]),
+  );
+  assert.equal(changed.guestCount, "60");
+  assert.equal(
+    chooseInquiryPackage(
+      { ...day, guestCount: "" },
+      second,
+      bookingWizardDay(day, [first, second]),
+    ).guestCount,
+    "",
+  );
+});
+
+test("submission requires a positive whole guest count", () => {
+  const fields = {
+    eventType: "Wedding",
+    contactName: "Alex",
+    phoneNumber: "09123456789",
+    budget: "",
+    details: "",
+    timeZone: "Asia/Manila",
+  };
+  const day = { ...newInquiryDay(), date: "2099-06-12" };
+  for (const value of ["", "0", "1.5", "-1"]) {
+    assert.ok(
+      inquiryFieldErrors(fields, [{ ...day, guestCount: value }])[
+        `guestCount-${day.id}`
+      ],
+    );
+  }
+  assert.equal(
+    inquiryFieldErrors(fields, [{ ...day, guestCount: "60" }])[
+      `guestCount-${day.id}`
+    ],
+    undefined,
+  );
 });
 
 test("philippine mobile validation enforces ten digits starting with 9", () => {
@@ -250,7 +315,11 @@ test("included service terms resolve for checked, own and rate-only packages", (
     10300000,
   );
   const disabled = bookingWizardDay(rateDay, [
-    listing({ ...base, allowExtraGuests: false, extraPaxRateMinor: null } as unknown as typeof base),
+    listing({
+      ...base,
+      allowExtraGuests: false,
+      extraPaxRateMinor: null,
+    } as unknown as typeof base),
   ]);
   assert.match(disabled.error, /Extra guests are not available/);
 });
