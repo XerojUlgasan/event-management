@@ -1,6 +1,6 @@
 import { loadPackageServices } from "../packages/load-package-services.js";
 import { utcTimestampSql } from "../../utils/sql-page.js";
-import type { Transaction } from "kysely";
+import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { pinnedCatalog } from "../catalog/catalog-version.js";
 
@@ -79,10 +79,22 @@ export async function readBookingDayCatalog(
     ? await (lock ? packageQuery.forUpdate() : packageQuery).execute()
     : [];
 
+  const options = packages.length
+    ? (
+        await sql<{
+          package_version_id: string;
+          venue_id: string;
+          venue_version_id: string;
+        }>`select package_version_id, venue_id, venue_version_id from package_version_venues where organizer_id = ${organizerId}::uuid and package_version_id in (${sql.join(packages.map((p) => sql`${p.version_id}::uuid`))}) order by sort_order`.execute(
+          trx,
+        )
+      ).rows
+    : [];
+
   const venueIds = [
     ...new Set([
       ...days.flatMap((day) => (day.venueId ? [day.venueId] : [])),
-      ...packages.flatMap((pkg) => (pkg.venue_id ? [pkg.venue_id] : [])),
+      ...options.map((option) => option.venue_id),
     ]),
   ].sort();
 
@@ -136,8 +148,22 @@ export async function readBookingDayCatalog(
     packages.map((pkg) => pkg.version_id),
   );
 
+  const includedAddons = packages.length
+    ? (
+        await sql<{
+          package_version_id: string;
+          service_id: string;
+          addons: unknown;
+        }>`select ps.package_version_id, ps.service_id, sv.addons from package_version_services ps join service_versions sv on sv.id = ps.service_version_id where ps.organizer_id = ${organizerId}::uuid and ps.package_version_id in (${sql.join(packages.map((p) => sql`${p.version_id}::uuid`))})`.execute(
+          trx,
+        )
+      ).rows
+    : [];
+
   return {
+    includedAddons,
     packageServices,
+    packageVenues: options,
     packages: new Map(packages.map((row) => [row.id, row])),
     venues: new Map(venues.map((row) => [row.id, row])),
     services,
@@ -190,6 +216,7 @@ export async function readPublishedBookingServices(
       "included_minutes",
       "extra_pax_rate_minor",
       "extra_hour_rate_minor",
+      sql<unknown>`addons`.as("addons"),
     ])
     .select(utcTimestampSql("updated_at").as("revision"))
     .orderBy("id");

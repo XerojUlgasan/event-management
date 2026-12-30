@@ -33,6 +33,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       "d.starts_at",
       "d.ends_at",
       "d.guest_count",
+      sql<"none" | "included" | "separate" | null>`d.venue_kind`.as(
+        "venue_kind",
+      ),
       "d.setup",
       "d.notes",
       "v.venue_id",
@@ -57,6 +60,7 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
           "event_day_id",
           "service_id",
           "service_version_id",
+          sql<unknown>`addon_quantities`.as("addon_quantities"),
           "requested_hours",
           "requested_pax",
           "notes",
@@ -81,6 +85,7 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       setup: day.setup,
       notes: day.notes,
       venueId: day.venue_id,
+      venueKind: day.venue_kind,
       venueVersionId: day.venue_version_id,
       packageId: day.package_id,
       packageVersionId: day.package_version_id,
@@ -98,6 +103,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
         .map((service) => ({
           serviceId: service.service_id,
           serviceVersionId: service.service_version_id,
+          addonQuantities: packageAddonChoicesSchema.parse(
+            service.addon_quantities ?? [],
+          ),
           ...(service.requested_hours == null
             ? {}
             : { requestedHours: Number(service.requested_hours) }),
@@ -214,6 +222,10 @@ export async function writeBookingIntakeData(
         .values({ id, booking_request_id: booking.id, ...values })
         .execute();
 
+    await sql`update event_days set venue_kind = ${(day as typeof day & { venueKind?: string | null }).venueKind ?? null} where id = ${id}::uuid`.execute(
+      trx,
+    );
+
     if (old?.venueId && old.venueId !== day.venueId)
       await trx
         .deleteFrom("event_days_venue")
@@ -244,10 +256,13 @@ export async function writeBookingIntakeData(
         .execute();
 
     if (day.venueId) {
-      const excess_minutes = venueExcessMinutes(
-        day.venueMinutes,
-        day.venueIncludedMinutes ?? null,
-      );
+      const excess_minutes =
+        (day as typeof day & { venueKind?: string }).venueKind === "included"
+          ? 0
+          : venueExcessMinutes(
+              day.venueMinutes,
+              day.venueIncludedMinutes ?? null,
+            );
 
       await trx
         .insertInto("event_days_venue")
@@ -291,9 +306,17 @@ export async function writeBookingIntakeData(
         !previous ||
         (service.requestedHours === previous.requestedHours &&
           service.requestedPax === (previous.requestedPax ?? undefined) &&
-          service.notes === previous.notes)
+          service.notes === previous.notes &&
+          JSON.stringify(
+            (service as typeof service & { addonQuantities?: unknown })
+              .addonQuantities ?? [],
+          ) === JSON.stringify(previous.addonQuantities))
       )
         continue;
+
+      await sql`update event_days_services set addon_quantities = ${JSON.stringify((service as typeof service & { addonQuantities?: unknown }).addonQuantities ?? [])}::jsonb where event_day_id = ${id}::uuid and service_id = ${service.serviceId}::uuid`.execute(
+        trx,
+      );
 
       await trx
         .updateTable("event_days_services")
@@ -327,5 +350,10 @@ export async function writeBookingIntakeData(
           })),
         )
         .execute();
+
+    for (const service of additions ?? [])
+      await sql`update event_days_services set addon_quantities = ${JSON.stringify((service as typeof service & { addonQuantities?: unknown }).addonQuantities ?? [])}::jsonb where event_day_id = ${id}::uuid and service_id = ${service.serviceId}::uuid`.execute(
+        trx,
+      );
   }
 }
