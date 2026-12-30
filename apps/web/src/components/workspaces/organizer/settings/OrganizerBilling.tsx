@@ -19,7 +19,10 @@ import {
 } from "../../../../lib/data/salikha/onboarding";
 import { useSubscription } from "../subscription/SubscriptionContext";
 import { ApiError } from "../../../../lib/http/request";
-import { starterPlanPrice } from "../../../../lib/services/salikha/starter-plan";
+import {
+  starterPlanPrice,
+  starterPlanBenefits,
+} from "../../../../lib/services/salikha/starter-plan";
 import { BillingPermitArtwork } from "./BillingPermitArtwork";
 import "../../../../styles/workspaces/organizer/billing.css";
 
@@ -32,15 +35,6 @@ const paymentAmount = new Intl.NumberFormat("en-PH", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
-
-const benefits = [
-  "Public storefront",
-  "Customer inquiries",
-  "Packages and services",
-  "Custom quotations",
-  "Venues and showcases",
-  "Event scheduling",
-];
 
 const paymentStatuses = new Map<string, { label: string; tone: BadgeTone }>([
   ["paid", { label: "Paid", tone: "success" }],
@@ -217,7 +211,7 @@ export function OrganizerBilling({
                 : "Included with Starter"}
             </h3>
             <ul>
-              {benefits.map((feature) => (
+              {starterPlanBenefits.map((feature) => (
                 <li key={feature}>
                   <Icon name="check" size={17} strokeWidth={3.1} />
                   {feature}

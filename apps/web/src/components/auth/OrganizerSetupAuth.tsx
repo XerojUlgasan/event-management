@@ -9,7 +9,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { AuthProvider } from "../../lib/auth/AuthProvider";
 import {
-  organizerSetupDialogHref,
+  organizerCheckoutHref,
   type OrganizerSetupLocation,
 } from "../../lib/navigation/salikha-routes";
 import { appHome, workspaceReturnPath } from "../app/routes";
@@ -27,7 +27,7 @@ export function OrganizerSetupAuth({
   const [open, setOpen] = useState(true);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(open);
-  const target = organizerSetupDialogHref(setup);
+  const target = organizerCheckoutHref(setup);
   const description = setup.returningFromPayment
     ? "Sign in to check your payment and continue setting up your workspace."
     : "Sign in or create an account to continue. Your storefront stays private until you publish it.";
