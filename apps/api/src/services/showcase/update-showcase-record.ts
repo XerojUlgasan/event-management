@@ -1,3 +1,4 @@
+import { validateShowcaseLinks } from "../venues/organizer-catalog.js";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import type { UpdateShowcaseRecord } from "@event-management/contracts/showcase";
@@ -46,11 +47,21 @@ export async function updateShowcaseRecordService(
 
       if (invalid) return invalid;
 
+      const invalidLinks = await validateShowcaseLinks(
+        trx,
+        organizerId,
+        content.listingLinks,
+      );
+
+      if (invalidLinks) return invalidLinks;
+
       const now = new Date();
       await updateShowcaseRecordData(trx, id, {
         title: content.title.trim(),
         description: content.description.trim(),
         cover_media_id: content.coverMediaId,
+        listing_links:
+          content.listingLinks && JSON.stringify(content.listingLinks),
         updated_at: now,
       });
 
@@ -63,7 +74,7 @@ export async function updateShowcaseRecordService(
       if (current.cover_media_id !== content.coverMediaId)
         removedMediaIds.push(current.cover_media_id);
 
-      return showcaseDto(trx, { id });
+      return showcaseDto(trx, { id, organizerId });
     });
 
     // Clean up orphaned media after the transaction commits.

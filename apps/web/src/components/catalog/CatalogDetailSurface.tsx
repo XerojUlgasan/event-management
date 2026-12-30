@@ -7,12 +7,17 @@ export function CatalogDetailSurface({
   backLabel = `All ${catalog}`,
   children,
 }: {
-  catalog: "packages" | "services";
+  catalog: "packages" | "services" | "venues";
   onBack?: () => void;
   backLabel?: string;
   children: ReactNode;
 }) {
-  const label = catalog === "packages" ? "Package catalog" : "Service catalog";
+  const label =
+    catalog === "packages"
+      ? "Package catalog"
+      : catalog === "venues"
+        ? "Venue catalog"
+        : "Service catalog";
 
   return (
     <div className="public-catalog-detail">

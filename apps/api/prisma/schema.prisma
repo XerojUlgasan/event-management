@@ -985,6 +985,7 @@ model ShowcaseRecord {
   slug           String
   title          String
   description    String
+  listingLinks   Json      @default("[]") @map("listing_links") @db.JsonB
   coverMediaId   String    @map("cover_media_id") @db.Uuid
   publishedAt    DateTime? @map("published_at") @db.Timestamptz(6)
   createdBy      String?   @map("created_by") @db.Uuid

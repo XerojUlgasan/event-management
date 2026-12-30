@@ -1,3 +1,4 @@
+import { showcaseLinksSchema } from "@event-management/contracts/showcase";
 import type { Kysely, Selectable, Transaction } from "kysely";
 import type { DB, ShowcaseRecords } from "../../db/types.js";
 import type {
@@ -58,5 +59,17 @@ export async function showcaseDto(
 
   if (!result) return null;
 
-  return buildShowcaseDto(result.record, result.coverAsset, result.mediaRows);
+  const dto = buildShowcaseDto(
+    result.record,
+    result.coverAsset,
+    result.mediaRows,
+  );
+
+  // Public legacy routes have no catalog to check for withdrawn links.
+  return "organizerId" in lookup && lookup.organizerId
+    ? {
+        ...dto,
+        listingLinks: showcaseLinksSchema.parse(result.record.listing_links),
+      }
+    : dto;
 }

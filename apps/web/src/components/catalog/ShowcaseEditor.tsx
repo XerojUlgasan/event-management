@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
   Badge,
+  CatalogThumbnail,
   Button,
   FormField,
   Input,
@@ -14,6 +15,9 @@ import {
   MAX_SHOWCASE_DESCRIPTION_LENGTH,
   MAX_SHOWCASE_TITLE_LENGTH,
 } from "@event-management/contracts/limits/showcase";
+import type { OrganizerCatalogItem } from "@event-management/contracts/organizer-catalog";
+import { catalogMediaSrc } from "../../lib/data/catalog/media";
+import { organizerListingPrice } from "../../lib/utils/catalog/organizer-catalog";
 import type { ShowcaseRecord } from "@event-management/contracts/showcase";
 import {
   createShowcase,
@@ -30,8 +34,17 @@ import {
 import { ShowcasePreview } from "./ShowcasePreview";
 import "../../styles/showcases/editor.css";
 
-function draftFrom(initial: ShowcaseRecord | null): ShowcaseDraft {
+function draftFrom(
+  initial: ShowcaseRecord | null,
+  listings: OrganizerCatalogItem[],
+): ShowcaseDraft {
   return {
+    listingLinks:
+      initial?.listingLinks?.filter((link) =>
+        listings.some(
+          (item) => item.id === link.id && item.collection === link.collection,
+        ),
+      ) ?? [],
     title: initial?.title ?? "",
     description: initial?.description ?? "",
     cover: initial
@@ -48,12 +61,14 @@ function draftFrom(initial: ShowcaseRecord | null): ShowcaseDraft {
 
 export function ShowcaseEditor({
   initial,
+  listings = [],
   organizerSlug,
   blockedReason,
   onClose,
   onSaved,
 }: {
   initial: ShowcaseRecord | null;
+  listings?: OrganizerCatalogItem[];
   organizerSlug?: string;
   blockedReason?: string;
   onClose: () => void;
@@ -65,7 +80,14 @@ export function ShowcaseEditor({
 
   const fieldsRef = useRef<HTMLFieldSetElement>(null);
 
-  const [draft, setDraft] = useState(() => draftFrom(initial));
+  const published = listings.filter(
+    (item) =>
+      item.publishedAt && !item.archivedAt && item.collection !== "showcases",
+  );
+
+  const [draft, setDraft] = useState(() => draftFrom(initial, published));
+
+  const [query, setQuery] = useState("");
 
   const [uploading, setUploading] = useState<Uploading>(null);
   const [saving, setSaving] = useState(false);
@@ -125,7 +147,13 @@ export function ShowcaseEditor({
     return Object.keys(e).length ? false : undefined;
   }
 
-  async function save({ title, description, cover, gallery }: ShowcaseDraft) {
+  async function save({
+    title,
+    description,
+    cover,
+    gallery,
+    listingLinks,
+  }: ShowcaseDraft) {
     if (!cover) throw new Error("A cover image is required.");
 
     setFailure("");
@@ -134,6 +162,7 @@ export function ShowcaseEditor({
       title: title.trim(),
       description: description.trim(),
       coverMediaId: cover.id,
+      ...(studio && { listingLinks }),
       mediaIds: gallery.map((m) => m.id),
     };
 
@@ -169,6 +198,12 @@ export function ShowcaseEditor({
     draft: ShowcaseDraft,
     change: (next: ShowcaseDraft) => void,
   ) {
+    const matches = published.filter((item) =>
+      (item.collection + " " + item.name)
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    );
+
     const details = (
       <>
         <FormField
@@ -266,6 +301,75 @@ export function ShowcaseEditor({
             <section className="pes-section">
               <h3>Photos and videos</h3>
               {media}
+            </section>
+            <section className="pes-section">
+              <h3>Tag this showcase</h3>
+              <p>
+                Choose published listings customers can open from this setup.
+                Prices follow your catalog.
+              </p>
+              {published.length ? (
+                <>
+                  <Input
+                    type="search"
+                    aria-label="Find listings to tag"
+                    placeholder="Search packages, services or venues"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <div className="showcase-tag-list">
+                    {!matches.length && (
+                      <p>No published listings match this search.</p>
+                    )}
+                    {matches.map(({ collection, id, ...item }) => {
+                      if (collection === "showcases") return null;
+
+                      const links = draft.listingLinks ?? [];
+
+                      const selected = links.find(
+                        (link) =>
+                          link.id === id && link.collection === collection,
+                      );
+
+                      return (
+                        <label key={collection + id}>
+                          <CatalogThumbnail
+                            src={
+                              item.imageUrl && catalogMediaSrc(item.imageUrl)
+                            }
+                          />
+                          <span>
+                            {item.name}
+                            <small>
+                              {collection.slice(0, -1)} ·{" "}
+                              {organizerListingPrice({ ...item, collection }) ??
+                                "Price on request"}
+                            </small>
+                          </span>
+                          <Input
+                            variant="plain"
+                            type="checkbox"
+                            checked={!!selected}
+                            onChange={() =>
+                              change({
+                                ...draft,
+                                listingLinks: selected
+                                  ? links.filter((link) => link !== selected)
+                                  : [...links, { collection, id }],
+                              })
+                            }
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <small role="status">
+                    {draft.listingLinks?.length ?? 0} tagged
+                  </small>
+                </>
+              ) : (
+                <p>Publish a package, service or venue to tag it here.</p>
+              )}
               {failure && (
                 <p className="showcase-editor-error" role="alert">
                   {failure}
@@ -302,11 +406,22 @@ export function ShowcaseEditor({
         uploading={!!uploading}
         blockedReason={blockedReason}
         onDiscard={() => {
+          setQuery("");
           setErrors({});
           setFailure("");
         }}
         renderFields={renderFields}
-        renderPreview={(draft) => <ShowcasePreview draft={draft} />}
+        renderPreview={(draft) => (
+          <ShowcasePreview
+            draft={draft}
+            listings={published.filter((item) =>
+              draft.listingLinks?.some(
+                (link) =>
+                  link.collection === item.collection && link.id === item.id,
+              ),
+            )}
+          />
+        )}
       />
     );
   }
