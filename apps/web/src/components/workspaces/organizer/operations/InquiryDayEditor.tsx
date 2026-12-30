@@ -4,7 +4,6 @@ import {
 } from "@event-management/contracts/catalog-service-terms";
 import {
   deriveDayEndsAt,
-  isSeparateVenue,
   packageEventMinutes,
   separateVenueMinutes,
   venueExcessMinutes,
@@ -149,6 +148,11 @@ export function InquiryDayEditor({
     ReturnType<typeof getAdminVenue>
   > | null>(null);
 
+  const [venueOptions, setVenueOptions] = useState<
+    Awaited<ReturnType<typeof getAdminVenue>>[]
+  >([]);
+  const [venueNotice, setVenueNotice] = useState("");
+  const prefillVenue = useRef(false);
   const [addonQuantities, setAddonQuantities] = useState(() =>
     savedAddonQuantities(day),
   );
@@ -280,17 +284,69 @@ export function InquiryDayEditor({
     selectedPackage.id != null && selectedPackage.id === day?.packageId;
   const includedGuests =
     (originalPackage ? day?.packageMaxGuests : pkg?.maxGuests) ?? null;
-  const packageVenueId =
-    (originalPackage ? day?.packageVenueId : pkg?.venueId) ?? null;
-  const packageVenueName = originalPackage
-    ? day?.packageVenueName
-    : (packageVenue?.name ?? pkg?.details?.venue?.name);
-  const separateVenue = isSeparateVenue(venue.id, { venueId: packageVenueId });
-  const venueCapacity = separateVenue
-    ? venue.maxGuests
-    : originalPackage
-      ? day?.packageVenueMaxGuests
-      : packageVenue?.maxGuests;
+  const packageVenueIds =
+    (pkg as (CatalogPackage & { venueIds?: string[] }) | null)?.venueIds ??
+    (originalPackage
+      ? (day as (Day & { packageVenueIds?: string[] }) | undefined)
+          ?.packageVenueIds
+      : undefined) ??
+    ((originalPackage ? day?.packageVenueId : pkg?.venueId)
+      ? [(originalPackage ? day?.packageVenueId : pkg?.venueId)!]
+      : []);
+  const separateVenue = !!venue.id && !packageVenueIds.includes(venue.id);
+  const venueCapacity = venue.maxGuests;
+  const requiredCapacity = Math.max(Number(guests) || 0, includedGuests ?? 0);
+
+  useEffect(() => {
+    if (!organizerSlug || !selectedPackage.id || !pkg) {
+      setVenueOptions([]);
+      return;
+    }
+    let active = true;
+    Promise.all(packageVenueIds.map((id) => getAdminVenue(organizerSlug, id)))
+      .then((options) => {
+        if (!active) return;
+        setVenueOptions(options);
+        if (prefillVenue.current) {
+          prefillVenue.current = false;
+          const fitting = options.filter(
+            (option) =>
+              option.maxGuests == null || option.maxGuests >= requiredCapacity,
+          );
+          if (fitting.length === 1) {
+            const option = fitting[0];
+            setVenue({
+              id: option.id,
+              name: option.name,
+              includedMinutes: option.includedMinutes ?? null,
+              maxGuests: option.maxGuests,
+            });
+            setVenueNotice("");
+          } else {
+            setVenue({
+              id: null,
+              name: "",
+              includedMinutes: null,
+              maxGuests: null,
+            });
+            setVenueNotice(
+              fitting.length
+                ? "Choose an included venue or No venue."
+                : "No included venue fits. No venue selected.",
+            );
+          }
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setVenueOptions([]);
+          setVenueNotice("Unable to load included venues.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [organizerSlug, selectedPackage.id, pkg, packageVenueIds.join("|")]);
 
   const addons = (
     pkg?.addons ??
@@ -462,7 +518,7 @@ export function InquiryDayEditor({
       return;
     }
 
-    if (venue.id && venueCapacity != null && Number(guests) > venueCapacity) {
+    if (venue.id && venueCapacity != null && requiredCapacity > venueCapacity) {
       setError("Choose a venue that fits the expected guests.");
       return;
     }
@@ -556,6 +612,8 @@ export function InquiryDayEditor({
     linkedVenue: typeof packageVenue = null,
   ) {
     if (next.id !== selectedPackage.id) {
+      prefillVenue.current = true;
+      setVenue({ id: null, name: "", includedMinutes: null, maxGuests: null });
       const quantities =
         next.id === day?.packageId ? savedAddonQuantities(day) : {};
 
@@ -806,16 +864,65 @@ export function InquiryDayEditor({
           )}
         {kind === "venue" && (
           <>
-            {separateVenue ? (
-              <p>Chosen separately</p>
-            ) : (
-              packageVenueId && (
-                <p>
-                  Included in package
-                  {packageVenueName && ` · ${packageVenueName}`}
-                </p>
-              )
-            )}
+            <p>
+              {venue.id
+                ? separateVenue
+                  ? "Chosen separately"
+                  : "Included in package"
+                : "No venue"}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              aria-pressed={!venue.id}
+              onClick={() => {
+                setVenue({
+                  id: null,
+                  name: "",
+                  includedMinutes: null,
+                  maxGuests: null,
+                });
+                setVenueHoursInput(undefined);
+                setVenueNotice("");
+                setDirty(true);
+              }}
+            >
+              No venue
+            </Button>
+            {venueOptions.map((option) => {
+              const tooSmall =
+                option.maxGuests != null && option.maxGuests < requiredCapacity;
+              return (
+                <div key={option.id}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={tooSmall}
+                    aria-pressed={venue.id === option.id}
+                    onClick={() => {
+                      setVenue({
+                        id: option.id,
+                        name: option.name,
+                        includedMinutes: option.includedMinutes ?? null,
+                        maxGuests: option.maxGuests,
+                      });
+                      setVenueHoursInput(undefined);
+                      setVenueNotice("");
+                      setDirty(true);
+                    }}
+                  >
+                    {option.name}
+                  </Button>
+                  {tooSmall && (
+                    <small>
+                      Capacity {option.maxGuests}; requires {requiredCapacity}{" "}
+                      guests.
+                    </small>
+                  )}
+                </div>
+              );
+            })}
+            {venueNotice && <p role="status">{venueNotice}</p>}
             {separateVenue && venue.includedMinutes !== null && (
               <FormField
                 label="Total venue time (hours)"
@@ -1101,7 +1208,27 @@ export function InquiryDayEditor({
                       min="1"
                       max="2147483647"
                       value={guests}
-                      onChange={(event) => setGuests(event.target.value)}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setGuests(value);
+                        if (
+                          venue.id &&
+                          venue.maxGuests != null &&
+                          Math.max(Number(value) || 0, includedGuests ?? 0) >
+                            venue.maxGuests
+                        ) {
+                          setVenue({
+                            id: null,
+                            name: "",
+                            includedMinutes: null,
+                            maxGuests: null,
+                          });
+                          setVenueHoursInput(undefined);
+                          setVenueNotice(
+                            "The previous venue does not fit the expected guests. Choose another venue or No venue.",
+                          );
+                        }
+                      }}
                     />
                   )}
                 </FormField>
@@ -1319,6 +1446,16 @@ export function InquiryDayEditor({
                           organizerSlug,
                           item.id,
                         );
+                        if (
+                          next.maxGuests != null &&
+                          next.maxGuests < requiredCapacity
+                        ) {
+                          setVenueNotice(
+                            `Venue capacity is ${next.maxGuests}; ${requiredCapacity} guests require a larger venue.`,
+                          );
+                          return;
+                        }
+                        setVenueNotice("");
                         setVenue({
                           ...next,
                           includedMinutes: next.includedMinutes ?? null,
