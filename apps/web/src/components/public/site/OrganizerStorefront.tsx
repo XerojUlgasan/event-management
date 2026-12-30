@@ -1,7 +1,6 @@
 import type { ComponentProps } from "react";
 import {
   ActionLink,
-  Brand,
   CatalogThumbnail,
   Icon,
   NotificationProvider,
@@ -26,6 +25,7 @@ import {
 } from "../../../lib/utils/catalog/organizer-catalog";
 import { type StorefrontIntent } from "../../../lib/services/salikha/storefront-intent";
 import { AccountLink } from "../../auth/PublicAccountLink";
+import { OrganizerBrand } from "../../salikha/OrganizerBrand";
 import { customerPaths } from "../../app/routes";
 import { CatalogListingCard } from "../../catalog/CatalogListingCards";
 import {
@@ -267,12 +267,7 @@ function OrganizerStorefrontContent({
   const header = (
     <>
       <a href={base} className="salikha-storefront-brand">
-        {organizer.slug === "styled-by-amac" &&
-        organizer.name === "Styled by AMAC" ? (
-          <Brand name={organizer.name} amacLogo />
-        ) : (
-          organizer.name
-        )}
+        <OrganizerBrand slug={organizer.slug} name={organizer.name} />
       </a>
       <nav
         className={isLanding ? "salikha-desktop-nav" : "public-nav"}
