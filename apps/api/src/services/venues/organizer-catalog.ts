@@ -8,6 +8,7 @@ import {
   type CatalogItem,
 } from "../../data/catalog/catalog-version.js";
 import { packageServiceCard } from "../packages/package-service-card.js";
+import { loadPackageVenues } from "../../data/packages/package-venues.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageContentsSchema } from "@event-management/contracts/catalog-service-terms";
 import {
@@ -108,6 +109,7 @@ const packageCard = (
     >,
   includedServiceIds: string[],
   packageServices?: OrganizerCatalogItem["packageServices"],
+  packageVenueIds: string[] = [],
 ): OrganizerCatalogItem => {
   const contents = packageContentsSchema.safeParse(row.contents);
 
@@ -119,7 +121,8 @@ const packageCard = (
     pricePesos: row.price,
     durationMinutes: row.duration_minutes,
     packageAddons: parseAddons(row.addons),
-    packageVenueId: row.venue_id,
+    packageVenueId: packageVenueIds[0] ?? null,
+    packageVenueIds,
     includedServiceIds,
     packageServices,
   };
@@ -158,6 +161,7 @@ const serviceCard = (
     Pick<
       CatalogItem<"services">,
       | "event_type"
+      | "addons"
       | "pricing_mode"
       | "base_price_minor"
       | "included_pax"
@@ -174,6 +178,7 @@ const serviceCard = (
   pricingMode: row.pricing_mode,
   rateUnit: row.rate_unit as ServiceRateUnit | null,
   pricing: servicePricingTerms(row),
+  serviceAddons: parseAddons(row.addons),
 });
 
 const venueCard = (
@@ -354,6 +359,7 @@ export async function listOrganizerCatalog(
         "extra_pax_rate_minor",
         "extra_hour_rate_minor",
         "rate_unit",
+        "addons",
         "version_id",
       ])
       .$if(onlyPublished, (query) =>
@@ -387,10 +393,10 @@ export async function listOrganizerCatalog(
       .execute(),
   ]);
 
-  const packageServices = await loadPackageServices(
-    db,
-    packages.map(({ version_id }) => version_id),
-  );
+  const [packageServices, packageVenues] = await Promise.all([
+    loadPackageServices(db, packages.map(({ version_id }) => version_id)),
+    loadPackageVenues(db, packages.map(({ version_id }) => version_id)),
+  ]);
 
   const [covers, galleries] = await Promise.all([
     findAssetsForRecordsData(db, showcases),
@@ -410,6 +416,7 @@ export async function listOrganizerCatalog(
         packageServiceCards(
           packageServices.filter((service) => service.package_id === row.id),
         ),
+        packageVenues.filter((venue) => venue.package_version_id === row.version_id).map((venue) => venue.id),
       ),
     ),
     ...services.map((row) => ({
@@ -510,6 +517,7 @@ export async function getPublicCatalogListing(
           row,
           serviceRows.map((service) => service.service_id),
           packageServiceCards(serviceRows),
+          (await loadPackageVenues(db, [row.version_id])).map((venue) => venue.id),
         ),
         {
           packageDetails: {
@@ -535,10 +543,13 @@ export async function getPublicCatalogListing(
       if (!row) return;
 
       const category = serviceCategorySchema.safeParse(row.category);
+      const contents = packageContentsSchema.safeParse(row.contents);
 
       return detail(row, serviceCard(row), {
         serviceDetails: {
           category: category.success ? category.data : null,
+          contents: contents.success ? contents.data : undefined,
+          addons: parseAddons(row.addons),
           providerType: row.provider_type as "in_house" | "supplier",
           availableQuantity: row.available_quantity,
           availableUnit: row.available_unit,

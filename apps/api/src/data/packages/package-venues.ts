@@ -1,8 +1,9 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
+import type { Database } from "../catalog/catalog-types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
 
-export async function packageVenueIds(db: Transaction<DB>, versionId: string) {
+export async function packageVenueIds(db: Database, versionId: string) {
   const rows = await sql<{ venue_id: string }>`select venue_id from package_version_venues where package_version_id = ${versionId} order by sort_order`.execute(db);
   return rows.rows.map((row) => row.venue_id);
 }
@@ -22,4 +23,17 @@ export async function insertPackageVenues(db: Transaction<DB>, organizerId: stri
         select organizer_id, ${versionId}, id, current_version_id, ${index} from venues where organizer_id = ${organizerId} and id = ${id}`.execute(db);
     }
   }
+}
+
+/** Ordered, active venue options pinned to each package version. */
+export async function loadPackageVenues(db: Database, versionIds: readonly string[]) {
+  if (!versionIds.length) return [];
+  const result = await sql<{ package_version_id: string; id: string; name: string; slug: string; location: string | null; thumbnail_media_id: string | null; fixed_price_pesos: number | null; max_guests: number | null }>`
+    select pvv.package_version_id, v.id, vv.name, v.slug, vv.location, v.thumbnail_media_id, vv.fixed_price_pesos, vv.max_guests
+    from package_version_venues pvv
+    join venues v on v.id = pvv.venue_id and v.organizer_id = pvv.organizer_id
+    join venue_versions vv on vv.id = pvv.venue_version_id and vv.organizer_id = pvv.organizer_id and vv.venue_id = v.id
+    where pvv.package_version_id in (${sql.join(versionIds)}) and v.archived_at is null
+    order by pvv.package_version_id, pvv.sort_order`.execute(db);
+  return result.rows;
 }

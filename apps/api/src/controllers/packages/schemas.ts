@@ -94,6 +94,7 @@ export const publicSchema = z.object({
   durationMinutes: z.number().int().nullable(),
   defaultDownPaymentMinor: z.number().int().nullable(),
   venueId: z.string().uuid().nullable(),
+  venueIds: z.array(z.string().uuid()).optional(),
   venueIsOptional: z.boolean(),
   contents: packageContentsSchema,
   // Version fields are sent to organizers and admins only.
@@ -128,6 +129,11 @@ export const publicSchema = z.object({
           z.object({ type: z.literal("note"), text: z.string() }),
         ]),
       ),
+      venues: z.array(z.object({
+        id: z.string().uuid(), name: z.string(), slug: z.string(),
+        location: z.string().nullable(), imageUrl: z.string().nullable(),
+        fixedPricePesos: z.number().int().nullable(), maxGuests: z.number().int().nullable(),
+      })).optional(),
       venue: z
         .object({
           id: z.string().uuid(),
@@ -136,6 +142,7 @@ export const publicSchema = z.object({
           location: z.string().nullable(),
           imageUrl: z.string().nullable(),
           fixedPricePesos: z.number().int().nullable(),
+          maxGuests: z.number().int().nullable().optional(),
         })
         .nullable(),
     })
