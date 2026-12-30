@@ -67,7 +67,6 @@ export function CustomerDashboard({
   search,
   onPublic,
   profileId,
-  hasOrganizerWorkspace,
   userName,
   userEmail,
   onSignOut,
@@ -76,7 +75,6 @@ export function CustomerDashboard({
   search: string;
   onPublic: () => void;
   profileId: string;
-  hasOrganizerWorkspace: boolean;
   userName: string;
   userEmail: string;
   onSignOut: () => void;
@@ -858,11 +856,9 @@ export function CustomerDashboard({
             </Button>
             {accountMenuOpen && (
               <div className="account-menu" id="customer-account-menu">
-                {!hasOrganizerWorkspace && (
-                  <a className="ui-button-plain" href={organizerStartPath}>
-                    Set up an event business
-                  </a>
-                )}
+                <a className="ui-button-plain" href={organizerStartPath}>
+                  Set up an event business
+                </a>
                 <Button
                   variant="plain"
                   type="button"
