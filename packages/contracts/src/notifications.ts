@@ -124,6 +124,24 @@ const quotationResponded = z.strictObject({
   }),
 });
 
+const paymentReceived = z.strictObject({
+  type: z.literal("payment_received"),
+  payload: z.strictObject({
+    ...organizerPayload,
+    amountMinor: z.int().nonnegative(),
+    currency: z.string(),
+  }),
+});
+
+const paymentSent = z.strictObject({
+  type: z.literal("payment_sent"),
+  payload: z.strictObject({
+    ...bookingPayload,
+    amountMinor: z.int().nonnegative(),
+    currency: z.string(),
+  }),
+});
+
 // Sent to owners and admins before and after their subscription ends.
 const subscriptionReminder = z.strictObject({
   type: z.literal("subscription_reminder"),
@@ -148,6 +166,8 @@ export const notificationContentSchema = z.discriminatedUnion("type", [
   bookingCancelledByCustomer,
   quotationResponded,
   subscriptionReminder,
+  paymentReceived,
+  paymentSent,
 ]);
 
 const notificationFields = {
@@ -179,6 +199,8 @@ export const notificationSchema = z.discriminatedUnion("type", [
   bookingCancelledByCustomer.extend(bookingNotificationFields),
   quotationResponded.extend(bookingNotificationFields),
   subscriptionReminder.extend(notificationFields),
+  paymentReceived.extend(bookingNotificationFields),
+  paymentSent.extend(bookingNotificationFields),
 ]);
 
 export const notificationPageSchema = z.strictObject({

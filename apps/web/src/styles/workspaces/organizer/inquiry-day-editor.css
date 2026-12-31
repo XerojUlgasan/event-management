@@ -201,3 +201,18 @@
     gap: 12px;
   }
 }
+
+.planning-editor-services .planning-service-item {
+  grid-column: 2 / -1;
+  width: 100%;
+  min-width: 0;
+}
+.planning-editor-services .planning-service-remove {
+  grid-column: -2 / -1;
+  grid-row: 1;
+}
+@media (max-width: 560px) {
+  .planning-editor-services .planning-service-item {
+    grid-column: 1 / -1;
+  }
+}

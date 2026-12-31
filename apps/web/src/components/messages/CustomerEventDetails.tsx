@@ -120,8 +120,7 @@ export function CustomerEventDetails({
     };
   }, [booking.id, attempt]);
   const offer = quote.offer;
-  const expiry =
-    offer?.canRespond && offer.expiresAt ? Date.parse(offer.expiresAt) : null;
+  const expiry = offer?.expiresAt ? Date.parse(offer.expiresAt) : null;
 
   useEffect(() => {
     if (expiry === null || expiry <= now) return;
@@ -137,11 +136,31 @@ export function CustomerEventDetails({
     offer?.canRespond && (expiry === null || expiry > now) ? offer : null;
   const accepted =
     !!offer && offer.customerResponse === "accepted" && !offer.withdrawnAt;
+  const expired =
+    !!offer &&
+    offer.status === "sent" &&
+    expiry !== null &&
+    expiry <= now &&
+    (!offer.customerResponse ||
+      (accepted && !!offer.payment?.required && offer.payment.dueMinor > 0));
+  const awaitingDeposit =
+    accepted && !expired && offer.status === "sent" && offer.payment?.canPay;
   const step =
     quote.status === "loading"
       ? null
-      : nextStep(booking, reviewableOffer, preparation.state);
-  const awaitingDeposit = accepted && offer.payment?.canPay;
+      : expired
+        ? {
+            title: "Quotation expired",
+            text: "Ask the organizer for a new quotation.",
+            quote: true,
+          }
+        : awaitingDeposit
+          ? {
+              title: "Down payment due",
+              text: "Open the quotation to pay your down payment.",
+              quote: true,
+            }
+          : nextStep(booking, reviewableOffer, preparation.state);
   const showWaiting =
     !awaitingDeposit &&
     !step &&
@@ -286,6 +305,15 @@ export function CustomerEventDetails({
                   <small>Your next step</small>
                   <strong>{step.title}</strong>
                   <p>{step.text}</p>
+                  {step.quote && (
+                    <Button variant="secondary" onClick={onViewQuotation}>
+                      {awaitingDeposit
+                        ? "Continue to payment"
+                        : reviewableOffer
+                          ? "Review quotation"
+                          : "View quotation"}
+                    </Button>
+                  )}
                 </div>
               )}
               {showWaiting && (
@@ -388,7 +416,9 @@ export function CustomerEventDetails({
                                     " · " + service.requestedHours + " h"}
                                   {service.requestedPax != null &&
                                     " · " + service.requestedPax + " pax"}
-                                  {service.included && " · Included"}
+                                  {service.addPriceMinor
+                                    ? ` · Package option +${formatQuotationMoney(service.addPriceMinor)}`
+                                    : service.included && " · Included"}
                                 </span>
                               </div>
                             ))}
@@ -447,7 +477,11 @@ export function CustomerEventDetails({
             )}
           </div>
           <Button onClick={onViewQuotation}>
-            {reviewableOffer ? "Review quotation" : "View quotation"}
+            {awaitingDeposit
+              ? "Continue to payment"
+              : reviewableOffer
+                ? "Review quotation"
+                : "View quotation"}
             <Icon name="arrow" size={16} />
           </Button>
         </footer>

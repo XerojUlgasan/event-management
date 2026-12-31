@@ -255,9 +255,7 @@ export function CurrentPackage({ booking }: { booking: BookingRequest }) {
 
 export function CapacityNotice({ booking }: { booking: BookingRequest }) {
   const overCapacity = booking.eventDays.flatMap((day) => {
-    const capacity = day.venueId
-      ? day.venueMaxGuests
-      : day.packageVenueMaxGuests;
+    const capacity = day.venueId ? day.venueMaxGuests : null;
 
     return capacity != null &&
       day.guestCount != null &&

@@ -731,3 +731,18 @@
     padding-inline: 10px;
   }
 }
+
+.event-workspace .planning-chat:not([hidden]) {
+  display: contents;
+}
+.event-workspace .planning-preview {
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.event-workspace .planning-preview > .button {
+  margin-bottom: 12px;
+}

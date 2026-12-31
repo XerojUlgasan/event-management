@@ -106,12 +106,18 @@ export async function getInquiryCatalogPreview(
   const photo = (mediaId: string | null | undefined) =>
     mediaId ? `/v1/catalog-media/${mediaId}` : null;
 
-  const included = new Set(packageServices.map(({ service_id }) => service_id));
+  const includedServices = packageServices.filter(
+    (row) => Number(row.add_price_minor) === 0,
+  );
+
+  const included = new Set(
+    includedServices.map(({ service_id }) => service_id),
+  );
 
   return {
     packagePhotoUrl: photo(pkg?.thumbnail_media_id),
     services: [
-      ...packageServices.map((row) => ({
+      ...includedServices.map((row) => ({
         id: row.service_id,
         name: row.name,
         photoUrl: photo(row.thumbnail_media_id),

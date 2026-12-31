@@ -89,6 +89,33 @@ export function notificationPresentation(
   const eventDetails = [eventType, requestedDate].filter(Boolean);
 
   switch (content.type) {
+    case "payment_received":
+    case "payment_sent":
+      return {
+        title:
+          content.type === "payment_received"
+            ? "Payment received"
+            : "Payment sent",
+        details: [
+          eventType,
+          new Intl.NumberFormat("en-PH", {
+            style: "currency",
+            currency: content.payload.currency,
+          }).format(content.payload.amountMinor / 100),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        icon: "clipboard",
+        action: "View booking",
+        path:
+          content.type === "payment_received"
+            ? organizerBookingHref(
+                organizerWorkspaceHref(content.payload.organizerId),
+                content.payload.bookingRequestId,
+              )
+            : customerBookingRequestPath(content.payload.bookingRequestId),
+      };
+
     case "booking_request_created":
       return {
         title: content.payload.organizerId

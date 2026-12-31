@@ -199,7 +199,8 @@ test("public package renders the structured detail with the booking action", () 
     assert.ok(actual.includes(value), value);
 
   assert.match(actual, /1,250/);
-  assert.doesNotMatch(actual, /Package services|Included|Optional/);
+  assert.doesNotMatch(actual, /Package services/);
+  assert.match(actual, /Expected guests/);
 });
 test("public service renders its structured detail and metadata", () => {
   const serviceHtml = render(publicDetails.PublicServiceDetail, {
@@ -208,6 +209,57 @@ test("public service renders its structured detail and metadata", () => {
   assert.equal(serviceHtml, render(content.ServiceDetail, { item: service }));
   assert.match(serviceHtml, /321/);
   assert.match(serviceHtml, /<strong>summary<\/strong>/);
+});
+test("fixed service shows ordered contents and item controls", () => {
+  const html = render(content.ServiceDetail, {
+    item: {
+      ...service,
+      pricingMode: "fixed",
+      basePriceMinor: 10000,
+      addons: [
+        { id: "fountain", label: "Fountain", unit: "item", priceMinor: 300000 },
+      ],
+      contents: {
+        inclusions: [
+          { type: "note", text: "First note" },
+          { type: "item", name: "Chairs", quantity: 2, unit: "item" },
+        ],
+        exclusions: ["Fireworks"],
+      },
+    },
+  });
+  assert.ok(html.indexOf("First note") < html.indexOf("Chairs"));
+  assert.match(html, /Fireworks/);
+  assert.match(html, /Fountain/);
+  assert.match(html, /Expected guests/);
+});
+test("package estimate displays venue capacity and expected guests", () => {
+  const venue = {
+    id: "small",
+    name: "Small hall",
+    slug: "small",
+    location: null,
+    imageUrl: null,
+    fixedPricePesos: null,
+    maxGuests: 50,
+  };
+  const item = {
+    ...packageItem,
+    maxGuests: 50,
+    details: {
+      inclusions: [],
+      venue,
+      venues: [
+        venue,
+        { ...venue, id: "large", name: "Large hall", maxGuests: 80 },
+      ],
+    },
+  };
+  const html = render(content.PackageDetail, { item, initialGuests: 60 });
+  assert.match(html, /Expected guests/);
+  assert.match(html, /Capacity 50; needs 60 guests/);
+  assert.match(html, /Large hall/);
+  assert.match(html, /No venue/);
 });
 test("SSR renders complete sanitized Markdown in the service description", () => {
   const html = render(publicDetails.PublicServiceDetail, {
@@ -707,7 +759,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     /What’s excluded/,
     /Fireworks/,
     /Optional add-ons/,
-    /₱850 per guest/,
+    /₱850 per Pax/,
     /aria-label="Increase Extra guest"/,
     /Estimated total/,
     /1 \/ 2/,
@@ -774,7 +826,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
     item: { ...packageItem, services: [row] },
   });
 
-  for (const pattern of [/<del>₱4,000<\/del>/, /₱1,200/])
+  for (const pattern of [/50 guests included/, /₱1,200/])
     assert.match(html, pattern);
 
   const checked = render(content.PackageDetail, {
@@ -798,7 +850,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
       ],
     },
   });
-  assert.match(own, /<del>₱25,000<\/del>/);
+  assert.doesNotMatch(own, /₱25,000/);
   assert.match(own, /50 guests included/);
   assert.match(own, /₱500/);
   assert.match(own, /₱10,000/);
@@ -808,7 +860,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
       services: [{ ...row, allowExtraGuests: false, extraPaxRateMinor: null }],
     },
   });
-  assert.match(disabled, /Extra guest:.*Not available/);
+  assert.doesNotMatch(disabled, /extra guest|Photo booth: Additional guests/i);
 
   const ordered = render(content.PackageDetail, {
     item: {
@@ -823,7 +875,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
   const fewer = render(content.PackageDetail, {
     item: { ...packageItem, services: [{ ...row, includedPax: 20 }] },
   });
-  assert.match(fewer, /<del>₱4,000<\/del>/);
+  assert.match(fewer, /20 guests included/);
   const rate = render(content.PackageDetail, {
     item: {
       ...packageItem,
@@ -849,7 +901,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
       ],
     },
   });
-  assert.match(rate, /<del>₱300 per guest<\/del>/);
+  assert.match(rate, /₱300 .*extra guest/);
 });
 
 test("service detail estimates a per-guest rate without a minimum", () => {

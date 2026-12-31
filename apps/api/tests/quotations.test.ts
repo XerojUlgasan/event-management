@@ -138,7 +138,10 @@ after(async () => {
 });
 
 async function repinQuoteDaySelection(
-  bookingId: string, eventDayId: string, kind: "package" | "venue", itemId: string,
+  bookingId: string,
+  eventDayId: string,
+  kind: "package" | "venue",
+  itemId: string,
 ) {
   const path = `/organizer-operations/inquiries/${bookingId}`;
   const state = await read(await call(`${path}/workflow`), 200);
@@ -147,9 +150,15 @@ async function repinQuoteDaySelection(
 
   assert.ok(day);
 
-  return read(await call(`${path}/use-latest-version`, "POST", {
-    eventDayId, kind, itemId, expectedDayUpdatedAt: day.updatedAt,
-  }), 200);
+  return read(
+    await call(`${path}/use-latest-version`, "POST", {
+      eventDayId,
+      kind,
+      itemId,
+      expectedDayUpdatedAt: day.updatedAt,
+    }),
+    200,
+  );
 }
 
 function call(
@@ -1472,11 +1481,17 @@ test("AC-14 sent quotation remains immutable after package terms change; structu
     terms.filter(({ service_id }) => service_id !== includedServiceId),
   );
   const afterContents = await prepare(bookingId, dayId);
-  assert.equal(afterContents.expectedPricingRevision, beforeContents.expectedPricingRevision);
+  assert.equal(
+    afterContents.expectedPricingRevision,
+    beforeContents.expectedPricingRevision,
+  );
   assert.equal(afterContents.items.length, 5);
 
   await reviseServiceFixture(db, dualServiceId, { extra_pax_rate_minor: 2000 });
-  assert.equal((await prepare(bookingId, dayId)).expectedPricingRevision, beforeContents.expectedPricingRevision);
+  assert.equal(
+    (await prepare(bookingId, dayId)).expectedPricingRevision,
+    beforeContents.expectedPricingRevision,
+  );
 
   // Editing requested_pax invalidates scopeRevision.
   const beforeScope = await prepare(bookingId, dayId);
@@ -1524,7 +1539,11 @@ test("AC-14 sent quotation remains immutable after package terms change; structu
   });
   // AC-14: sent quote stays fixed when package service terms change.
   await revisePackageFixture(db, packageId, {}, (terms) =>
-    terms.map((term) => ({ ...term, included_pax: 30, extra_pax_rate_minor: "9000" })),
+    terms.map((term) => ({
+      ...term,
+      included_pax: 30,
+      extra_pax_rate_minor: "9000",
+    })),
   );
   const afterEdit = await read(
     await call(
@@ -1927,6 +1946,7 @@ test("ticket 212 prepares independent day extras from the shared estimate and fr
         name: "Garden package",
         priceMinor: 14_800_000,
         includedGuests: 50,
+        durationMinutes: null,
         addons,
         venueId: hallId,
         includedServiceIds: [boothId],
@@ -2013,7 +2033,9 @@ test("ticket 212 prepares independent day extras from the shared estimate and fr
   );
 
   await revisePackageFixture(db, packageId, {
-    addons: JSON.stringify(addons.map((addon) => ({ ...addon, priceMinor: addon.priceMinor + 1 }))),
+    addons: JSON.stringify(
+      addons.map((addon) => ({ ...addon, priceMinor: addon.priceMinor + 1 })),
+    ),
   });
   await reviseVenueFixture(db, roofId, { overtime_rate_minor: null });
   const pinned = await prepare(bookingId, saturday);
@@ -2024,7 +2046,10 @@ test("ticket 212 prepares independent day extras from the shared estimate and fr
   const unpriced = await prepare(bookingId, saturday);
   assert.equal(unpriced.unpricedVenueExcessMinutes, 120);
   assert.ok(!unpriced.items.some(({ item }) => item.part === "overtime"));
-  assert.notEqual(unpriced.expectedPricingRevision, second.expectedPricingRevision);
+  assert.notEqual(
+    unpriced.expectedPricingRevision,
+    second.expectedPricingRevision,
+  );
   await read(await call(`${prefix(bookingId)}/draft`, "POST", second), 409);
   await reviseVenueFixture(db, roofId, { overtime_rate_minor: 200000 });
   await repinQuoteDaySelection(bookingId, saturday, "venue", roofId);
@@ -2306,6 +2331,7 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
       name: "Example package",
       priceMinor: 14_800_000,
       includedGuests: 50,
+      durationMinutes: null,
       venueId: null,
       includedServiceIds: [boothId, cateringId],
       addons: [
@@ -2373,7 +2399,11 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
   await reviseServiceFixture(db, boothId, { extra_pax_rate_minor: 6000 });
   assert.equal(await total(), 16_695_000);
   await revisePackageFixture(db, packageId, {}, (terms) =>
-    terms.map((term) => term.service_id === boothId ? { ...term, extra_pax_rate_minor: "5000" } : term),
+    terms.map((term) =>
+      term.service_id === boothId
+        ? { ...term, extra_pax_rate_minor: "5000" }
+        : term,
+    ),
   );
   await reviseServiceFixture(db, boothId, { extra_pax_rate_minor: 7000 });
   assert.equal(await total(), 16_695_000);
@@ -2388,9 +2418,20 @@ test("issue 213 AC-01, AC-04, AC-07 and AC-15: package service extras use resolv
     extra_hour_rate_minor: null,
   });
   await revisePackageFixture(db, packageId, {}, (terms) =>
-    terms.map((term) => term.service_id === boothId
-      ? { ...term, pricing_mode: "rate" as const, rate_unit: "pax", base_price_minor: "30000", included_minutes: null, allow_extra_hours: false, extra_hour_rate_minor: null, extra_pax_rate_minor: null }
-      : term),
+    terms.map((term) =>
+      term.service_id === boothId
+        ? {
+            ...term,
+            pricing_mode: "base_excess" as const,
+            rate_unit: null,
+            base_price_minor: "0",
+            included_minutes: null,
+            allow_extra_hours: false,
+            extra_hour_rate_minor: null,
+            extra_pax_rate_minor: "30000",
+          }
+        : term,
+    ),
   );
   await repinQuoteDaySelection(bookingId, friday, "package", packageId);
   await pool.query(

@@ -37,6 +37,7 @@ export function WorkspaceDialog({
   children,
   sidebar,
   sidebarLabel,
+  onSidebarReturn,
   sidebarIcon,
   returnLabel,
   onClose,
@@ -54,6 +55,8 @@ export function WorkspaceDialog({
   children: ReactNode;
   sidebar?: ReactNode;
   sidebarLabel: string;
+  /** When the sidebar temporarily shows a preview, restore its usual content. */
+  onSidebarReturn?: () => void;
   sidebarIcon: IconName;
   returnLabel: string;
   onClose: () => void;
@@ -149,7 +152,11 @@ export function WorkspaceDialog({
             aria-controls={id + "-side"}
             aria-expanded={sideVisible}
             onClick={() =>
-              mobile ? setMobileSide(!mobileSide) : setCollapsed(!collapsed)
+              mobile
+                ? setMobileSide(!mobileSide)
+                : onSidebarReturn && sideVisible
+                  ? onSidebarReturn()
+                  : setCollapsed(!collapsed)
             }
           >
             <span>

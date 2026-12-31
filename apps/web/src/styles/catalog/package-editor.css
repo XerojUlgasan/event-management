@@ -216,3 +216,63 @@ dialog.pe-overlay::backdrop {
     font-size: 11px;
   }
 }
+
+.pes-service-filter,
+.pes-service-head,
+.pes-service-head label,
+.pes-service-offer {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.pes-service-filter > :first-child,
+.pes-service-head label,
+.pes-service-offer > button {
+  flex: 1;
+  min-width: 0;
+}
+.pes-service-head {
+  padding-block: 0.75rem;
+}
+.pes-service-head label {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.pes-service-head label input {
+  flex: none;
+}
+.pes-service-head strong {
+  display: block;
+  font-size: 0.9375rem;
+}
+.pes-service-head small,
+.pes-service-context {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+.pes-service-photo {
+  flex: none;
+  width: clamp(3.5rem, 10vw, 4rem);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+.pes-service-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pes-service-choice {
+  border-bottom: 1px solid var(--border-subtle);
+}
+.pes-service-choice[data-open="true"] .pes-service-row {
+  margin-bottom: 0.75rem;
+}
+.pes-service-context {
+  overflow-wrap: anywhere;
+}

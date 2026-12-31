@@ -25,6 +25,8 @@ export type StorefrontListing = Pick<
       | "durationMinutes"
       | "packageAddons"
       | "packageVenueId"
+      | "packageVenueIds"
+      | "serviceAddons"
       | "includedMinutes"
       | "overtimeRateMinor"
       | "rateUnit"

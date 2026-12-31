@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeCustomerDay } from "@event-management/contracts/booking-day-choices";
+import {
+  normalizeCustomerDay,
+  venueFits,
+} from "@event-management/contracts/booking-day-choices";
 import {
   priceBookingDay,
   type BookingDayPriceInput,
@@ -171,9 +174,10 @@ test("prices separate services with both extras, fixed and rate modes", () => {
   assert.equal(missing.totalMinor, 0);
 });
 
-test("accepts a service request of any size", () => {
+test("accepts a separate service request beyond the package window", () => {
   const { problems } = priceBookingDay({
     ...ana,
+    package: { ...garden, includedServiceIds: [] },
     services: [{ ...booth, requestedPax: 1000, requestedHours: 100 }],
   });
 
@@ -192,7 +196,7 @@ const catalog = {
   services: [dessert, { ...dessert, id: "booth", includedPax: 50 }],
 };
 
-test("derives guests, end time and venue hours from the package", () => {
+test("preserves attendance and included venue while deriving package time", () => {
   const day = normalizeCustomerDay(
     {
       startsAt: "2027-06-12T14:00:00+08:00",
@@ -211,11 +215,11 @@ test("derives guests, end time and venue hours from the package", () => {
     { serviceId: "dessert", requestedPax: 150 },
     { serviceId: "booth" },
   ]);
-  assert.equal(normalizeCustomerDay({}, catalog).guestCount, 50);
+  assert.equal(normalizeCustomerDay({}, catalog).guestCount, null);
   assert.equal(
     normalizeCustomerDay({ venueId: "hall", venueMinutes: 600 }, catalog)
       .venueId,
-    null,
+    "hall",
   );
 });
 
@@ -459,6 +463,7 @@ test("package service terms come from the service or the package, never both", (
   assert.deepEqual(validatePackageServiceTerms(service, checked), []);
   assert.deepEqual(resolvePackageServiceTerms(service, checked), {
     ...service,
+    addPriceMinor: 0,
     rateUnit: null,
     allowExtraGuests: true,
     allowExtraHours: true,
@@ -478,7 +483,8 @@ test("package service terms come from the service or the package, never both", (
     ...checked,
     useStandaloneConfig: false,
     pricingMode: "base_excess" as const,
-    basePriceMinor: 2_500_000,
+    basePriceMinor: 0,
+    addPriceMinor: 300_000,
     includedPax: 50,
     includedMinutes: 300,
     allowExtraGuests: true,
@@ -488,7 +494,8 @@ test("package service terms come from the service or the package, never both", (
   };
   assert.deepEqual(validatePackageServiceTerms(service, own), []);
   const terms = resolvePackageServiceTerms(service, own);
-  assert.equal(terms.basePriceMinor, 2_500_000);
+  assert.equal(terms.basePriceMinor, 0);
+  assert.equal(terms.addPriceMinor, 300_000);
   assert.equal(terms.extraPaxRateMinor, 8_000);
   // A blank rate never falls back to the service.
   assert.deepEqual(
@@ -524,13 +531,17 @@ test("package service terms come from the service or the package, never both", (
     extraPaxRateMinor: null,
     extraHourRateMinor: null,
   };
-  assert.deepEqual(validatePackageServiceTerms(service, rate), []);
+  assert.deepEqual(
+    validatePackageServiceTerms(service, rate).map((problem) => problem.field),
+    ["pricingMode", "basePriceMinor"],
+  );
+  // Legacy immutable versions still resolve the excess rate.
   assert.equal(
     resolvePackageServiceTerms(service, rate).extraPaxRateMinor,
     30_000,
   );
   assert.deepEqual(
-    validatePackageServiceTerms(service, { ...rate, includedPax: null }).map(
+    validatePackageServiceTerms(service, { ...own, includedPax: null }).map(
       ({ field }) => field,
     ),
     ["includedPax"],
@@ -628,5 +639,227 @@ test("package contents reject service entries but retain items, notes and exclus
       exclusions: ["Transport"],
     }).success,
     true,
+  );
+});
+
+test("attendance gates venue options but never caps catering orders", () => {
+  assert.equal(venueFits(50, 60, 50), false);
+  assert.equal(venueFits(80, 60, 50), true);
+  assert.equal(venueFits(80, 81, 50), false);
+  assert.equal(venueFits(90, 60, 100), false);
+  assert.equal(venueFits(50, 50, 50), true);
+  const input = {
+    ...ana,
+    packageAddons: [],
+    guestCount: 50,
+    services: [{ ...booth, requestedPax: 80 }],
+  };
+  assert.equal(amounts(input)["service:booth:guests"], 300000);
+  assert.equal(amounts(input)["package:garden:guests"], undefined);
+});
+test("a second included venue and No venue keep the full ₱177,000 estimate", () => {
+  const catering = {
+    ...booth,
+    id: "catering",
+    name: "Catering",
+    includedPax: 100,
+    requestedPax: 120,
+    extraPaxRateMinor: 50000,
+    addons: [
+      {
+        id: "fountain",
+        unit: "item" as const,
+        label: "Chocolate fountain",
+        priceMinor: 300000,
+      },
+    ],
+    addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+  };
+  const input = {
+    guestCount: 120,
+    package: {
+      ...garden,
+      includedGuests: 100,
+      priceMinor: 15000000,
+      venueIds: ["hall", "roof"],
+      includedServiceIds: ["booth", "catering"],
+    },
+    packageAddons: [],
+    venue: rooftop,
+    services: [catering, { ...booth, requestedHours: 4 }],
+  };
+
+  for (const venue of [rooftop, null]) {
+    const price = priceBookingDay({ ...input, venue });
+    assert.equal(price.complete, true);
+    assert.equal(price.totalMinor, 17700000);
+    assert.equal(
+      price.lines.some((line) => line.source === "venue"),
+      false,
+    );
+  }
+
+  catering.addonQuantities = [];
+  assert.equal(priceBookingDay(input).totalMinor, 17400000);
+});
+
+test("a package with no add-ons keeps same-named service items separate on each day", () => {
+  const withPrints = (id: string, priceMinor: number, quantity: number) => ({
+    ...booth,
+    id,
+    addons: [
+      { id: "print", label: "Print", unit: "item" as const, priceMinor },
+    ],
+    addonQuantities: [{ addonId: "print", quantity }],
+  });
+
+  for (const [photos, menus] of [
+    [3, 1],
+    [1, 2],
+  ]) {
+    const price = priceBookingDay({
+      guestCount: 50,
+      package: {
+        ...garden,
+        addons: [],
+        includedServiceIds: ["booth", "stationery"],
+      },
+      packageAddons: [],
+      venue: null,
+      services: [
+        withPrints("booth", 10000, photos),
+        withPrints("stationery", 5000, menus),
+      ],
+    });
+    assert.deepEqual(
+      price.lines
+        .filter((line) => line.part === "item")
+        .map(({ sourceId, quantity, amountMinor }) => [
+          sourceId,
+          quantity,
+          amountMinor,
+        ]),
+      [
+        ["booth", photos, photos * 10000],
+        ["stationery", menus, menus * 5000],
+      ],
+    );
+    assert.equal(
+      price.totalMinor,
+      garden.priceMinor + photos * 10000 + menus * 5000,
+    );
+  }
+});
+
+test("a paid package option replaces the standalone fee and bills only chosen extras", () => {
+  const input = { ...ana, guestCount: 50, packageAddons: [], services: [] };
+  const option = {
+    ...booth,
+    id: "optional",
+    requestedHours: 4,
+    packageTerms: {
+      ...booth,
+      addPriceMinor: 300_000,
+      allowExtraGuests: true,
+      allowExtraHours: true,
+    },
+    addons: [
+      { id: "print", label: "Print", unit: "item" as const, priceMinor: 5000 },
+    ],
+    addonQuantities: [{ addonId: "print", quantity: 2 }],
+  };
+  const price = priceBookingDay({ ...input, services: [option] });
+  assert.equal(
+    price.totalMinor,
+    garden.priceMinor + 300_000 + 100_000 + 10_000,
+  );
+  assert.deepEqual(
+    price.lines
+      .filter((line) => line.source === "service")
+      .map((line) => [line.part, line.amountMinor, line.included]),
+    [
+      ["base", 300_000, false],
+      ["hours", 100_000, false],
+      ["item", 10_000, false],
+    ],
+  );
+  assert.equal(priceBookingDay(input).totalMinor, garden.priceMinor);
+});
+
+test("package hours cap included and optional service selections", () => {
+  const pkg = { ...garden, durationMinutes: 360 };
+  const terms = {
+    ...booth,
+    includedMinutes: 240,
+    allowExtraGuests: true,
+    allowExtraHours: true,
+  };
+
+  const services = (hours: number | null) => [
+    { ...booth, packageTerms: terms, requestedHours: hours },
+    {
+      ...booth,
+      id: "duo",
+      name: "Duo",
+      packageTerms: { ...terms, addPriceMinor: 300000 },
+      requestedHours: hours,
+    },
+    { ...booth, id: "separate", requestedHours: 8 },
+  ];
+
+  const input = { ...ana, package: pkg, packageAddons: [], guestCount: 50 };
+
+  assert.deepEqual(
+    priceBookingDay({ ...input, services: services(6) }).problems,
+    [],
+  );
+  assert.deepEqual(
+    priceBookingDay({ ...input, services: services(6.01) }).problems.map(
+      ({ sourceId, code }) => [sourceId, code],
+    ),
+    [
+      ["booth", "package_service_time"],
+      ["duo", "package_service_time"],
+    ],
+  );
+
+  const extended = {
+    ...input,
+    packageAddons: [{ addonId: "hour", quantity: 1 }],
+  };
+  const price = priceBookingDay({ ...extended, services: services(7) });
+  assert.deepEqual(price.problems, []);
+  assert.equal(
+    amounts({ ...extended, services: services(7) })["service:duo:hours"],
+    300000,
+  );
+  assert.equal(
+    amounts({ ...extended, services: services(null) })["service:duo:hours"],
+    undefined,
+  );
+  assert.equal(
+    amounts({ ...extended, services: services(null) })[
+      "package:garden:addon:hour"
+    ],
+    300000,
+  );
+  assert.deepEqual(
+    priceBookingDay({
+      ...input,
+      package: { ...pkg, durationMinutes: null },
+      services: services(8),
+    }).problems,
+    [],
+  );
+
+  const fractional = { ...input, package: { ...pkg, durationMinutes: 380 } };
+  assert.deepEqual(
+    priceBookingDay({ ...fractional, services: services(380 / 60) }).problems,
+    [],
+  );
+  assert.equal(
+    priceBookingDay({ ...fractional, services: services(6.34) }).problems
+      .length,
+    2,
   );
 });

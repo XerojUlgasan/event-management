@@ -72,8 +72,11 @@ function ServiceGroup({
   items: {
     name: string;
     serviceId: string | null;
+    addPriceMinor?: number;
     requestedHours: number | null;
     requestedPax?: number | null;
+    addons?: BookingEventDay["services"][number]["addons"];
+    addonQuantities?: BookingEventDay["services"][number]["addonQuantities"];
     notes: string | null;
     includedPax?: number | null;
     includedMinutes?: number | null;
@@ -94,8 +97,11 @@ function ServiceGroup({
       {
         serviceId,
         name,
+        addPriceMinor,
         requestedHours,
         requestedPax,
+        addons,
+        addonQuantities,
         notes,
         includedPax,
         includedMinutes,
@@ -128,8 +134,23 @@ function ServiceGroup({
           )}
           <div>
             {name}
+            {!!addPriceMinor &&
+              !quote &&
+              ` · Package option +${formatQuotationMoney(addPriceMinor)}`}
             {requestedHours != null && ` · ${requestedHours} h`}
             {requestedPax != null && ` · ${requestedPax} pax`}
+            {addonQuantities?.map(({ addonId, quantity }) => {
+              const item = addons?.find(({ id }) => id === addonId);
+
+              return (
+                item && (
+                  <small key={addonId}>
+                    {item.label} × {quantity} ·{" "}
+                    {formatQuotationMoney(item.priceMinor * quantity)}
+                  </small>
+                )
+              );
+            })}
             {!quote && terms}
             {showPlanningNotes && notes && ` · ${notes}`}
             {quote && quote.description && <small>{quote.description}</small>}
@@ -173,10 +194,9 @@ export function bookingDayVenueSummary(
   day: BookingEventDay,
   missing = "Not provided",
 ) {
-  if (!day.venueName)
-    return day.packageVenueName
-      ? `${day.packageVenueName} · included in package`
-      : missing;
+  if (!day.venueName) return day.venueKind === "none" ? "No venue" : missing;
+
+  if (!day.venueIsSeparate) return `${day.venueName} · included in package`;
 
   if (!(day.venueExcessMinutes > 0)) return day.venueName;
 
@@ -217,9 +237,13 @@ export function BookingDayServices({
 }) {
   if (!day.packageName && !day.services.length) return null;
 
-  const included = day.services.filter((service) => service.included);
+  const included = day.services.filter(
+    (service) => service.included && !service.addPriceMinor,
+  );
 
-  const requested = day.services.filter((service) => !service.included);
+  const requested = day.services.filter(
+    (service) => !service.included || !!service.addPriceMinor,
+  );
 
   return (
     <div className="booking-overview-services">

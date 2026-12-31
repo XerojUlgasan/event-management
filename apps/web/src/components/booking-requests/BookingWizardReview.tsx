@@ -73,7 +73,7 @@ function PriceLine({
 
   if (part !== "base") {
     const label =
-      source === "service"
+      source === "service" && part !== "item"
         ? part === "guests"
           ? "Extra guests"
           : "Extra hours"
@@ -247,7 +247,7 @@ export function BookingWizardReview({
         )}
         {days.map((day, index) => {
           const model = models[index];
-          const { estimate, pkg, keptVenue, normalized } = model;
+          const { estimate, pkg, venueItem, normalized } = model;
           const lines = estimate?.lines ?? [];
 
           return (
@@ -271,14 +271,22 @@ export function BookingWizardReview({
                 .map((line) => (
                   <PriceLine key={line.key} line={line} model={model} />
                 ))}
-              {pkg?.venueId && !normalized.venueId && (
+              {pkg && !normalized.venueId && (
                 <ReceiptLine
                   icon="location"
-                  name={keptVenue?.name ?? "Package venue"}
-                  detail={keptVenue?.location}
-                  price="Included"
+                  name="No venue"
+                  price="Package price unchanged"
                 />
               )}
+              {day.selections.venueKind === "included" &&
+                normalized.venueId && (
+                  <ReceiptLine
+                    icon="location"
+                    name={venueItem?.name ?? "Package venue"}
+                    detail={venueItem?.location}
+                    price="Included"
+                  />
+                )}
               {lines
                 .filter((line) => line.source === "service")
                 .map((line) => (
@@ -300,9 +308,9 @@ export function BookingWizardReview({
                       />
                     ),
                 )}
-              {pkg?.venueId && normalized.venueId && (
-                <p>{venueChangeMessage}</p>
-              )}
+              {pkg?.venueId &&
+                day.selections.venueKind === "separate" &&
+                normalized.venueId && <p>{venueChangeMessage}</p>}
               {multiple && (
                 <div className="wizard-day-estimate">
                   <strong>Day {index + 1} estimate</strong>

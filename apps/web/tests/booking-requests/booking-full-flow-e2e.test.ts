@@ -83,7 +83,7 @@ function packageService(
 
 const ownBoothTerms = {
   pricingMode: "base_excess",
-  basePriceMinor: 400_000,
+  basePriceMinor: 0,
   includedPax: 50,
   includedMinutes: 180,
   allowExtraGuests: true,
@@ -93,9 +93,9 @@ const ownBoothTerms = {
 };
 
 const ownRateOnlyTerms = {
-  pricingMode: "rate",
-  rateUnit: "pax",
-  basePriceMinor: 30_000,
+  pricingMode: "base_excess",
+  basePriceMinor: 0,
+  extraPaxRateMinor: 30_000,
   includedPax: 50,
   allowExtraGuests: true,
 };
@@ -428,9 +428,6 @@ test("customer estimate, Planning and first quotation agree for both venue choic
         await setQuantity(wizard, `Additional guests for ${booth.name}`, "0");
         await button("Change venue").click();
         await wizard
-          .getByRole("radio", { name: /^Choose my own venue/ })
-          .check();
-        await wizard
           .getByRole("radio", { name: new RegExp(separateVenue.name) })
           .click();
         await expect(
@@ -532,7 +529,7 @@ test("customer estimate, Planning and first quotation agree for both venue choic
           date,
           guestCount: 65,
           packageAddons: [{ addonId: "hour", quantity: 2 }],
-          venueId: index === 0 ? null : separateVenue.id,
+          venueId: index === 0 ? includedVenue.id : separateVenue.id,
           venueExcessMinutes: index === 0 ? 0 : 120,
           startsAt: `${date} 14:00`,
           endsAt: `${date} 21:00`,
@@ -718,8 +715,8 @@ test("customer estimate, Planning and first quotation agree for both venue choic
 
     await test.step("Customer sees the sent quotation and both days' booking extras", async () => {
       await customer.goto(quotePath);
-      const quote = customer.getByRole("dialog", {
-        name: "Quotation",
+      const quote = customer.getByRole("region", {
+        name: "Booking quotation",
         exact: true,
       });
       await expect(
@@ -813,12 +810,8 @@ test("package service terms carry through estimate and first quotation", async (
     const boothCard = customer
       .locator(".ui-listing-card")
       .filter({ hasText: booth.name });
-    await expect(boothCard.locator("del")).toContainText([
-      "₱4,000",
-      "30 guests",
-      "2 hours",
-      "₱1,500",
-    ]);
+    await expect(boothCard.locator("del")).toHaveCount(0);
+    await expect(boothCard).not.toContainText("₱4,000");
     await expect(boothCard).toContainText("Included");
     await expect(boothCard).toContainText("50 guests");
     await expect(boothCard).toContainText("3 hours");
@@ -954,7 +947,7 @@ test("package service terms carry through estimate and first quotation", async (
             }),
             packageService(catering, 1, {
               pricingMode: "base_excess",
-              basePriceMinor: 2_500_000,
+              basePriceMinor: 0,
               includedPax: 50,
             }),
           ],
@@ -1100,6 +1093,7 @@ test("package estimates keep their own service settings after the service change
       .click();
     await admin.getByRole("button", { name: `Edit ${booth.name}` }).click();
     const editor = admin.getByRole("dialog", { name: "Service editor" });
+    await editor.getByRole("tab", { name: /^Add-ons/ }).click();
     await editor.getByLabel("Excess rate per guest").fill("60");
 
     const updated = admin.waitForResponse(

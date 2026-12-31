@@ -17,7 +17,7 @@ import {
   serviceTermsExcessLabel,
   serviceTermsPriceLabel,
 } from "../../lib/utils/catalog/service-terms";
-import { PricingFields } from "./PricingFields";
+import { NumberField, PricingFields } from "./PricingFields";
 
 const termsLabel = (terms: ServicePricingTerms) =>
   [serviceTermsPriceLabel(terms), serviceTermsExcessLabel(terms)]
@@ -48,13 +48,14 @@ export function PackageServiceSettings({
   onChange: (row: PackageServiceInput) => void;
 }) {
   const type = pricingTypeOf(row, picked);
+  const optional = row.addPriceMinor !== 0;
   const own = !row.useStandaloneConfig;
   const guests = own && chargesUnit(type, "pax");
   const hours = own && chargesUnit(type, "hour");
   const rateOnly = pinned?.pricingMode === "rate";
 
   const shown = new Set([
-    ...(own ? ["basePriceMinor"] : []),
+    "addPriceMinor",
     ...(guests ? ["includedPax"] : []),
     ...(guests && row.allowExtraGuests && row.pricingMode !== "rate"
       ? ["extraPaxRateMinor"]
@@ -76,6 +77,39 @@ export function PackageServiceSettings({
 
   return (
     <>
+      <div
+        className="pes-service-offer"
+        role="group"
+        aria-label="Service availability"
+      >
+        <Button
+          variant={optional ? "secondary" : "primary"}
+          aria-pressed={!optional}
+          onClick={() => onChange({ ...row, addPriceMinor: 0 })}
+        >
+          Included
+        </Button>
+        <Button
+          variant={optional ? "primary" : "secondary"}
+          aria-pressed={optional}
+          onClick={() => {
+            if (!optional) onChange({ ...row, addPriceMinor: undefined });
+          }}
+        >
+          Optional service
+        </Button>
+      </div>
+      {optional && (
+        <NumberField
+          money
+          label="Price to add"
+          value={row.addPriceMinor}
+          error={errors.addPriceMinor}
+          onChange={(value) =>
+            onChange({ ...row, addPriceMinor: value || undefined })
+          }
+        />
+      )}
       <label>
         <Input
           type="checkbox"
@@ -86,11 +120,14 @@ export function PackageServiceSettings({
             pinned &&
             replace(
               event.target.checked
-                ? standaloneRow(
-                    row.serviceId,
-                    row.serviceVersionId,
-                    row.sortOrder,
-                  )
+                ? {
+                    ...standaloneRow(
+                      row.serviceId,
+                      row.serviceVersionId,
+                      row.sortOrder,
+                    ),
+                    addPriceMinor: row.addPriceMinor,
+                  }
                 : ownRow(row, pinned),
             )
           }
@@ -100,7 +137,9 @@ export function PackageServiceSettings({
       {own && rateOnly && (
         <p>This service is Rate only, so it needs its own settings here.</p>
       )}
-      {!own && pinned && !latest && <p>{termsLabel(pinned)}</p>}
+      {!own && pinned && !latest && (
+        <p>Standalone pricing · {termsLabel(pinned)}</p>
+      )}
       {own && (
         <PricingFields
           content={{
@@ -123,7 +162,7 @@ export function PackageServiceSettings({
           errors={errors}
           hideExtraPaxRate={!row.allowExtraGuests}
           hideExtraHourRate={!row.allowExtraHours}
-          showRateIncluded
+          packageCustom
         />
       )}
       {guests && (

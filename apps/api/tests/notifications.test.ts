@@ -166,7 +166,7 @@ async function organizerNotifications(viewer: Account) {
 
 const bookingInput = {
   eventType: "Wedding",
-  requestedDays: [{ date: "2099-06-01" }],
+  requestedDays: [{ date: "2099-06-01", guestCount: 25 }],
   timeZone: "Asia/Manila",
   contactName: "Private Contact",
   phoneNumber: "123456789",

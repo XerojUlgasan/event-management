@@ -33,6 +33,7 @@ export async function insertPackageVersionServices(
         package_version_id: packageVersionId,
         service_id: row.serviceId,
         service_version_id: row.serviceVersionId,
+        add_price_minor: row.addPriceMinor ?? 0,
         use_standalone_config: row.useStandaloneConfig,
         pricing_mode: row.pricingMode,
         rate_unit: row.rateUnit,

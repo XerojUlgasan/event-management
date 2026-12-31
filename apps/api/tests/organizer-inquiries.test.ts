@@ -597,11 +597,13 @@ test("organizer catalog returns package service terms and standalone pricing", a
     assert.deepEqual(pkg.includedServiceIds, [alphaServiceId]);
     assert.deepEqual(pkg.packageServices, [
       {
+        addons: [],
         serviceId: alphaServiceId,
+        addPriceMinor: 0,
         useStandaloneConfig: false,
         pricingMode: "base_excess",
         rateUnit: null,
-        basePriceMinor: 100000,
+        basePriceMinor: 0,
         includedPax: 50,
         includedMinutes: 180,
         allowExtraGuests: true,
@@ -1452,7 +1454,10 @@ test("My events filters use daily selections across pages and stay customer scop
     const result = await request(
       `/organizers/${organizerId}/inquiries`,
       buyer,
-      { ...submission(), requestedDays: [{ date: "2099-07-08", ...day }] },
+      {
+        ...submission(),
+        requestedDays: [{ date: "2099-07-08", guestCount: 25, ...day }],
+      },
     );
     assert.equal(result.status, 201, await result.clone().text());
 
@@ -2547,7 +2552,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
   await currentQuoteInput(call, first.id, "Remove day venue and services");
   const reviews = await pendingReviews(firstSentDay.id);
   assert.ok(reviews.length > 0);
-  // The package row stores no price while it follows the service's own terms.
+  // The review records the included charge even when the standalone service costs ₱1,200.
   assert.deepEqual(
     (
       await pool.query(
@@ -2558,7 +2563,7 @@ test("mixed storefront quotations preserve package inclusions and can replace an
         [firstSentDay.id],
       )
     ).rows,
-    [{ mode: "fixed", base: 120000 }],
+    [{ mode: "fixed", base: 0 }],
   );
   const revised = await sendInquiryQuotation(call, inquiryId, {
     drafts: {
@@ -4366,7 +4371,7 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
       },
       {
         date: "2099-08-02",
-        guest_count: 50,
+        guest_count: 25,
         package_id: alphaPackageId,
         service_id: alphaServiceId,
         hours: "3",
@@ -4379,6 +4384,127 @@ test("daily inquiry selections persist by date and invalid catalog choices roll 
     "2099-08-02T12:30:00.000Z",
   );
   assert.equal(rows.rows[1].ends_at, null);
+});
+
+test("inquiry intake validates the package window and permission before writing", async () => {
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: alphaId,
+    name: "Limited reception",
+    slug: "limited-reception",
+    max_guests: 50,
+    price: 10000,
+    duration_minutes: 360,
+    addons: JSON.stringify([
+      { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 200000 },
+    ]),
+  });
+  const booth = await insertServiceFixture(db, {
+    organizer_id: alphaId,
+    name: "Limited booth",
+    slug: "limited-booth",
+    description: "Photo booth",
+    pricing_mode: "base_excess",
+    base_price_minor: 150000,
+    included_minutes: 240,
+    extra_hour_rate_minor: 100000,
+  });
+  const duo = await insertServiceFixture(db, {
+    organizer_id: alphaId,
+    name: "Limited duo",
+    slug: "limited-duo",
+    description: "Live music",
+    pricing_mode: "base_excess",
+    base_price_minor: 300000,
+    included_minutes: 240,
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: alphaId,
+    package_id: pkg.id,
+    service_id: booth.id,
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: alphaId,
+    package_id: pkg.id,
+    service_id: duo.id,
+    add_price_minor: 200000,
+    sort_order: 1,
+  });
+
+  const path = `/organizers/${alphaId}/inquiries`;
+  const input = {
+    submissionKey: randomUUID(),
+    eventType: "Wedding",
+    contactName: "Limited hours customer",
+    phoneNumber: "+639171234567",
+    timeZone: "Asia/Manila",
+  };
+  const day = {
+    date: "2099-09-01",
+    startsAt: "2099-09-01T19:00:00+08:00",
+    guestCount: 50,
+    packageId: pkg.id,
+  };
+
+  const submit = (requestDay: object) =>
+    request(path, buyer, { ...input, requestedDays: [requestDay] });
+
+  const reject = async (requestDay: object, message: RegExp) => {
+    const response = await submit(requestDay);
+    assert.equal(response.status, 400, await response.clone().text());
+    assert.match((await response.json()).error, message);
+    assert.equal(
+      (
+        await pool.query(
+          "select id from booking_requests where submission_key=$1",
+          [input.submissionKey],
+        )
+      ).rowCount,
+      0,
+    );
+  };
+
+  await reject(
+    { ...day, services: [{ serviceId: booth.id, requestedHours: 7 }] },
+    /Limited booth: Service time exceeds the package limit of 6 hours/,
+  );
+  await reject(
+    { ...day, services: [{ serviceId: duo.id, requestedHours: 7 }] },
+    /Limited duo: Service time exceeds the package limit of 6 hours/,
+  );
+  await reject(
+    { ...day, services: [{ serviceId: duo.id, requestedHours: 5 }] },
+    /Limited duo: Extra hours are not available/,
+  );
+
+  const response = await submit({
+    ...day,
+    packageAddons: [{ addonId: "hour", quantity: 1 }],
+    services: [
+      { serviceId: booth.id, requestedHours: 7 },
+      { serviceId: duo.id },
+    ],
+  });
+  assert.equal(response.status, 201, await response.clone().text());
+  const receipt = await response.json();
+  const result = await pool.query(
+    `select s.service_id, s.requested_hours::text as hours, d.ends_at
+    from event_days_services s join event_days d on d.id = s.event_day_id
+    where d.booking_request_id = $1`,
+    [receipt.inquiryId],
+  );
+  assert.equal(result.rows.length, 2);
+  assert.equal(
+    result.rows.find(({ service_id }) => service_id === booth.id)?.hours,
+    "7",
+  );
+  assert.equal(
+    result.rows.find(({ service_id }) => service_id === duo.id)?.hours,
+    null,
+  );
+  assert.equal(
+    result.rows[0].ends_at.toISOString(),
+    "2099-09-01T18:00:00.000Z",
+  );
 });
 
 test("submission evidence fixes source across retries and scopes inquiry-only access", async () => {

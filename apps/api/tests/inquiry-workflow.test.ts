@@ -165,6 +165,7 @@ async function submitInquiry(
       venueId: (await venue(organizerId)).id,
     },
   ];
+
   const result = (await call(
     `/organizers/${organizerId}/inquiries`,
     201,
@@ -175,9 +176,10 @@ async function submitInquiry(
       contactName: "Ana Luna",
       phoneNumber: "+63 917 123 4567",
       timeZone: "Asia/Manila",
-      requestedDays: days,
+      requestedDays: days.map((day) => ({ guestCount: 22, ...day })),
     },
   )) as { inquiryId: string; conversationId: string };
+
   inquiryCustomers.set(result.inquiryId, customer);
 
   return result;
@@ -1831,11 +1833,18 @@ test("removing the catalog venue leaves a package-only day ready to quote, confi
   state = samePlan;
   await editPackage(90, samePackage.updatedAt);
   state = await readWorkflow(inquiryId, admin);
-  assert.equal(state.dayDecisions[0]?.confirmedAt, samePlan.dayDecisions[0]?.confirmedAt);
-  state = inquiryWorkflowSchema.parse(await call(`${path}/use-latest-version`, 200, admin, {
-    eventDayId: day.id, kind: "package", itemId: custom.id,
-    expectedDayUpdatedAt: state.days[0]!.updatedAt,
-  }));
+  assert.equal(
+    state.dayDecisions[0]?.confirmedAt,
+    samePlan.dayDecisions[0]?.confirmedAt,
+  );
+  state = inquiryWorkflowSchema.parse(
+    await call(`${path}/use-latest-version`, 200, admin, {
+      eventDayId: day.id,
+      kind: "package",
+      itemId: custom.id,
+      expectedDayUpdatedAt: state.days[0]!.updatedAt,
+    }),
+  );
   assert.equal(state.dayDecisions[0]?.confirmedAt, null);
   assert.equal(state.days[0]?.packageId, custom.id);
   const input = await draftInput(inquiryId, day.id, admin);

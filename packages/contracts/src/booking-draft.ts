@@ -59,22 +59,6 @@ const date = z.iso
 
 const timestamp = z.iso.datetime({ offset: true });
 
-export const requestedDayServiceSchema = z.strictObject({
-  serviceId: id,
-  requestedHours: z.number().positive().max(MAX_BOOKING_ADDON_HOURS).optional(),
-  requestedPax: guestCount.optional(),
-  notes: text(MAX_SPECIAL_REQUESTS_LENGTH).optional(),
-});
-
-const dayServices = z
-  .array(requestedDayServiceSchema)
-  .max(MAX_BOOKING_ADDON_SERVICES)
-  .refine(
-    (items) =>
-      new Set(items.map((item) => item.serviceId)).size === items.length,
-    "Choose each service only once per day",
-  );
-
 /** Hour and item add-ons. Additional guests come from the guest count. */
 export const packageAddonChoiceSchema = z.strictObject({
   addonId: z.string().min(1).max(100),
@@ -90,6 +74,23 @@ export const packageAddonChoicesSchema = z
     "Choose each package add-on only once",
   );
 
+export const requestedDayServiceSchema = z.strictObject({
+  serviceId: id,
+  addonQuantities: packageAddonChoicesSchema.optional(),
+  requestedHours: z.number().positive().max(MAX_BOOKING_ADDON_HOURS).optional(),
+  requestedPax: guestCount.optional(),
+  notes: text(MAX_SPECIAL_REQUESTS_LENGTH).optional(),
+});
+
+const dayServices = z
+  .array(requestedDayServiceSchema)
+  .max(MAX_BOOKING_ADDON_SERVICES)
+  .refine(
+    (items) =>
+      new Set(items.map((item) => item.serviceId)).size === items.length,
+    "Choose each service only once per day",
+  );
+
 export const requestedDaySchema = z.strictObject({
   eventDayId: id.optional(),
   date,
@@ -99,6 +100,7 @@ export const requestedDaySchema = z.strictObject({
   setup: text(300).nullable().optional(),
   notes: text(MAX_SPECIAL_REQUESTS_LENGTH).nullable().optional(),
   venueId: id.nullable().optional(),
+  venueKind: z.enum(["included", "separate", "none"]).optional(),
   /** Total time at a separately chosen venue, not only the overtime. */
   venueMinutes: z
     .number()

@@ -1,4 +1,5 @@
 import type {
+  PackageAddon,
   PackageServiceCard,
   PackageServiceInput,
   PackageServiceVersion,
@@ -20,6 +21,7 @@ export function standaloneRow(
     serviceId,
     serviceVersionId,
     sortOrder,
+    addPriceMinor: 0,
     useStandaloneConfig: true,
     pricingMode: null,
     rateUnit: null,
@@ -43,19 +45,27 @@ export function ownRow(
   return {
     ...row,
     useStandaloneConfig: false,
-    pricingMode: terms.pricingMode,
-    rateUnit: rate ? (terms.rateUnit ?? null) : null,
-    basePriceMinor: terms.basePriceMinor,
+    pricingMode: "base_excess",
+    rateUnit: null,
+    basePriceMinor: 0,
     includedPax: base ? terms.includedPax : null,
     includedMinutes: base ? terms.includedMinutes : null,
     allowExtraGuests: base
       ? terms.includedPax != null && terms.extraPaxRateMinor != null
       : rate && terms.rateUnit === "pax",
-    extraPaxRateMinor: base ? terms.extraPaxRateMinor : null,
+    extraPaxRateMinor: base
+      ? terms.extraPaxRateMinor
+      : rate && terms.rateUnit === "pax"
+        ? terms.basePriceMinor
+        : null,
     allowExtraHours: base
       ? terms.includedMinutes != null && terms.extraHourRateMinor != null
       : rate && terms.rateUnit === "hour",
-    extraHourRateMinor: base ? terms.extraHourRateMinor : null,
+    extraHourRateMinor: base
+      ? terms.extraHourRateMinor
+      : rate && terms.rateUnit === "hour"
+        ? terms.basePriceMinor
+        : null,
   };
 }
 
@@ -87,6 +97,29 @@ export function updateToLatest(
   return row.useStandaloneConfig && latest.standalone.pricingMode === "rate"
     ? ownRow(moved, latest.standalone)
     : moved;
+}
+
+export function normalizeCustomRow(
+  row: PackageServiceInput,
+): PackageServiceInput {
+  if (row.useStandaloneConfig) return row;
+
+  const rate = row.pricingMode === "rate";
+
+  return {
+    ...row,
+    pricingMode: "base_excess",
+    rateUnit: null,
+    basePriceMinor: 0,
+    extraPaxRateMinor:
+      rate && row.rateUnit === "pax" && row.allowExtraGuests
+        ? row.basePriceMinor
+        : row.extraPaxRateMinor,
+    extraHourRateMinor:
+      rate && row.rateUnit === "hour" && row.allowExtraHours
+        ? row.basePriceMinor
+        : row.extraHourRateMinor,
+  };
 }
 
 /** What an included service charges for. */
@@ -127,18 +160,14 @@ export function applyPricing(
   previous: PricingType,
   draft: PricingDraft,
 ): { row: PackageServiceInput; type: PricingType } {
-  const mode = draft.pricingMode ?? "base_excess";
+  const mode = "base_excess";
 
   const type =
-    mode === "fixed"
-      ? "fixed"
-      : mode === "rate"
-        ? (draft.rateUnit ?? "pax")
-        : draft.pricingChoice && draft.pricingChoice !== "fixed"
-          ? draft.pricingChoice
-          : previous === "fixed"
-            ? "pax"
-            : previous;
+    draft.pricingChoice && draft.pricingChoice !== "fixed"
+      ? draft.pricingChoice
+      : previous === "fixed"
+        ? "pax"
+        : previous;
 
   const guests = chargesUnit(type, "pax");
   const hours = chargesUnit(type, "hour");
@@ -154,21 +183,18 @@ export function applyPricing(
       ...row,
       useStandaloneConfig: false,
       pricingMode: mode,
-      rateUnit:
-        mode === "rate" && type !== "both" && type !== "fixed" ? type : null,
-      basePriceMinor: draft.basePriceMinor ?? null,
+      rateUnit: null,
+      basePriceMinor: 0,
       includedPax: guests ? (draft.includedPax ?? null) : null,
       includedMinutes: hours ? (draft.includedMinutes ?? null) : null,
       allowExtraGuests,
-      extraPaxRateMinor:
-        mode === "base_excess" && allowExtraGuests
-          ? (draft.extraPaxRateMinor ?? null)
-          : null,
+      extraPaxRateMinor: allowExtraGuests
+        ? (draft.extraPaxRateMinor ?? null)
+        : null,
       allowExtraHours,
-      extraHourRateMinor:
-        mode === "base_excess" && allowExtraHours
-          ? (draft.extraHourRateMinor ?? null)
-          : null,
+      extraHourRateMinor: allowExtraHours
+        ? (draft.extraHourRateMinor ?? null)
+        : null,
     },
   };
 }
@@ -179,15 +205,21 @@ type SavedService = PackageServiceCard & Partial<PackageServiceVersion>;
 export function pinnedService(
   row: PackageServiceInput,
   saved?: SavedService,
-  reference?: { serviceVersionId: string; standalone: ServicePricingTerms },
+  reference?: {
+    serviceVersionId: string;
+    standalone: ServicePricingTerms;
+    addons?: PackageAddon[];
+  },
 ): {
   terms?: ServicePricingTerms;
+  addons?: PackageAddon[];
   versionNumber?: number;
   latest?: PackageServiceVersion["latest"];
 } {
   if (saved?.serviceVersionId === row.serviceVersionId)
     return {
       terms: saved.standalone,
+      addons: saved.addons,
       versionNumber: saved.versionNumber,
       latest: saved.latest,
     };
@@ -195,8 +227,19 @@ export function pinnedService(
   if (saved?.latest?.serviceVersionId === row.serviceVersionId)
     return {
       terms: saved.latest.standalone,
+      addons:
+        saved.latest.addons ??
+        (reference?.serviceVersionId === row.serviceVersionId
+          ? reference.addons
+          : undefined),
       versionNumber: saved.latest.versionNumber,
     };
 
-  return { terms: reference?.standalone };
+  return {
+    terms: reference?.standalone,
+    addons:
+      reference?.serviceVersionId === row.serviceVersionId
+        ? reference.addons
+        : undefined,
+  };
 }

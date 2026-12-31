@@ -93,7 +93,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       name: `Terrace ${suffix}`,
       description: "Booking wizard test venue.",
       location: "San Juan",
-      maxGuests: 60,
+      maxGuests: 80,
       fixedPricePesos: 10000,
       includedMinutes: 300,
       overtimeRateMinor: 100000,
@@ -398,31 +398,29 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
   ).toHaveValue("2");
 
   await page.getByRole("button", { name: "Change venue" }).click();
-  const own = page.getByRole("radio", { name: /^Choose my own venue/ });
-  await own.check();
+  await expect(
+    page.getByRole("radio", { name: /Dapithapon Courtyard/ }),
+  ).toBeDisabled();
   await page.getByRole("radio", { name: new RegExp(alternate.name) }).click();
   const venueHours = page.getByLabel("Hours at this venue");
   await expect(venueHours).toHaveValue("7");
-  await expect(
-    page.getByText(/holds up to 60 guests and you have 65/),
-  ).toBeVisible();
   await expect(
     page.getByText(
       "The organizer will review the price for your venue change.",
     ),
   ).toBeVisible();
   await page.getByRole("button", { name: "Change venue" }).click();
-  await page.getByRole("radio", { name: /^Use the package/ }).check();
-  await expect(venueHours).toHaveCount(0);
-  await own.check();
   await page
-    .getByRole("group", { name: /^Venue/ })
-    .locator(".choice-grid")
+    .getByRole("dialog", { name: "Your selections" })
     .getByRole("radio", { name: new RegExp(packageVenue.name) })
     .click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Your selections" })
+      .getByRole("button", { name: new RegExp("View " + packageVenue.name) }),
+  ).toBeVisible();
   await expect(venueHours).toHaveCount(0);
   await page.getByRole("button", { name: "Change venue" }).click();
-  await own.check();
   await page.getByRole("radio", { name: new RegExp(alternate.name) }).click();
   await page.getByLabel(`Additional guests for ${booth.name}`).fill("10");
 
@@ -483,7 +481,7 @@ test("package page through sign-in, two-day estimate and sent inquiry", async ({
     payload.requestedDays[0].services.find(
       ({ serviceId }: { serviceId: string }) => serviceId === booth.id,
     ).requestedPax,
-  ).toBeUndefined();
+  ).toBe(50);
   expect(booking.eventDays[1].services).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ serviceId: booth.id, requestedPax: 60 }),
@@ -521,7 +519,8 @@ test("service-only submission after removing a package accepts capped default gu
       .getByRole("button", { name: "Remove package", exact: true })
       .click();
     await page
-      .getByRole("spinbutton", { name: "Guests", exact: true })
+      .getByRole("dialog", { name: "Your selections" })
+      .getByRole("spinbutton", { name: "Expected guests", exact: true })
       .fill("150");
     await page.getByRole("button", { name: "Add service" }).click();
     await page
@@ -612,7 +611,7 @@ test("marketplace service and storefront venue estimates carry their own quantit
   for (const { path, field, value, wizardField, wizardValue, total } of [
     {
       path: `/services/${dessert.slug}?catalogId=${dessert.id}`,
-      field: "Guests",
+      field: "Service guests",
       value: "110",
       wizardField: `Guests for ${dessert.name}`,
       wizardValue: "110",

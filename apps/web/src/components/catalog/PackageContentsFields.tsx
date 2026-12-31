@@ -13,6 +13,9 @@ import {
 import { MAX_PACKAGE_ADDONS } from "@event-management/contracts/limits/catalog";
 import {
   Button,
+  CatalogThumbnail,
+  DetailRows,
+  Icon,
   FormField,
   Input,
   InputGroup,
@@ -21,9 +24,10 @@ import {
   Textarea,
   type IconName,
 } from "@event-management/ui";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   centavosToPesos,
+  formatQuotationMoney,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
 import {
@@ -35,6 +39,7 @@ import type {
   PackageReferenceOption,
   PackageReferences,
 } from "../../lib/utils/catalog/package-references";
+import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import { CatalogChoiceGrid } from "./CatalogChoiceGrid";
 import { PackageServiceSettings } from "./PackageServiceSettings";
 
@@ -198,6 +203,7 @@ function ReferenceGrid({
   selected,
   onSelect,
   noneLabel,
+  minimumGuests,
 }: {
   label: string;
   type: "radio" | "checkbox";
@@ -207,6 +213,7 @@ function ReferenceGrid({
   onSelect: (id: string, checked: boolean) => void;
   /** Adds a first card with an empty id that clears the choice. */
   noneLabel?: string;
+  minimumGuests?: number;
 }) {
   const name = useId();
   const [search, setSearch] = useState("");
@@ -249,7 +256,18 @@ function ReferenceGrid({
             name: option.name,
             imageUrl: option.imageUrl,
             icon,
-            subline: [option.location, option.priceLabel]
+            disabled:
+              minimumGuests != null &&
+              !selected.includes(option.id) &&
+              (option.maxGuests == null || option.maxGuests < minimumGuests),
+            subline: [
+              option.location,
+              option.priceLabel,
+              minimumGuests != null &&
+              (option.maxGuests == null || option.maxGuests < minimumGuests)
+                ? `Capacity ${option.maxGuests ?? "unknown"}; ${minimumGuests} guests included`
+                : null,
+            ]
               .filter(Boolean)
               .join(" · "),
             selected: selected.includes(option.id),
@@ -269,9 +287,11 @@ export function PackageInclusionsFields({
   onClearFieldErrors,
   pricingTypes,
   onPricingTypeChange,
+  contentOnly = false,
 }: FieldsProps & {
   /** Same-organizer services and venues for the pickers. */
   references?: PackageReferences;
+  contentOnly?: boolean;
   /** Included services as last saved, with their pinned and latest terms. */
   savedServices?: CatalogPackage["services"];
   fieldErrors?: Record<string, string>;
@@ -289,167 +309,300 @@ export function PackageInclusionsFields({
   const venues = references?.venues ?? [];
   const services = references?.services ?? [];
 
-  const venue = venues.find((item) => item.id === content.venueId);
+  const chosen = content.services ?? [];
+  const [expanded, setExpanded] = useState<string | null>(
+    chosen[0]?.serviceId ?? null,
+  );
+  const [search, setSearch] = useState("");
+  const [onlySelected, setOnlySelected] = useState(false);
+
+  const firstError = Object.keys(fieldErrors)
+    .find((key) => key.startsWith("services."))
+    ?.split(".")[1];
+
+  useEffect(() => {
+    if (!firstError) return;
+
+    setSearch("");
+    setExpanded(firstError);
+  }, [firstError, fieldErrors]);
+
+  const options = new Map(services.map((service) => [service.id, service]));
+
+  const savedById = new Map(
+    savedServices.map((service) => [service.serviceId, service]),
+  );
+
+  const order = onlySelected
+    ? chosen.map((row) => row.serviceId)
+    : Array.from(
+        new Set([...options.keys(), ...chosen.map((row) => row.serviceId)]),
+      );
+
+  const matches = order.filter((id) =>
+    (options.get(id)?.name ?? savedById.get(id)?.name ?? "")
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
+
+  const venueIds =
+    (content as PackageContent & { venueIds?: string[] }).venueIds ??
+    (content.venueId ? [content.venueId] : []);
 
   return (
     <>
-      <section className="pes-section">
-        <h3>Venue</h3>
-        <ReferenceGrid
-          label="Venues"
-          type="radio"
-          icon="location"
-          noneLabel="No venue"
-          options={
-            content.venueId &&
-            !venues.some((venue) => venue.id === content.venueId)
-              ? [...venues, { id: content.venueId, name: "Linked venue" }]
-              : venues
-          }
-          selected={content.venueId ? [content.venueId] : []}
-          onSelect={(venueId) =>
-            onChange({
-              ...content,
-              venueId: venueId || null,
-              venueIsOptional: venueId
-                ? (content.venueIsOptional ?? false)
-                : false,
-            })
-          }
-        />
-        {venue?.maxGuests != null && content.maxGuests > venue.maxGuests && (
-          <p role="status">
-            Package guests exceed the venue maximum of {venue.maxGuests}.
-          </p>
-        )}
-        {venue?.includedMinutes != null &&
-          content.durationMinutes != null &&
-          content.durationMinutes > venue.includedMinutes && (
-            <p role="status">
-              Package hours exceed the venue’s included hours.
-            </p>
-          )}
-        <div className="form-grid">
-          {content.venueId && (
-            <FormField label="Venue requirement">
-              {(field) => (
-                <Select
-                  {...field}
-                  value={content.venueIsOptional ? "optional" : "required"}
-                  onChange={(event) =>
-                    onChange({
-                      ...content,
-                      venueIsOptional: event.target.value === "optional",
-                    })
-                  }
-                >
-                  <option value="required">Required</option>
-                  <option value="optional">Optional</option>
-                </Select>
-              )}
-            </FormField>
-          )}
-        </div>
-      </section>
-      <section className="pes-section">
-        <h3>What’s included</h3>
-        {services.length > 0 ? (
+      {!contentOnly && (
+        <section className="pes-section">
+          <h3>Included venues</h3>
           <ReferenceGrid
-            label="Services"
+            label="Venues"
             type="checkbox"
-            icon="spark"
-            options={services}
-            selected={(content.services ?? []).map((row) => row.serviceId)}
-            onSelect={(serviceId, checked) => {
-              const rows = content.services ?? [];
-
-              const service = services.find(
-                (option) => option.id === serviceId,
-              );
-
-              const next =
-                checked && service
-                  ? [...rows, addedRow(service, rows.length)]
-                  : rows.filter((row) => row.serviceId !== serviceId);
+            icon="location"
+            minimumGuests={content.maxGuests}
+            options={[
+              ...venues,
+              ...venueIds
+                .filter((id) => !venues.some((venue) => venue.id === id))
+                .map((id) => ({ id, name: "Linked venue" })),
+            ]}
+            selected={venueIds}
+            onSelect={(id, checked) => {
+              const next = checked
+                ? [...venueIds, id]
+                : venueIds.filter((value) => value !== id);
 
               onChange({
                 ...content,
-                services: next.map((row, sortOrder) => ({ ...row, sortOrder })),
-              });
+                venueIds: next,
+                venueId: next[0] ?? null,
+                venueIsOptional: false,
+              } as PackageContent);
             }}
           />
-        ) : (
-          <p>No services available to add.</p>
-        )}
-        {(content.services ?? []).map((row, index) => {
-          const service = services.find(
-            (option) => option.id === row.serviceId,
-          );
-
-          const saved = savedServices.find(
-            (item) => item.serviceId === row.serviceId,
-          );
-
-          const name = service?.name ?? saved?.name ?? "Included service";
-          const pinned = pinnedService(row, saved, service);
-          const prefix = `services.${row.serviceId}.`;
-
-          return (
-            <div className="pes-row pes-service-row" key={row.serviceId}>
-              <h4>{name}</h4>
-              <PackageServiceSettings
-                picked={pricingTypes[row.serviceId]}
-                onPick={(type) => onPricingTypeChange(row.serviceId, type)}
-                row={row}
-                pinned={pinned.terms}
-                versionNumber={pinned.versionNumber}
-                latest={pinned.latest}
-                errors={Object.fromEntries(
-                  Object.entries(fieldErrors).flatMap(([key, message]) =>
-                    key.startsWith(prefix)
-                      ? [[key.slice(prefix.length), message]]
-                      : [],
-                  ),
-                )}
-                onChange={(next) => {
-                  onClearFieldErrors?.(
-                    row.serviceId,
-                    (Object.keys(next) as (keyof typeof next)[]).filter(
-                      (field) => next[field] !== row[field],
-                    ),
-                  );
-                  onChange({
-                    ...content,
-                    services: (content.services ?? []).map((item) =>
-                      item.serviceId === row.serviceId ? next : item,
-                    ),
-                  });
-                }}
+          {!venueIds.length && <p>No included venues selected.</p>}
+        </section>
+      )}
+      <section className="pes-section">
+        <h3>What’s included</h3>
+        {!contentOnly && (
+          <>
+            <div className="pes-service-filter">
+              <SearchField
+                type="search"
+                aria-label="Search services"
+                placeholder="Search services"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
               />
-              <RowTools
-                name={name}
-                index={index}
-                count={(content.services ?? []).length}
-                onMove={(to) =>
-                  onChange({
-                    ...content,
-                    services: move(content.services ?? [], index, to).map(
-                      (item, sortOrder) => ({ ...item, sortOrder }),
-                    ),
-                  })
-                }
-                onRemove={() =>
-                  onChange({
-                    ...content,
-                    services: (content.services ?? [])
-                      .filter((item) => item.serviceId !== row.serviceId)
-                      .map((item, sortOrder) => ({ ...item, sortOrder })),
-                  })
-                }
-              />
+              <Button
+                variant={onlySelected ? "primary" : "secondary"}
+                aria-pressed={onlySelected}
+                onClick={() => setOnlySelected(!onlySelected)}
+              >
+                Selected ({chosen.length})
+              </Button>
             </div>
-          );
-        })}
+            <div
+              role="group"
+              aria-label="Services"
+              className="pes-service-list"
+            >
+              {!matches.length && (
+                <p role="status">
+                  {!order.length
+                    ? onlySelected
+                      ? "No services selected."
+                      : "No services available to add."
+                    : "No services match your search."}
+                </p>
+              )}
+              {matches.map((id) => {
+                const service = options.get(id);
+                const saved = savedById.get(id);
+
+                const index = chosen.findIndex((item) => item.serviceId === id);
+
+                const row = chosen[index];
+                const source =
+                  saved && saved.serviceVersionId === row?.serviceVersionId
+                    ? saved
+                    : (service ?? saved);
+                const name = source?.name ?? "Unavailable service";
+                const pinned = row ? pinnedService(row, saved, service) : {};
+
+                const itemAddons =
+                  pinned.addons?.filter(({ unit }) => unit === "item") ?? [];
+
+                const prefix = `services.${id}.`;
+                const isOpen = Boolean(row && expanded === id);
+                const display = row?.useStandaloneConfig ? pinned.terms : row;
+                const summary = row
+                  ? [
+                      row.addPriceMinor === undefined
+                        ? "Set price to add"
+                        : row.addPriceMinor
+                          ? "Optional · " +
+                            formatQuotationMoney(row.addPriceMinor)
+                          : "Included",
+                      display?.includedPax && display.includedPax + " pax",
+                      display?.includedMinutes &&
+                        display.includedMinutes / 60 + " hr",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : service?.priceLabel;
+
+                return (
+                  <div
+                    key={id}
+                    className="pes-service-choice"
+                    data-open={isOpen}
+                  >
+                    <div className="pes-service-head">
+                      <label>
+                        <Input
+                          type="checkbox"
+                          variant="plain"
+                          checked={!!row}
+                          aria-label={name}
+                          onChange={(event) => {
+                            const add = event.target.checked;
+
+                            if (add && !service) return;
+
+                            const next =
+                              add && service
+                                ? [...chosen, addedRow(service, chosen.length)]
+                                : chosen.filter(
+                                    (item) => item.serviceId !== id,
+                                  );
+
+                            onPricingTypeChange(id, undefined);
+                            setExpanded(add ? id : null);
+                            onChange({
+                              ...content,
+                              services: next.map((item, sortOrder) => ({
+                                ...item,
+                                sortOrder,
+                              })),
+                            });
+                          }}
+                        />
+                        <span className="pes-service-photo">
+                          {source?.imageUrl ? (
+                            <CatalogThumbnail
+                              src={catalogMediaSrc(source.imageUrl)}
+                            />
+                          ) : (
+                            <Icon name="spark" />
+                          )}
+                        </span>
+                        <span>
+                          <strong>{name}</strong>
+                          <small>{summary}</small>
+                        </span>
+                      </label>
+                      {row && (
+                        <Button
+                          variant="secondary"
+                          aria-expanded={isOpen}
+                          aria-label={(isOpen ? "Close " : "Edit ") + name}
+                          onClick={() => setExpanded(isOpen ? null : id)}
+                        >
+                          {isOpen ? "Close" : "Edit"}
+                        </Button>
+                      )}
+                    </div>
+                    {row && isOpen && (
+                      <div className="pes-row pes-service-row">
+                        <h4 className="pes-service-context" aria-label={name}>
+                          {content.name || "Untitled package"} · {name}
+                        </h4>
+                        <PackageServiceSettings
+                          picked={pricingTypes[row.serviceId]}
+                          onPick={(type) =>
+                            onPricingTypeChange(row.serviceId, type)
+                          }
+                          row={row}
+                          pinned={pinned.terms}
+                          versionNumber={pinned.versionNumber}
+                          latest={pinned.latest}
+                          errors={Object.fromEntries(
+                            Object.entries(fieldErrors).flatMap(
+                              ([key, message]) =>
+                                key.startsWith(prefix)
+                                  ? [[key.slice(prefix.length), message]]
+                                  : [],
+                            ),
+                          )}
+                          onChange={(next) => {
+                            onClearFieldErrors?.(
+                              row.serviceId,
+                              (
+                                Object.keys(next) as (keyof typeof next)[]
+                              ).filter((field) => next[field] !== row[field]),
+                            );
+                            onChange({
+                              ...content,
+                              services: (content.services ?? []).map((item) =>
+                                item.serviceId === row.serviceId ? next : item,
+                              ),
+                            });
+                          }}
+                        />
+                        {itemAddons.length > 0 && (
+                          <section aria-label="Service add-ons">
+                            <h5>Service add-ons</h5>
+                            <DetailRows
+                              items={itemAddons.map((addon) => ({
+                                id: addon.id,
+                                label: addon.label,
+                                value: `${formatQuotationMoney(addon.priceMinor)} per item`,
+                              }))}
+                            />
+                          </section>
+                        )}
+                        <RowTools
+                          name={name}
+                          index={index}
+                          count={(content.services ?? []).length}
+                          onMove={(to) => {
+                            setOnlySelected(true);
+                            setSearch("");
+                            onChange({
+                              ...content,
+                              services: move(
+                                content.services ?? [],
+                                index,
+                                to,
+                              ).map((item, sortOrder) => ({
+                                ...item,
+                                sortOrder,
+                              })),
+                            });
+                          }}
+                          onRemove={() =>
+                            onChange({
+                              ...content,
+                              services: (content.services ?? [])
+                                .filter(
+                                  (item) => item.serviceId !== row.serviceId,
+                                )
+                                .map((item, sortOrder) => ({
+                                  ...item,
+                                  sortOrder,
+                                })),
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
         {inclusions.length > 0 && (
           <ul className="pes-rows">
             {inclusions.map((inclusion, index) => (
@@ -558,7 +711,11 @@ export function PackageExclusionsFields({ content, onChange }: FieldsProps) {
   );
 }
 
-export function PackageAddonsFields({ content, onChange }: FieldsProps) {
+export function PackageAddonsFields({
+  content,
+  onChange,
+  itemsOnly = false,
+}: FieldsProps & { itemsOnly?: boolean }) {
   const addons = content.addons ?? [];
 
   const set = (next: PackageAddon[]) => onChange({ ...content, addons: next });
@@ -570,7 +727,7 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
 
   return (
     <section className="pes-section">
-      <h3>Optional add-ons</h3>
+      <h3>{itemsOnly ? "Item add-ons" : "Optional add-ons"}</h3>
       {addons.length > 0 && (
         <ul className="pes-rows">
           {addons.map((addon, index) => (
@@ -581,7 +738,9 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
                     <Input
                       {...field}
                       maxLength={200}
-                      placeholder="e.g. Extra guest"
+                      placeholder={
+                        itemsOnly ? "e.g. Dessert platter" : "e.g. Extra guest"
+                      }
                       value={addon.label}
                       onChange={(event) =>
                         update(index, { label: event.target.value })
@@ -627,6 +786,7 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
                   {(field) => (
                     <Select
                       {...field}
+                      disabled={itemsOnly}
                       value={addon.unit}
                       onChange={(event) =>
                         update(index, {
@@ -634,7 +794,10 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
                         })
                       }
                     >
-                      {PACKAGE_ADDON_UNITS.map((unit) => (
+                      {(itemsOnly
+                        ? ["item" as const]
+                        : PACKAGE_ADDON_UNITS
+                      ).map((unit) => (
                         <option key={unit} value={unit}>
                           {unit[0].toUpperCase() + unit.slice(1)}
                         </option>
@@ -665,7 +828,7 @@ export function PackageAddonsFields({ content, onChange }: FieldsProps) {
               {
                 id: crypto.randomUUID(),
                 label: "",
-                unit: "guest",
+                unit: itemsOnly ? "item" : "guest",
                 priceMinor: 0,
               },
             ])

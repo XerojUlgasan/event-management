@@ -641,9 +641,9 @@ test("included service drafts and day edits use the complete package-pinned serv
   );
   assert.equal(rows.length, 1);
   assert.equal(rows[0].service_version_id, service.version_id);
-  assert.equal(rows[0].breakdown.pricingMode, "rate");
-  assert.equal(rows[0].breakdown.rateUnit, "hour");
-  assert.equal(rows[0].breakdown.basePriceMinor, 14000);
+  assert.equal(rows[0].breakdown.pricingMode, "base_excess");
+  assert.equal(rows[0].breakdown.rateUnit, undefined);
+  assert.equal(rows[0].breakdown.basePriceMinor, 0);
   assert.equal(rows[0].breakdown.extraHourRateMinor, 14000);
 
   const plan = {
@@ -698,7 +698,7 @@ test("included service drafts and day edits use the complete package-pinned serv
   assert.ok(after && typeof after === "object" && !Array.isArray(after));
   assert.deepEqual(
     [before.name, before.pricingMode, before.basePriceMinor],
-    ["Hourly sound", "rate", 14000],
+    ["Hourly sound", "base_excess", 0],
   );
   assert.deepEqual(
     [after.name, after.pricingMode, after.basePriceMinor],
@@ -898,7 +898,8 @@ test("catalog edits leave quote prices pinned until an organizer updates one sel
     )
     .days.find(({ id }) => id === friday)!;
 
-  assert.equal(withVenue.packageVenueName, "Updated venue");
+  assert.equal(withVenue.packageVenueName, "Pinned venue");
+  assert.equal(withVenue.venueKind, "included");
   assert.equal(withVenue.venueName, "Pinned venue");
   await changeDay(bookingId, {
     kind: "save_day",
@@ -1134,8 +1135,43 @@ test("verified captures are recorded once and a superseded checkout cannot confi
     status: "pending",
     review_reason: null,
   });
+
+  const paymentNotices = async () =>
+    (
+      await pool.query(
+        `SELECT n.type, n.recipient_user_id, n.payload, e.notification_id AS email
+       FROM notifications n LEFT JOIN notification_emails e ON e.notification_id = n.id
+      WHERE n.source_event_id = $1 ORDER BY n.type`,
+        [reference],
+      )
+    ).rows;
+
+  assert.deepEqual(await paymentNotices(), []);
   await apply(providerPayment);
   await apply(providerPayment);
+  assert.deepEqual(await paymentNotices(), [
+    {
+      type: "payment_received",
+      recipient_user_id: adminId,
+      payload: {
+        bookingRequestId: bookingId,
+        organizerId: testOrganizerId,
+        amountMinor: 200000,
+        currency: "PHP",
+      },
+      email: null,
+    },
+    {
+      type: "payment_sent",
+      recipient_user_id: customerId,
+      payload: {
+        bookingRequestId: bookingId,
+        amountMinor: 200000,
+        currency: "PHP",
+      },
+      email: null,
+    },
+  ]);
   assert.deepEqual(await bookingPayment(), {
     status: "paid",
     review_reason: "superseded",
@@ -2991,9 +3027,9 @@ test("package loader and organizer catalog read included service rows", async ()
     assert.equal(dto.services[1]?.includedMinutes, 180);
     const service = rows[1]!;
     assert.deepEqual(dto.services[1]?.standalone, {
-      pricingMode: service.pricing_mode,
-      rateUnit: service.rate_unit,
-      basePriceMinor: Number(service.base_price_minor),
+      pricingMode: service.service_pricing_mode,
+      rateUnit: service.service_rate_unit,
+      basePriceMinor: Number(service.service_base_price_minor),
       includedPax: service.service_included_pax,
       includedMinutes: service.service_included_minutes,
       extraPaxRateMinor:
@@ -3081,6 +3117,7 @@ test("A2 A4 A15 A16: estimate, submit, day editor and quote agree", async () => 
         name: "Shared package",
         priceMinor: 100000,
         includedGuests: 100,
+        durationMinutes: null,
         addons: [],
         venueId: null,
         includedServiceIds: [service.id],
@@ -3207,7 +3244,7 @@ test("a package update that disallows requested extras keeps the old version", a
   const own = {
     use_standalone_config: false,
     pricing_mode: "base_excess",
-    base_price_minor: 30000,
+    base_price_minor: 0,
     included_pax: 50,
     included_minutes: 120,
     allow_extra_guests: true,
@@ -3347,6 +3384,12 @@ test("a package update that disallows requested extras keeps the old version", a
     }
   };
 
+  await revisePackageFixture(db, pkg.id, { duration_minutes: 240 });
+  await reject(
+    "Included sound: Service time exceeds the package limit of 4 hours. Reduce its hours or add package time.",
+  );
+
+  await revisePackageFixture(db, pkg.id, { duration_minutes: null });
   await publish({ ...own, ...noGuests });
   await reject(guests);
   await publish({ ...own, ...noHours });
@@ -3430,4 +3473,176 @@ test("a package update that disallows requested extras keeps the old version", a
     lowered.days.find(({ id }) => id === friday)?.packageVersionId,
     strict,
   );
+});
+
+test("planning and quotation reject an overlong included service with no charge", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await changeDay(bookingId, { kind: "remove_day", eventDayId: saturday });
+
+  const pkg = await insertPackageFixture(db, {
+    slug: `six-hour-quote-${randomUUID()}`,
+    name: "Six-hour reception",
+    price: 10000,
+    max_guests: 50,
+    duration_minutes: 360,
+    addons: JSON.stringify([
+      { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 200000 },
+    ]),
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: testOrganizerId,
+    package_id: pkg.id,
+    service_id: serviceId,
+    included_minutes: 480,
+  });
+
+  const day = (await workflow(bookingId)).days.find(({ id }) => id === friday)!;
+
+  const plan = {
+    date: day.date,
+    startsAt: day.startsAt,
+    endsAt: day.endsAt,
+    guestCount: 50,
+    setup: null,
+    notes: null,
+    packageId: pkg.id,
+    venueId: null,
+    services: [{ serviceId, requestedHours: 7 }],
+  };
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: { ...plan, packageAddons: [{ addonId: "hour", quantity: 1 }] },
+  });
+
+  const before = (await workflow(bookingId)).days.find(
+    ({ id }) => id === friday,
+  )!;
+
+  const failed = await changeDay(
+    bookingId,
+    {
+      kind: "save_day",
+      eventDayId: friday,
+      day: { ...plan, packageAddons: [] },
+    },
+    400,
+  );
+  assert.match(
+    failed.error,
+    /DJ: Service time exceeds the package limit of 6 hours/,
+  );
+  assert.deepEqual(
+    (await workflow(bookingId)).days.find(({ id }) => id === friday),
+    before,
+  );
+
+  // A new version can shorten the window by removing a purchased hour.
+  const latestPackageVersionId = await revisePackageFixture(db, pkg.id, {
+    addons: JSON.stringify([]),
+  });
+  const repin = await read(
+    await call(`${inquiryPath(bookingId)}/use-latest-version`, "POST", {
+      kind: "package",
+      itemId: pkg.id,
+      eventDayId: friday,
+      expectedDayUpdatedAt: before.updatedAt,
+    }),
+    409,
+  );
+  assert.match(
+    repin.error,
+    /DJ: Service time exceeds the package limit of 6 hours/,
+  );
+  assert.deepEqual(
+    (await workflow(bookingId)).days.find(({ id }) => id === friday),
+    { ...before, latestPackageVersionId },
+  );
+
+  await changeDay(bookingId, { kind: "confirm_day", eventDayId: friday });
+  const valid = await preparation(bookingId, friday);
+
+  const draftInput = {
+    eventDayId: friday,
+    expectedScopeRevision: valid.expectedScopeRevision,
+    expectedPricingRevision: valid.expectedPricingRevision,
+    expectedDayUpdatedAt: valid.expectedDayUpdatedAt,
+    currentOffer: valid.currentOffer,
+    expectedDraftRevision: null,
+    revisionReason: null,
+    items: valid.items.map(({ item }) => item),
+    reviewed: true,
+  };
+
+  const { draft: reviewed } = await read(
+    await call(
+      `${inquiryPath(bookingId)}/quotations/draft`,
+      "POST",
+      draftInput,
+    ),
+    200,
+  );
+
+  // Simulate a booking saved before the cap existed. The included service has no priced line.
+  await db
+    .updateTable("event_days_package")
+    .set({ addon_quantities: JSON.stringify([]) })
+    .where("event_day_id", "=", friday)
+    .execute();
+  await changeDay(bookingId, { kind: "confirm_day", eventDayId: friday });
+  const basis = await preparation(bookingId, friday);
+  assert.ok(
+    basis.blockers.some((message) =>
+      /DJ: Service time exceeds the package limit of 6 hours/.test(message),
+    ),
+  );
+  assert.equal(
+    basis.items.some(({ item }) => item.serviceId === serviceId),
+    false,
+  );
+
+  const draft = await read(
+    await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+      ...draftInput,
+      expectedScopeRevision: basis.expectedScopeRevision,
+      expectedPricingRevision: basis.expectedPricingRevision,
+      expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
+      currentOffer: basis.currentOffer,
+      expectedDraftRevision: reviewed.revision,
+      items: basis.items.map(({ item }) => item),
+      reviewed: false,
+    }),
+    400,
+  );
+
+  assert.match(
+    draft.error,
+    /DJ: Service time exceeds the package limit of 6 hours/,
+  );
+  const delivery = await read(
+    await call(`${inquiryPath(bookingId)}/quotations/send`, "POST", {
+      requestId: randomUUID(),
+      days: [
+        {
+          eventDayId: friday,
+          expectedDraftRevision: reviewed.revision,
+          expectedPendingReviewIds: [],
+        },
+      ],
+      downPayment: null,
+      expiryDays: null,
+    }),
+    409,
+  );
+  assert.match(
+    delivery.error,
+    /DJ: Service time exceeds the package limit of 6 hours/,
+  );
+
+  await changeDay(bookingId, {
+    kind: "save_day",
+    eventDayId: friday,
+    day: { ...plan, packageAddons: [], services: [{ serviceId }] },
+  });
+  assert.deepEqual((await preparation(bookingId, friday)).blockers, []);
 });

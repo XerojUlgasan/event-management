@@ -14,8 +14,8 @@ import {
   additionalGuests,
   chargesPerGuest,
   includesService,
-  isSeparateVenue,
   packageEventMinutes,
+  packageServiceTimeError,
   type PackageAddonChoice,
 } from "@event-management/contracts/booking-day-choices";
 import {
@@ -223,8 +223,7 @@ function CapacityWarning({
   return (
     <p className="choice-warning" role="status">
       {venue.name} holds up to {venue.maxGuests} guests and you have {guests}.
-      You can still send your request, and the organizer will help you sort it
-      out.
+      Choose another venue or No venue.
     </p>
   );
 }
@@ -369,10 +368,11 @@ function ServicePanel({
   model: BookingWizardDay;
   onChange: (entry: InquirySelections["services"][number]) => void;
 } & PreviewProps) {
-  const { item, entry, terms } = service;
+  const { item, entry, terms, addons, packageRow } = service;
   const panel = useId();
   const { pkg, estimate, normalized } = model;
   const included = includesService(pkg, item.id);
+  const packageService = Boolean(packageRow);
 
   const pax = normalized.services.find(
     ({ serviceId }) => serviceId === item.id,
@@ -382,10 +382,26 @@ function ServicePanel({
   const hourField =
     (terms.pricingMode === "base_excess" && terms.includedMinutes !== null) ||
     (terms.pricingMode === "rate" && terms.rateUnit === "hour");
-  const extraGuests = included && terms.includedPax !== null;
-  const extraHours = included || terms.pricingMode === "base_excess";
+  const extraGuests = packageService && terms.includedPax !== null;
+  const extraHours = packageService || terms.pricingMode === "base_excess";
   const basePax = terms.includedPax ?? 0;
   const baseHours = (terms.includedMinutes ?? 0) / 60;
+  const eventMinutes =
+    pkg && packageService
+      ? packageEventMinutes(pkg, normalized.packageAddons)
+      : null;
+  const maxHours = Math.max(
+    0,
+    Math.min(
+      MAX_BOOKING_ADDON_HOURS - (extraHours ? baseHours : 0),
+      (eventMinutes === null ? Infinity : eventMinutes / 60) -
+        (extraHours ? baseHours : 0),
+    ),
+  );
+  const timeError = packageServiceTimeError(
+    eventMinutes,
+    entry.requestedHours ? Number(entry.requestedHours) : null,
+  );
   const effectiveGuests = pax ?? (extraGuests ? basePax : null);
   const dayGuests = normalized.guestCount;
   const moreGuests =
@@ -404,11 +420,12 @@ function ServicePanel({
         : `Enter a valid number of guests for ${item.name}.`
       : undefined;
   const hourError =
-    entry.requestedHours &&
+    timeError ??
+    (entry.requestedHours &&
     (Number(entry.requestedHours) < (extraHours ? baseHours : 0) ||
       Number(entry.requestedHours) > MAX_BOOKING_ADDON_HOURS)
       ? "Enter valid hours for this service."
-      : undefined;
+      : undefined);
 
   const price = estimate?.lines.find(
     ({ source, sourceId, part }) =>
@@ -423,7 +440,7 @@ function ServicePanel({
     extraHours && terms.includedMinutes != null
       ? `${hoursLabel(terms.includedMinutes)} included`
       : "",
-    terms.pricingMode === "fixed" && !included ? "Fixed price" : "",
+    terms.pricingMode === "fixed" && !packageService ? "Fixed price" : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -434,13 +451,14 @@ function ServicePanel({
       moreGuests > 0 ||
       !!entry.notes ||
       !!entry.requestedHours ||
-      !!entry.requestedPax,
+      !!entry.requestedPax ||
+      !!entry.addonQuantities?.length,
   );
   const open = expanded || !!guestError || !!hourError;
   const showGuests =
-    guestField && (!included || terms.packageTerms?.allowExtraGuests);
+    guestField && (!packageService || terms.packageTerms?.allowExtraGuests);
   const showHours =
-    hourField && (!included || terms.packageTerms?.allowExtraHours);
+    hourField && (!packageService || terms.packageTerms?.allowExtraHours);
   const summary = [
     base,
     !open && entry.requestedPax && `${entry.requestedPax} guests total`,
@@ -521,7 +539,7 @@ function ServicePanel({
               error={hourError}
               hours
               min={0}
-              max={MAX_BOOKING_ADDON_HOURS}
+              max={packageService ? maxHours : MAX_BOOKING_ADDON_HOURS}
               value={
                 extraHours
                   ? Number(
@@ -544,6 +562,19 @@ function ServicePanel({
               }
             />
           )}
+          {!showHours && timeError && (
+            <div>
+              <p role="alert">{timeError}</p>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  onChange({ ...entry, requestedHours: undefined })
+                }
+              >
+                Reset service hours
+              </Button>
+            </div>
+          )}
           <BookingNoteField
             iconOnly
             rows={2}
@@ -555,6 +586,65 @@ function ServicePanel({
             onChange={(notes) => onChange({ ...entry, notes })}
           />
         </div>
+        {addons
+          .filter((addon) => addon.unit === "item")
+          .map((addon) => (
+            <ChoiceQuantity
+              key={addon.id}
+              label={`${item.name}: ${addon.label}`}
+              description={`${moneyLabel(addon.priceMinor)} per item`}
+              value={
+                entry.addonQuantities?.find(
+                  (choice) => choice.addonId === addon.id,
+                )?.quantity ?? 0
+              }
+              max={MAX_PACKAGE_ADDON_QUANTITY}
+              amount={
+                estimate?.lines.find(
+                  (line) =>
+                    line.source === "service" &&
+                    line.sourceId === item.id &&
+                    line.addonId === addon.id,
+                )?.amountMinor
+              }
+              onChange={(quantity) =>
+                onChange({
+                  ...entry,
+                  addonQuantities: [
+                    ...(entry.addonQuantities ?? []).filter(
+                      (choice) => choice.addonId !== addon.id,
+                    ),
+                    ...(quantity ? [{ addonId: addon.id, quantity }] : []),
+                  ],
+                })
+              }
+            />
+          ))}
+        {(entry.addonQuantities ?? [])
+          .filter(
+            ({ addonId }) =>
+              !addons.some(
+                (addon) => addon.id === addonId && addon.unit === "item",
+              ),
+          )
+          .map(({ addonId }) => (
+            <div key={addonId} className="choice-warning" role="alert">
+              An add-on for {item.name} is no longer available.{" "}
+              <Button
+                variant="plain"
+                onClick={() =>
+                  onChange({
+                    ...entry,
+                    addonQuantities: entry.addonQuantities?.filter(
+                      (choice) => choice.addonId !== addonId,
+                    ),
+                  })
+                }
+              >
+                Remove unavailable add-on
+              </Button>
+            </div>
+          ))}
         {guestField &&
           !guestError &&
           effectiveGuests != null &&
@@ -565,7 +655,7 @@ function ServicePanel({
                 {item.name} covers {effectiveGuests} of your {dayGuests} guests.
               </p>
               {moreGuests > 0 &&
-                (!included || terms.packageTerms?.allowExtraGuests) && (
+                (!packageService || terms.packageTerms?.allowExtraGuests) && (
                   <Button
                     variant="secondary"
                     onClick={() =>
@@ -609,16 +699,32 @@ export function BookingWizardChoices({
   const venueMode = useId();
   const [changePackage, setChangePackage] = useState(false);
   const [changeVenue, setChangeVenue] = useState(false);
+  const [capacityMessage, setCapacityMessage] = useState("");
   const [addService, setAddService] = useState(false);
   const choice = day.selections;
-  const { pkg, packageItem, venueItem, keptVenue, normalized, estimate } =
-    model;
+  const { pkg, packageItem, venueItem, normalized, estimate } = model;
   const eventMinutes = pkg
     ? packageEventMinutes(pkg, normalized.packageAddons)
     : null;
-  const separate = Boolean(normalized.venueId);
-  const chooseSeparate = separate || choice.chooseVenue;
-  const actualVenue = separate ? venueItem : keptVenue;
+  const venueIds =
+    (
+      packageItem as
+        (StorefrontListing & { packageVenueIds?: string[] }) | undefined
+    )?.packageVenueIds ?? (pkg?.venueId ? [pkg.venueId] : []);
+  const requiredGuests = Math.max(
+    Number(day.guestCount) || 0,
+    pkg?.includedGuests ?? 0,
+  );
+
+  const fits = (item: StorefrontListing) =>
+    item.maxGuests != null && item.maxGuests >= requiredGuests;
+
+  const includedVenues = items.filter(
+    (item) => item.collection === "venues" && venueIds.includes(item.id),
+  );
+
+  const separate = !!venueItem && !venueIds.includes(venueItem.id);
+  const actualVenue = venueItem;
 
   const guestRate = pkg?.addons.find(
     ({ unit }) => unit === "guest",
@@ -633,14 +739,48 @@ export function BookingWizardChoices({
     changes: Partial<InquirySelections>,
     guestCount = day.guestCount,
   ) {
-    onChange({ ...day, guestCount, selections: { ...choice, ...changes } });
+    const selections = { ...choice, ...changes };
+
+    const selected =
+      selections.venue &&
+      items.find(
+        (item) =>
+          item.collection === "venues" && item.id === selections.venue?.id,
+      );
+
+    const required = Math.max(
+      Number(guestCount) || 0,
+      pkg?.includedGuests ?? 0,
+    );
+    setCapacityMessage("");
+
+    if (selected?.maxGuests != null && selected.maxGuests < required) {
+      setCapacityMessage(
+        `${selected.name} fits ${selected.maxGuests} guests. Your guest count was kept. Choose a larger venue or No venue.`,
+      );
+      selections.venue = undefined;
+      selections.chooseVenue = false;
+      setChangeVenue(true);
+      selections.venueHours = undefined;
+      selections.venueKind = items
+        .filter(
+          (item) =>
+            item.collection === "venues" &&
+            (!pkg || venueIds.includes(item.id)),
+        )
+        .some((item) => item.maxGuests != null && item.maxGuests >= required)
+        ? undefined
+        : "none";
+    }
+
+    onChange({ ...day, guestCount, selections });
   }
 
   function pickPackage(item: StorefrontListing | null) {
     setChangePackage(false);
     setChangeVenue(false);
 
-    const selected = chooseInquiryPackage(day, item, model);
+    const selected = chooseInquiryPackage(day, item, model, items);
 
     if (selected !== day) onChange(selected);
   }
@@ -667,6 +807,19 @@ export function BookingWizardChoices({
 
   return (
     <div className="choice-editor">
+      <ChoiceNumber
+        label="Expected guests"
+        min={1}
+        max={maxInquiryGuests}
+        value={day.guestCount}
+        onChange={(value) => update({}, value)}
+      />
+
+      {capacityMessage && (
+        <p role="status" className="choice-hint">
+          {capacityMessage}
+        </p>
+      )}
       {!issue &&
         !choice.package &&
         !choice.venue &&
@@ -748,7 +901,13 @@ export function BookingWizardChoices({
                 normalized.guestCount,
                 pkg.includedGuests,
               )}
-              max={maxInquiryGuests - pkg.includedGuests}
+              max={Math.max(
+                0,
+                Math.min(
+                  maxInquiryGuests,
+                  actualVenue?.maxGuests ?? maxInquiryGuests,
+                ) - pkg.includedGuests,
+              )}
               amount={
                 estimate?.lines.find(
                   ({ source, part }) =>
@@ -759,6 +918,14 @@ export function BookingWizardChoices({
                 update({}, String(pkg.includedGuests + quantity))
               }
             />
+            {normalized.guestCount != null &&
+              normalized.guestCount !== pkg.includedGuests && (
+                <p className="choice-hint" role="status">
+                  {normalized.guestCount < pkg.includedGuests
+                    ? `${pkg.includedGuests} guests included. The full package price applies.`
+                    : `${pkg.includedGuests} included · ${additionalGuests(normalized.guestCount, pkg.includedGuests)} extra × ${moneyLabel(guestRate ?? null)} = ${moneyLabel(estimate?.lines.find(({ source, part }) => source === "package" && part === "guests")?.amountMinor ?? null)}`}
+                </p>
+              )}
             {pkg.addons
               .filter(({ unit }) => unit !== "guest")
               .map((addon) => (
@@ -831,13 +998,6 @@ export function BookingWizardChoices({
                 Remove unavailable package
               </Button>
             )}
-            <ChoiceNumber
-              label="Guests"
-              min={1}
-              max={maxInquiryGuests}
-              value={day.guestCount}
-              onChange={(value) => update({}, value)}
-            />
           </>
         )}
       </fieldset>
@@ -861,16 +1021,16 @@ export function BookingWizardChoices({
             <span>Optional</span>
           )}
         </legend>
-        {keptVenue && !separate && (
+        {actualVenue && !separate && (
           <SelectionPanel
-            item={keptVenue}
+            item={actualVenue}
             onPreview={onPreview}
             activeId={activeId}
             icon="location"
             price="Included"
             description={[
-              keptVenue.location,
-              keptVenue.maxGuests ? keptVenue.maxGuests + " guests" : "",
+              actualVenue.location,
+              actualVenue.maxGuests ? actualVenue.maxGuests + " guests" : "",
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -889,62 +1049,93 @@ export function BookingWizardChoices({
         )}
         {changeVenue && (
           <>
-            {pkg?.venueId && (
-              <div className="choice-venue-mode">
-                <label>
+            <div className="choice-venue-mode">
+              {includedVenues.map((item) => (
+                <label key={item.id}>
                   <Input
                     type="radio"
                     variant="plain"
                     name={venueMode}
-                    checked={!chooseSeparate}
-                    onChange={() =>
-                      update({
-                        chooseVenue: false,
-                        venue: undefined,
-                        venueHours: undefined,
-                      })
+                    disabled={!fits(item)}
+                    checked={
+                      choice.venueKind === "included" &&
+                      choice.venue?.id === item.id
                     }
+                    onChange={() => {
+                      update({
+                        venueKind: "included",
+                        venue: inquiryListingChoice(item),
+                        venueHours: undefined,
+                        chooseVenue: false,
+                      });
+                      setChangeVenue(false);
+                    }}
                   />
                   <span>
-                    Use the package’s venue
+                    {item.name}
                     <small>
-                      {keptVenue?.name ?? "Included venue"} · Included in your
-                      package
+                      {fits(item)
+                        ? "Included in your package"
+                        : `Capacity ${item.maxGuests}; needs ${requiredGuests} guests`}
                     </small>
                   </span>
                 </label>
-                <label>
-                  <Input
-                    type="radio"
-                    variant="plain"
-                    name={venueMode}
-                    checked={Boolean(chooseSeparate)}
-                    onChange={() => update({ chooseVenue: true })}
-                  />
-                  <span>
-                    Choose my own venue
-                    <small>Charged separately, with its own hours.</small>
-                  </span>
-                </label>
-              </div>
-            )}
-            {(!pkg?.venueId || chooseSeparate) && (
-              <ListingPicker
-                onPreview={onPreview}
-                items={available("venues")}
-                collection="venues"
-                picked={choice.venue ? [choice.venue] : []}
-                onSelect={(item) => {
-                  setChangeVenue(false);
-                  const own = isSeparateVenue(item.id, pkg);
-                  update({
-                    chooseVenue: own,
-                    venue: own ? inquiryListingChoice(item) : undefined,
-                    venueHours: undefined,
-                  });
-                }}
-              />
-            )}
+              ))}
+              <label>
+                <Input
+                  type="radio"
+                  variant="plain"
+                  name={venueMode}
+                  checked={choice.venueKind === "none"}
+                  onChange={() => {
+                    update({
+                      venueKind: "none",
+                      venue: undefined,
+                      venueHours: undefined,
+                      chooseVenue: false,
+                    });
+                    setChangeVenue(false);
+                  }}
+                />
+                <span>
+                  No venue
+                  <small>No venue fee; package price remains unchanged.</small>
+                </span>
+              </label>
+              {available("venues")
+                .filter((item) => !venueIds.includes(item.id))
+                .map((item) => (
+                  <label key={item.id}>
+                    <Input
+                      type="radio"
+                      variant="plain"
+                      name={venueMode}
+                      disabled={!fits(item)}
+                      checked={
+                        choice.venueKind === "separate" &&
+                        choice.venue?.id === item.id
+                      }
+                      onChange={() => {
+                        update({
+                          venueKind: "separate",
+                          venue: inquiryListingChoice(item),
+                          venueHours: undefined,
+                          chooseVenue: true,
+                        });
+                        setChangeVenue(false);
+                      }}
+                    />
+                    <span>
+                      {item.name}
+                      <small>
+                        {fits(item)
+                          ? "Charged separately"
+                          : `Capacity ${item.maxGuests}; needs ${requiredGuests} guests`}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+            </div>
           </>
         )}
         {separate && venueItem && (
@@ -966,6 +1157,7 @@ export function BookingWizardChoices({
                   setChangeVenue(false);
                   update({
                     chooseVenue: false,
+                    venueKind: "none",
                     venue: undefined,
                     venueHours: undefined,
                   });
@@ -1006,6 +1198,7 @@ export function BookingWizardChoices({
             onClick={() =>
               update({
                 chooseVenue: false,
+                venueKind: "none",
                 venue: undefined,
                 venueHours: undefined,
               })
@@ -1013,6 +1206,13 @@ export function BookingWizardChoices({
           >
             Remove unavailable venue
           </Button>
+        )}
+        {choice.venueKind === "none" && <p role="status">No venue selected.</p>}
+        {!choice.venueKind && packageItem && (
+          <p role="status">
+            Choose a venue that fits the expected guests, or No venue. A venue
+            that no longer fits is cleared.
+          </p>
         )}
         <CapacityWarning venue={actualVenue} guests={normalized.guestCount} />
       </fieldset>
@@ -1060,11 +1260,34 @@ export function BookingWizardChoices({
               onChange={updateService}
             />
           ))}
+        {(packageItem?.packageServices ?? [])
+          .filter((row) => (row.addPriceMinor ?? 0) > 0)
+          .filter(
+            (row) => !choice.services.some(({ id }) => id === row.serviceId),
+          )
+          .map((row) => (
+            <Button
+              key={row.serviceId}
+              variant="secondary"
+              icon="plus"
+              disabled={
+                model.serviceEntries.length >= MAX_BOOKING_ADDON_SERVICES
+              }
+              onClick={() =>
+                updateService({ id: row.serviceId, name: row.name })
+              }
+            >
+              Add {row.name} · {moneyLabel(row.addPriceMinor ?? 0)}
+            </Button>
+          ))}
         {addService && (
           <ListingPicker
             onPreview={onPreview}
             items={available("services").filter(
-              ({ id }) => !includesService(pkg, id),
+              ({ id }) =>
+                !packageItem?.packageServices?.some(
+                  (row) => row.serviceId === id,
+                ) && !includesService(pkg, id),
             )}
             collection="services"
             picked={choice.services}
@@ -1098,7 +1321,13 @@ export function BookingWizardChoices({
             />
           ))}
         {choice.services
-          .filter(({ id }) => !findListing(items, "services", id))
+          .filter(
+            ({ id }) =>
+              !findListing(items, "services", id) &&
+              !packageItem?.packageServices?.some(
+                (row) => row.serviceId === id,
+              ),
+          )
           .map((service) => (
             <Button
               key={service.id}

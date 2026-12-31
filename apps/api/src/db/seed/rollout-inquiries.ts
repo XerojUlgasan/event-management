@@ -189,6 +189,11 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       starts_at: eventDay.startsAt,
       ends_at: eventDay.endsAt,
       guest_count: guestCount,
+      venue_kind:
+        catalog.venue.id !== pkg.venue_id &&
+        catalog.venue.max_guests >= guestCount
+          ? "separate"
+          : "none",
       status: "requested",
       created_at: at,
       updated_at: at,
@@ -205,7 +210,10 @@ export async function seedRolloutInquiry(db: SeedDb, input: InquiryFixture) {
       })
       .execute();
 
-    if (catalog.venue.id !== pkg.venue_id)
+    if (
+      catalog.venue.id !== pkg.venue_id &&
+      catalog.venue.max_guests >= guestCount
+    )
       await db
         .insertInto("event_days_venue")
         .values({

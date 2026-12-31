@@ -1,3 +1,9 @@
+import {
+  venueFits,
+  deriveDayEndsAt,
+  packageEventMinutes,
+  packageServiceTimeError,
+} from "@event-management/contracts/booking-day-choices";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
 import {
   packageAddonsSchema,
@@ -697,26 +703,32 @@ export function useLatestDaySelectionVersion(
       if (versionId === previousVersionId)
         return loadHistory(trx, target, loaded);
 
-      // Pricing drops extras the terms disallow, so refuse the update instead.
-      const problems = (await loadPackageServices(trx, [versionId])).flatMap(
-        (row) => {
-          const request = day.services.find(
-            ({ serviceId }) => serviceId === row.service_id,
-          );
+      if (
+        day.venueId &&
+        !venueFits(day.venueMaxGuests, day.guestCount, latest.max_guests)
+      )
+        return conflict(
+          "Choose a larger venue or No venue before updating the package.",
+        );
 
-          return request
-            ? packageServiceRequestProblems(
-                packageServiceTerms(row),
-                request,
-              ).map((problem) => `${row.name}: ${problem}`)
-            : [];
-        },
-      );
+      const includedVenue =
+        day.venueId &&
+        (await trx
+          .selectFrom("package_version_venues")
+          .select("venue_id")
+          .where("package_version_id", "=", versionId)
+          .where("venue_id", "=", day.venueId)
+          .executeTakeFirst());
 
-      if (problems.length) return conflict(problems.join(" "));
+      if (day.venueId && !day.venueIsSeparate && !includedVenue)
+        return conflict(
+          "The venue is no longer included. Choose another venue or No venue first.",
+        );
+
+      const addons = packageAddonsSchema.parse(latest.addons);
 
       const addonIds = new Set(
-        packageAddonsSchema.parse(latest.addons).filter(({ unit }) => unit !== "guest").map(({ id }) => id),
+        addons.filter(({ unit }) => unit !== "guest").map(({ id }) => id),
       );
 
       const selection = await trx
@@ -729,6 +741,70 @@ export function useLatestDaySelectionVersion(
         .parse(selection.addon_quantities)
         .filter(({ addonId }) => addonIds.has(addonId));
 
+      const eventMinutes = packageEventMinutes(
+        { durationMinutes: latest.duration_minutes, addons },
+        choices,
+      );
+
+      // Pricing drops extras the terms disallow, so refuse the update instead.
+      const problems = (await loadPackageServices(trx, [versionId])).flatMap(
+        (row) => {
+          const request = day.services.find(
+            ({ serviceId }) => serviceId === row.service_id,
+          );
+
+          if (
+            request?.addonQuantities?.some(
+              (item) =>
+                !packageAddonsSchema
+                  .parse(row.service_addons)
+                  .some(
+                    (addon) =>
+                      addon.unit === "item" && addon.id === item.addonId,
+                  ),
+            )
+          )
+            return [
+              `${row.name} has changed. Review its add-ons before updating.`,
+            ];
+
+          if (!request) return [];
+
+          const timeError = packageServiceTimeError(
+            eventMinutes,
+            request.requestedHours,
+          );
+          const problems = timeError
+            ? [timeError]
+            : packageServiceRequestProblems(packageServiceTerms(row), request);
+
+          return problems.map((problem) => `${row.name}: ${problem}`);
+        },
+      );
+
+      if (problems.length) return conflict(problems.join(" "));
+
+      const end = deriveDayEndsAt(day.startsAt, eventMinutes);
+
+      if (includedVenue)
+        await trx
+          .updateTable("event_days_venue")
+          .set({ excess_minutes: 0 })
+          .where("event_day_id", "=", day.id)
+          .execute();
+
+      await trx
+        .updateTable("event_days")
+        .set({
+          venue_kind: day.venueId
+            ? includedVenue
+              ? "included"
+              : "separate"
+            : "none",
+          ...(end && { ends_at: new Date(end) }),
+        })
+        .where("id", "=", day.id)
+        .execute();
       await trx
         .updateTable("event_days_package")
         .set({
@@ -753,6 +829,11 @@ export function useLatestDaySelectionVersion(
       if (!latest || latest.archived_at || !latest.published_at)
         return conflict("The latest venue version is unavailable");
 
+      if (
+        !venueFits(latest.max_guests, day.guestCount, day.packageMaxGuests ?? 0)
+      )
+        return conflict("The latest venue capacity is too small for this day.");
+
       previousVersionId = day.venueVersionId;
       versionId = latest.version_id;
 
@@ -760,8 +841,9 @@ export function useLatestDaySelectionVersion(
         return loadHistory(trx, target, loaded);
 
       const minutes = (day.venueIncludedMinutes ?? 0) + day.venueExcessMinutes;
-      const excessMinutes =
-        latest.included_minutes === day.venueIncludedMinutes
+      const excessMinutes = !day.venueIsSeparate
+        ? 0
+        : latest.included_minutes === day.venueIncludedMinutes
           ? day.venueExcessMinutes
           : latest.included_minutes === null
             ? 0
@@ -793,6 +875,18 @@ export function useLatestDaySelectionVersion(
 
       if (!latest || latest.archived_at || !latest.published_at)
         return conflict("The latest service version is unavailable");
+
+      const available = packageAddonsSchema.parse(latest.addons);
+
+      if (
+        selected.addonQuantities?.some(
+          (item) =>
+            !available.some(
+              (addon) => addon.unit === "item" && addon.id === item.addonId,
+            ),
+        )
+      )
+        return conflict("Review the selected service add-ons before updating.");
 
       previousVersionId = selected.serviceVersionId;
       versionId = latest.version_id;

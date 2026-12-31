@@ -849,9 +849,17 @@ export function BookingWizard({
                 Estimated total{days.length > 1 ? ` · ${days.length} days` : ""}
               </small>
               <strong>
-                {moneyLabel(
-                  Number.isSafeInteger(estimateMinor) ? estimateMinor : null,
-                )}
+                {models.some(({ estimate }) =>
+                  estimate?.problems.some(
+                    ({ code }) => code === "package_service_time",
+                  ),
+                )
+                  ? "Adjust service hours"
+                  : moneyLabel(
+                      Number.isSafeInteger(estimateMinor)
+                        ? estimateMinor
+                        : null,
+                    )}
               </strong>
             </div>
           )}

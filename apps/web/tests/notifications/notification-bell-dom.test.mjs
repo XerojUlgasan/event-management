@@ -137,6 +137,22 @@ const cases = [
     "Your subscription ended",
     `${workspace}/billing`,
   ],
+  [
+    {
+      type: "payment_received",
+      payload: { ...organizer, amountMinor: 200000, currency: "PHP" },
+    },
+    "Payment received",
+    inquiry,
+  ],
+  [
+    {
+      type: "payment_sent",
+      payload: { ...customer, amountMinor: 200000, currency: "PHP" },
+    },
+    "Payment sent",
+    booking,
+  ],
 ];
 
 test("the bell names each change and opens the page that handles it", async () => {
@@ -241,6 +257,12 @@ test("the bell names each change and opens the page that handles it", async () =
         item.querySelector(".notification-title").textContent,
         title,
       );
+
+      if (title === "Payment received" || title === "Payment sent")
+        assert.match(
+          item.querySelector(".notification-details").textContent,
+          /2,000\.00/,
+        );
 
       if (title === "Event day moved")
         assert.match(

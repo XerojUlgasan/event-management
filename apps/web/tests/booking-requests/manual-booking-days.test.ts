@@ -139,6 +139,7 @@ test("a copied inquiry day preserves choices and clears schedule, notes and item
           name: "Photo booth",
           requestedPax: "60",
           notes: "Near door",
+          addonQuantities: [{ addonId: "prints", quantity: 2 }],
         },
       ],
     },
@@ -153,7 +154,13 @@ test("a copied inquiry day preserves choices and clears schedule, notes and item
   assert.equal(next.guestCount, "65");
   assert.equal(next.selections.venueHours, "7");
   assert.deepEqual(next.selections.services, [
-    { id: "booth", name: "Photo booth", requestedPax: "60", notes: undefined },
+    {
+      id: "booth",
+      name: "Photo booth",
+      requestedPax: "60",
+      notes: undefined,
+      addonQuantities: undefined,
+    },
   ]);
   assert.deepEqual(next.selections.packageAddons, [
     { addonId: "hour", quantity: 2 },

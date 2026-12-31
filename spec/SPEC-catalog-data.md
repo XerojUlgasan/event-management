@@ -1,12 +1,16 @@
 # Spec: Catalog Data & Pricing (`catalog-data`) — V1
 
+## [Venue choices and service add-ons](booking-venue-addons/SPEC.md) · 30 December 2026
+
+Each package version lists its included venue options in `package_version_venues`, ordered by `sort_order`. Each row pins a version belonging to the same organizer. The first venue is mirrored on the package version for existing readers. Only the selected day venue determines billing. Venue capacity is a required positive integer and must cover package attendance. A service version owns its inclusions, exclusions and named item add-ons. Structured pricing fields supply hour and pax rates.
+
 > **Decision (December 25, 2026):** the canvas and the old service pricing are removed completely, with no backfill, fallback or legacy support. The system is not live and holds only test data. Migration `20261225010000_remove_catalog_canvas_and_legacy_pricing` drops the columns; reset existing test databases with `pnpm db:reset`. This replaces any statement below about keeping, backfilling or auditing legacy canvas and price data.
 
 ## Catalog versions
 
 Catalog saves create a complete package, service, or venue version and update the listing’s current version in the same transaction. The listing keeps its identity, slug, media, and lifecycle timestamps. Catalog pages read the current version.
 
-A package version pins its venue version and the service versions used by `package_version_services`. Each included service either follows its pinned service version’s standalone configuration or uses its own complete pricing settings, without falling back to the service. Saving a package preserves its service pins until the organizer explicitly updates them. New inclusions use the latest service version. A rate-only service requires its own settings. Saving a service prompts confirmation listing current non-archived packages that follow it; a changed list requires confirmation again, unless no package follows the service anymore.
+A package version pins its venue options and the service versions used by `package_version_services`. Each included service either follows its pinned service version’s standalone configuration or uses its own complete pricing settings, without falling back to the service. Saving a package preserves its service pins until the organizer explicitly updates them. New inclusions use the latest service version. A rate-only service requires its own settings. Saving a service prompts confirmation listing current non-archived packages that follow it; a changed list requires confirmation again, unless no package follows the service anymore.
 
 Packages and services can be soft-deleted when no booking, quotation, or other catalog item’s version references them. Venues use archive as their removal action. Archived items and old versions continue to resolve for existing selections.
 

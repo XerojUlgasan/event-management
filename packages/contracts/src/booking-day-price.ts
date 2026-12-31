@@ -3,6 +3,8 @@ import {
   defaultServicePax,
   includesService,
   isSeparateVenue,
+  packageEventMinutes,
+  packageServiceTimeError,
   type PackageAddonChoice,
 } from "./booking-day-choices.js";
 import {
@@ -19,8 +21,10 @@ export type PricedPackage = {
   name: string;
   priceMinor: number | null;
   includedGuests: number;
+  durationMinutes: number | null;
   addons: readonly PackageAddon[];
-  venueId: string | null;
+  venueId?: string | null;
+  venueIds?: readonly string[];
   includedServiceIds: readonly string[];
 };
 
@@ -33,6 +37,8 @@ export type PricedVenue = {
 };
 
 export type PricedService = {
+  addons?: readonly PackageAddon[];
+  addonQuantities?: readonly PackageAddonChoice[];
   id: string;
   name: string;
   pricingMode: ServicePricingMode;
@@ -47,8 +53,8 @@ export type PricedService = {
   requestedHours?: number | null;
   packageTerms?: Omit<
     ResolvedPackageServiceTerms,
-    "pricingMode" | "rateUnit" | "basePriceMinor"
-  >;
+    "pricingMode" | "rateUnit" | "basePriceMinor" | "addPriceMinor"
+  > & { addPriceMinor?: number };
 };
 
 export type BookingDayPriceInput = {
@@ -79,6 +85,7 @@ export type BookingDayPriceProblem = {
   source: "package" | "venue" | "service";
   sourceId: string;
   message: string;
+  code?: "package_service_time";
 };
 
 export type BookingDayPrice = {
@@ -107,6 +114,9 @@ export function priceBookingDay(
   const lines: BookingDayPriceLine[] = [];
   const problems: BookingDayPriceProblem[] = [];
   const pkg = input.package;
+  const eventMinutes = pkg
+    ? packageEventMinutes(pkg, input.packageAddons)
+    : null;
 
   const add = (
     line: Omit<BookingDayPriceLine, "key" | "amountMinor" | "included"> &
@@ -213,7 +223,9 @@ export function priceBookingDay(
     // An included service without its own numbers stays at its base.
     const pax =
       service.requestedPax ??
-      (included ? null : (defaultServicePax(input.guestCount) ?? null));
+      (included || service.packageTerms
+        ? null
+        : (defaultServicePax(input.guestCount) ?? null));
     const minutes =
       service.requestedHours == null
         ? null
@@ -225,9 +237,27 @@ export function priceBookingDay(
     } as const;
     const base = { ...item, part: "base", name: service.name } as const;
 
-    if (included && service.packageTerms) {
+    const timeError =
+      included || service.packageTerms?.addPriceMinor
+        ? packageServiceTimeError(eventMinutes, service.requestedHours)
+        : null;
+
+    if (timeError)
+      problems.push({
+        source: "service",
+        sourceId: service.id,
+        message: `${service.name}: ${timeError}`,
+        code: "package_service_time",
+      });
+
+    if (
+      pkg &&
+      service.packageTerms &&
+      (included || service.packageTerms.addPriceMinor)
+    ) {
       const terms = service.packageTerms;
-      add({ ...base, quantity: 1, unitRateMinor: 0, included: true });
+      const fee = terms.addPriceMinor ?? 0;
+      add({ ...base, quantity: 1, unitRateMinor: fee, included: fee === 0 });
       const guests =
         terms.includedPax === null || pax === null
           ? 0
@@ -330,6 +360,29 @@ export function priceBookingDay(
         quantity: extras.extraHours,
         unitRateMinor: service.extraHourRateMinor,
       });
+  }
+
+  // Service items apply to every pricing mode, including zero-base inclusions.
+  for (const service of input.services) {
+    for (const addon of service.addons ?? []) {
+      if (addon.unit !== "item") continue;
+
+      const choice = service.addonQuantities?.find(
+        ({ addonId }) => addonId === addon.id,
+      );
+
+      if (!choice?.quantity) continue;
+
+      add({
+        source: "service",
+        sourceId: service.id,
+        addonId: addon.id,
+        part: "item",
+        name: service.name + ": " + addon.label,
+        quantity: choice.quantity,
+        unitRateMinor: addon.priceMinor,
+      });
+    }
   }
 
   const result = {
