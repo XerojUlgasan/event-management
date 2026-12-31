@@ -2,6 +2,7 @@ import {
   venueFits,
   deriveDayEndsAt,
   packageEventMinutes,
+  packageServiceTimeError,
 } from "@event-management/contracts/booking-day-choices";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
 import {
@@ -724,6 +725,27 @@ export function useLatestDaySelectionVersion(
           "The venue is no longer included. Choose another venue or No venue first.",
         );
 
+      const addons = packageAddonsSchema.parse(latest.addons);
+
+      const addonIds = new Set(
+        addons.filter(({ unit }) => unit !== "guest").map(({ id }) => id),
+      );
+
+      const selection = await trx
+        .selectFrom("event_days_package")
+        .select("addon_quantities")
+        .where("event_day_id", "=", day.id)
+        .executeTakeFirstOrThrow();
+
+      const choices = packageAddonChoicesSchema
+        .parse(selection.addon_quantities)
+        .filter(({ addonId }) => addonIds.has(addonId));
+
+      const eventMinutes = packageEventMinutes(
+        { durationMinutes: latest.duration_minutes, addons },
+        choices,
+      );
+
       // Pricing drops extras the terms disallow, so refuse the update instead.
       const problems = (await loadPackageServices(trx, [versionId])).flatMap(
         (row) => {
@@ -746,44 +768,23 @@ export function useLatestDaySelectionVersion(
               `${row.name} has changed. Review its add-ons before updating.`,
             ];
 
-          return request
-            ? packageServiceRequestProblems(
-                packageServiceTerms(row),
-                request,
-              ).map((problem) => `${row.name}: ${problem}`)
-            : [];
+          if (!request) return [];
+
+          const timeError = packageServiceTimeError(
+            eventMinutes,
+            request.requestedHours,
+          );
+          const problems = timeError
+            ? [timeError]
+            : packageServiceRequestProblems(packageServiceTerms(row), request);
+
+          return problems.map((problem) => `${row.name}: ${problem}`);
         },
       );
 
       if (problems.length) return conflict(problems.join(" "));
 
-      const addonIds = new Set(
-        packageAddonsSchema
-          .parse(latest.addons)
-          .filter(({ unit }) => unit !== "guest")
-          .map(({ id }) => id),
-      );
-
-      const selection = await trx
-        .selectFrom("event_days_package")
-        .select("addon_quantities")
-        .where("event_day_id", "=", day.id)
-        .executeTakeFirstOrThrow();
-
-      const choices = packageAddonChoicesSchema
-        .parse(selection.addon_quantities)
-        .filter(({ addonId }) => addonIds.has(addonId));
-
-      const end = deriveDayEndsAt(
-        day.startsAt,
-        packageEventMinutes(
-          {
-            durationMinutes: latest.duration_minutes,
-            addons: packageAddonsSchema.parse(latest.addons),
-          },
-          choices,
-        ),
-      );
+      const end = deriveDayEndsAt(day.startsAt, eventMinutes);
 
       if (includedVenue)
         await trx

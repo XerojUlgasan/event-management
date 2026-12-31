@@ -104,9 +104,15 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await editor.getByLabel("Pricing type").selectOption("pax");
     await editor.getByLabel("How to charge").selectOption("base_excess");
     await editor.getByLabel("Base price").fill("4000");
+    await editor.getByRole("tab", { name: /^Add-ons/ }).click();
     await editor.getByLabel("Included pax").fill("30");
     await editor.getByLabel("Excess rate per guest").fill("100");
     await expect(serviceLimits).toHaveCount(0);
+    await editor.getByRole("button", { name: "Add add-on" }).click();
+    await expect(editor.getByLabel("Charged per")).toBeDisabled();
+    await editor.getByLabel("Add-on", { exact: true }).fill("Print set");
+    await editor.getByLabel("Price", { exact: true }).fill("1250");
+    await editor.getByRole("tab", { name: /^Overview/ }).click();
     await addPhotos(editor, serviceName);
     const serviceCreated = written(
       page,
@@ -134,6 +140,12 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await expect(
       row.getByLabel("Use service’s standalone configuration"),
     ).toBeChecked();
+    const addons = row.getByRole("region", { name: "Service add-ons" });
+    await expect(addons).toContainText("Print set");
+    await expect(addons).toContainText("₱1,250 per item");
+    await expect(addons.getByRole("button")).toHaveCount(0);
+    await expect(addons.getByRole("textbox")).toHaveCount(0);
+    await expect(addons.getByRole("spinbutton")).toHaveCount(0);
     const created = written(
       page,
       "POST",
@@ -144,7 +156,10 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await expect(packageEditor).toBeHidden();
     await categories.getByRole("button", { name: "Services" }).click();
     await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
+    await editor.getByRole("tab", { name: /^Add-ons/ }).click();
     await editor.getByLabel("Excess rate per guest").fill("120");
+    await editor.getByLabel("Add-on", { exact: true }).fill("Deluxe prints");
+    await editor.getByLabel("Price", { exact: true }).fill("1750");
     await editor.getByRole("button", { name: "Save changes" }).click();
     const confirm = page.getByRole("dialog", {
       name: "Packages use this service",
@@ -174,7 +189,12 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await packageEditor.getByRole("tab", { name: /^Inclusions/ }).click();
     await expect(row).toContainText("100");
     await expect(row).toContainText("120");
+    await expect(addons).toContainText("Print set");
+    await expect(addons).toContainText("₱1,250 per item");
+    await expect(addons).not.toContainText("Deluxe prints");
     await row.getByRole("button", { name: "Update to v2" }).click();
+    await expect(addons).toContainText("Deluxe prints");
+    await expect(addons).toContainText("₱1,750 per item");
     await packageEditor.getByRole("button", { name: "Save changes" }).click();
     await expect(packageEditor).toBeHidden();
     await categories.getByRole("button", { name: "Services" }).click();
@@ -190,6 +210,8 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await categories.getByRole("button", { name: "Packages" }).click();
     await page.getByRole("button", { name: `Edit ${packageName}` }).click();
     await packageEditor.getByRole("tab", { name: /^Inclusions/ }).click();
+    await expect(addons).toContainText("Deluxe prints");
+    await expect(addons).toContainText("₱1,750 per item");
     await row.getByRole("button", { name: "Update to v3" }).click();
     await expect(
       row.getByLabel("Use service’s standalone configuration"),
@@ -197,7 +219,8 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await expect(
       row.getByLabel("Use service’s standalone configuration"),
     ).not.toBeChecked();
-    await expect(row.getByLabel("Rate per pax")).toHaveValue("130");
+    await expect(row.getByLabel("How to charge")).toBeDisabled();
+    await expect(row.getByLabel("Excess rate per guest")).toHaveValue("130");
     await packageEditor.getByRole("button", { name: "Save changes" }).click();
     await expect(row.getByText("Enter the included guests.")).toBeVisible();
     await packageEditor
@@ -206,12 +229,25 @@ test("followed service confirmation preserves and updates the package pin", asyn
     await page.getByRole("button", { name: `Edit ${packageName}` }).click();
     await packageEditor.getByRole("tab", { name: /^Inclusions/ }).click();
     await row.getByLabel("Use service’s standalone configuration").uncheck();
+    await row.getByRole("button", { name: "Optional service" }).click();
+    await packageEditor.getByRole("button", { name: "Save changes" }).click();
+    await expect(row.getByText(/positive price/)).toBeVisible();
+    await row.getByLabel("Price to add").fill("3000");
     await row.getByLabel("Let customers add guests").uncheck();
     await expect(row.getByLabel("Excess rate per guest")).toHaveCount(0);
     await packageEditor.getByRole("button", { name: "Save changes" }).click();
     await expect(packageEditor).toBeHidden();
     await page.getByRole("button", { name: `Edit ${packageName}` }).click();
     await packageEditor.getByRole("tab", { name: /^Inclusions/ }).click();
+    await expect(row.getByLabel("Price to add")).toHaveValue("3000");
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText(packageName);
+    expect(
+      await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    await page.setViewportSize(size);
     await expect(row.getByLabel("Let customers add guests")).not.toBeChecked();
     await expect(row.getByLabel("Excess rate per guest")).toHaveCount(0);
     await packageEditor

@@ -1,4 +1,3 @@
-import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -1295,10 +1294,7 @@ test("included services respect package extras and coverage", async () => {
   };
 
   assert.equal(field("Additional guests for Catering").max, "2147483647");
-  assert.equal(
-    field("Additional hours for Photo Booth").max,
-    String(MAX_BOOKING_ADDON_HOURS),
-  );
+  assert.equal(field("Additional hours for Photo Booth").max, "2");
   assert.ok(!field("Additional hours for Catering"));
 
   const add = [...container.querySelectorAll("button")].find(

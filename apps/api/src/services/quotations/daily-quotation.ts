@@ -91,10 +91,15 @@ function serviceBreakdown(
 
   return {
     pricingMode: service.pricingMode,
-    basePriceMinor: base?.unitPriceMinor ?? service.basePriceMinor,
+    basePriceMinor:
+      base?.unitPriceMinor ??
+      service.packageTerms?.addPriceMinor ??
+      service.basePriceMinor,
     pax:
       service.requestedPax ??
-      (included ? null : (defaultServicePax(guestCount) ?? null)),
+      (included || service.packageTerms
+        ? null
+        : (defaultServicePax(guestCount) ?? null)),
     minutes:
       service.requestedHours == null
         ? null
@@ -395,9 +400,12 @@ export async function dailyBasis(
         name: pkg.name,
         priceMinor: money(pkg.price),
         includedGuests: pkg.max_guests,
+        durationMinutes: pkg.duration_minutes,
         addons: packageAddonsSchema.safeParse(pkg.addons).data ?? [],
         venueIds: packageVenueIds,
-        includedServiceIds: packageServices.map((row) => row.service_id),
+        includedServiceIds: packageServices
+          .filter((row) => Number(row.add_price_minor) === 0)
+          .map((row) => row.service_id),
       }
     : null;
 
@@ -748,6 +756,16 @@ export async function dailyBasis(
 
   const quoteItems = inherited?.items ?? (agreed ? currentAgreedItems : items);
 
+  const packageServiceTimeBlocker = price.problems.find(
+    ({ code, sourceId }) =>
+      code === "package_service_time" &&
+      !(
+        samePackage &&
+        retained?.package_choices_unchanged &&
+        retained.service_ids.includes(sourceId)
+      ),
+  )?.message;
+
   const archivedKeys = new Set(
     quoteItems
       .filter((item) => catalog.get(listingKey(item))?.archived_at)
@@ -802,6 +820,7 @@ export async function dailyBasis(
       catalogPricing.package &&
       packageServices.map((row) => [
         row.service_id,
+        row.add_price_minor,
         row.included_pax,
         row.included_minutes,
         row.allow_extra_guests,
@@ -881,7 +900,8 @@ export async function dailyBasis(
     );
   }
 
-  const legacyScopeRevision = legacySelection ? hash(scope) : undefined;
+  const legacyScopeRevision =
+    legacySelection && !packageServiceTimeBlocker ? hash(scope) : undefined;
   const legacyDraftSnapshot =
     draft &&
     matchesLegacyQuotationRevisions(
@@ -922,6 +942,7 @@ export async function dailyBasis(
     extraChoices,
     unchangedExtraKeys,
     serviceBlockers,
+    packageServiceTimeBlocker,
     pricedPackage,
     pricedServices,
     agreedSnapshot,
@@ -1018,6 +1039,9 @@ export function validateQuotationSelection(
   basis: DailyBasis,
   items: QuotationItemInput[],
 ) {
+  if (basis.packageServiceTimeBlocker)
+    return serviceError(basis.packageServiceTimeBlocker, 400);
+
   if (
     basis.agreed?.event_day_id !== basis.day.id &&
     [...basis.archivedKeys].some((key) => !basis.carriedKeys.has(key))

@@ -138,12 +138,7 @@ export function ServiceDetailsFields({
       </section>
       <section className="pes-section">
         <h3>Pricing</h3>
-        <PricingFields
-          content={content}
-          onChange={onChange}
-          hideExtraPaxRate
-          hideExtraHourRate
-        />
+        <PricingFields content={content} onChange={onChange} />
       </section>
       <section className="pes-section">
         <h3>Availability</h3>

@@ -1,4 +1,6 @@
+import { MAX_BOOKING_ADDON_SERVICES } from "@event-management/contracts/limits/booking-requests";
 import {
+  Button,
   CatalogHeadline,
   ChecklistRows,
   DetailRows,
@@ -33,6 +35,7 @@ import {
 } from "@event-management/contracts/booking-day-price";
 import {
   chargesPerGuest,
+  packageEventMinutes,
   venueExcessMinutes,
 } from "@event-management/contracts/booking-day-choices";
 import { createContext, useId, useState, type ReactNode } from "react";
@@ -327,11 +330,33 @@ export function PackageDetail({
     Record<string, Record<string, number>>
   >({});
 
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+
+  const packageAddons = selectableAddons.flatMap(({ id: addonId, unit }) =>
+    unit !== "guest" && quantities[addonId]
+      ? [{ addonId, quantity: quantities[addonId] }]
+      : [],
+  );
+
+  const durationMinutes = item.durationMinutes ?? null;
+  const eventMinutes = packageEventMinutes(
+    { durationMinutes, addons },
+    packageAddons,
+  );
+
+  const optional = services.filter((row) => (row.addPriceMinor ?? 0) > 0);
+
+  const included = services.filter((row) => !row.addPriceMinor);
+  // Presence records opt-in, including a paid option with no excess or items.
+
   const serviceExtras = services.flatMap((row) => {
+    if (row.addPriceMinor && !serviceQuantities[row.serviceId]) return [];
+
     if (!("standalone" in row)) return [];
 
     const terms = resolvePackageServiceTerms(row.standalone, row);
     const quantities = serviceQuantities[row.serviceId] ?? {};
+    const extraHours = quantities["unit:hours"] ?? 0;
     const addons =
       (row as typeof row & { addons?: PackageAddon[] }).addons ?? [];
 
@@ -347,7 +372,9 @@ export function PackageDetail({
         requestedHours:
           terms.includedMinutes == null
             ? undefined
-            : terms.includedMinutes / 60 + (quantities["unit:hours"] ?? 0),
+            : extraHours
+              ? terms.includedMinutes / 60 + extraHours
+              : Math.min(terms.includedMinutes, eventMinutes ?? Infinity) / 60,
         addonQuantities: addons
           .filter(
             (addon) => addon.unit === "item" && quantities[`item:${addon.id}`],
@@ -360,7 +387,6 @@ export function PackageDetail({
     ];
   });
 
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [attendance, setAttendance] = useState(
     String(initialGuests ?? (includedGuests || 1)),
   );
@@ -405,12 +431,6 @@ export function PackageDetail({
     } else setVenueWarning("");
   }
 
-  const packageAddons = selectableAddons.flatMap(({ id: addonId, unit }) =>
-    unit !== "guest" && quantities[addonId]
-      ? [{ addonId, quantity: quantities[addonId] }]
-      : [],
-  );
-
   const estimate = catalogEstimate({
     guestCount,
     package: {
@@ -418,9 +438,10 @@ export function PackageDetail({
       name,
       priceMinor: base ?? null,
       includedGuests,
+      durationMinutes,
       addons,
       venueId: item.venueId ?? venue?.id ?? null,
-      includedServiceIds: services.map((entry) => entry.serviceId),
+      includedServiceIds: included.map((entry) => entry.serviceId),
     },
     packageAddons,
     services: serviceExtras.map(
@@ -443,6 +464,10 @@ export function PackageDetail({
       }),
     ),
   });
+
+  const timeProblems =
+    estimate?.problems.filter(({ code }) => code === "package_service_time") ??
+    [];
 
   const baseLine = estimate?.lines.find(
     ({ source, part }) => source === "package" && part === "base",
@@ -475,8 +500,43 @@ export function PackageDetail({
     ),
   };
 
+  function serviceCard(row: (typeof services)[number]) {
+    if (!("standalone" in row)) return null;
+
+    const terms = resolvePackageServiceTerms(row.standalone, row);
+    const summary = [
+      terms.includedPax != null &&
+        count(terms.includedPax, "guest") + " included",
+      terms.includedMinutes != null &&
+        duration(terms.includedMinutes) + " included",
+      terms.allowExtraGuests &&
+        amountLabel(terms.extraPaxRateMinor) + " / extra guest",
+      terms.allowExtraHours &&
+        amountLabel(terms.extraHourRateMinor) + " / extra hour",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    return (
+      <ListingCard
+        key={row.serviceId}
+        title={row.name}
+        image={row.imageUrl ? catalogMediaSrc(row.imageUrl) : null}
+        eyebrow={
+          row.addPriceMinor
+            ? "Optional · +" + peso(row.addPriceMinor)
+            : "Included"
+        }
+        metadata={summary || undefined}
+      />
+    );
+  }
+
   const hasInclusions =
-    rows.length > 0 || notes.length > 0 || services.length > 0 || !!venue;
+    rows.length > 0 ||
+    notes.length > 0 ||
+    included.length > 0 ||
+    venues.length > 0;
 
   const meta: MetaInlineItem[] = [];
 
@@ -523,7 +583,7 @@ export function PackageDetail({
         ) : undefined,
       }}
       main={
-        (hasInclusions || exclusions.length > 0) && (
+        (hasInclusions || optional.length > 0 || exclusions.length > 0) && (
           <>
             {hasInclusions && (
               <Block
@@ -548,113 +608,7 @@ export function PackageDetail({
                         .join(" · ")}
                     />
                   ))}
-                  {services.map((row) => {
-                    if (!("standalone" in row))
-                      return (
-                        <ListingCard
-                          key={row.serviceId}
-                          title="Included service"
-                          eyebrow="Included"
-                        />
-                      );
-
-                    const standalone = row.standalone;
-                    const terms = resolvePackageServiceTerms(standalone, row);
-                    const oldPrice =
-                      terms.basePriceMinor > 0
-                        ? `${peso(terms.basePriceMinor)}${terms.pricingMode === "rate" ? ` per ${terms.rateUnit === "hour" ? "hour" : "guest"}` : ""}`
-                        : null;
-
-                    return (
-                      <ListingCard
-                        key={row.serviceId}
-                        title={row.name}
-                        image={
-                          row.imageUrl ? catalogMediaSrc(row.imageUrl) : null
-                        }
-                        metadata={
-                          <>
-                            <p>{oldPrice && <del>{oldPrice}</del>} Included</p>
-                            {terms.includedPax != null && (
-                              <p>
-                                {standalone.includedPax != null &&
-                                  terms.includedPax >
-                                    standalone.includedPax && (
-                                    <del>
-                                      {count(
-                                        standalone.includedPax,
-                                        "guest",
-                                      )}{" "}
-                                    </del>
-                                  )}
-                                {count(terms.includedPax, "guest")} included
-                              </p>
-                            )}
-                            {terms.includedMinutes != null && (
-                              <p>
-                                {standalone.includedMinutes != null &&
-                                  terms.includedMinutes >
-                                    standalone.includedMinutes && (
-                                    <del>
-                                      {duration(
-                                        standalone.includedMinutes,
-                                      )}{" "}
-                                    </del>
-                                  )}
-                                {duration(terms.includedMinutes)} included
-                              </p>
-                            )}
-                            {(terms.includedPax != null ||
-                              terms.rateUnit === "pax") && (
-                              <p>
-                                Extra guest:{" "}
-                                {terms.allowExtraGuests ? (
-                                  <>
-                                    {standalone.extraPaxRateMinor != null &&
-                                      terms.extraPaxRateMinor != null &&
-                                      terms.extraPaxRateMinor <
-                                        standalone.extraPaxRateMinor && (
-                                        <del>
-                                          {peso(
-                                            standalone.extraPaxRateMinor,
-                                          )}{" "}
-                                        </del>
-                                      )}
-                                    {amountLabel(terms.extraPaxRateMinor)}
-                                  </>
-                                ) : (
-                                  "Not available"
-                                )}
-                              </p>
-                            )}
-                            {(terms.includedMinutes != null ||
-                              terms.rateUnit === "hour") && (
-                              <p>
-                                Extra hour:{" "}
-                                {terms.allowExtraHours ? (
-                                  <>
-                                    {standalone.extraHourRateMinor != null &&
-                                      terms.extraHourRateMinor != null &&
-                                      terms.extraHourRateMinor <
-                                        standalone.extraHourRateMinor && (
-                                        <del>
-                                          {peso(
-                                            standalone.extraHourRateMinor,
-                                          )}{" "}
-                                        </del>
-                                      )}
-                                    {amountLabel(terms.extraHourRateMinor)}
-                                  </>
-                                ) : (
-                                  "Not available"
-                                )}
-                              </p>
-                            )}
-                          </>
-                        }
-                      />
-                    );
-                  })}
+                  {included.map(serviceCard)}
                 </div>
                 <ChecklistRows items={rows} />
                 {notes.map((note, index) => (
@@ -662,6 +616,53 @@ export function PackageDetail({
                     {note}
                   </p>
                 ))}
+              </Block>
+            )}
+            {optional.length > 0 && (
+              <Block
+                id={id + "optional-services"}
+                title="Optional services"
+                preview={preview}
+              >
+                <div className="catalog-package-cards">
+                  {optional.map((row) => {
+                    const selected = !!serviceQuantities[row.serviceId];
+
+                    return (
+                      <div
+                        className="catalog-service-option"
+                        key={row.serviceId}
+                      >
+                        {serviceCard(row)}
+                        {showEstimator && "standalone" in row && (
+                          <Button
+                            icon={selected ? "trash" : "plus"}
+                            variant="secondary"
+                            disabled={
+                              !selected &&
+                              serviceExtras.length >= MAX_BOOKING_ADDON_SERVICES
+                            }
+                            aria-label={
+                              (selected ? "Remove " : "Add ") + row.name
+                            }
+                            onClick={() =>
+                              setServiceQuantities((current) => {
+                                const next = { ...current };
+
+                                if (selected) delete next[row.serviceId];
+                                else next[row.serviceId] = {};
+
+                                return next;
+                              })
+                            }
+                          >
+                            {selected ? "Remove" : "Add"}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </Block>
             )}
             {exclusions.length > 0 && (
@@ -711,11 +712,24 @@ export function PackageDetail({
                       label: "Base price",
                       value: amountLabel(baseLine?.amountMinor),
                     },
+                    ...serviceExtras.flatMap(({ row }) =>
+                      row.addPriceMinor
+                        ? [
+                            {
+                              id: row.serviceId,
+                              label: row.name,
+                              value: peso(row.addPriceMinor),
+                            },
+                          ]
+                        : [],
+                    ),
                     { id: "addons", label: "Add-ons", value: peso(extras) },
                   ]}
                   total={{
                     label: "Estimated total",
-                    value: totalLabel(estimate),
+                    value: timeProblems.length
+                      ? "Adjust service hours"
+                      : totalLabel(estimate),
                   }}
                   action={action}
                 >
@@ -779,6 +793,11 @@ export function PackageDetail({
                     </fieldset>
                   )}
                   {venueWarning && <p role="status">{venueWarning}</p>}
+                  {timeProblems.map(({ sourceId, message }) => (
+                    <p role="alert" key={sourceId}>
+                      {message}
+                    </p>
+                  ))}
                   {!selectedVenue && (
                     <p role="status">Choose an included venue or No venue.</p>
                   )}
@@ -874,7 +893,22 @@ export function PackageDetail({
                                   control.key
                                 ] ?? 0
                               }
-                              max={9999}
+                              max={
+                                control.key === "unit:hours" &&
+                                eventMinutes !== null
+                                  ? Math.min(
+                                      9999,
+                                      Math.max(
+                                        0,
+                                        Math.floor(
+                                          (eventMinutes -
+                                            (terms.includedMinutes ?? 0)) /
+                                            60,
+                                        ),
+                                      ),
+                                    )
+                                  : 9999
+                              }
                               onChange={(value) =>
                                 setServiceQuantities((current) => ({
                                   ...current,
@@ -896,7 +930,9 @@ export function PackageDetail({
       }
       preview={preview}
       estimateChoices={
-        guestCount !== null && selectedVenue ? estimateChoices : undefined
+        guestCount !== null && selectedVenue && !timeProblems.length
+          ? estimateChoices
+          : undefined
       }
       bookingAction={bookingAction}
       organizerName={organizerName}

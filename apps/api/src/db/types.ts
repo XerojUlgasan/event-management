@@ -534,6 +534,7 @@ export interface PackageVersions {
 }
 
 export interface PackageVersionServices {
+  add_price_minor: Generated<Int8>;
   allow_extra_guests: Generated<boolean>;
   allow_extra_hours: Generated<boolean>;
   base_price_minor: Int8 | null;

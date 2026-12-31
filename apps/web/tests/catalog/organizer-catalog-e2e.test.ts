@@ -907,11 +907,22 @@ test("package service terms persist and compare across packages", async ({
     await serviceEditor.getByLabel("How to charge").selectOption("base_excess");
     await serviceEditor.getByLabel("Pricing type").selectOption("both");
     await serviceEditor.getByLabel("Base price").fill("4000");
+    await serviceEditor.getByRole("tab", { name: /^Add-ons/ }).click();
     await serviceEditor.getByLabel("Included pax").fill("30");
     await serviceEditor.getByLabel("Included time").fill("2");
-    await serviceEditor.getByRole("tab", { name: /^Add-ons/ }).click();
     await serviceEditor.getByLabel("Excess rate per guest").fill("50");
     await serviceEditor.getByLabel("Excess rate per hour").fill("1500");
+
+    for (const [included, excess] of [
+      ["Included pax", "Excess rate per guest"],
+      ["Included time", "Excess rate per hour"],
+    ]) {
+      const allowance = await serviceEditor.getByLabel(included).boundingBox();
+      const rate = await serviceEditor.getByLabel(excess).boundingBox();
+      expect(Math.abs(allowance!.y - rate!.y)).toBeLessThan(2);
+      expect(allowance!.x).toBeLessThan(rate!.x);
+    }
+
     await serviceEditor.getByRole("tab", { name: "Overview" }).click();
     await addPhotos(serviceEditor, serviceName);
     const serviceCreated = written(
@@ -1010,22 +1021,16 @@ test("package service terms persist and compare across packages", async ({
         .filter({ hasText: serviceName });
       await expect(card).toContainText(index === 0 ? "50 guests" : "20 guests");
 
-      if (index === 0) {
-        await expect(card.locator("del")).toContainText([
-          "₱4,000",
-          "30 guests",
-          "2 hours",
-          "₱1,500",
-        ]);
-      } else {
-        await expect(card.locator("del")).toContainText(["₱4,000"]);
-      }
+      await expect(card.locator("del")).toHaveCount(0);
+      await expect(card).toContainText(index === 0 ? "₱1,200" : "₱1,700");
+      await expect(card).not.toContainText("₱4,000");
 
       await page.goto(catalogUrl);
     }
 
     await categories.getByRole("button", { name: "Services" }).click();
     await page.getByRole("button", { name: `Edit ${serviceName}` }).click();
+    await serviceEditor.getByRole("tab", { name: /^Add-ons/ }).click();
     await serviceEditor.getByLabel("Included pax").fill("20");
     const servicePath = `/v1/admin/organizer-catalog/services/${serviceId}`;
     let updated = written(page, "PUT", servicePath);

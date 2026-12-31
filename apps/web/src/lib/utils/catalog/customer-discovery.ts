@@ -131,6 +131,7 @@ export function offerFor({ listing: item, catalog }: Product, guests: number) {
           name: item.name,
           priceMinor: minor,
           includedGuests: packageGuests,
+          durationMinutes: item.durationMinutes ?? null,
           addons: item.packageAddons ?? [],
           venueIds,
           includedServiceIds: item.includedServiceIds ?? [],

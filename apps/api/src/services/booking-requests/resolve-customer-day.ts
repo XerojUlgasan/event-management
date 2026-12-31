@@ -2,6 +2,8 @@ import {
   normalizeCustomerDay,
   venueFits,
   packageAddonsError,
+  packageEventMinutes,
+  packageServiceTimeError,
   type CustomerDayChoices,
   type DayService,
 } from "@event-management/contracts/booking-day-choices";
@@ -77,6 +79,13 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
 
   const addons = packageAddonsSchema.safeParse(pkg?.addons).data ?? [];
 
+  const eventMinutes = pkg
+    ? packageEventMinutes(
+        { durationMinutes: pkg.duration_minutes, addons },
+        requested.packageAddons ?? [],
+      )
+    : null;
+
   const serviceProblem = (requested.services ?? []).flatMap((choice) => {
     const row = packageServices.find(
       (item) => item.service_id === choice.serviceId,
@@ -86,9 +95,11 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
 
     const terms = packageServiceTerms(row);
 
-    return packageServiceRequestProblems(terms, choice).map(
-      (problem) => `${row.name}: ${problem}`,
-    );
+    const problem =
+      packageServiceTimeError(eventMinutes, choice.requestedHours) ??
+      packageServiceRequestProblems(terms, choice)[0];
+
+    return problem ? [`${row.name}: ${problem}`] : [];
   })[0];
 
   const venueError =
@@ -161,7 +172,9 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
           durationMinutes: pkg.duration_minutes,
           addons,
           venueIds: options.map((o) => o.venue_id),
-          includedServiceIds: packageServices.map((row) => row.service_id),
+          includedServiceIds: packageServices
+            .filter((row) => Number(row.add_price_minor) === 0)
+            .map((row) => row.service_id),
         }
       : null,
     venue: venue

@@ -1,4 +1,7 @@
-import { additionalGuests } from "@event-management/contracts/booking-day-choices";
+import {
+  additionalGuests,
+  packageServiceTimeError,
+} from "@event-management/contracts/booking-day-choices";
 import { useId, type ReactNode } from "react";
 import { Button, FormField, Input, Textarea } from "@event-management/ui";
 import type { PackageAddon } from "@event-management/contracts/catalog-service-terms";
@@ -41,6 +44,8 @@ export function serviceChoiceSummary(service: DayEditorService) {
       : ` (${included} included + ${additional} additional)`;
 
   return [
+    (service.addPriceMinor ?? 0) > 0 &&
+      `Package option: ${formatQuotationMoney(service.addPriceMinor!)}`,
     pax != null &&
       `${pax} guests${extras(service.includedPax, additionalGuests(pax, basePax))}`,
     hours != null &&
@@ -58,6 +63,7 @@ export function serviceChoiceSummary(service: DayEditorService) {
 
 export function InquiryServiceRow({
   service,
+  packageMinutes,
   item,
   organizerId,
   inquiryId,
@@ -66,6 +72,7 @@ export function InquiryServiceRow({
   versionAction,
 }: {
   service: DayEditorService;
+  packageMinutes?: number | null;
   item?: InquiryCatalogItem;
   organizerId: string;
   inquiryId: string;
@@ -74,6 +81,18 @@ export function InquiryServiceRow({
   versionAction?: ReactNode;
 }) {
   const nameId = useId();
+  const timeError = packageServiceTimeError(
+    packageMinutes ?? null,
+    service.requestedHours,
+  );
+  const allowance =
+    service.includedMinutes == null
+      ? null
+      : Math.min(service.includedMinutes, packageMinutes ?? Infinity) / 60;
+  const maxHours = Math.min(
+    MAX_BOOKING_ADDON_HOURS,
+    (packageMinutes ?? Infinity) / 60,
+  );
 
   return (
     <li className="planning-service-row">
@@ -91,18 +110,25 @@ export function InquiryServiceRow({
         {versionAction}
       </div>
       <div className="planning-service-quantity">
-        <FormField label="Total hours">
+        <FormField label="Total hours" error={timeError ?? undefined}>
           {(field) => (
             <Input
               {...field}
               type="number"
-              min={Number.MIN_VALUE}
+              disabled={
+                service.included && !service.allowExtraHours && !timeError
+              }
+              min={
+                service.included
+                  ? (allowance ?? Number.MIN_VALUE)
+                  : Number.MIN_VALUE
+              }
               step="any"
-              max={MAX_BOOKING_ADDON_HOURS}
+              max={maxHours}
               value={service.requestedHours ?? ""}
               placeholder={
-                service.included && service.includedMinutes != null
-                  ? String(service.includedMinutes / 60)
+                service.included && allowance != null
+                  ? String(allowance)
                   : undefined
               }
               onChange={(event) =>
@@ -120,7 +146,8 @@ export function InquiryServiceRow({
             <Input
               {...field}
               type="number"
-              min="1"
+              disabled={service.included && !service.allowExtraGuests}
+              min={service.included ? (service.includedPax ?? 1) : 1}
               max={2147483647}
               value={service.requestedPax ?? ""}
               placeholder={

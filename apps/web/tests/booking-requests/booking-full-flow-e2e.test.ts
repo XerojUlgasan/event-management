@@ -83,7 +83,7 @@ function packageService(
 
 const ownBoothTerms = {
   pricingMode: "base_excess",
-  basePriceMinor: 400_000,
+  basePriceMinor: 0,
   includedPax: 50,
   includedMinutes: 180,
   allowExtraGuests: true,
@@ -93,9 +93,9 @@ const ownBoothTerms = {
 };
 
 const ownRateOnlyTerms = {
-  pricingMode: "rate",
-  rateUnit: "pax",
-  basePriceMinor: 30_000,
+  pricingMode: "base_excess",
+  basePriceMinor: 0,
+  extraPaxRateMinor: 30_000,
   includedPax: 50,
   allowExtraGuests: true,
 };
@@ -810,12 +810,8 @@ test("package service terms carry through estimate and first quotation", async (
     const boothCard = customer
       .locator(".ui-listing-card")
       .filter({ hasText: booth.name });
-    await expect(boothCard.locator("del")).toContainText([
-      "₱4,000",
-      "30 guests",
-      "2 hours",
-      "₱1,500",
-    ]);
+    await expect(boothCard.locator("del")).toHaveCount(0);
+    await expect(boothCard).not.toContainText("₱4,000");
     await expect(boothCard).toContainText("Included");
     await expect(boothCard).toContainText("50 guests");
     await expect(boothCard).toContainText("3 hours");
@@ -951,7 +947,7 @@ test("package service terms carry through estimate and first quotation", async (
             }),
             packageService(catering, 1, {
               pricingMode: "base_excess",
-              basePriceMinor: 2_500_000,
+              basePriceMinor: 0,
               includedPax: 50,
             }),
           ],

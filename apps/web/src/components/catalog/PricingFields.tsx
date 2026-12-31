@@ -5,10 +5,7 @@ import {
   centavosToPesos,
   pesosToCentavos,
 } from "../../lib/utils/formatting/money";
-import {
-  serviceTerms,
-  serviceTermsFieldErrors,
-} from "../../lib/utils/catalog/service-terms";
+import { serviceTermsFieldErrors } from "../../lib/utils/catalog/service-terms";
 import type {
   PricingDraft,
   PricingType,
@@ -105,17 +102,19 @@ export function PricingFields<T extends PricingDraft>({
   errors: errorsOverride,
   hideExtraPaxRate = false,
   hideExtraHourRate = false,
-  showRateIncluded = false,
+  packageCustom = false,
 }: {
   content: T;
   onChange: (content: T) => void;
   errors?: Record<string, string | undefined>;
   hideExtraPaxRate?: boolean;
   hideExtraHourRate?: boolean;
-  showRateIncluded?: boolean;
+  packageCustom?: boolean;
 }) {
   const errors = errorsOverride ?? serviceTermsFieldErrors(content);
-  const mode = content.pricingMode ?? "base_excess";
+  const mode = packageCustom
+    ? "base_excess"
+    : (content.pricingMode ?? "base_excess");
   const unit =
     mode === "base_excess"
       ? baseExcessUnit(content)
@@ -142,7 +141,6 @@ export function PricingFields<T extends PricingDraft>({
     });
   };
 
-  const terms = serviceTerms(content);
   const excess = mode === "base_excess";
 
   return (
@@ -159,7 +157,9 @@ export function PricingFields<T extends PricingDraft>({
               )
             }
           >
-            <option value="fixed">Fixed</option>
+            <option value="fixed" disabled={packageCustom}>
+              Fixed
+            </option>
             <option value="pax">Per pax</option>
             <option value="hour">Per hour</option>
             {mode === "base_excess" && (
@@ -173,6 +173,7 @@ export function PricingFields<T extends PricingDraft>({
           {(field) => (
             <Select
               {...field}
+              disabled={packageCustom || type === "both"}
               value={excess ? "base_excess" : "rate"}
               onChange={(event) =>
                 choose(
@@ -183,86 +184,103 @@ export function PricingFields<T extends PricingDraft>({
                 )
               }
             >
-              <option value="rate">Rate only</option>
+              <option value="rate" disabled={packageCustom}>
+                Rate only
+              </option>
               <option value="base_excess">Base + excess</option>
             </Select>
           )}
         </FormField>
       )}
-      <NumberField
-        money
-        label={
-          mode === "rate"
-            ? `Rate per ${unit === "pax" ? "pax" : "hour"}`
-            : excess
-              ? "Base price"
-              : "Price per booking"
-        }
-        value={content.basePriceMinor}
-        error={errors.basePriceMinor}
-        onChange={(basePriceMinor) => set({ basePriceMinor })}
-      />
-      {showRateIncluded && mode === "rate" && (
+      {!packageCustom && (
         <NumberField
-          label={unit === "pax" ? "Included pax" : "Included time"}
-          unit={unit === "pax" ? "guests" : "hours"}
-          hours={unit === "hour"}
-          value={unit === "pax" ? content.includedPax : content.includedMinutes}
-          error={unit === "pax" ? errors.includedPax : errors.includedMinutes}
-          onChange={(value) =>
-            set(
-              unit === "pax"
-                ? { includedPax: value }
-                : { includedMinutes: value },
-            )
+          money
+          label={
+            mode === "rate"
+              ? `Rate per ${unit === "pax" ? "pax" : "hour"}`
+              : excess
+                ? "Base price"
+                : "Price per booking"
           }
+          value={content.basePriceMinor}
+          error={errors.basePriceMinor}
+          onChange={(basePriceMinor) => set({ basePriceMinor })}
         />
       )}
-      {excess &&
-        (unit === "pax" || unit === "both" || terms.includedPax != null) && (
-          <>
-            <NumberField
-              label="Included pax"
-              unit="guests"
-              value={content.includedPax}
-              error={errors.includedPax}
-              onChange={(includedPax) => set({ includedPax })}
-            />
-            {!hideExtraPaxRate && (
-              <NumberField
-                money
-                label="Excess rate per guest"
-                value={content.extraPaxRateMinor}
-                error={errors.extraPaxRateMinor}
-                onChange={(extraPaxRateMinor) => set({ extraPaxRateMinor })}
-              />
-            )}
-          </>
-        )}
-      {excess &&
-        (unit === "hour" ||
-          unit === "both" ||
-          terms.includedMinutes != null) && (
-          <>
-            <NumberField
-              hours
-              label="Included time"
-              unit="hours"
-              value={content.includedMinutes}
-              error={errors.includedMinutes}
-              onChange={(includedMinutes) => set({ includedMinutes })}
-            />
-            {!hideExtraHourRate && (
-              <NumberField
-                money
-                label="Excess rate per hour"
-                value={content.extraHourRateMinor}
-                error={errors.extraHourRateMinor}
-                onChange={(extraHourRateMinor) => set({ extraHourRateMinor })}
-              />
-            )}
-          </>
-        )}
+      {packageCustom && (
+        <ServiceAllowanceFields
+          content={content}
+          errors={errors}
+          onChange={onChange}
+          hideExtraPaxRate={hideExtraPaxRate}
+          hideExtraHourRate={hideExtraHourRate}
+        />
+      )}
     </div>
+  );
+}
+
+/** Keep each allowance paired with its own rate even if the other rate is unavailable. */
+export function ServiceAllowanceFields<T extends PricingDraft>({
+  content,
+  onChange,
+  errors,
+  hideExtraPaxRate,
+  hideExtraHourRate,
+}: {
+  content: T;
+  onChange: (content: T) => void;
+  errors: Record<string, string | undefined>;
+  hideExtraPaxRate?: boolean;
+  hideExtraHourRate?: boolean;
+}) {
+  const unit = baseExcessUnit(content);
+
+  const set = (patch: PricingDraft) => onChange({ ...content, ...patch });
+
+  return (
+    <>
+      {unit !== "hour" && (
+        <div className="form-grid full">
+          <NumberField
+            label="Included pax"
+            unit="guests"
+            value={content.includedPax}
+            error={errors.includedPax}
+            onChange={(includedPax) => set({ includedPax })}
+          />
+          {!hideExtraPaxRate && (
+            <NumberField
+              money
+              label="Excess rate per guest"
+              value={content.extraPaxRateMinor}
+              error={errors.extraPaxRateMinor}
+              onChange={(extraPaxRateMinor) => set({ extraPaxRateMinor })}
+            />
+          )}
+        </div>
+      )}
+      {unit !== "pax" && (
+        <div className="form-grid full">
+          <NumberField
+            hours
+            label="Included time"
+            unit="hours"
+            value={content.includedMinutes}
+            error={errors.includedMinutes}
+            onChange={(includedMinutes) => set({ includedMinutes })}
+          />
+          {!hideExtraHourRate && (
+            <NumberField
+              money
+              label="Excess rate per hour"
+              value={content.extraHourRateMinor}
+              error={errors.extraHourRateMinor}
+              onChange={(extraHourRateMinor) => set({ extraHourRateMinor })}
+            />
+          )}
+        </div>
+      )}
+    </>
   );
 }

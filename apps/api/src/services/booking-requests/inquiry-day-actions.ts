@@ -10,6 +10,7 @@ import { packageAddonChoicesSchema } from "@event-management/contracts/booking-d
 import {
   packageAddonsError,
   packageEventMinutes,
+  packageServiceTimeError,
   deriveDayEndsAt,
   venueFits,
   venueExcessMinutes,
@@ -386,16 +387,18 @@ async function savePlan(
 
   if (addonError) return dayError(addonError, 400);
 
-  if (pkg?.duration_minutes != null) {
-    const minutes = packageEventMinutes(
-      {
-        durationMinutes: pkg.duration_minutes,
-        addons: packageAddonsSchema.parse(pkg.addons),
-      },
-      packageAddons,
-    );
-    day = { ...day, endsAt: deriveDayEndsAt(day.startsAt, minutes) };
-  }
+  const eventMinutes = pkg
+    ? packageEventMinutes(
+        {
+          durationMinutes: pkg.duration_minutes,
+          addons: packageAddonsSchema.parse(pkg.addons),
+        },
+        packageAddons,
+      )
+    : null;
+
+  if (eventMinutes !== null)
+    day = { ...day, endsAt: deriveDayEndsAt(day.startsAt, eventMinutes) };
 
   const invalid = requestedDayTimesError(
     day.date,
@@ -479,10 +482,9 @@ async function savePlan(
 
     if (!included) continue;
 
-    const problem = packageServiceRequestProblems(
-      packageServiceTerms(included),
-      selected,
-    )[0];
+    const problem =
+      packageServiceTimeError(eventMinutes, selected.requestedHours) ??
+      packageServiceRequestProblems(packageServiceTerms(included), selected)[0];
 
     if (problem) return dayError(`${included.name}: ${problem}`, 400);
   }
@@ -753,7 +755,7 @@ async function savePlan(
             name: s.name,
             pricingMode: terms ? terms.pricingMode : s.pricing_mode,
             basePriceMinor: terms
-              ? terms.basePriceMinor
+              ? terms.addPriceMinor
               : Number(s.base_price_minor),
             rateUnit: terms ? terms.rateUnit : s.rate_unit,
             includedPax: terms ? terms.includedPax : s.included_pax,

@@ -30,6 +30,7 @@ import {
   type PackageReferences,
 } from "../../lib/utils/catalog/package-references";
 import {
+  normalizeCustomRow,
   pinnedService,
   type PricingType,
 } from "../../lib/utils/catalog/package-service-settings";
@@ -69,22 +70,25 @@ const toContent = (
   addons: item.addons ?? [],
   services: [...(item.services ?? [])]
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((service): PackageServiceInput => ({
-      serviceId: service.serviceId,
-      // Organizer and admin responses always name the pinned version.
-      serviceVersionId: service.serviceVersionId!,
-      useStandaloneConfig: service.useStandaloneConfig,
-      pricingMode: service.pricingMode,
-      rateUnit: service.rateUnit,
-      basePriceMinor: service.basePriceMinor,
-      includedPax: service.includedPax,
-      includedMinutes: service.includedMinutes,
-      allowExtraGuests: service.allowExtraGuests,
-      extraPaxRateMinor: service.extraPaxRateMinor,
-      allowExtraHours: service.allowExtraHours,
-      extraHourRateMinor: service.extraHourRateMinor,
-      sortOrder: service.sortOrder,
-    })),
+    .map((service): PackageServiceInput =>
+      normalizeCustomRow({
+        addPriceMinor: service.addPriceMinor ?? 0,
+        serviceId: service.serviceId,
+        // Organizer and admin responses always name the pinned version.
+        serviceVersionId: service.serviceVersionId!,
+        useStandaloneConfig: service.useStandaloneConfig,
+        pricingMode: service.pricingMode,
+        rateUnit: service.rateUnit,
+        basePriceMinor: service.basePriceMinor,
+        includedPax: service.includedPax,
+        includedMinutes: service.includedMinutes,
+        allowExtraGuests: service.allowExtraGuests,
+        extraPaxRateMinor: service.extraPaxRateMinor,
+        allowExtraHours: service.allowExtraHours,
+        extraHourRateMinor: service.extraHourRateMinor,
+        sortOrder: service.sortOrder,
+      }),
+    ),
 });
 
 /** Resolves picker names so the preview reads like the published package. */
@@ -214,6 +218,7 @@ export function PackageEditor({
                     id: service.id,
                     name: service.name,
                     imageUrl: service.imageUrl,
+                    addons: service.addons,
                     serviceVersionId: service.serviceVersionId,
                     standalone: {
                       ...serviceTerms(service),
@@ -250,6 +255,18 @@ export function PackageEditor({
   /** Shows each service problem beside its field and stops the save. */
   const checkServices = (content: PackageContent) => {
     const problems = (content.services ?? []).flatMap((row) => {
+      if (
+        row.addPriceMinor === undefined ||
+        !Number.isSafeInteger(row.addPriceMinor) ||
+        row.addPriceMinor < 0
+      )
+        return [
+          [
+            `services.${row.serviceId}.addPriceMinor`,
+            "Enter a positive price for the optional service.",
+          ],
+        ];
+
       const { terms } = pinnedService(
         row,
         initial?.services?.find((item) => item.serviceId === row.serviceId),
@@ -477,6 +494,34 @@ export function PackageEditor({
             ...content,
             ...gallery.preview,
             details: previewDetails(content, packageReferences),
+            services: (content.services ?? []).flatMap((row) => {
+              const saved = initial?.services?.find(
+                (item) => item.serviceId === row.serviceId,
+              );
+
+              const reference = packageReferences?.services.find(
+                (item) => item.id === row.serviceId,
+              );
+
+              const { terms } = pinnedService(row, saved, reference);
+              const source =
+                saved?.serviceVersionId === row.serviceVersionId
+                  ? saved
+                  : reference;
+
+              if (!terms || !source) return [];
+
+              return [
+                {
+                  ...row,
+                  standalone: terms,
+                  name: source.name,
+                  imageUrl: source.imageUrl ?? null,
+                  slug: saved?.slug ?? "",
+                  addons: source.addons ?? [],
+                },
+              ];
+            }),
           }}
         />
       )}

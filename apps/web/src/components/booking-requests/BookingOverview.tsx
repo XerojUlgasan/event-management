@@ -72,6 +72,7 @@ function ServiceGroup({
   items: {
     name: string;
     serviceId: string | null;
+    addPriceMinor?: number;
     requestedHours: number | null;
     requestedPax?: number | null;
     addons?: BookingEventDay["services"][number]["addons"];
@@ -96,6 +97,7 @@ function ServiceGroup({
       {
         serviceId,
         name,
+        addPriceMinor,
         requestedHours,
         requestedPax,
         addons,
@@ -132,6 +134,9 @@ function ServiceGroup({
           )}
           <div>
             {name}
+            {!!addPriceMinor &&
+              !quote &&
+              ` · Package option +${formatQuotationMoney(addPriceMinor)}`}
             {requestedHours != null && ` · ${requestedHours} h`}
             {requestedPax != null && ` · ${requestedPax} pax`}
             {addonQuantities?.map(({ addonId, quantity }) => {
@@ -232,9 +237,13 @@ export function BookingDayServices({
 }) {
   if (!day.packageName && !day.services.length) return null;
 
-  const included = day.services.filter((service) => service.included);
+  const included = day.services.filter(
+    (service) => service.included && !service.addPriceMinor,
+  );
 
-  const requested = day.services.filter((service) => !service.included);
+  const requested = day.services.filter(
+    (service) => !service.included || !!service.addPriceMinor,
+  );
 
   return (
     <div className="booking-overview-services">

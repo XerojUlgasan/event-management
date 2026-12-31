@@ -416,7 +416,9 @@ export function CustomerEventDetails({
                                     " · " + service.requestedHours + " h"}
                                   {service.requestedPax != null &&
                                     " · " + service.requestedPax + " pax"}
-                                  {service.included && " · Included"}
+                                  {service.addPriceMinor
+                                    ? ` · Package option +${formatQuotationMoney(service.addPriceMinor)}`
+                                    : service.included && " · Included"}
                                 </span>
                               </div>
                             ))}

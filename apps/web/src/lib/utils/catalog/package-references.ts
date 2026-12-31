@@ -1,5 +1,8 @@
 import type { OrganizerCatalogItem } from "@event-management/contracts/organizer-catalog";
-import type { ServicePricingTerms } from "@event-management/contracts/catalog-service-terms";
+import type {
+  PackageAddon,
+  ServicePricingTerms,
+} from "@event-management/contracts/catalog-service-terms";
 
 export type PackageReferenceOption = {
   id: string;
@@ -15,6 +18,7 @@ export type PackageServiceReference = PackageReferenceOption & {
   /** Latest version. A newly added service pins it. */
   serviceVersionId: string;
   standalone: ServicePricingTerms;
+  addons?: PackageAddon[];
 };
 
 export type PackageReferences = {
@@ -44,6 +48,7 @@ export function packageReferenceOptions(
               ...option(item),
               serviceVersionId: item.serviceVersionId,
               standalone: item.pricing,
+              addons: item.serviceAddons,
             },
           ]
         : [],

@@ -328,6 +328,7 @@ model PackageVersionService {
   packageVersionId String @map("package_version_id") @db.Uuid
   serviceVersionId String @map("service_version_id") @db.Uuid
   serviceId String @map("service_id") @db.Uuid
+  addPriceMinor BigInt @default(0) @map("add_price_minor")
   useStandaloneConfig Boolean @map("use_standalone_config")
   pricingMode ServicePricingMode? @map("pricing_mode")
   rateUnit String? @map("rate_unit")

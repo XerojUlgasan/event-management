@@ -826,7 +826,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
     item: { ...packageItem, services: [row] },
   });
 
-  for (const pattern of [/<del>₱4,000<\/del>/, /₱1,200/])
+  for (const pattern of [/50 guests included/, /₱1,200/])
     assert.match(html, pattern);
 
   const checked = render(content.PackageDetail, {
@@ -850,7 +850,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
       ],
     },
   });
-  assert.match(own, /<del>₱25,000<\/del>/);
+  assert.doesNotMatch(own, /₱25,000/);
   assert.match(own, /50 guests included/);
   assert.match(own, /₱500/);
   assert.match(own, /₱10,000/);
@@ -860,7 +860,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
       services: [{ ...row, allowExtraGuests: false, extraPaxRateMinor: null }],
     },
   });
-  assert.match(disabled, /Extra guest:.*Not available/);
+  assert.doesNotMatch(disabled, /extra guest|Photo booth: Additional guests/i);
 
   const ordered = render(content.PackageDetail, {
     item: {
@@ -875,7 +875,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
   const fewer = render(content.PackageDetail, {
     item: { ...packageItem, services: [{ ...row, includedPax: 20 }] },
   });
-  assert.match(fewer, /<del>₱4,000<\/del>/);
+  assert.match(fewer, /20 guests included/);
   const rate = render(content.PackageDetail, {
     item: {
       ...packageItem,
@@ -901,7 +901,7 @@ test("package service cards show resolved terms and rate-only prices", () => {
       ],
     },
   });
-  assert.match(rate, /<del>₱300 per guest<\/del>/);
+  assert.match(rate, /₱300 .*extra guest/);
 });
 
 test("service detail estimates a per-guest rate without a minimum", () => {

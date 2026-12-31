@@ -169,7 +169,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
           useStandaloneConfig: false,
           pricingMode: "base_excess",
           rateUnit: null,
-          basePriceMinor: 100000,
+          basePriceMinor: 0,
           includedPax: 50,
           includedMinutes: null,
           allowExtraGuests: true,
@@ -195,7 +195,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
           useStandaloneConfig: false,
           pricingMode: "base_excess",
           rateUnit: null,
-          basePriceMinor: 100000,
+          basePriceMinor: 0,
           includedPax: 50,
           includedMinutes: null,
           allowExtraGuests: false,
@@ -230,10 +230,13 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       name: `Both package ${suffix}`,
       description: "Both units booking test.",
       maxGuests: 50,
-      durationMinutes: 300,
+      durationMinutes: 360,
       venueId: packageVenue.id,
       price: { kind: "fixed", currency: "PHP", amountMinor: 14800000 },
       contents: { inclusions: [], exclusions: [] },
+      addons: [
+        { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 200000 },
+      ],
       services: [
         {
           serviceId: bothService.id,
@@ -241,7 +244,7 @@ async function catalogFixture(browser: Browser, baseURL: string) {
           useStandaloneConfig: false,
           pricingMode: "base_excess",
           rateUnit: null,
-          basePriceMinor: 2500000,
+          basePriceMinor: 0,
           includedPax: 50,
           includedMinutes: 300,
           allowExtraGuests: true,
@@ -272,13 +275,13 @@ async function catalogFixture(browser: Browser, baseURL: string) {
           serviceId: rateService.id,
           serviceVersionId: rateService.serviceVersionId,
           useStandaloneConfig: false,
-          pricingMode: "rate",
-          rateUnit: "pax",
-          basePriceMinor: 30000,
+          pricingMode: "base_excess",
+          rateUnit: null,
+          basePriceMinor: 0,
           includedPax: 50,
           includedMinutes: null,
           allowExtraGuests: true,
-          extraPaxRateMinor: null,
+          extraPaxRateMinor: 30000,
           allowExtraHours: false,
           extraHourRateMinor: null,
           sortOrder: 0,
@@ -490,11 +493,15 @@ test("a followed service adds only its excess guest charge to a booking", async 
   await quantity(page, "Expected guests", "50");
   await page.getByLabel(`Additional guests for ${bothService.name}`).fill("10");
   await page.getByLabel(`Additional hours for ${bothService.name}`).fill("2");
-  await expect(page.locator(".wizard-estimate")).toContainText("₱173,000");
+  await expect(page.locator(".wizard-estimate")).toContainText(
+    "Adjust service hours",
+  );
+  await quantity(page, "Additional hours", "1");
+  await expect(page.locator(".wizard-estimate")).toContainText("₱175,000");
   await page.getByRole("button", { name: "Review request" }).click();
   await expect(
     page.getByRole("dialog", { name: "Review your booking request" }),
-  ).toContainText("₱173,000");
+  ).toContainText("₱175,000");
   const bothBooking = await submitInquiry(page, api);
   expect(bothBooking.booking.eventDays[0].services).toEqual(
     expect.arrayContaining([

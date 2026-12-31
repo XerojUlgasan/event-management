@@ -50,6 +50,7 @@ export const bookingDayServiceSchema = z.object({
   requestedPax: z.int().positive().nullish(),
   notes: z.string().nullable(),
   included: z.boolean(),
+  addPriceMinor: z.number().int().nonnegative().optional(),
   // The service's own base, from its service page.
   includedPax: count.nullable(),
   includedMinutes: count.nullable(),

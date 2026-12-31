@@ -417,7 +417,11 @@ export async function listOrganizerCatalog(
       packageCard(
         row,
         packageServices
-          .filter((service) => service.package_id === row.id)
+          .filter(
+            (service) =>
+              service.package_id === row.id &&
+              Number(service.add_price_minor) === 0,
+          )
           .map((service) => service.service_id),
         packageServiceCards(
           packageServices.filter((service) => service.package_id === row.id),
@@ -523,7 +527,9 @@ export async function getPublicCatalogListing(
         row,
         packageCard(
           row,
-          serviceRows.map((service) => service.service_id),
+          serviceRows
+            .filter((service) => Number(service.add_price_minor) === 0)
+            .map((service) => service.service_id),
           packageServiceCards(serviceRows),
           (await loadPackageVenues(db, [row.version_id])).map(
             (venue) => venue.id,

@@ -246,7 +246,8 @@ export async function insertPackageServiceFixture(
     allowed: boolean | undefined,
     own: typeof row.extra_pax_rate_minor,
     inherited: string | null,
-  ) => (allowed && !rate ? (own ?? inherited) : null);
+  ) =>
+    allowed ? (own ?? (rate ? service.base_price_minor : inherited)) : null;
 
   await db
     .insertInto("package_version_services")
@@ -258,15 +259,9 @@ export async function insertPackageServiceFixture(
       ...(follows
         ? {}
         : {
-            // A fixed service has no included amounts, so a row with them
-            // uses the package's own base plus excess settings.
-            pricing_mode:
-              service.pricing_mode === "fixed" &&
-              (row.included_pax != null || row.included_minutes != null)
-                ? ("base_excess" as const)
-                : service.pricing_mode,
-            rate_unit: service.rate_unit,
-            base_price_minor: service.base_price_minor,
+            pricing_mode: "base_excess" as const,
+            rate_unit: null,
+            base_price_minor: 0,
             extra_pax_rate_minor: extra(
               row.allow_extra_guests,
               row.extra_pax_rate_minor,

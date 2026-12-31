@@ -7,6 +7,7 @@ import {
   includesService,
   normalizeCustomerDay,
   packageAddonsError,
+  packageEventMinutes,
   venueExcessMinutes,
   type DayPackage,
 } from "@event-management/contracts/booking-day-choices";
@@ -67,7 +68,9 @@ export function packageTerms(item: StorefrontListing): DayPackage {
     venueId: item.packageVenueId ?? null,
     venueIds: item.packageVenueIds,
     includedServiceIds:
-      item.packageServices?.map((row) => row.serviceId) ??
+      item.packageServices
+        ?.filter((row) => (row.addPriceMinor ?? 0) === 0)
+        .map((row) => row.serviceId) ??
       item.includedServiceIds ??
       [],
   };
@@ -200,6 +203,10 @@ export function bookingWizardDay(
     selections.packageAddons ?? [],
   );
 
+  const eventMinutes = pkg
+    ? packageEventMinutes(pkg, parsedAddons.data ?? [])
+    : null;
+
   const baseNormalized = normalizeCustomerDay(
     {
       startsAt:
@@ -225,7 +232,7 @@ export function bookingWizardDay(
           positiveNumber(entry.requestedHours, MAX_BOOKING_ADDON_HOURS) ??
           (!packageRow || terms.includedMinutes == null
             ? null
-            : terms.includedMinutes / 60),
+            : Math.min(terms.includedMinutes, eventMinutes ?? Infinity) / 60),
       })),
     },
     { package: pkg, venue, services: services.map(({ terms }) => terms) },
@@ -291,8 +298,8 @@ export function bookingWizardDay(
   );
 
   const belowBase = services.find(
-    ({ entry, terms }) =>
-      includesService(pkg, terms.id) &&
+    ({ entry, terms, packageRow }) =>
+      Boolean(packageRow) &&
       ((chargesPerGuest(terms) &&
         entry.requestedPax &&
         Number(entry.requestedPax) < (terms.includedPax ?? 0)) ||
@@ -379,13 +386,7 @@ export function bookingWizardDay(
     }
   }
 
-  if (!error && serviceProblem) {
-    const service = services.find(
-      ({ item }) => item.id === serviceProblem.sourceId,
-    );
-
-    error = `${service?.item.name}: ${serviceProblem.message}`;
-  }
+  if (!error && serviceProblem) error = serviceProblem.message;
 
   if (!error && (!estimate || estimate.problems.length))
     error =
@@ -429,6 +430,11 @@ export function chooseInquiryPackage(
   if (item?.id === day.selections.package?.id) return day;
 
   const nextPackage = item ? packageTerms(item) : null;
+  const previousItem = selectedListing(
+    items,
+    "packages",
+    day.selections.package,
+  );
   const ids =
     item?.packageVenueIds ??
     (item?.packageVenueId ? [item.packageVenueId] : []);
@@ -454,7 +460,14 @@ export function chooseInquiryPackage(
       packageAddons: undefined,
       services: day.selections.services.filter(
         ({ id }) =>
-          !includesService(pkg, id) || includesService(nextPackage, id),
+          !item?.packageServices?.some(
+            (row) => row.serviceId === id && (row.addPriceMinor ?? 0) > 0,
+          ) &&
+          ((!includesService(pkg, id) &&
+            !previousItem?.packageServices?.some(
+              (row) => row.serviceId === id,
+            )) ||
+            includesService(nextPackage, id)),
       ),
       chooseVenue: false,
       venueKind: keepSeparate

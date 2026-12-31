@@ -168,8 +168,17 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       description: "AC-8 booth",
       pricingMode: "base_excess",
       basePriceMinor: 0,
-      includedMinutes: 180,
+      includedMinutes: 240,
       extraHourRateMinor: 100000,
+    });
+
+    const duo = await create("admin/organizer-catalog/services", {
+      name: `Duo ${suffix}`,
+      description: "Optional live music",
+      pricingMode: "base_excess",
+      basePriceMinor: 900000,
+      includedMinutes: 180,
+      extraHourRateMinor: 175000,
     });
 
     const packageService = (service: typeof catering, sortOrder: number) => ({
@@ -196,7 +205,11 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       venueIds: [smaller.id, venue.id],
       price: { kind: "fixed", currency: "PHP", amountMinor: 15000000 },
       contents: { inclusions: [], exclusions: [] },
-      services: [packageService(catering, 0), packageService(booth, 1)],
+      services: [
+        packageService(catering, 0),
+        packageService(booth, 1),
+        { ...packageService(duo, 2), addPriceMinor: 300000 },
+      ],
       addons: [
         { id: "guest", label: "Extra guest", unit: "guest", priceMinor: 65000 },
         { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 200000 },
@@ -215,7 +228,23 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     });
     await expect(
       aside.locator("xpath=ancestor::astro-island"),
-    ).not.toHaveAttribute("ssr", "");
+    ).not.toHaveAttribute("ssr", "", { timeout: 15_000 });
+    const option = customer
+      .locator(".catalog-service-option")
+      .filter({ hasText: duo.name });
+    const viewport = customer.viewportSize()!;
+
+    for (const width of [390, 1440]) {
+      await customer.setViewportSize({ width, height: 850 });
+      await expect(option).toBeVisible();
+      const image = option.locator(".ui-listing-card-media");
+      await expect(image).toHaveCSS("width", width === 390 ? "56px" : "64px");
+      expect(
+        await option.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBe(true);
+    }
+
+    await customer.setViewportSize(viewport);
     await aside.getByRole("radio", { name: new RegExp(smaller.name) }).check();
     const attendance = aside.getByRole("spinbutton", {
       name: "Expected guests",
@@ -251,6 +280,53 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     }
 
     await expect(aside).toContainText("₱177,000");
+    const addOption = customer.getByRole("button", {
+      name: "Add " + duo.name,
+      exact: true,
+    });
+    const moreMusic = aside.getByRole("spinbutton", {
+      name: duo.name + ": Additional hours",
+      exact: true,
+    });
+    const moreBooth = aside.getByRole("spinbutton", {
+      name: `${booth.name}: Additional hours`,
+      exact: true,
+    });
+    const packageExtraHour = aside.getByRole("spinbutton", {
+      name: "Extra hour",
+      exact: true,
+    });
+    await expect(moreBooth).toHaveAttribute("aria-valuemax", "2");
+    await expect(moreMusic).toHaveCount(0);
+    await addOption.click();
+    await expect(moreMusic).toHaveAttribute("aria-valuemax", "3");
+    await expect(aside).toContainText("₱180,000");
+    await packageExtraHour.fill("1");
+    await packageExtraHour.press("Tab");
+    await expect(moreBooth).toHaveAttribute("aria-valuemax", "3");
+    await expect(moreBooth).toHaveValue("1");
+    await expect(moreMusic).toHaveValue("0");
+    await moreBooth.fill("3");
+    await moreBooth.press("Tab");
+    await packageExtraHour.fill("0");
+    await packageExtraHour.press("Tab");
+    await expect(aside.getByRole("alert")).toContainText(booth.name);
+    await expect(apply).toHaveCount(0);
+    await moreBooth.fill("1");
+    await moreBooth.press("Tab");
+    await expect(aside.getByRole("alert")).toHaveCount(0);
+    await moreMusic.fill("1");
+    await moreMusic.press("Tab");
+    await expect(aside).toContainText("₱181,750");
+    await customer
+      .getByRole("button", { name: "Remove " + duo.name, exact: true })
+      .click();
+    await expect(aside).toContainText("₱177,000");
+    await addOption.click();
+    await expect(aside).toContainText("₱180,000");
+    await moreMusic.fill("1");
+    await moreMusic.press("Tab");
+    await expect(aside).toContainText("₱181,750");
     await apply.click();
     const wizard = customer.locator("dialog.booking-wizard");
 
@@ -274,27 +350,51 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     for (const [name, value] of [
       [`Additional guests for ${catering.name}`, "20"],
       [`Additional hours for ${booth.name}`, "1"],
+      [`Additional hours for ${duo.name}`, "1"],
       [fountainLabel, "1"],
     ]) {
       const input = wizard.getByRole("spinbutton", { name, exact: true });
       await expect(input).toHaveValue(value);
     }
 
-    await expect(wizard.locator(".wizard-estimate")).toContainText("₱177,000");
+    await expect(wizard.locator(".wizard-estimate")).toContainText("₱181,750");
+    const boothHours = wizard.getByRole("spinbutton", {
+      name: `Additional hours for ${booth.name}`,
+      exact: true,
+    });
+    const packageHours = wizard.getByRole("spinbutton", {
+      name: "Additional hours",
+      exact: true,
+    });
+    await expect(boothHours).toHaveAttribute("max", "2");
+    await boothHours.fill("3");
+    await expect(
+      wizard
+        .getByText(/Service time exceeds the package limit of 6 hours/)
+        .first(),
+    ).toBeVisible();
+    await packageHours.fill("1");
+    await packageHours.press("Tab");
+    await expect(boothHours).toHaveAttribute("max", "3");
+    await expect(boothHours).toHaveValue("3");
+    await expect(wizard.locator(".wizard-estimate")).toContainText("₱185,750");
+    await boothHours.fill("1");
+    await packageHours.fill("0");
+    await packageHours.press("Tab");
     const fountain = wizard.getByRole("spinbutton", {
       name: fountainLabel,
       exact: true,
     });
     await fountain.fill("0");
     await fountain.press("Tab");
-    await expect(wizard.locator(".wizard-estimate")).toContainText("₱174,000");
-    await fountain.fill("1");
+    await expect(wizard.locator(".wizard-estimate")).toContainText("₱178,750");
+    await fountain.fill("2");
     await fountain.press("Tab");
-    await expect(wizard.locator(".wizard-estimate")).toContainText("₱177,000");
+    await expect(wizard.locator(".wizard-estimate")).toContainText("₱184,750");
     await button("Review request").click();
     await expect(
       customer.getByRole("dialog", { name: "Review your booking request" }),
-    ).toContainText("₱177,000");
+    ).toContainText("₱184,750");
     await button("Sign in to continue").click();
     const buyer = await login(customer, fixtures.customerEmails[5]!);
     expect(buyer.profile.role).toBe("customer");
@@ -322,9 +422,14 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       venueId: venue.id,
       services: expect.arrayContaining([
         expect.objectContaining({
+          serviceId: duo.id,
+          addPriceMinor: 300000,
+          requestedHours: 4,
+        }),
+        expect.objectContaining({
           serviceId: catering.id,
           requestedPax: 120,
-          addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+          addonQuantities: [{ addonId: "fountain", quantity: 2 }],
         }),
       ]),
     });
@@ -385,7 +490,7 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     await admin.setViewportSize({ width: 1440, height: 900 });
     await planning.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(planning.getByLabel("Expected guests")).toHaveValue("120");
-    await expect(planning.getByLabel(/Chocolate fountain/)).toHaveValue("1");
+    await expect(planning.getByLabel(/Chocolate fountain/)).toHaveValue("2");
     await expect(planning.getByLabel("End time")).toHaveJSProperty(
       "readOnly",
       true,
@@ -408,7 +513,7 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       name: "Booking quotation editor",
     });
     await expect(
-      editor.getByText("₱177,000", { exact: true }).first(),
+      editor.getByText("₱184,750", { exact: true }).first(),
     ).toBeVisible();
     await editor.getByLabel("Require down payment").check();
     await editor.getByLabel("Percentage (%)").fill("20");
@@ -430,14 +535,19 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
         }[];
       };
     }>(await delivery);
-    expect(sent.quotation.totalAmountMinor).toBe(17700000);
+    expect(sent.quotation.totalAmountMinor).toBe(18475000);
+    expect(
+      sent.quotation.days
+        .flatMap((day) => day.items)
+        .filter((item) => item.name === duo.name),
+    ).toEqual([expect.objectContaining({ quantity: 1, amountMinor: 300000 })]);
     expect(sent.quotation.days.flatMap((day) => day.items)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           name: expect.stringContaining("Chocolate fountain"),
-          quantity: 1,
+          quantity: 2,
           unitPriceMinor: 300000,
-          amountMinor: 300000,
+          amountMinor: 600000,
         }),
       ]),
     );
@@ -469,7 +579,7 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       name: "My event",
       exact: true,
     });
-    await expect(quote).toContainText("₱177,000");
+    await expect(quote).toContainText("₱184,750");
     await expect(quote).toContainText("Chocolate fountain");
     await quote
       .getByRole("button", { name: "Accept quotation" })
@@ -515,6 +625,30 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     await expect(
       planning.getByRole("button", { name: venue.name, exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
+    const addDuo = planning.getByRole("button", {
+      name: new RegExp("Add " + duo.name),
+    });
+    const music = planning
+      .locator(".planning-service-row")
+      .filter({ hasText: duo.name });
+    await expect(music).toHaveCount(0);
+    await addDuo.click();
+    await expect(music).toHaveCount(1);
+    await expect(music.getByLabel("Total guests")).toBeDisabled();
+    const musicHours = music.getByLabel("Total hours");
+    await expect(musicHours).toHaveAttribute("max", "7");
+    await musicHours.fill("7");
+    await planning.locator('[name="addon-hour"]').fill("0");
+    await expect(end).toHaveValue("01:00");
+    await expect(music).toContainText(
+      "Service time exceeds the package limit of 6 hours",
+    );
+    await expect(musicHours).toHaveValue("7");
+    await musicHours.fill("6");
+    await expect(music).not.toContainText("Service time exceeds");
+    await planning.locator('[name="addon-hour"]').fill("1");
+    await music.getByRole("button", { name: "Remove " + duo.name }).click();
+    await expect(music).toHaveCount(0);
     const meal = planning
       .locator(".planning-service-row")
       .filter({ hasText: catering.name });
@@ -534,6 +668,9 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       ),
     );
     expect(updated.bookingRequest.eventDays).toHaveLength(2);
+    expect(
+      updated.bookingRequest.eventDays.find((day) => !day.venueId)?.services,
+    ).not.toContainEqual(expect.objectContaining({ serviceId: duo.id }));
     expect(updated.bookingRequest.eventDays).toContainEqual(
       expect.objectContaining({
         guestCount: 120,

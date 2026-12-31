@@ -133,8 +133,8 @@ function ownSeedTerms(
   const terms = {
     ...checkedSeedTerms,
     use_standalone_config: false,
-    pricing_mode: service.pricing_mode,
-    base_price_minor: service.base_price_minor,
+    pricing_mode: "base_excess" as const,
+    base_price_minor: "0",
   };
 
   if (service.pricing_mode === "rate") {
@@ -142,7 +142,8 @@ function ownSeedTerms(
 
     return {
       ...terms,
-      rate_unit: service.rate_unit,
+      extra_pax_rate_minor: guests ? service.base_price_minor : null,
+      extra_hour_rate_minor: guests ? null : service.base_price_minor,
       included_pax: guests ? 50 : null,
       included_minutes: guests ? null : 120,
       allow_extra_guests: guests,

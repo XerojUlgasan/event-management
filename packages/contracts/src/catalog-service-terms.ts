@@ -351,6 +351,8 @@ export type HouseRule = z.infer<typeof houseRuleSchema>;
 export const packageServiceRowSchema = z
   .object({
     serviceId: z.string().uuid(),
+    /** Zero is included. Positive amounts are charged once on selection. */
+    addPriceMinor: positiveMinor.optional(),
     /** Checked: every pricing field below is empty and the service supplies it. */
     useStandaloneConfig: z.boolean(),
     pricingMode: z.enum(ACTIVE_SERVICE_PRICING_MODES).nullable(),
@@ -396,6 +398,7 @@ export const packageServiceVersionSchema = z.object({
       serviceVersionId: z.string().uuid(),
       versionNumber: z.number().int().positive(),
       standalone: servicePricingTermsSchema,
+      addons: packageAddonsSchema.optional(),
     })
     .nullable(),
 });
@@ -417,6 +420,7 @@ export function resolvePackageServiceTerms(
       includedMinutes === null ? null : standalone.extraHourRateMinor;
 
     return {
+      addPriceMinor: row.addPriceMinor ?? 0,
       pricingMode: standalone.pricingMode,
       rateUnit:
         standalone.pricingMode === "rate"
@@ -444,6 +448,7 @@ export function resolvePackageServiceTerms(
   };
 
   return {
+    addPriceMinor: row.addPriceMinor ?? 0,
     pricingMode: row.pricingMode!,
     rateUnit: row.rateUnit,
     basePriceMinor: row.basePriceMinor!,
@@ -516,22 +521,16 @@ export function validatePackageServiceTerms(
     return problems;
   }
 
-  reject(row.pricingMode === null, "pricingMode", "Choose a pricing type.");
-  reject(row.basePriceMinor === null, "basePriceMinor", "Enter the price.");
-
-  if (row.pricingMode === "fixed")
-    empty(
-      [
-        "rateUnit",
-        "includedPax",
-        "includedMinutes",
-        "allowExtraGuests",
-        "extraPaxRateMinor",
-        "allowExtraHours",
-        "extraHourRateMinor",
-      ],
-      "Fixed pricing has no included amounts or extras.",
-    );
+  reject(
+    row.pricingMode !== "base_excess",
+    "pricingMode",
+    "Custom package services must use Base + excess.",
+  );
+  reject(
+    row.basePriceMinor !== 0,
+    "basePriceMinor",
+    "Set a price to add this service instead of a base price.",
+  );
 
   if (row.pricingMode === "base_excess") {
     empty(["rateUnit"], "A rate unit only applies to rate pricing.");
@@ -568,37 +567,6 @@ export function validatePackageServiceTerms(
         `An extra ${unit} rate requires extra ${amount} to be enabled.`,
       );
     }
-  }
-
-  if (row.pricingMode === "rate") {
-    reject(row.rateUnit === null, "rateUnit", "Choose how to charge.");
-    reject(
-      row.rateUnit === "pax" && row.includedPax === null,
-      "includedPax",
-      "Enter the included guests.",
-    );
-    reject(
-      row.rateUnit === "hour" && row.includedMinutes === null,
-      "includedMinutes",
-      "Enter the included hours.",
-    );
-
-    if (row.rateUnit === "pax")
-      empty(
-        ["includedMinutes", "allowExtraHours"],
-        "This rate only charges per guest.",
-      );
-
-    if (row.rateUnit === "hour")
-      empty(
-        ["includedPax", "allowExtraGuests"],
-        "This rate only charges per hour.",
-      );
-
-    empty(
-      ["extraPaxRateMinor", "extraHourRateMinor"],
-      "Rate only extras are charged at the rate itself.",
-    );
   }
 
   return problems;

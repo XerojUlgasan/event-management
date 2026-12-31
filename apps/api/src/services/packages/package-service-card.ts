@@ -41,6 +41,7 @@ export const packageServiceInput = (
 ): PackageServiceInput => ({
   serviceId: row.service_id,
   serviceVersionId: row.service_version_id,
+  addPriceMinor: Number(row.add_price_minor),
   useStandaloneConfig: row.use_standalone_config,
   pricingMode: row.pricing_mode,
   rateUnit: row.rate_unit as PackageServiceInput["rateUnit"],
@@ -90,5 +91,6 @@ export const packageServiceVersion = (
           serviceVersionId: row.latest_version_id,
           versionNumber: row.latest_version_no,
           standalone: latestTerms(row),
+          addons: packageAddonsSchema.safeParse(row.latest_addons).data ?? [],
         },
 });

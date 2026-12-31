@@ -21,6 +21,7 @@ export type DayPackage = {
 export type DayVenue = { id: string; includedMinutes: number | null };
 
 export type DayService = {
+  addPriceMinor?: number;
   id: string;
   pricingMode: ServicePricingMode;
   rateUnit?: ServiceRateUnit | null;
@@ -33,7 +34,11 @@ export type DayCatalog = {
   services: readonly DayService[];
 };
 
-type DayServiceChoice = { serviceId: string; requestedPax?: number };
+type DayServiceChoice = {
+  serviceId: string;
+  requestedPax?: number;
+  requestedHours?: number | null;
+};
 
 export type CustomerDayChoices = {
   startsAt?: string | null;
@@ -142,6 +147,27 @@ export function packageEventMinutes(
     : pkg.durationMinutes + additionalPackageHours(choices, pkg.addons) * 60;
 }
 
+/** Check explicitly requested time against the package's bookable window. */
+export function packageServiceTimeError(
+  eventMinutes: number | null,
+  requestedHours: number | null | undefined,
+) {
+  if (eventMinutes === null || requestedHours == null) return null;
+
+  if (requestedHours <= eventMinutes / 60 + 1e-10) return null;
+
+  const hours = Math.floor(eventMinutes / 60);
+  const minutes = eventMinutes % 60;
+  const limit = [
+    hours ? `${hours} ${hours === 1 ? "hour" : "hours"}` : "",
+    minutes ? `${minutes} ${minutes === 1 ? "minute" : "minutes"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return `Service time exceeds the package limit of ${limit}. Reduce its hours or add package time.`;
+}
+
 export function venueExcessMinutes(
   venueMinutes: number | null | undefined,
   includedMinutes: number | null,
@@ -212,6 +238,7 @@ export function normalizeCustomerDay<Day extends CustomerDayChoices>(
       !service ||
       choice.requestedPax !== undefined ||
       includesService(pkg, service.id) ||
+      (service.addPriceMinor ?? 0) > 0 ||
       !chargesPerGuest(service)
     )
       return choice;

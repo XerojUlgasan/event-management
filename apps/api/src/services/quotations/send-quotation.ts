@@ -152,6 +152,9 @@ export async function sendQuotationService(
             ? JSON.parse(basis.draft.day_snapshot)
             : basis.draft.day_snapshot;
 
+        if (basis.packageServiceTimeBlocker)
+          return serviceError(basis.packageServiceTimeBlocker, 409);
+
         const legacyDraft = matchesLegacyQuotationRevisions(basis, snapshot);
 
         if (

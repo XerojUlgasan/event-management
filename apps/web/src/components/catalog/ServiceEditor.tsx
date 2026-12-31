@@ -9,15 +9,13 @@ import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import { EVENT_TYPE_LABELS } from "@event-management/contracts/catalog-filters";
 import {
   serviceTerms,
+  serviceTermsFieldErrors,
+  validateServiceTerms,
   serviceTermsExcessLabel,
   serviceTermsPriceLabel,
 } from "../../lib/utils/catalog/service-terms";
 import { useGallery } from "../../lib/services/catalog/use-gallery";
 import { validateServiceDetails } from "../../lib/utils/catalog/details-validation";
-import {
-  serviceTermsFieldErrors,
-  validateServiceTerms,
-} from "../../lib/utils/catalog/service-terms";
 import { CatalogStudioEditor } from "./CatalogStudioEditor";
 import { CatalogCard } from "./CatalogCard";
 import { ServiceDetail } from "./CatalogContent";
@@ -31,7 +29,7 @@ import {
   PackageExclusionsFields,
   PackageAddonsFields,
 } from "./PackageContentsFields";
-import { NumberField, baseExcessUnit } from "./PricingFields";
+import { ServiceAllowanceFields } from "./PricingFields";
 import { CatalogPhotosField } from "./CatalogPhotosField";
 import {
   ServiceDetailsFields,
@@ -243,33 +241,51 @@ export function ServiceEditor({
             });
           }
         }}
-        validate={(form) =>
-          validateServiceDetails(form) ??
-          (form.contents?.inclusions.some((item) =>
-            item.type === "item"
-              ? !item.name.trim()
-              : item.type === "note"
-                ? !item.text.trim()
-                : false,
+        validate={(form) => {
+          const errors = serviceTermsFieldErrors(form);
+
+          if (
+            !errors.basePriceMinor &&
+            (errors.includedPax ||
+              errors.includedMinutes ||
+              errors.extraPaxRateMinor ||
+              errors.extraHourRateMinor ||
+              form.addons?.some((addon) => !addon.label.trim()))
           )
-            ? "Complete each inclusion."
-            : undefined) ??
-          (form.contents?.exclusions.some((item) => !item.trim())
-            ? "Complete each exclusion."
-            : undefined) ??
-          (form.addons?.some((item) => !item.label.trim())
-            ? "Every add-on needs a name."
-            : undefined) ??
-          validateServiceTerms({ ...form, rateUnit: form.rateUnit ?? "pax" }) ??
-          (!initial && !gallery.coverId ? "Add at least one photo." : undefined)
-        }
+            setTab("addons");
+
+          return (
+            validateServiceDetails(form) ??
+            (form.contents?.inclusions.some((item) =>
+              item.type === "item"
+                ? !item.name.trim()
+                : item.type === "note"
+                  ? !item.text.trim()
+                  : false,
+            )
+              ? "Complete each inclusion."
+              : undefined) ??
+            (form.contents?.exclusions.some((item) => !item.trim())
+              ? "Complete each exclusion."
+              : undefined) ??
+            (form.addons?.some((item) => !item.label.trim())
+              ? "Every add-on needs a name."
+              : undefined) ??
+            validateServiceTerms({
+              ...form,
+              rateUnit: form.rateUnit ?? "pax",
+            }) ??
+            (!initial && !gallery.coverId
+              ? "Add at least one photo."
+              : undefined)
+          );
+        }}
         renderFields={(form, setForm) => {
           const packageForm = form as unknown as PackageContent;
 
           const setPackage = (next: PackageContent) =>
             setForm({ ...form, contents: next.contents, addons: next.addons });
 
-          const unit = baseExcessUnit(form);
           const rateErrors = serviceTermsFieldErrors(form);
 
           return (
@@ -338,31 +354,12 @@ export function ServiceEditor({
                   <>
                     {(form.pricingMode ?? "base_excess") === "base_excess" && (
                       <section className="pes-section">
-                        <h3>Excess rates</h3>
-                        <div className="form-grid">
-                          {(unit === "pax" || unit === "both") && (
-                            <NumberField
-                              money
-                              label="Excess rate per guest"
-                              error={rateErrors.extraPaxRateMinor}
-                              value={form.extraPaxRateMinor}
-                              onChange={(value) =>
-                                setForm({ ...form, extraPaxRateMinor: value })
-                              }
-                            />
-                          )}
-                          {(unit === "hour" || unit === "both") && (
-                            <NumberField
-                              money
-                              label="Excess rate per hour"
-                              error={rateErrors.extraHourRateMinor}
-                              value={form.extraHourRateMinor}
-                              onChange={(value) =>
-                                setForm({ ...form, extraHourRateMinor: value })
-                              }
-                            />
-                          )}
-                        </div>
+                        <h3>Extra pax and hours</h3>
+                        <ServiceAllowanceFields
+                          content={form}
+                          errors={rateErrors}
+                          onChange={setForm}
+                        />
                       </section>
                     )}
                     <PackageAddonsFields

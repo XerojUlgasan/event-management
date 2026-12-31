@@ -46,6 +46,7 @@ export function loadPackageServices(
         "latest.included_minutes as latest_included_minutes",
         "latest.extra_pax_rate_minor as latest_extra_pax_rate_minor",
         "latest.extra_hour_rate_minor as latest_extra_hour_rate_minor",
+        "latest.addons as latest_addons",
       ])
       .where("ps.package_version_id", "in", [...packageVersionIds])
       .orderBy("ps.sort_order")

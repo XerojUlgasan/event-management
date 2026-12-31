@@ -169,6 +169,7 @@ for (const [name, guests, total, customerIndex] of [
 ] as const) {
   test(name, async ({ page }) => {
     test.setTimeout(90_000);
+    page.setDefaultTimeout(12_000);
     const api = await signIn(page, customerIndex);
     await page.goto(`/services/${service.slug}?catalogId=${service.id}`);
     const aside = page.locator(".catalog-detail-aside");
@@ -179,7 +180,7 @@ for (const [name, guests, total, customerIndex] of [
       trigger.locator("xpath=ancestor::astro-island"),
     ).not.toHaveAttribute("ssr", "");
     const input = aside.getByRole("spinbutton", {
-      name: "Guests",
+      name: "Service guests",
       exact: true,
     });
     await input.fill(guests);
@@ -218,6 +219,7 @@ test("A9 confirmation refreshes when another package begins following", async ({
     storageState: organizerState,
   });
   const page = await uiContext.newPage();
+  page.setDefaultTimeout(12_000);
   const second = await apiContext.newPage();
   const headers = { "X-Organizer-Slug": "luntian-studio-events" };
   const suffix = crypto.randomUUID().slice(0, 8);
@@ -308,6 +310,7 @@ test("A9 confirmation refreshes when another package begins following", async ({
       .click();
     await page.getByRole("button", { name: `Edit ${svc.name}` }).click();
     const editor = page.getByRole("dialog", { name: "Service editor" });
+    await editor.getByRole("tab", { name: /^Add-ons/ }).click();
     await editor.getByLabel("Excess rate per guest").fill("120");
     await editor.getByRole("button", { name: "Save changes" }).click();
     const dialog = page.getByRole("dialog", {
@@ -350,6 +353,8 @@ test("A16 a booked day moves to the latest package and service versions only whe
     storageState: organizerState,
   });
   const organizer = await context.newPage();
+  page.setDefaultTimeout(12_000);
+  organizer.setDefaultTimeout(12_000);
   const headers = { "X-Organizer-Slug": "luntian-studio-events" };
   const suffix = crypto.randomUUID().slice(0, 8);
 
@@ -455,6 +460,7 @@ test("A16 a booked day moves to the latest package and service versions only whe
     await page.getByRole("button", { name: "Continue" }).click();
     await scheduleDay(page, "In a week");
     await page.getByRole("button", { name: "Continue" }).click();
+    await quantity(page, "Expected guests", "50");
     await page.getByLabel(`Additional guests for ${first.name}`).fill("10");
     await expect(page.locator(".wizard-estimate")).toContainText("₱11,000");
     await page.getByRole("button", { name: "Review request" }).click();
@@ -539,7 +545,7 @@ test("A16 a booked day moves to the latest package and service versions only whe
             ...strict.services[0],
             useStandaloneConfig: false,
             pricingMode: "base_excess",
-            basePriceMinor: 100000,
+            basePriceMinor: 0,
             includedPax: 50,
           },
         ],

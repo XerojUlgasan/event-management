@@ -15,6 +15,7 @@ import {
   chargesPerGuest,
   includesService,
   packageEventMinutes,
+  packageServiceTimeError,
   type PackageAddonChoice,
 } from "@event-management/contracts/booking-day-choices";
 import {
@@ -367,10 +368,11 @@ function ServicePanel({
   model: BookingWizardDay;
   onChange: (entry: InquirySelections["services"][number]) => void;
 } & PreviewProps) {
-  const { item, entry, terms, addons } = service;
+  const { item, entry, terms, addons, packageRow } = service;
   const panel = useId();
   const { pkg, estimate, normalized } = model;
   const included = includesService(pkg, item.id);
+  const packageService = Boolean(packageRow);
 
   const pax = normalized.services.find(
     ({ serviceId }) => serviceId === item.id,
@@ -380,10 +382,26 @@ function ServicePanel({
   const hourField =
     (terms.pricingMode === "base_excess" && terms.includedMinutes !== null) ||
     (terms.pricingMode === "rate" && terms.rateUnit === "hour");
-  const extraGuests = included && terms.includedPax !== null;
-  const extraHours = included || terms.pricingMode === "base_excess";
+  const extraGuests = packageService && terms.includedPax !== null;
+  const extraHours = packageService || terms.pricingMode === "base_excess";
   const basePax = terms.includedPax ?? 0;
   const baseHours = (terms.includedMinutes ?? 0) / 60;
+  const eventMinutes =
+    pkg && packageService
+      ? packageEventMinutes(pkg, normalized.packageAddons)
+      : null;
+  const maxHours = Math.max(
+    0,
+    Math.min(
+      MAX_BOOKING_ADDON_HOURS - (extraHours ? baseHours : 0),
+      (eventMinutes === null ? Infinity : eventMinutes / 60) -
+        (extraHours ? baseHours : 0),
+    ),
+  );
+  const timeError = packageServiceTimeError(
+    eventMinutes,
+    entry.requestedHours ? Number(entry.requestedHours) : null,
+  );
   const effectiveGuests = pax ?? (extraGuests ? basePax : null);
   const dayGuests = normalized.guestCount;
   const moreGuests =
@@ -402,11 +420,12 @@ function ServicePanel({
         : `Enter a valid number of guests for ${item.name}.`
       : undefined;
   const hourError =
-    entry.requestedHours &&
+    timeError ??
+    (entry.requestedHours &&
     (Number(entry.requestedHours) < (extraHours ? baseHours : 0) ||
       Number(entry.requestedHours) > MAX_BOOKING_ADDON_HOURS)
       ? "Enter valid hours for this service."
-      : undefined;
+      : undefined);
 
   const price = estimate?.lines.find(
     ({ source, sourceId, part }) =>
@@ -421,7 +440,7 @@ function ServicePanel({
     extraHours && terms.includedMinutes != null
       ? `${hoursLabel(terms.includedMinutes)} included`
       : "",
-    terms.pricingMode === "fixed" && !included ? "Fixed price" : "",
+    terms.pricingMode === "fixed" && !packageService ? "Fixed price" : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -437,9 +456,9 @@ function ServicePanel({
   );
   const open = expanded || !!guestError || !!hourError;
   const showGuests =
-    guestField && (!included || terms.packageTerms?.allowExtraGuests);
+    guestField && (!packageService || terms.packageTerms?.allowExtraGuests);
   const showHours =
-    hourField && (!included || terms.packageTerms?.allowExtraHours);
+    hourField && (!packageService || terms.packageTerms?.allowExtraHours);
   const summary = [
     base,
     !open && entry.requestedPax && `${entry.requestedPax} guests total`,
@@ -520,7 +539,7 @@ function ServicePanel({
               error={hourError}
               hours
               min={0}
-              max={MAX_BOOKING_ADDON_HOURS}
+              max={packageService ? maxHours : MAX_BOOKING_ADDON_HOURS}
               value={
                 extraHours
                   ? Number(
@@ -542,6 +561,19 @@ function ServicePanel({
                 })
               }
             />
+          )}
+          {!showHours && timeError && (
+            <div>
+              <p role="alert">{timeError}</p>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  onChange({ ...entry, requestedHours: undefined })
+                }
+              >
+                Reset service hours
+              </Button>
+            </div>
           )}
           <BookingNoteField
             iconOnly
@@ -623,7 +655,7 @@ function ServicePanel({
                 {item.name} covers {effectiveGuests} of your {dayGuests} guests.
               </p>
               {moreGuests > 0 &&
-                (!included || terms.packageTerms?.allowExtraGuests) && (
+                (!packageService || terms.packageTerms?.allowExtraGuests) && (
                   <Button
                     variant="secondary"
                     onClick={() =>
@@ -1228,11 +1260,34 @@ export function BookingWizardChoices({
               onChange={updateService}
             />
           ))}
+        {(packageItem?.packageServices ?? [])
+          .filter((row) => (row.addPriceMinor ?? 0) > 0)
+          .filter(
+            (row) => !choice.services.some(({ id }) => id === row.serviceId),
+          )
+          .map((row) => (
+            <Button
+              key={row.serviceId}
+              variant="secondary"
+              icon="plus"
+              disabled={
+                model.serviceEntries.length >= MAX_BOOKING_ADDON_SERVICES
+              }
+              onClick={() =>
+                updateService({ id: row.serviceId, name: row.name })
+              }
+            >
+              Add {row.name} · {moneyLabel(row.addPriceMinor ?? 0)}
+            </Button>
+          ))}
         {addService && (
           <ListingPicker
             onPreview={onPreview}
             items={available("services").filter(
-              ({ id }) => !includesService(pkg, id),
+              ({ id }) =>
+                !packageItem?.packageServices?.some(
+                  (row) => row.serviceId === id,
+                ) && !includesService(pkg, id),
             )}
             collection="services"
             picked={choice.services}
@@ -1266,7 +1321,13 @@ export function BookingWizardChoices({
             />
           ))}
         {choice.services
-          .filter(({ id }) => !findListing(items, "services", id))
+          .filter(
+            ({ id }) =>
+              !findListing(items, "services", id) &&
+              !packageItem?.packageServices?.some(
+                (row) => row.serviceId === id,
+              ),
+          )
           .map((service) => (
             <Button
               key={service.id}

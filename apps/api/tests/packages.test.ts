@@ -492,7 +492,7 @@ const ownSettings = {
   ...followsService,
   useStandaloneConfig: false,
   pricingMode: "base_excess",
-  basePriceMinor: 1000,
+  basePriceMinor: 0,
 };
 
 type Pinnable = { id: string; serviceVersionId: string };
@@ -614,9 +614,7 @@ test("A7: a service can become Rate only while packages follow it", async () => 
       {
         ...latest,
         ...ownSettings,
-        pricingMode: "rate",
-        rateUnit: "pax",
-        basePriceMinor: 50000,
+        extraPaxRateMinor: 50000,
         includedPax: 30,
         allowExtraGuests: true,
       },
@@ -701,9 +699,7 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
   const terms = {
     ...packageService(service),
     ...ownSettings,
-    pricingMode: "rate",
-    rateUnit: "pax",
-    basePriceMinor: 30000,
+    extraPaxRateMinor: 30000,
     includedPax: 50,
     allowExtraGuests: true,
   };
@@ -723,7 +719,7 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
   const second = await create({
     ...terms,
     includedPax: 70,
-    basePriceMinor: 6000,
+    extraPaxRateMinor: 6000,
   });
 
   for (const [pkg, included, rate] of [
@@ -732,8 +728,8 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
   ] as const) {
     const reopened = await read(await call(`/packages/${pkg.id}`), 200);
     assert.equal(reopened.services[0].includedPax, included);
-    assert.equal(reopened.services[0].basePriceMinor, rate);
-    assert.equal(reopened.services[0].extraPaxRateMinor, null);
+    assert.equal(reopened.services[0].basePriceMinor, 0);
+    assert.equal(reopened.services[0].extraPaxRateMinor, rate);
   }
 
   const rejected = await read(
@@ -751,10 +747,11 @@ test("AC-02 AC-08 AC-15: package service terms persist separately and validate i
   );
   assert.ok(rejected.fieldErrors[`services.${service.id}.includedPax`]);
 
-  // A "Rate only" service cannot be followed, and rate rows store no extra rate.
+  // A "Rate only" service cannot be followed, and its package terms must use base plus excess.
   for (const [row, field] of [
     [packageService(service), "useStandaloneConfig"],
-    [{ ...terms, extraPaxRateMinor: 6000 }, "extraPaxRateMinor"],
+    [{ ...terms, pricingMode: "rate", rateUnit: "pax" }, "pricingMode"],
+    [{ ...terms, basePriceMinor: 6000 }, "basePriceMinor"],
   ] as const) {
     const invalid = await read(
       await call(
@@ -837,9 +834,7 @@ test("package terms-only update persists changed terms", async () => {
   const row = {
     ...packageService(service),
     ...ownSettings,
-    pricingMode: "rate",
-    rateUnit: "pax",
-    basePriceMinor: 30000,
+    extraPaxRateMinor: 30000,
     includedPax: 50,
     allowExtraGuests: true,
   };
@@ -4620,7 +4615,18 @@ test("a service save proceeds when the confirmed package is no longer affected",
 });
 
 test("A1 A3 A4 A9 A10: a service save confirms the packages that follow it", async () => {
-  const input = { ...guestService, name: `Alert ${randomUUID()}` };
+  const item = {
+    id: "prints",
+    label: "Print set",
+    unit: "item",
+    priceMinor: 125000,
+  };
+  const revisedItem = { ...item, label: "Deluxe prints", priceMinor: 175000 };
+  const input = {
+    ...guestService,
+    name: `Alert ${randomUUID()}`,
+    addons: [item],
+  };
   const service = await createService(input);
   const checked = await createPackage([packageService(service)]);
   const own = await createPackage([
@@ -4635,6 +4641,7 @@ test("A1 A3 A4 A9 A10: a service save confirms the packages that follow it", asy
   const change = {
     ...input,
     extraPaxRateMinor: 12000,
+    addons: [revisedItem],
     expectedUpdatedAt: service.updatedAt,
   };
 
@@ -4678,6 +4685,8 @@ test("A1 A3 A4 A9 A10: a service save confirms the packages that follow it", asy
   assert.equal(row.standalone.extraPaxRateMinor, 10000);
   assert.equal(row.latest.versionNumber, 2);
   assert.equal(row.latest.standalone.extraPaxRateMinor, 12000);
+  assert.deepEqual(row.addons, [item]);
+  assert.deepEqual(row.latest.addons, [revisedItem]);
   assert.match(
     (await patchPackage(checked, undefined, 409)).error,
     /Package changed/,
@@ -4723,7 +4732,7 @@ test("A5 A6: own settings never follow the service and need no alert", async () 
   const full = {
     ...packageService(service),
     ...ownSettings,
-    basePriceMinor: 2_500_000,
+    addPriceMinor: 300_000,
     includedPax: 50,
     allowExtraGuests: true,
     extraPaxRateMinor: 50_000,
@@ -4785,9 +4794,7 @@ test("A6c A6d: a Rate only service keeps the package's own rate", async () => {
   const own = {
     ...packageService(service),
     ...ownSettings,
-    pricingMode: "rate",
-    rateUnit: "pax",
-    basePriceMinor: 30000,
+    extraPaxRateMinor: 30000,
     includedPax: 50,
     allowExtraGuests: true,
   };
@@ -4814,7 +4821,10 @@ test("A6c A6d: a Rate only service keeps the package's own rate", async () => {
     { ...input, basePriceMinor: 35000, expectedUpdatedAt: service.updatedAt },
     200,
   );
-  assert.equal((await adminPackage(pkg.id)).services[0].basePriceMinor, 30000);
+  assert.equal(
+    (await adminPackage(pkg.id)).services[0].extraPaxRateMinor,
+    30000,
+  );
 });
 
 test("database checks reject rows that mix the two modes", async () => {
@@ -4829,9 +4839,18 @@ test("database checks reject rows that mix the two modes", async () => {
       [pkg.id],
     )
   ).rows[0];
-  const own = { use_standalone_config: false, base_price_minor: 1000 };
+  const own = { use_standalone_config: false, base_price_minor: 0 };
 
   for (const [constraint, columns] of [
+    ["add_price", { use_standalone_config: true, add_price_minor: -1 }],
+    [
+      "valid_custom",
+      { ...own, pricing_mode: "rate", rate_unit: "pax", included_pax: 30 },
+    ],
+    [
+      "valid_custom",
+      { ...own, pricing_mode: "base_excess", base_price_minor: 500 },
+    ],
     ["standalone", { use_standalone_config: true, included_pax: 5 }],
     ["own_price", { use_standalone_config: false }],
     ["rate_unit", { ...own, pricing_mode: "fixed", rate_unit: "pax" }],

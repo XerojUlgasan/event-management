@@ -6,6 +6,7 @@ import {
 import {
   deriveDayEndsAt,
   packageEventMinutes,
+  packageServiceTimeError,
   separateVenueMinutes,
   venueExcessMinutes,
 } from "@event-management/contracts/booking-day-choices";
@@ -47,6 +48,7 @@ import {
   type UseLatestDaySelectionVersionInput,
 } from "@event-management/contracts/inquiry-workflow";
 import {
+  MAX_BOOKING_ADDON_SERVICES,
   MAX_PACKAGE_ADDON_QUANTITY,
   MAX_SPECIAL_REQUESTS_LENGTH,
   MAX_VENUE_MINUTES,
@@ -71,6 +73,31 @@ export type DayEditorNavigation = {
 type Day = InquiryWorkflow["days"][number];
 
 type Service = DayEditorService;
+
+type PackageService = CatalogPackage["services"][number];
+
+function packageService(row: PackageService, existing?: Service): Service {
+  const terms = resolvePackageServiceTerms(row.standalone, row);
+
+  return {
+    ...existing,
+    serviceId: row.serviceId,
+    name: row.name,
+    included: true,
+    addPriceMinor: row.addPriceMinor ?? 0,
+    includedPax: terms.includedPax,
+    includedMinutes: terms.includedMinutes,
+    requestedPax: existing?.requestedPax ?? terms.includedPax,
+    requestedHours: existing?.requestedHours ?? null,
+    notes: existing?.notes ?? null,
+    allowExtraGuests: terms.allowExtraGuests,
+    allowExtraHours: terms.allowExtraHours,
+    extraPaxRateMinor: terms.extraPaxRateMinor,
+    extraHourRateMinor: terms.extraHourRateMinor,
+    addons: row.addons ?? existing?.addons,
+    addonQuantities: existing?.addonQuantities ?? [],
+  };
+}
 
 function savedAddonQuantities(day?: Day) {
   return Object.fromEntries(
@@ -528,6 +555,20 @@ export function InquiryDayEditor({
       return;
     }
 
+    const tooLong = services.find(
+      (service) =>
+        service.included &&
+        packageServiceTimeError(packageMinutes, service.requestedHours),
+    );
+
+    if (tooLong) {
+      setError(
+        `${tooLong.name}: ${packageServiceTimeError(packageMinutes, tooLong.requestedHours)}`,
+      );
+
+      return;
+    }
+
     if (timeError) {
       endField.current?.focus();
 
@@ -643,43 +684,23 @@ export function InquiryDayEditor({
 
     if (next.id !== selectedPackage.id) {
       setServices((current) => {
-        const included = (next.services ?? []).map((row): Service => {
-          const existing = current.find(
-            (service) => service.serviceId === row.serviceId,
+        const included = (next.services ?? [])
+          .filter((row) => (row.addPriceMinor ?? 0) === 0)
+          .map((row) =>
+            packageService(
+              row,
+              current.find((service) => service.serviceId === row.serviceId),
+            ),
           );
-
-          const terms = resolvePackageServiceTerms(row.standalone, row);
-
-          return {
-            ...existing,
-            serviceId: row.serviceId,
-            name: row.name,
-            included: true,
-            includedPax: terms.includedPax,
-            includedMinutes: terms.includedMinutes,
-            requestedPax: existing?.requestedPax ?? terms.includedPax,
-            requestedHours:
-              existing?.requestedHours ??
-              (terms.includedMinutes == null
-                ? null
-                : terms.includedMinutes / 60),
-            notes: existing?.notes ?? null,
-            allowExtraGuests: terms.allowExtraGuests,
-            allowExtraHours: terms.allowExtraHours,
-            extraPaxRateMinor: terms.extraPaxRateMinor,
-            extraHourRateMinor: terms.extraHourRateMinor,
-            addons:
-              (row as typeof row & { addons?: PackageAddon[] }).addons ??
-              existing?.addons,
-          };
-        });
 
         return [
           ...included,
           ...current.filter(
             (service) =>
               !service.included &&
-              !included.some((item) => item.serviceId === service.serviceId),
+              !next.services?.some(
+                (item) => item.serviceId === service.serviceId,
+              ),
           ),
         ];
       });
@@ -1341,6 +1362,7 @@ export function InquiryDayEditor({
                       key={service.serviceId}
                       {...context}
                       service={service}
+                      packageMinutes={service.included ? packageMinutes : null}
                       item={catalog[service.serviceId]}
                       versionAction={
                         saved &&
@@ -1376,6 +1398,35 @@ export function InquiryDayEditor({
                 })}
               </ul>
             )}
+            {pkg?.services
+              .filter(
+                (row) =>
+                  (row.addPriceMinor ?? 0) > 0 &&
+                  !services.some(
+                    (service) => service.serviceId === row.serviceId,
+                  ),
+              )
+              .map((row) => (
+                <Button
+                  key={row.serviceId}
+                  variant="secondary"
+                  disabled={services.length >= MAX_BOOKING_ADDON_SERVICES}
+                  icon="plus"
+                  className="planning-add-catalog"
+                  onClick={() => {
+                    setDirty(true);
+                    setServices((current) =>
+                      current.some(
+                        (service) => service.serviceId === row.serviceId,
+                      )
+                        ? current
+                        : [...current, packageService(row)],
+                    );
+                  }}
+                >
+                  Add {row.name} ({formatQuotationMoney(row.addPriceMinor!)})
+                </Button>
+              ))}
             <Button
               variant="secondary"
               icon="plus"
@@ -1435,6 +1486,12 @@ export function InquiryDayEditor({
                           ({ serviceId }) => !removed.includes(serviceId),
                         ),
                         ...added.map(({ id, name }, index): Service => {
+                          const packageRow = pkg?.services.find(
+                            (row) => row.serviceId === id,
+                          );
+
+                          if (packageRow) return packageService(packageRow);
+
                           const record = details[index];
                           const pricing = record?.pricing;
                           const paxRate =
