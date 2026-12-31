@@ -84,6 +84,18 @@ test("organizer creates, publishes and updates a venue with photos", async ({
     await field("Venue name").fill(name);
     await field("Guest capacity").fill("120");
     await field("Address").fill("Davao City");
+    const pin = { latitude: 7.0707, longitude: 125.6087 };
+    // Keep the browser flow independent of third-party tiles and credentials.
+    await page.route("https://tiles.openfreemap.org/styles/liberty", (route) =>
+      route.fulfill({ json: { version: 8, sources: {}, layers: [] } }),
+    );
+    await page.route("**/v1/admin/venues/lookup", (route) =>
+      route.fulfill({ json: { pin } }),
+    );
+    await editor.getByRole("button", { name: "Find on map" }).click();
+    await expect(editor.getByText("Estimated pin")).toBeVisible();
+    await editor.getByRole("button", { name: "Confirm location" }).click();
+    await expect(editor.getByText("Location confirmed")).toBeVisible();
     await field("Description").fill("An indoor reception space.");
     await editor
       .getByRole("button", { name: "Published", exact: true })
@@ -116,6 +128,7 @@ test("organizer creates, publishes and updates a venue with photos", async ({
     expect(created.status(), await created.text()).toBe(201);
     const venue = adminVenueSchema.parse(await created.json());
     expect(venue).toMatchObject({
+      locationPin: pin,
       name,
       location: "Davao City",
       fixedPricePesos: 12500,
@@ -170,6 +183,11 @@ test("organizer creates, publishes and updates a venue with photos", async ({
         "for 4 hours",
       );
       const detail = page.locator(".catalog-detail");
+      await expect(
+        detail
+          .getByLabel("Map of venue location")
+          .locator(".maplibregl-marker"),
+      ).toBeVisible();
 
       for (const text of [
         `Up to ${guests} guests`,
@@ -196,11 +214,66 @@ test("organizer creates, publishes and updates a venue with photos", async ({
 
     await expectPublicVenue("₱12,500", "120", "₱13,000");
 
+    // Use a point to the right of the pin so wheel zoom visibly moves the pin.
+    const map = page.getByRole("group", { name: "Map of venue location" });
+    await map.scrollIntoViewIfNeeded();
+    const marker = map.locator(".maplibregl-marker");
+    await expect(marker).toBeVisible();
+    const recenter = page.getByRole("button", { name: "Recenter map" });
+    await expect(recenter).toHaveCount(0);
+
+    const markerX = () =>
+      marker.evaluate((node) => node.getBoundingClientRect().x);
+
+    const startX = await markerX();
+    const mapBox = (await map.boundingBox())!;
+
+    const wheelPageY = await page.evaluate(() => window.scrollY);
+
+    await page.mouse.move(
+      mapBox.x + mapBox.width * 0.75,
+      mapBox.y + mapBox.height / 2,
+    );
+    await page.mouse.wheel(0, -240);
+    await expect.poll(markerX).toBeLessThan(startX - 8);
+    expect(await page.evaluate(() => window.scrollY)).toBe(wheelPageY);
+
+    const zoomedX = await markerX();
+    await page.mouse.wheel(0, 240);
+    await expect.poll(markerX).toBeGreaterThan(zoomedX + 8);
+    await page.mouse.move(3, 120);
+    await page.mouse.wheel(0, -160);
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeLessThan(wheelPageY);
+
+    await map.scrollIntoViewIfNeeded();
+    const panBox = (await map.boundingBox())!;
+    await page.mouse.move(
+      panBox.x + panBox.width * 0.6,
+      panBox.y + panBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      panBox.x + panBox.width * 0.8,
+      panBox.y + panBox.height / 2,
+      { steps: 12 },
+    );
+    await page.mouse.up();
+    await expect(recenter).toBeVisible();
+    await recenter.press("Enter");
+    await expect
+      .poll(async () => Math.abs((await markerX()) - startX))
+      .toBeLessThan(2);
+    await expect(recenter).toHaveCount(0);
+    await expect(map.locator(".maplibregl-canvas")).toBeFocused();
+
     await page.goto(catalogUrl);
     await category("Venues").click();
     const edit = page.getByRole("button", { name: `Edit ${name}` });
     await edit.click();
     await expect(field("Venue rate")).toHaveValue("12500");
+    await expect(editor.getByText("Location confirmed")).toBeVisible();
     await expect(photos).toHaveCount(2);
 
     // A published venue cannot lose every photo; Discard restores them.
@@ -261,6 +334,7 @@ test("organizer creates, publishes and updates a venue with photos", async ({
     });
     expect(readback.ok()).toBe(true);
     const saved = adminVenueSchema.parse(await readback.json());
+    expect(saved.locationPin).toEqual(pin);
     expect(saved).toMatchObject({
       fixedPricePesos: 15000,
       maxGuests: 140,

@@ -156,7 +156,7 @@ before(async () => {
   );
   const address = storageServer.address();
   assert.ok(address && typeof address !== "string");
-  setTestConfig(r2Fixture);
+  setTestConfig({ ...r2Fixture, GEOAPIFY_API_KEY: undefined });
   globalThis.fetch = localR2Fetch(`http://127.0.0.1:${address.port}`);
   setTestConfig({ SUPABASE_DB_URL: testDatabaseUrl(database) });
   ({ app } = await import("../src/app.js"));
@@ -4966,6 +4966,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     await call("/admin/venues", "POST", withThumbnail, firstAdmin),
     201,
   );
+  assert.equal(created.locationPin, null);
   assert.equal(created.fixedPricePesos, null);
 
   for (const fixedPricePesos of [0, -1, 1.5, 2147483648]) {
@@ -4982,6 +4983,31 @@ test("organizer venues isolate records and photos across draft, publish, and edi
 
   const detail = `${storefront(first.slug)}/venues/${created.slug}`;
   const adminDetail = `/admin/venues/${created.id}`;
+
+  const lookup = "/admin/venues/lookup";
+  const query = { address: "Cavite" };
+  await read(await call(lookup, "POST", query), 401);
+  await read(await call(lookup, "POST", query, customerCookie), 403);
+  await read(await call(lookup, "POST", { address: " " }, firstAdmin), 400);
+  await read(await call(lookup, "POST", query, firstAdmin), 503);
+  const storageFetch = globalThis.fetch;
+
+  try {
+    setTestConfig({ GEOAPIFY_API_KEY: "fixture" });
+    globalThis.fetch = async () =>
+      Response.json({
+        features: [{ geometry: { coordinates: [120.9687, 14.1168] } }],
+      });
+    assert.deepEqual(
+      await read(await call(lookup, "POST", query, firstAdmin), 200),
+      {
+        pin: { latitude: 14.1168, longitude: 120.9687 },
+      },
+    );
+  } finally {
+    setTestConfig({ GEOAPIFY_API_KEY: undefined });
+    globalThis.fetch = storageFetch;
+  }
 
   await read(await call("/admin/venues"), 401);
   await read(
@@ -5081,20 +5107,84 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   );
 
   await read(await call(adminDetail, "PUT", edit, firstAdmin), 409);
+  const locationPin = { latitude: 14.1168, longitude: 120.9687 };
   const publishedChange = {
     ...edit,
     published: true,
+    locationPin,
+    locationConfirmed: true,
     expectedUpdatedAt: saved.updatedAt,
   };
+
+  for (const invalid of [
+    { locationPin: null, locationConfirmed: undefined },
+    { locationConfirmed: undefined },
+    { location: null },
+    { locationPin: { latitude: 14.1 } },
+    { locationPin: { ...locationPin, latitude: 91 } },
+    { locationPin: { ...locationPin, longitude: -181 } },
+  ]) {
+    await read(
+      await call(
+        adminDetail,
+        "PUT",
+        { ...publishedChange, ...invalid },
+        firstAdmin,
+      ),
+      400,
+    );
+  }
+
+  await read(
+    await call(adminDetail, "PUT", publishedChange, customerCookie),
+    403,
+  );
   await read(await call(adminDetail, "PUT", publishedChange, otherAdmin), 404);
   const published = await read(
     await call(adminDetail, "PUT", publishedChange, secondEditor),
     200,
   );
   assert.equal(published.fixedPricePesos, 12500);
+  assert.deepEqual(published.locationPin, locationPin);
+
+  for (const change of [
+    { location: "Different entrance", locationConfirmed: undefined },
+    {
+      location: "Different entrance",
+      locationPin: null,
+      locationConfirmed: undefined,
+      published: false,
+    },
+    {
+      locationPin: { ...locationPin, latitude: 14.2 },
+      locationConfirmed: undefined,
+    },
+  ]) {
+    await read(
+      await call(
+        adminDetail,
+        "PUT",
+        {
+          ...publishedChange,
+          ...change,
+          expectedUpdatedAt: published.updatedAt,
+        },
+        firstAdmin,
+      ),
+      400,
+    );
+  }
+
+  const reopened = await read(
+    await call(adminDetail, "GET", undefined, firstAdmin),
+    200,
+  );
+  assert.equal(reopened.location, "Cavite");
+  assert.deepEqual(reopened.locationPin, locationPin);
   const listed = await read(await call(detail), 200);
   assert.equal(listed.pricePesos, 12500);
   assert.equal(listed.location, "Cavite");
+  assert.deepEqual(listed.venueDetails.locationPin, locationPin);
   assert.equal(listed.maxGuests, 120);
   assert.equal(listed.gallery[0].url, ownPhoto.url);
 
@@ -5114,6 +5204,7 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     200,
   );
   assert.equal(adminList.venues[0].fixedPricePesos, 12500);
+  assert.deepEqual(adminList.venues[0].locationPin, locationPin);
   const secondCatalog = await read(await call(storefront(second.slug)), 200);
   assert.deepEqual(secondCatalog.items, []);
   await read(
@@ -5143,16 +5234,34 @@ test("organizer venues isolate records and photos across draft, publish, and edi
   assert.equal(adminCatalog.items[0].publishedAt, null);
   assert.equal(adminCatalog.items[0].imageUrl, otherPhoto.url);
 
+  const revisedPin = { latitude: 14.12, longitude: 120.97 };
+  const corrected = {
+    ...publishedChange,
+    location: "Cavite, east gate",
+    locationPin: revisedPin,
+    expectedUpdatedAt: published.updatedAt,
+  };
+  const revised = await read(
+    await call(adminDetail, "PUT", corrected, firstAdmin),
+    200,
+  );
+  await read(await call(adminDetail, "PUT", publishedChange, firstAdmin), 409);
+  const latest = await read(await call(detail), 200);
+  assert.equal(latest.location, corrected.location);
+  assert.deepEqual(latest.venueDetails.locationPin, revisedPin);
+
   const cleared = await read(
     await call(
       adminDetail,
       "PUT",
       {
-        ...publishedChange,
+        ...corrected,
+        locationPin: undefined,
+        locationConfirmed: undefined,
         fixedPricePesos: null,
         published: false,
         thumbnailMediaId: null,
-        expectedUpdatedAt: published.updatedAt,
+        expectedUpdatedAt: revised.updatedAt,
       },
       firstAdmin,
     ),
@@ -5164,6 +5273,8 @@ test("organizer venues isolate records and photos across draft, publish, and edi
     200,
   );
   assert.equal(reset.fixedPricePesos, null);
+  assert.equal(reset.location, corrected.location);
+  assert.deepEqual(reset.locationPin, revisedPin);
   assert.equal(reset.imageUrl, null);
   assert.equal(reset.publishedAt, null);
   assert.equal(reset.gallery[0].url, ownPhoto.url);

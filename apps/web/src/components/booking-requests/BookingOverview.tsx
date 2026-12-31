@@ -15,6 +15,7 @@ import {
   formatQuotationMoney,
 } from "../../lib/utils/formatting/money";
 import { formatEnPhDate } from "../../lib/utils/formatting/dates";
+import { VenueLocationSummary } from "../catalog/VenueLocationSummary";
 
 export function CatalogPhoto({
   cover = false,
@@ -283,7 +284,10 @@ export function BookingOverview({
                 <dt>
                   <Icon name="location" size={18} /> Requested venue
                 </dt>
-                <dd>{bookingDayVenueSummary(day)}</dd>
+                <dd>
+                  {bookingDayVenueSummary(day)}
+                  <VenueLocationSummary location={day.venueLocation} />
+                </dd>
               </div>
               <div>
                 <dt>

@@ -28,6 +28,7 @@
     "@uiw/react-md-editor": "^4.1.5",
     "astro": "^7.4.1",
     "firebase": "^12.19.0",
+    "maplibre-gl": "^5.24.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "rehype-sanitize": "^6.0.0",

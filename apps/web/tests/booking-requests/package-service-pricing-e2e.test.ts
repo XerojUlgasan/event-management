@@ -92,6 +92,8 @@ async function catalogFixture(browser: Browser, baseURL: string) {
       name: `Terrace ${suffix}`,
       description: "Booking wizard test venue.",
       location: "San Juan",
+      locationPin: { latitude: 14.6019, longitude: 121.0355 },
+      locationConfirmed: true,
       maxGuests: 60,
       fixedPricePesos: 10000,
       includedMinutes: 300,

@@ -13,6 +13,7 @@ import { nextUpdate } from "../packages/package-rules.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
 import { catalogCard } from "./organizer-catalog.js";
+import { resolveVenueLocation, venuePin } from "./venue-location.js";
 import { houseRulesSchema } from "@event-management/contracts/catalog-service-terms";
 
 export function adminVenueDto(venue: CatalogItem<"venues">) {
@@ -23,6 +24,7 @@ export function adminVenueDto(venue: CatalogItem<"venues">) {
 
   return {
     ...catalogCard(venue),
+    locationPin: venuePin(venue),
     gallery: galleryDto(venue.gallery_media_ids),
     fixedPricePesos: venue.fixed_price_pesos,
     includedMinutes: venue.included_minutes,
@@ -76,6 +78,10 @@ export async function saveVenueService(
       if (input.published && !thumbnailId)
         return serviceError("Add a photo before publishing this venue.", 400);
 
+      const location = resolveVenueLocation(input, previous);
+
+      if ("status" in location) return location;
+
       const gallery =
         galleryIds(input.galleryMediaIds) ?? previous?.gallery_media_ids ?? [];
       const requestedIds = new Set(gallery);
@@ -102,7 +108,7 @@ export async function saveVenueService(
       const values = {
         name: input.name,
         description: input.description,
-        location: input.location,
+        ...location,
         max_guests: input.maxGuests,
         fixed_price_pesos:
           input.fixedPricePesos === undefined

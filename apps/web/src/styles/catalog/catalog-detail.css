@@ -211,3 +211,7 @@
 .catalog-package-cards .ui-listing-card-meta del {
   margin-inline-end: 0.35rem;
 }
+
+.catalog-detail-location + .venue-map-wrap {
+  margin-top: 1rem;
+}

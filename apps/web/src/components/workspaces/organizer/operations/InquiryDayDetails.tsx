@@ -5,6 +5,7 @@ import { Button, Icon } from "@event-management/ui";
 import type { ReactNode } from "react";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
+import { VenueLocationSummary } from "../../../catalog/VenueLocationSummary";
 import { InquiryDayDecision } from "./InquiryDayDecision";
 import { InquiryDaySchedule } from "./InquiryDaySchedule";
 import { serviceChoiceSummary } from "./InquiryServiceRow";
@@ -259,6 +260,7 @@ export function InquiryDayDetails({
               />
               <div>
                 <strong>{venueName}</strong>
+                <VenueLocationSummary location={day.venueLocation} />
                 <small>
                   {day.venueIsSeparate || (!day.packageVenueName && day.venueId)
                     ? "Chosen separately"

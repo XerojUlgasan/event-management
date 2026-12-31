@@ -1,5 +1,7 @@
 import type { CatalogItem } from "../../data/catalog/catalog-version.js";
 import { pinnedCatalog } from "../../data/catalog/catalog-version.js";
+import { publishedVenueLocation } from "../../data/venues/published-venue-location.js";
+import { sql } from "kysely";
 import {
   packageServiceCard,
   packageServiceVersion,
@@ -55,11 +57,15 @@ export async function resolvePackageDetails(
           "id",
           "slug",
           "name",
-          "location",
+          publishedVenueLocation(
+            sql.ref("venues.organizer_id"),
+            sql.ref("venues.id"),
+          ).as("directions"),
           "thumbnail_media_id",
           "fixed_price_pesos",
         ])
         .where("organizer_id", "=", row.organizer_id)
+        .where("id", "=", row.venue_id)
         .where("version_id", "=", row.venue_version_id!)
         .where("archived_at", "is", null)
         .executeTakeFirst()
@@ -89,7 +95,8 @@ export async function resolvePackageDetails(
           id: venue.id,
           name: venue.name,
           slug: venue.slug,
-          location: venue.location,
+          location: venue.directions?.address ?? null,
+          locationPin: venue.directions?.pin ?? null,
           imageUrl: thumbnail(venue.thumbnail_media_id),
           fixedPricePesos: venue.fixed_price_pesos,
         }

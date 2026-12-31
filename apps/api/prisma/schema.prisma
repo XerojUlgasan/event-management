@@ -425,6 +425,8 @@ model VenueVersion {
   name String
   description String @default("")
   location String?
+  latitude Float?
+  longitude Float?
   maxGuests Int? @map("max_guests")
   fixedPricePesos Int? @map("fixed_price_pesos")
   includedMinutes Int? @map("included_minutes")

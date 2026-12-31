@@ -24,6 +24,7 @@ import {
   bookingDayVenueSummary,
 } from "../booking-requests/BookingOverview";
 import { BookingPackage } from "../booking-requests/BookingPackage";
+import { VenueLocationSummary } from "../catalog/VenueLocationSummary";
 import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
 import { ConversationEventPreparation } from "./ConversationEventPreparation";
 
@@ -326,6 +327,7 @@ export function CustomerEventDetails({
                       <dt>Venue</dt>
                       <dd>
                         {bookingDayVenueSummary(day, "Venue to be arranged")}
+                        <VenueLocationSummary location={day.venueLocation} />
                       </dd>
                       {day.guestCount != null &&
                         (days.length > 1 ||
