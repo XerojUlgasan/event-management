@@ -15,9 +15,9 @@ export type CatalogEventType = "Birthday" | "Christening" | "Corporate" | "Debut
 
 export type CurrencyCode = "PHP";
 
-export type EventDayChangeKind = "cancel" | "reschedule" | "service_change" | "venue_change";
+export type EventDayChangeKind = "cancel" | "edit_day" | "reschedule" | "service_change" | "venue_change";
 
-export type EventDayChangeStatus = "approved" | "declined" | "pending";
+export type EventDayChangeStatus = "approved" | "declined" | "outdated" | "pending";
 
 export type EventDayStatus = "cancelled" | "declined" | "moved" | "postponed" | "requested" | "scheduled";
 

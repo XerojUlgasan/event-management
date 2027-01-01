@@ -2536,4 +2536,46 @@ test("venue arrangements persist per day and requested edits enforce ownership a
     [hotel.id],
   );
   assert.equal(selected.rows[0].added_by, "customer");
+
+  const beforeDateChange = (
+    await read(
+      await call(
+        `/booking-requests/${created.id}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest;
+
+  const helpDay = beforeDateChange.eventDays.find(
+    (entry: { id: string }) => entry.id === created.eventDays[0].id,
+  );
+
+  const rescheduled = (
+    await read(
+      await call(
+        `/booking-requests/${created.id}/days/${helpDay.id}/requested-change`,
+        "POST",
+        {
+          kind: "reschedule",
+          proposedDate: "2098-05-03",
+          expectedUpdatedAt: beforeDateChange.updatedAt,
+        },
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest;
+
+  const sameDay = rescheduled.eventDays.find(
+    (entry: { id: string }) => entry.id === helpDay.id,
+  );
+
+  assert.ok(sameDay);
+  assert.equal(sameDay.date, "2098-05-03");
+  assert.equal(sameDay.venueKind, "help_requested");
+  assert.equal(sameDay.packageId, helpDay.packageId);
+  assert.equal(rescheduled.eventDays.length, beforeDateChange.eventDays.length);
 });

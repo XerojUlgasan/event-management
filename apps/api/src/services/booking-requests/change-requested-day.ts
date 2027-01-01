@@ -1,5 +1,9 @@
 import type { z } from "@hono/zod-openapi";
-import { requestedVenueChangeSchema } from "@event-management/contracts/booking-requests";
+import {
+  editDayInputSchema,
+  requestedVenueChangeSchema,
+} from "@event-management/contracts/booking-requests";
+import { sourceDayRevision } from "../../data/booking-requests/day-change-requests.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import { savePlan } from "./inquiry-day-actions.js";
 import { sql, type Kysely } from "kysely";
@@ -33,7 +37,8 @@ export async function changeRequestedDayService(
         proposedDate: string | null;
         expectedUpdatedAt: string;
       }
-    | z.output<typeof requestedVenueChangeSchema>,
+    | z.output<typeof requestedVenueChangeSchema>
+    | z.output<typeof editDayInputSchema>,
 ) {
   return db.transaction().execute(async (trx) => {
     const booking = await lockBookingRequestData(trx, id);
@@ -55,7 +60,10 @@ export async function changeRequestedDayService(
     )
       return error("This request is read-only", 409);
 
-    if (booking.revision !== input.expectedUpdatedAt)
+    if (
+      input.kind !== "edit_day" &&
+      booking.revision !== input.expectedUpdatedAt
+    )
       return error("Booking request changed. Refresh and try again", 409);
 
     const day = await trx
@@ -64,6 +72,7 @@ export async function changeRequestedDayService(
         "status",
         "starts_at",
         "ends_at",
+        sourceDayRevision.as("revision"),
         sql<string>`event_date::text`.as("date"),
       ])
       .where("booking_request_id", "=", id)
@@ -73,8 +82,54 @@ export async function changeRequestedDayService(
 
     if (!day) return error("Requested day not found", 404);
 
+    if (input.kind === "edit_day" && day.revision !== input.expectedUpdatedAt)
+      return error("Event day changed. Refresh and try again", 409);
+
     if (day.status !== "requested")
       return error("Only requested event days can be changed", 409);
+
+    if (input.kind === "edit_day") {
+      const days = (await listBookingEventDaysData(trx, [id])).get(id) ?? [];
+
+      const previous = days.find((item) => item.id === dayId);
+
+      if (!previous) return error("Requested day not found", 404);
+
+      const result = await savePlan(
+        trx,
+        booking,
+        { days, dayDecisions: [], bookingTimeZone: booking.time_zone },
+        customerId,
+        input.payload.day,
+        previous,
+        false,
+        "requested",
+        "customer",
+        false,
+        true,
+      );
+
+      if ("error" in result) return error(result.error, result.status);
+
+      if ("unchanged" in result)
+        return (await bookingRequestDtos(trx, [booking]))[0]!;
+
+      await trx
+        .updateTable("event_days")
+        .set({ decision_at: null, decision_by: null, decision_snapshot: null })
+        .where("id", "=", dayId)
+        .execute();
+      await outdateBookingQuotationData(trx, id);
+      const updated = await trx
+        .updateTable("booking_requests")
+        .set({ updated_at: nextBookingRevision })
+        .where("id", "=", id)
+        .returningAll()
+        .returning(bookingRevision.as("revision"))
+        .executeTakeFirstOrThrow();
+
+      return (await bookingRequestDtos(trx, [updated]))[0]!;
+    }
 
     if (input.kind === "venue_change") {
       const days = (await listBookingEventDaysData(trx, [id])).get(id) ?? [];

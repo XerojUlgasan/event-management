@@ -79,7 +79,7 @@
 .planning-editor-selection {
   display: grid;
   align-content: start;
-  justify-items: start;
+  justify-items: stretch;
   gap: 10px;
 }
 
@@ -88,9 +88,25 @@
 }
 
 .planning-editor-selection .planning-catalog-card {
-  grid-template-columns: 64px minmax(0, 1fr) 42px 42px;
+  grid-template-columns: minmax(0, 1fr) 42px 42px;
+  min-height: 78px;
   gap: 8px;
   width: 100%;
+}
+
+.planning-editor-selection .planning-venue-card {
+  grid-template-columns: minmax(0, 1fr) 42px;
+}
+
+.planning-venue-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.planning-venue-choices .button {
+  min-height: 42px;
 }
 
 .planning-day-editor .planning-add-catalog {
@@ -111,7 +127,7 @@
 }
 
 .planning-editor-services .planning-service-row {
-  grid-template-columns: 64px minmax(0, 1fr) 112px 112px 42px;
+  grid-template-columns: minmax(0, 1fr) 112px 112px 42px;
   align-items: end;
   padding: 16px;
   border: 0;
@@ -131,7 +147,6 @@
   min-width: 0;
 }
 
-.planning-editor-services .planning-service-row .ui-catalog-thumbnail,
 .planning-service-row .planning-service-remove {
   height: 44px;
 }
@@ -155,6 +170,11 @@
 .planning-validation {
   color: var(--status-danger-text);
   font-size: 13px;
+}
+
+/* Keep keyboard-focused controls above the sticky footer and device safe area. */
+.planning-day-editor :is(button, input, select, textarea, [tabindex]) {
+  scroll-margin-block: 12px calc(80px + max(12px, env(safe-area-inset-bottom)));
 }
 
 .planning-editor-footer {
@@ -181,12 +201,12 @@
 
 @media (max-width: 560px) {
   .planning-editor-services .planning-service-row {
-    grid-template-columns: 64px minmax(0, 1fr) 42px;
+    grid-template-columns: minmax(0, 1fr) 42px;
     align-items: center;
   }
 
   .planning-service-row .planning-service-remove {
-    grid-column: 3;
+    grid-column: 2;
     grid-row: 1;
   }
 
@@ -203,7 +223,7 @@
 }
 
 .planning-editor-services .planning-service-item {
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
   width: 100%;
   min-width: 0;
 }
@@ -215,4 +235,104 @@
   .planning-editor-services .planning-service-item {
     grid-column: 1 / -1;
   }
+}
+
+.planning-editor-selection > .ui-price-card {
+  width: 100%;
+}
+
+.planning-item-identity {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  text-align: start;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+button.planning-item-identity {
+  cursor: pointer;
+}
+.planning-service-name small {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.planning-venue-choices .planning-included-heading {
+  flex-basis: 100%;
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.planning-venue-choices .button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.inquiry-planning-picker .planning-picker-search {
+  margin-bottom: 12px;
+}
+
+.planning-external-venue-dialog .modal-title {
+  margin-bottom: 20px;
+}
+
+@media (max-width: 560px) {
+  .planning-editor-selection .planning-catalog-card,
+  .planning-editor-selection .planning-venue-card {
+    grid-template-columns: minmax(0, 1fr) 42px 42px;
+  }
+
+  .planning-editor-selection .planning-item-identity {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .planning-editor-selection
+    .planning-catalog-card
+    > .planning-selection-change {
+    grid-column: 2;
+  }
+}
+
+@container (max-width: 440px) {
+  .customer-day-planning .planning-editor-selection .planning-catalog-card,
+  .customer-day-planning .planning-editor-selection .planning-venue-card {
+    grid-template-columns: minmax(0, 1fr) 42px 42px;
+  }
+
+  .customer-day-planning .planning-editor-selection .planning-item-identity {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .customer-day-planning
+    .planning-editor-selection
+    .planning-catalog-card
+    > .planning-selection-change {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 560px) {
+  .planning-editor-selection .planning-venue-card > .planning-selection-change {
+    grid-column: 3;
+  }
+}
+@container (max-width: 440px) {
+  .customer-day-planning
+    .planning-editor-selection
+    .planning-venue-card
+    > .planning-selection-change {
+    grid-column: 3;
+  }
+}
+
+.planning-day-editor :is(input, select, textarea):focus-visible,
+.planning-day-editor input[type="time"]:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }

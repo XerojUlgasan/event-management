@@ -1,4 +1,5 @@
-import { createContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import type { PlanningPreview } from "../../../booking-requests/planning-preview";
 import { Button } from "@event-management/ui";
 import { getAdminVenue } from "../../../../lib/data/catalog/organizer-catalog";
 import { CatalogPreviewContent } from "../../../catalog/CatalogPreviewContent";
@@ -6,15 +7,6 @@ import {
   VenueDetail,
   type VenueContent,
 } from "../../../catalog/CatalogContent";
-
-export type PlanningPreview = {
-  entity: "package" | "service" | "venue";
-  id: string;
-};
-
-export const PlanningPreviewContext = createContext<
-  ((item: PlanningPreview) => void) | undefined
->(undefined);
 
 export function PlanningPreviewPanel({
   item,

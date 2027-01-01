@@ -805,3 +805,15 @@
     padding: 18px 16px 16px;
   }
 }
+
+/* Keep notifications clear of the close and window controls in customer dialogs. */
+:is(.booking-details-dialog, .customer-event-window) .ui-notification-stack {
+  inset: max(12px, env(safe-area-inset-top)) auto auto
+    max(12px, env(safe-area-inset-left));
+  width: min(420px, calc(100vw - 112px));
+  max-height: 35dvh;
+}
+
+:is(.booking-details-dialog, .customer-event-window) .toast-success {
+  color: var(--text-on-accent);
+}

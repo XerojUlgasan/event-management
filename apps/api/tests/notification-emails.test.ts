@@ -1016,3 +1016,92 @@ test("two concurrent sweeps create one notification per manager", async () => {
   );
   assert.equal(rows.length, managers.length);
 });
+
+test("venue and service change emails link to bookings without private venue details", async () => {
+  const f = await fixture();
+  await db
+    .updateTable("event_days")
+    .set({
+      venue_kind: "customer_provided",
+      customer_venue_name: "Private hotel",
+      customer_venue_address: "Private address sentinel",
+      customer_venue_instructions: "Private instructions sentinel",
+    })
+    .where("id", "=", f.day)
+    .execute();
+  const booking = { bookingRequestId: f.id };
+  const date = "2027-02-13";
+
+  for (const [kind, label, action] of [
+    ["venue_change", "venue", "change the venue for"],
+    ["service_change", "service", "change the services for"],
+  ] as const) {
+    const cases: [NotificationContent, string, string][] = [
+      [
+        {
+          type: "day_change_requested",
+          payload: {
+            ...booking,
+            organizerId: f.organizerId,
+            kind,
+            date,
+            proposedDate: null,
+          },
+        },
+        `asked to ${action}`,
+        `/app/organizers/${f.organizerId}/change-requests`,
+      ],
+      [
+        {
+          type: "day_change_declined",
+          payload: {
+            ...booking,
+            kind,
+            date,
+            proposedDate: null,
+            reason: "Unavailable",
+          },
+        },
+        `Your ${label} change request was declined`,
+        `/app/events?bookingRequest=${f.id}`,
+      ],
+      [
+        {
+          type: "event_day_updated",
+          payload: {
+            ...booking,
+            eventDayId: f.day,
+            date,
+            previousDate: null,
+            change: kind,
+          },
+        },
+        `Your ${label} change request was approved`,
+        `/app/events?bookingRequest=${f.id}`,
+      ],
+    ];
+
+    for (const [content, subject, link] of cases) {
+      const built = await buildNotificationEmail(db, {
+        ...content,
+        source_event_id: randomUUID(),
+        organizer_id: f.organizerId,
+        organizer_name: "Lumina Events",
+      });
+      assert.ok(built);
+      assert.match(built.subject, new RegExp(subject));
+      assert.ok(built.text.includes(`https://app.example.test${link}`));
+      assert.doesNotMatch(
+        built.text,
+        /Private address sentinel|Private instructions sentinel/,
+      );
+      assert.doesNotMatch(
+        built.html,
+        /Private address sentinel|Private instructions sentinel/,
+      );
+
+      if (content.type === "day_change_declined")
+        assert.match(built.text, /Unavailable/);
+    }
+  }
+});

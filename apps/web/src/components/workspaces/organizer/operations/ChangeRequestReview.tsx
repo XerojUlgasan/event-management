@@ -19,6 +19,7 @@ import {
 import { decideDayChange } from "../../../../lib/data/booking-requests/change-requests";
 import { ApiError } from "../../../../lib/http/request";
 import { VenueArrangementSummary } from "../../../booking-requests/VenueArrangementFields";
+import { EventDayComparison } from "../../../booking-requests/EventDayComparison";
 import { organizerBookingHref } from "../../../../lib/navigation/salikha-routes";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import {
@@ -35,6 +36,7 @@ export function requestType(request: DayChangeRequest) {
     reschedule: "Reschedule",
     venue_change: "Venue change",
     service_change: "Service change",
+    edit_day: "Event day edit",
   }[request.kind];
 }
 
@@ -63,6 +65,7 @@ const outcomes = {
   approved: ["Approved", "success"],
   declined: ["Declined", "danger"],
   closed: ["Closed", "cream"],
+  outdated: ["Outdated", "neutral"],
 } as const;
 
 export function RequestOutcome({ request }: { request: DayChangeRequest }) {
@@ -267,6 +270,13 @@ export function ChangeRequestReview({
           })}
         </section>
       )}
+      {request.kind === "edit_day" && (
+        <EventDayComparison
+          before={request.payload.before}
+          after={request.payload.after}
+          timeZone={request.timeZone}
+        />
+      )}
       {request.kind === "service_change" && (
         <section aria-label="Service proposal">
           <h3>Proposed service changes</h3>
@@ -360,13 +370,15 @@ export function ChangeRequestReview({
           <p>
             {request.status === "closed"
               ? "No decision was made on this request."
-              : approved
-                ? move
-                  ? "The event was rescheduled."
-                  : request.kind === "cancel"
-                    ? "The event day was cancelled."
-                    : "The proposed changes were approved."
-                : "The original plan was kept."}
+              : request.status === "outdated"
+                ? "The event day changed after this request. The customer can open the latest plan."
+                : approved
+                  ? move
+                    ? "The event was rescheduled."
+                    : request.kind === "cancel"
+                      ? "The event day was cancelled."
+                      : "The proposed changes were approved."
+                  : "The original plan was kept."}
           </p>
           {request.declineReason && (
             <>
@@ -387,7 +399,7 @@ export function DecisionDialog({
   onClose,
   onDecided,
 }: {
-  request: DayChangeRequest;
+  request: DayChangeDetail;
   slug: string;
   decision: RequestDecision;
   onClose: () => void;
@@ -406,9 +418,15 @@ export function DecisionDialog({
   const decline = decision === "decline";
   const label = decline ? "Decline request" : approvalLabel(request);
   const move = request.kind === "reschedule";
+  const scheduleChanged =
+    move ||
+    (request.kind === "edit_day" &&
+      (request.payload.before.date !== request.payload.after.date ||
+        request.payload.before.startsAt !== request.payload.after.startsAt ||
+        request.payload.before.endsAt !== request.payload.after.endsAt));
   const valid = decline
     ? dayChangeDeclineReasonSchema.safeParse(reason).success
-    : !move || confirmed;
+    : !scheduleChanged || confirmed;
 
   async function submit() {
     if (!valid || busy || manageBlocked || conflict) return;
@@ -423,7 +441,10 @@ export function DecisionDialog({
         request.id,
         decline
           ? { decision, declineReason: reason.trim() }
-          : { decision, availabilityConfirmed: move ? confirmed : undefined },
+          : {
+              decision,
+              availabilityConfirmed: scheduleChanged ? confirmed : undefined,
+            },
       );
       onDecided(updated);
     } catch (cause) {
@@ -443,7 +464,7 @@ export function DecisionDialog({
     <Dialog
       className="change-confirm"
       title={`${label}?`}
-      initialFocus={decline ? reasonField : move ? checkbox : back}
+      initialFocus={decline ? reasonField : scheduleChanged ? checkbox : back}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -486,13 +507,17 @@ export function DecisionDialog({
               )}
             </FormField>
           </>
-        ) : move ? (
+        ) : scheduleChanged ? (
           <>
-            <p>
-              Move the event from <strong>{bookingDate(request.date)}</strong>{" "}
-              to <strong>{bookingDate(request.proposedDate)}</strong> at the
-              same time.
-            </p>
+            {move ? (
+              <p>
+                Move the event from <strong>{bookingDate(request.date)}</strong>{" "}
+                to <strong>{bookingDate(request.proposedDate)}</strong> at the
+                same time.
+              </p>
+            ) : (
+              <p>Confirm availability for the requested schedule.</p>
+            )}
             <label className="change-check">
               <Input
                 variant="plain"

@@ -7,6 +7,7 @@ import {
   insertDayServiceFixture,
   insertPackageServiceFixture,
   reviseServiceFixture,
+  reviseVenueFixture,
 } from "./helpers/catalog-versions.js";
 import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
 import { serve } from "@hono/node-server";
@@ -827,7 +828,12 @@ test("decline preserves the scheduled day and a new request can be submitted", a
     .execute();
   await json(await call(f.decision(next.id), f.manager, approve), 409);
   assert.equal((await persistedDay(f.day)).status, "scheduled");
-  assert.deepEqual(await list(await call(f.queue, f.manager)), [next, closed]);
+  const history = await list(await call(f.queue, f.manager));
+  assert.equal(history.find((item) => item.id === next.id)?.status, "outdated");
+  assert.deepEqual(
+    history.find((item) => item.id === closed.id),
+    closed,
+  );
 });
 
 test("decline accepts the reason boundaries for an authorized organizer", async () => {
@@ -962,6 +968,68 @@ test("move rolls back fully, then concurrent approvals create one replacement wi
   );
   assert.deepEqual(await list(await call(mine, f.customer)), [approved]);
   assert.deepEqual(await list(await call(f.queue, f.manager)), [approved]);
+});
+
+test("approved reschedules preserve both catalog arrangements and customer selections", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const { submitDayChangeRequest, decideDayChangeRequest } =
+    await import("../src/services/booking-requests/day-change-requests.js");
+  const f = await createIssue261Fixtures(db, pool);
+  const booking = await f.booking("scheduled", "catalog");
+
+  for (const [day, mode, date] of [
+    [booking.first, "included", "2099-01-05"],
+    [booking.second, "separate", "2099-01-06"],
+  ] as const) {
+    const before = (await selections(booking.id)).filter(
+      (row) => row.id === day.id,
+    );
+
+    assert.equal(before.length, 2);
+    const created = await submitDayChangeRequest(
+      db,
+      f.customer.id,
+      booking.id,
+      day.id,
+      { kind: "reschedule", proposedDate: date },
+    );
+    assert.ok("request" in created);
+
+    if (!("request" in created)) return;
+
+    const decision = await decideDayChangeRequest(
+      db,
+      f.organizer.id,
+      f.manager.id,
+      created.request.id,
+      confirmMove,
+    );
+    assert.ok("request" in decision);
+
+    if (!("request" in decision)) return;
+
+    const replacementId = decision.request.replacementDayId;
+    assert.ok(replacementId);
+    assert.notEqual(replacementId, day.id);
+    const original = await persistedDay(day.id);
+    const replacement = await persistedDay(replacementId);
+    assert.equal(original.status, "moved");
+    assert.equal(original.replacement_event_day_id, replacementId);
+    assert.equal(replacement.booking_request_id, booking.id);
+    assert.equal(original.venue_kind, mode);
+    assert.equal(replacement.venue_kind, mode);
+    const after = await selections(booking.id);
+    assert.deepEqual(
+      after.filter((row) => row.id === day.id),
+      before,
+    );
+    assert.deepEqual(
+      after.filter((row) => row.id === replacementId),
+      before.map((row) => ({ ...row, id: replacementId })),
+    );
+    assert.equal(decision.request.status, "approved");
+  }
 });
 
 test("DST gaps reject approval without consuming the original day or pending request", async () => {
@@ -1339,17 +1407,16 @@ test("scheduled venue routes enforce privacy, retries, and stale decisions", asy
     .where("id", "=", f.day)
     .execute();
   await json(await call(f.decision(created.id), f.manager, approve), 409);
+  await json(
+    await call(f.decision(created.id), f.manager, {
+      decision: "decline",
+      declineReason: "Unavailable",
+    }),
+    409,
+  );
   assert.equal(
-    (
-      await request(
-        await call(f.decision(created.id), f.manager, {
-          decision: "decline",
-          declineReason: "Unavailable",
-        }),
-        200,
-      )
-    ).status,
-    "declined",
+    (await list(await call(`${mine}${query}`, f.customer)))[0]!.status,
+    "outdated",
   );
 });
 
@@ -1597,7 +1664,7 @@ test("venue request retry, privacy, approval, and competing decisions", async ()
   );
 });
 
-test("stale venue approval conflicts but decline keeps the day intact", async () => {
+test("stale venue requests cannot be approved or declined", async () => {
   const f = await fixture();
   const { submitDayChangeRequest, decideDayChangeRequest } =
     await import("../src/services/booking-requests/day-change-requests.js");
@@ -1644,8 +1711,97 @@ test("stale venue approval conflicts but decline keeps the day intact", async ()
     created.request.id,
     { decision: "decline", declineReason: "Unavailable" },
   );
-  assert.ok("request" in declined && declined.request.status === "declined");
+  assert.ok("error" in declined && declined.status === 409);
   assert.deepEqual(await persistedDay(f.day), before);
+});
+
+test("cancelled bookings keep legacy pending history closed when the day changes", async () => {
+  const f = await fixture();
+  const created = await request(await call(f.submit, f.customer, cancel), 201);
+  await db
+    .updateTable("booking_requests")
+    .set({ status: "cancelled" })
+    .where("id", "=", f.booking)
+    .execute();
+  await db
+    .updateTable("event_days")
+    .set({ guest_count: 30 })
+    .where("id", "=", f.day)
+    .execute();
+  const history = await list(
+    await call(`${mine}?requestId=${created.id}`, f.customer),
+  );
+  assert.equal(history[0]!.status, "closed");
+  await json(await call(f.decision(created.id), f.manager, approve), 409);
+});
+
+test("all legacy pending kinds become outdated when day selections change", async () => {
+  for (const kind of [
+    "cancel",
+    "reschedule",
+    "venue_change",
+    "service_change",
+  ] as const) {
+    const f = await fixture();
+    const original = await readDay(f.booking, f.day);
+    const proposal =
+      kind === "cancel"
+        ? { kind, proposedDate: null }
+        : kind === "reschedule"
+          ? { kind, proposedDate: "2027-03-16" }
+          : kind === "venue_change"
+            ? {
+                kind,
+                payload: {
+                  venueKind: "customer_provided",
+                  customerVenue: {
+                    name: "Hotel",
+                    address: "Road",
+                    instructions: null,
+                  },
+                },
+              }
+            : {
+                kind,
+                payload: {
+                  changes: [
+                    {
+                      op: "update",
+                      serviceLineId: original.services[0]!.serviceLineId,
+                      values: { requestedHours: 4 },
+                    },
+                  ],
+                },
+              };
+    const created = await request(
+      await call(f.submit, f.customer, proposal),
+      201,
+    );
+    const notices = await notified(f.booking);
+    await db
+      .updateTable("event_days_services")
+      .set({ requested_pax: 13 })
+      .where("event_day_id", "=", f.day)
+      .execute();
+    const history = await list(
+      await call(`${mine}?requestId=${created.id}`, f.customer),
+    );
+    assert.equal(history[0]!.status, "outdated", kind);
+    await json(await call(f.decision(created.id), f.manager, approve), 409);
+    await json(await call(f.decision(created.id), f.manager, decline), 409);
+    assert.deepEqual(await notified(f.booking), notices);
+    const replacement = await request(
+      await call(f.submit, f.customer, cancel),
+      201,
+    );
+    assert.notEqual(replacement.id, created.id);
+    assert.equal(
+      (
+        await list(await call(`${mine}?requestId=${created.id}`, f.customer))
+      )[0]!.status,
+      "outdated",
+    );
+  }
 });
 
 test("mixed service approval applies once, and a failed decision rolls back", async () => {
@@ -1807,6 +1963,79 @@ test("mixed service approval applies once, and a failed decision rolls back", as
 
   if (history.kind === "service_change")
     assert.equal(history.payload.display.changes[2]?.name, "Removed");
+});
+
+test("confirmed same-date time edit previews safely and creates a replacement", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const f = await createIssue261Fixtures(db, pool);
+  const booking = await f.booking("scheduled", "catalog");
+  const quote = await f.acceptedQuote(booking);
+  const section = await db
+    .selectFrom("event_days_quotations")
+    .select("id")
+    .where("booking_quotation_id", "=", quote.id)
+    .where("event_day_id", "=", booking.first.id)
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("inquiry_event_briefs")
+    .values({
+      booking_request_id: booking.id,
+      event_day_id: booking.first.id,
+      organizer_id: f.organizer.id,
+      quotation_id: section.id,
+      confirmed_by: f.manager.id,
+    })
+    .execute();
+  const before = await readDay(booking.id, booking.first.id);
+  const input = await editInput(booking.id, booking.first.id);
+  input.payload.day.startsAt = new Date(
+    Date.parse(before.startsAt!) + 3600000,
+  ).toISOString();
+  input.payload.day.endsAt = new Date(
+    Date.parse(before.endsAt!) + 3600000,
+  ).toISOString();
+  const submit = `/booking-requests/${booking.id}/days/${booking.first.id}/change-requests`;
+  const created = await request(
+    await call(submit, f.customer.cookie, input),
+    201,
+  );
+  assert.equal((await persistedDay(booking.first.id)).status, "scheduled");
+  const decision = `/organizers/${f.organizer.slug}/change-requests/${created.id}/decision`;
+  await json(await call(decision, f.manager.cookie, approve), 400);
+  const approved = await request(
+    await call(decision, f.manager.cookie, confirmMove),
+    200,
+  );
+  assert.ok(approved.replacementDayId);
+  assert.notEqual(approved.replacementDayId, booking.first.id);
+  const replacement = await readDay(booking.id, approved.replacementDayId!);
+  assert.equal(replacement.date, before.date);
+  assert.equal(replacement.startsAt, input.payload.day.startsAt);
+  assert.equal(replacement.endsAt, input.payload.day.endsAt);
+  assert.equal(replacement.packageId, before.packageId);
+  assert.equal(replacement.venueId, before.venueId);
+  assert.deepEqual(
+    replacement.services.map((item) => item.serviceId).sort(),
+    before.services.map((item) => item.serviceId).sort(),
+  );
+  assert.equal((await persistedDay(booking.first.id)).status, "moved");
+  assert.ok(
+    await db
+      .selectFrom("inquiry_event_briefs")
+      .select("id")
+      .where("event_day_id", "=", booking.first.id)
+      .executeTakeFirst(),
+  );
+  const notices = await notified(booking.id);
+  assert.ok(
+    notices.some(
+      (item) =>
+        item.type === "event_day_updated" &&
+        "change" in item &&
+        item.change === "edit_day",
+    ),
+  );
 });
 
 test("same-price private venue approval outdates the accepted quote without erasing its response", async () => {
@@ -2099,4 +2328,439 @@ test("package service proposal snapshots pinned names and add-on labels", async 
       },
     ],
   });
+});
+
+test("catalog venue proposal retains its original label after rename", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const f = await createIssue261Fixtures(db, pool);
+  const booking = await f.booking("scheduled", "private-help");
+  const submit = `/booking-requests/${booking.id}/days/${booking.first.id}/change-requests`;
+  const created = await request(
+    await call(submit, f.customer.cookie, {
+      kind: "venue_change",
+      payload: { venueKind: "catalog", venueId: f.separateVenue.id },
+    }),
+    201,
+  );
+  await reviseVenueFixture(db, f.separateVenue.id, { name: "Renamed hall" });
+  const detail = await json<{
+    requests: Array<{
+      payload: { display: { after: { name: string; venueId: string } } };
+    }>;
+  }>(await call(`${mine}?requestId=${created.id}`, f.customer.cookie), 200);
+  assert.equal(detail.requests.length, 1);
+  assert.equal(detail.requests[0]!.payload.display.after.name, "Separate hall");
+  assert.equal(
+    detail.requests[0]!.payload.display.after.venueId,
+    f.separateVenue.id,
+  );
+});
+
+async function editInput(bookingId: string, dayId: string) {
+  const { listBookingEventDaysData } =
+    await import("../src/data/booking-requests/list-booking-event-days.js");
+
+  const day = (await listBookingEventDaysData(db, [bookingId]))
+    .get(bookingId)!
+    .find((item) => item.id === dayId)!;
+
+  return {
+    kind: "edit_day" as const,
+    expectedUpdatedAt: day.updatedAt,
+    payload: {
+      day: {
+        date: day.date,
+        startsAt: day.startsAt,
+        endsAt: day.endsAt,
+        guestCount: day.guestCount,
+        setup: day.setup,
+        notes: null,
+        venueId: day.venueId,
+        venueKind: day.venueId
+          ? day.venueIsSeparate
+            ? ("separate" as const)
+            : ("included" as const)
+          : ("none" as const),
+        ...(day.venueId && day.venueIncludedMinutes !== null
+          ? {
+              venueMinutes: day.venueIncludedMinutes + day.venueExcessMinutes,
+            }
+          : {}),
+        packageId: day.packageId,
+        packageAddons: day.packageAddons.map(({ id, quantity }) => ({
+          addonId: id,
+          quantity,
+        })),
+        services: day.services.map((service) => ({
+          serviceId: service.serviceId,
+          ...(service.requestedHours !== null
+            ? { requestedHours: service.requestedHours }
+            : {}),
+          ...(service.requestedPax != null
+            ? { requestedPax: service.requestedPax }
+            : {}),
+
+          addonQuantities: service.addonQuantities ?? [],
+        })),
+      },
+    },
+  };
+}
+
+async function readDay(bookingId: string, dayId: string) {
+  const { listBookingEventDaysData } =
+    await import("../src/data/booking-requests/list-booking-event-days.js");
+
+  return (await listBookingEventDaysData(db, [bookingId]))
+    .get(bookingId)!
+    .find((day) => day.id === dayId)!;
+}
+
+test("whole-day edit previews mixed changes privately, retries, and approves in place", async () => {
+  const f = await fixture();
+  const stranger = await account();
+  await db
+    .updateTable("event_days")
+    .set({ notes: "Private day note" })
+    .where("id", "=", f.day)
+    .execute();
+  const input = await editInput(f.booking, f.day);
+  await json(
+    await call(f.submit, f.customer, {
+      ...input,
+      payload: { day: { ...input.payload.day, notes: "Injected" } },
+    }),
+    400,
+  );
+  await json(
+    await call(f.submit, f.customer, {
+      ...input,
+      payload: { day: { ...input.payload.day, setup: "Injected" } },
+    }),
+    400,
+  );
+  input.payload.day.guestCount = 30;
+
+  input.payload.day.services[0]!.requestedHours = 4;
+  const before = await persistedDay(f.day);
+  const created = await request(await call(f.submit, f.customer, input), 201);
+  assert.equal(
+    (await request(await call(f.submit, f.customer, input), 200)).id,
+    created.id,
+  );
+  assert.deepEqual(await persistedDay(f.day), before);
+  await json(await call(f.submit, stranger.cookie, input), 404);
+  const details = await json<{
+    requests: Array<{
+      payload: {
+        before: { guestCount: number | null };
+        after: {
+          guestCount: number | null;
+          notes: string | null;
+          package: { addons: Array<{ name: string; quantity: number }> } | null;
+        };
+        plan?: unknown;
+      };
+    }>;
+  }>(await call(`${mine}?requestId=${created.id}`, f.customer), 200);
+  assert.equal(details.requests[0]!.payload.before.guestCount, 25);
+  assert.equal(details.requests[0]!.payload.after.guestCount, 30);
+  assert.equal(details.requests[0]!.payload.after.notes, null);
+  assert.equal(
+    details.requests[0]!.payload.after.package!.addons[0].name,
+    "Extra hour",
+  );
+  assert.equal(
+    details.requests[0]!.payload.after.package!.addons[0].quantity,
+    2,
+  );
+  assert.equal(details.requests[0]!.payload.plan, undefined);
+  assert.equal(JSON.stringify(details).includes("Service note"), false);
+  assert.equal(JSON.stringify(details).includes("Private day note"), false);
+  assert.deepEqual(
+    await list(await call(`${mine}?requestId=${created.id}`, stranger.cookie)),
+    [],
+  );
+  assert.equal(
+    (await request(await call(f.decision(created.id), f.manager, approve), 200))
+      .status,
+    "approved",
+  );
+  const updated = await readDay(f.booking, f.day);
+  assert.equal(updated.status, "scheduled");
+  assert.equal(updated.guestCount, 30);
+  assert.equal(updated.notes, "Private day note");
+  assert.equal(updated.services[0]!.notes, "Service note");
+  assert.equal(updated.services[0]!.requestedHours, 4);
+  assert.equal(
+    (await request(await call(f.decision(created.id), f.manager, approve), 200))
+      .status,
+    "approved",
+  );
+});
+
+test("whole-day date change requires availability and moves all selections once", async () => {
+  const f = await fixture();
+  const input = await editInput(f.booking, f.day);
+  input.payload.day.date = "2027-03-16";
+  input.payload.day.startsAt = "2027-03-16T17:00:00.000Z";
+  input.payload.day.endsAt = "2027-03-16T21:00:00.000Z";
+  input.payload.day.guestCount = 30;
+
+  const created = await request(await call(f.submit, f.customer, input), 201);
+  await json(await call(f.decision(created.id), f.manager, approve), 400);
+  assert.equal((await persistedDay(f.day)).status, "scheduled");
+  const decided = await request(
+    await call(f.decision(created.id), f.manager, confirmMove),
+    200,
+  );
+  assert.ok(decided.replacementDayId);
+  assert.equal((await persistedDay(f.day)).status, "moved");
+  const moved = await readDay(f.booking, decided.replacementDayId!);
+  assert.equal(moved.date, "2027-03-16");
+  assert.equal(moved.guestCount, 30);
+  assert.equal(moved.services[0]!.notes, "Service note");
+  assert.equal(moved.packageId, input.payload.day.packageId);
+  assert.equal(moved.venueId, input.payload.day.venueId);
+  assert.equal(moved.packageAddons[0]!.quantity, 2);
+  assert.equal(
+    moved.services[0]!.serviceId,
+    input.payload.day.services[0]!.serviceId,
+  );
+  assert.equal(
+    (
+      await request(
+        await call(f.decision(created.id), f.manager, confirmMove),
+        200,
+      )
+    ).replacementDayId,
+    decided.replacementDayId,
+  );
+});
+
+test("whole-day proposals reject stale, invalid and no-op input; different-field edits outdate pending", async () => {
+  const f = await fixture();
+  const initial = await editInput(f.booking, f.day);
+  await json(await call(f.submit, f.customer, initial), 409);
+  await json(
+    await call(f.submit, f.customer, {
+      ...initial,
+      payload: { day: { ...initial.payload.day, guestCount: -1 } },
+    }),
+    400,
+  );
+  await db
+    .updateTable("event_days")
+    .set({ setup: "Changed by organizer" })
+    .where("id", "=", f.day)
+    .execute();
+  await json(
+    await call(f.submit, f.customer, {
+      ...initial,
+      payload: { day: { ...initial.payload.day, guestCount: 32 } },
+    }),
+    409,
+  );
+  const fresh = await editInput(f.booking, f.day);
+  fresh.payload.day.guestCount = 31;
+  const created = await request(await call(f.submit, f.customer, fresh), 201);
+  await db
+    .updateTable("event_days")
+    .set({ guest_count: 35 })
+    .where("id", "=", f.day)
+    .execute();
+  await json(await call(f.decision(created.id), f.manager, approve), 409);
+  const history = await list(
+    await call(`${mine}?requestId=${created.id}`, f.customer),
+  );
+  assert.equal(history[0]!.status, "outdated");
+  assert.equal((await persistedDay(f.day)).guest_count, 35);
+});
+
+test("whole-day decline preserves the day; requested edits save without a change request", async () => {
+  const f = await fixture(undefined, undefined, undefined, "requested");
+  const scheduled = await editInput(f.booking, f.day);
+  scheduled.payload.day.guestCount = 30;
+  const before = await persistedDay(f.day);
+  const created = await request(
+    await call(f.submit, f.customer, scheduled),
+    201,
+  );
+  assert.equal(
+    (await request(await call(f.decision(created.id), f.manager, decline), 200))
+      .status,
+    "declined",
+  );
+  assert.deepEqual(await persistedDay(f.day), before);
+  await db
+    .updateTable("event_days")
+    .set({ notes: "Private requested note" })
+    .where("id", "=", f.other)
+    .execute();
+  const requested = await editInput(f.booking, f.other);
+  requested.payload.day.guestCount = 15;
+  const path = `/booking-requests/${f.booking}/days/${f.other}/requested-change`;
+  await json(await call(path, f.customer, requested), 200);
+  assert.equal((await persistedDay(f.other)).guest_count, 15);
+  assert.equal((await persistedDay(f.other)).notes, "Private requested note");
+  await json(await call(path, f.customer, requested), 409);
+  const rows = await db
+    .selectFrom("event_day_change_requests")
+    .select("id")
+    .where("event_day_id", "=", f.other)
+    .execute();
+  assert.equal(rows.length, 0);
+});
+
+test("scheduled cancel checks an optional day revision", async () => {
+  const f = await fixture();
+  const initial = await editInput(f.booking, f.day);
+  await db
+    .updateTable("event_days")
+    .set({ guest_count: 26 })
+    .where("id", "=", f.day)
+    .execute();
+  await json(
+    await call(f.submit, f.customer, {
+      kind: "cancel",
+      proposedDate: null,
+      expectedUpdatedAt: initial.expectedUpdatedAt,
+    }),
+    409,
+  );
+  const current = await editInput(f.booking, f.day);
+  await request(
+    await call(f.submit, f.customer, {
+      kind: "cancel",
+      proposedDate: null,
+      expectedUpdatedAt: current.expectedUpdatedAt,
+    }),
+    201,
+  );
+});
+
+test("planning catalog requires the booking customer and excludes unpublished and other-organizer items", async () => {
+  const f = await fixture();
+  const stranger = await account();
+  const other = await organizer();
+  const packageAddons = [
+    { id: "hour", label: "Extra hour", unit: "hour", priceMinor: 200000 },
+  ];
+  const serviceAddons = [
+    { id: "assistant", label: "Assistant", unit: "item", priceMinor: 50000 },
+  ];
+  const pkg = await insertPackageFixture(db, {
+    organizer_id: f.id,
+    slug: randomUUID(),
+    name: "Published planning package",
+    price: 5000,
+    max_guests: 50,
+    addons: JSON.stringify(packageAddons),
+  });
+  const service = await insertServiceFixture(db, {
+    organizer_id: f.id,
+    slug: randomUUID(),
+    name: "Published planning service",
+    description: "Planning fixture",
+    published_at: new Date(),
+    addons: JSON.stringify(serviceAddons),
+  });
+  const draft = await insertPackageFixture(db, {
+    organizer_id: f.id,
+    slug: randomUUID(),
+    name: "Draft planning package",
+    price: 5000,
+    max_guests: 50,
+    published_at: null,
+  });
+  const foreign = await insertServiceFixture(db, {
+    organizer_id: other.id,
+    slug: randomUUID(),
+    name: "Other organizer service",
+    description: "Other organizer fixture",
+    published_at: new Date(),
+  });
+  const path = `/booking-requests/${f.booking}/planning-catalog`;
+  await json(await call(path), 401);
+  await json(await call(path, stranger.cookie), 404);
+  const result = await json<{
+    organizer: { id: string };
+    items: Array<{
+      id: string;
+      collection: string;
+      packageAddons?: unknown;
+      serviceAddons?: unknown;
+    }>;
+  }>(await call(path, f.customer), 200);
+  assert.equal(result.organizer.id, f.id);
+  assert.deepEqual(
+    result.items.find((item) => item.id === pkg.id)?.packageAddons,
+    packageAddons,
+  );
+  assert.deepEqual(
+    result.items.find((item) => item.id === service.id)?.serviceAddons,
+    serviceAddons,
+  );
+  assert.equal(
+    result.items.some((item) => item.id === draft.id),
+    false,
+  );
+  assert.equal(
+    result.items.some((item) => item.id === foreign.id),
+    false,
+  );
+});
+
+test("child-only changes outdate a whole-day proposal; another day does not", async () => {
+  const f = await fixture();
+  const input = await editInput(f.booking, f.day);
+  input.payload.day.guestCount = 26;
+  const first = await request(await call(f.submit, f.customer, input), 201);
+
+  await db
+    .updateTable("event_days")
+    .set({ guest_count: 40 })
+    .where("id", "=", f.other)
+    .execute();
+  assert.equal(
+    (await request(await call(f.decision(first.id), f.manager, approve), 200))
+      .status,
+    "approved",
+  );
+  const childInput = await editInput(f.booking, f.day);
+  childInput.payload.day.guestCount = 27;
+  const childRequest = await request(
+    await call(f.submit, f.customer, childInput),
+    201,
+  );
+  await db
+    .updateTable("event_days_services")
+    .set({ requested_hours: 6 })
+    .where("event_day_id", "=", f.day)
+    .execute();
+  await json(await call(f.decision(childRequest.id), f.manager, approve), 409);
+  assert.equal(
+    (
+      await list(await call(`${mine}?requestId=${childRequest.id}`, f.customer))
+    )[0]!.status,
+    "outdated",
+  );
+  assert.equal(
+    (await readDay(f.booking, f.day)).services[0]!.requestedHours,
+    6,
+  );
+
+  const fresh = await editInput(f.booking, f.day);
+  fresh.payload.day.guestCount = 27;
+  const second = await request(await call(f.submit, f.customer, fresh), 201);
+  assert.notEqual(second.id, childRequest.id);
+  assert.equal(
+    (await request(await call(f.decision(second.id), f.manager, approve), 200))
+      .status,
+    "approved",
+  );
+  const saved = await readDay(f.booking, f.day);
+  assert.equal(saved.guestCount, 27);
+  assert.equal(saved.services[0]!.requestedHours, 6);
 });

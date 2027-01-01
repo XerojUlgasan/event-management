@@ -1299,6 +1299,26 @@ for (const destination of ["separate", "included", "customer_provided"] as const
     assert.equal(await storedQuotationStatus(quote.id), "sent");
     const { dailyBasis } = await import("../src/services/quotations/daily-quotation.js");
     const before = (await dailyBasis(db, created.id, hotel.id))!;
+    const staleDays = [];
+
+    for (const eventDayId of [help.id, hotel.id]) {
+      const basis = await preparation(created.id, eventDayId);
+
+      const { draft } = await read(await call(`${inquiryPath(created.id)}/quotations/draft`, "POST", {
+        eventDayId,
+        expectedScopeRevision: basis.expectedScopeRevision,
+        expectedPricingRevision: basis.expectedPricingRevision,
+        expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
+        currentOffer: basis.currentOffer,
+        expectedDraftRevision: basis.draft?.revision ?? null,
+        revisionReason: null,
+        reviewed: true,
+        items: basis.items.map(({ item }) => item),
+      }), 200);
+
+      staleDays.push({ eventDayId, expectedDraftRevision: draft.revision, expectedPendingReviewIds: [] });
+    }
+
     const changed = (await read(await call(editPath, "POST", edit("New Street", unchanged.updatedAt), customerCookie), 200)).bookingRequest;
     assert.notEqual(changed.updatedAt, unchanged.updatedAt);
     const after = (await dailyBasis(db, created.id, hotel.id))!;
@@ -1306,6 +1326,10 @@ for (const destination of ["separate", "included", "customer_provided"] as const
     assert.equal(after.pricingRevision, before.pricingRevision);
     assert.equal(await storedQuotationStatus(quote.id), "outdated");
     assert.equal((await workflow(created.id)).dayDecisions.find(({ eventDayId }) => eventDayId === hotel.id)?.confirmedAt, null);
+    await changeDay(created.id, { kind: "confirm_day", eventDayId: hotel.id });
+    await read(await call(`${inquiryPath(created.id)}/quotations/send`, "POST", {
+      requestId: randomUUID(), days: staleDays, expiryDays: 7, downPayment: null,
+    }), 409);
     const { config } = await import("../src/env.js");
     const oldSecret = config.XENDIT_SECRET_KEY;
     const oldWebhook = config.XENDIT_WEBHOOK_SECRET;
@@ -1343,6 +1367,7 @@ for (const destination of ["separate", "included", "customer_provided"] as const
       venueKind: "customer_provided", venueName: "Hotel", address: "New Street",
     });
     assert.notEqual(replacement.customerResponse, "accepted");
+    await confirm(created.id, replacement.id, 409);
     await answer(replacement.id, "accepted");
 
     if (automatic) {

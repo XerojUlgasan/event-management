@@ -78,7 +78,7 @@ import {
 } from "./OrganizerInquiryViews";
 
 import { InquiryDetails, type InquiryDetailsTab } from "./InquiryDetails";
-import { InquiryCatalogDialog } from "./InquiryCatalogDialog";
+import { InquiryCatalogDialog } from "../../../booking-requests/InquiryCatalogDialog";
 import { QuotationBrowser, QuotationReceipt } from "./OrganizerQuotations";
 import { ScheduleAgenda } from "./ScheduleAgenda";
 import "../../../../styles/workspaces/organizer/event-details.css";

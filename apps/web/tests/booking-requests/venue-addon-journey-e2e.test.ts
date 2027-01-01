@@ -9,6 +9,7 @@ import {
   type Page,
   type Response,
 } from "@playwright/test";
+import { bookingRequestSchema } from "@event-management/contracts/booking-requests";
 import fixtures from "../../../../scripts/salikha-fixtures.json" with { type: "json" };
 
 const slug = "dapithapon-coastal-events";
@@ -32,7 +33,12 @@ async function login(page: Page, email: string) {
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
   const response = posted(page, /\/v1\/auth\/login$/);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const api = new URL("/v1/", (await response).url());
+  const loginResponse = await response;
+  expect(
+    loginResponse.ok(),
+    `Login failed with HTTP ${loginResponse.status()}`,
+  ).toBe(true);
+  const api = new URL("/v1/", loginResponse.url());
   const profile = await read<{
     role: string;
     organizerMemberships: { id: string; slug: string; role: string }[];
@@ -495,9 +501,16 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
       "readOnly",
       true,
     );
-    await expect(
-      planning.getByRole("button", { name: smaller.name, exact: true }),
-    ).toBeDisabled();
+    await planning
+      .locator(".planning-venue-card .planning-selection-change")
+      .click();
+    const venuePicker = admin.getByRole("dialog", { name: "Choose a venue" });
+    const smallVenue = venuePicker.getByRole("button", {
+      name: new RegExp(smaller.name),
+    });
+    await expect(smallVenue).toBeDisabled();
+    await expect(smallVenue).toContainText(/capacity .*requires 120/i);
+    await venuePicker.getByRole("button", { name: "Close dialog" }).click();
     await planning.getByRole("button", { name: "Cancel", exact: true }).click();
     const decision = posted(admin, /\/workflow$/);
     await planning
@@ -622,9 +635,13 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     ).toHaveCount(0);
     await planning.locator('[name="addon-hour"]').fill("1");
     await expect(end).toHaveValue("02:00");
+    await planning
+      .getByRole("button", { name: `Replace venue ${venue.name}` })
+      .click();
     await expect(
-      planning.getByRole("button", { name: venue.name, exact: true }),
+      venuePicker.getByRole("button", { name: venue.name, exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
+    await venuePicker.getByRole("button", { name: "Close dialog" }).click();
     const addDuo = planning.getByRole("button", {
       name: new RegExp("Add " + duo.name),
     });
@@ -656,22 +673,27 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
     await meal.getByLabel(/Chocolate fountain/).fill("1");
     await expect(planning.getByLabel("Expected guests")).toHaveValue("120");
     await planning
+      .locator(".planning-venue-card .planning-selection-change")
+      .click();
+    await admin
+      .getByRole("dialog", { name: "Choose a venue" })
       .getByRole("button", { name: "No venue", exact: true })
       .click();
     const created = posted(admin, /\/workflow$/);
     await addDay.last().click();
     await read(await created);
     await expect(planning).toContainText("No venue");
-    const updated = await read<typeof booking>(
+    const updatedResponse = await read<{ bookingRequest: unknown }>(
       await customer.request.get(
         new URL(`booking-requests/${receipt.inquiryId}`, buyer.api).href,
       ),
     );
-    expect(updated.bookingRequest.eventDays).toHaveLength(2);
+    const updated = bookingRequestSchema.parse(updatedResponse.bookingRequest);
+    expect(updated.eventDays).toHaveLength(2);
     expect(
-      updated.bookingRequest.eventDays.find((day) => !day.venueId)?.services,
+      updated.eventDays.find((day) => !day.venueId)?.services,
     ).not.toContainEqual(expect.objectContaining({ serviceId: duo.id }));
-    expect(updated.bookingRequest.eventDays).toContainEqual(
+    expect(updated.eventDays).toContainEqual(
       expect.objectContaining({
         guestCount: 120,
         venueId: null,
@@ -685,6 +707,88 @@ test("AC-8 estimate survives sign-in and becomes the accepted quotation", async 
         ]),
       }),
     );
+
+    const target = updated.eventDays.find(
+      (day) => day.venueId === venue.id && day.packageId === pkg.id,
+    );
+
+    const sibling = updated.eventDays.find((day) => day.id !== target?.id);
+
+    expect(sibling).toBeTruthy();
+    expect(target).toBeTruthy();
+    expect(target!.status).toBe("requested");
+    expect(target!.guestCount).toBe(120);
+    expect(
+      target!.services.find((service) => service.serviceId === catering.id)
+        ?.addonQuantities,
+    ).toContainEqual({ addonId: "fountain", quantity: 2 });
+    await customer.setViewportSize({ width: 390, height: 844 });
+    await customer.goto(`/app/events?bookingRequest=${receipt.inquiryId}`);
+    const event = customer.getByRole("dialog");
+    const rail = event.getByRole("complementary", { name: "Event days" });
+    await rail.locator(`button:has(time[datetime="${target!.date}"])`).click();
+    await event.getByRole("button", { name: "Edit", exact: true }).click();
+    await event.getByLabel("Expected guests", { exact: true }).fill("119");
+    await event
+      .getByRole("button", { name: "Increase Extra hour", exact: true })
+      .click();
+    await expect(
+      event.getByRole("spinbutton", { name: "Extra hour", exact: true }),
+    ).toHaveValue("1");
+    await event
+      .getByRole("button", {
+        name: `Increase ${catering.name}: Chocolate fountain`,
+        exact: true,
+      })
+      .click();
+    await expect(
+      event.getByRole("spinbutton", {
+        name: `${catering.name}: Chocolate fountain`,
+        exact: true,
+      }),
+    ).toHaveValue("3");
+    expect(
+      await customer.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await event.getByRole("button", { name: "Review changes" }).click();
+    const comparison = event.getByRole("region", {
+      name: "Event day comparison",
+    });
+    await expect(comparison).toContainText("Current");
+    await expect(comparison).toContainText("Requested");
+    await expect(comparison).toContainText("Chocolate fountain");
+    await expect(comparison).toContainText("Extra hour");
+    await expect(comparison).toContainText("119");
+    const response = posted(customer, /\/requested-change$/);
+    await event
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    await read(await response);
+    const savedResponse = await read<{ bookingRequest: unknown }>(
+      await customer.request.get(
+        new URL(`booking-requests/${receipt.inquiryId}`, buyer.api).href,
+      ),
+    );
+    const saved = bookingRequestSchema.parse(savedResponse.bookingRequest);
+
+    const savedDay = saved.eventDays.find((day) => day.id === target!.id);
+
+    expect(savedDay?.packageAddons).toContainEqual(
+      expect.objectContaining({ id: "hour", quantity: 1 }),
+    );
+    expect(Date.parse(savedDay!.endsAt!)).toBe(
+      Date.parse(target!.endsAt!) + 60 * 60 * 1000,
+    );
+    expect(saved.eventDays.find((day) => day.id === sibling!.id)).toEqual(
+      sibling,
+    );
+    expect(savedDay?.guestCount).toBe(119);
+    expect(
+      savedDay?.services.find((service) => service.serviceId === catering.id)
+        ?.addonQuantities,
+    ).toContainEqual({ addonId: "fountain", quantity: 3 });
   } finally {
     await adminContext.close();
   }

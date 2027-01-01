@@ -370,6 +370,7 @@ export function OrganizerChangeRequestsPage({
           <option value="cancel">Cancellation</option>
           <option value="venue_change">Venue change</option>
           <option value="service_change">Service change</option>
+          <option value="edit_day">Event day edit</option>
         </Select>
       </div>
       {receipt && (
@@ -499,7 +500,7 @@ export function OrganizerChangeRequestsPage({
         selected?.id === decision.id &&
         selected.status === "pending" && (
           <DecisionDialog
-            request={selected}
+            request={selectedDetail}
             slug={slug}
             decision={decision.action}
             onClose={() => setDecision(null)}

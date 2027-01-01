@@ -297,6 +297,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
           eventDays: [
             {
               id: "first",
+              guestCount: null,
               date: "2027-02-05",
               venueName: "Garden",
               services: [],
@@ -391,7 +392,7 @@ test("Event details loads scoped preparation, discards late responses, and retri
     [...document.querySelectorAll(".event-tabs [role=tab]")].map(
       (t) => t.textContent,
     ),
-    ["Event details", "Current package", "Quotation"],
+    ["Event details", "Quotation"],
   );
   assert.equal(
     document.querySelector(".event-tabs [aria-selected=true]").textContent,
@@ -512,6 +513,7 @@ test("customer event next steps and quotation states", async (t) => {
   );
   const day = {
     id: "day",
+    guestCount: null,
     date: "2027-01-10",
     status: "requested",
     venueName: null,
@@ -542,8 +544,6 @@ test("customer event next steps and quotation states", async (t) => {
     withdrawnAt: null,
   };
   let booking, quote, prep, failQuote, quoteGate, prepGate;
-  const packageDays = [];
-  const venueWrites = [];
 
   t.mock.method(globalThis, "fetch", async (input, options) => {
     const { pathname } = new URL(input);
@@ -565,8 +565,6 @@ test("customer event next steps and quotation states", async (t) => {
       });
 
     if (pathname.endsWith("/days/day/requested-change")) {
-      venueWrites.push(JSON.parse(options.body));
-
       return Response.json({ bookingRequest: booking });
     }
 
@@ -590,8 +588,6 @@ test("customer event next steps and quotation states", async (t) => {
     if (pathname.endsWith("/preparation")) return Response.json(prep);
 
     if (pathname.endsWith("/booking-requests/event/package")) {
-      packageDays.push(new URL(input).searchParams.get("eventDayId"));
-
       return Response.json({ package: null });
     }
 
@@ -726,58 +722,6 @@ test("customer event next steps and quotation states", async (t) => {
   assert.doesNotMatch(text(), /Agreed total|Waiting for the organizer/);
   await render();
   assert.doesNotMatch(text(), /Quotation version|Agreed total/);
-  await act(async () =>
-    [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === "Edit event day")
-      .click(),
-  );
-  await act(async () =>
-    [...document.querySelectorAll('input[name="change-kind"]')][2].click(),
-  );
-  await act(async () => {
-    const select = document.querySelector(".day-change-form select");
-    select.value = "customer_provided";
-    select.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
-
-  const venueInputs = [
-    ...document.querySelectorAll(".day-change-form input"),
-  ].filter((input) => input.type === "text");
-
-  await act(async () => {
-    document
-      .querySelector("form.day-change-form")
-      .dispatchEvent(
-        new window.Event("submit", { bubbles: true, cancelable: true }),
-      );
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  });
-  assert.ok(document.activeElement === venueInputs[0]);
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set;
-    setter.call(venueInputs[0], " Hotel ");
-    venueInputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
-    setter.call(venueInputs[1], " Address ");
-    venueInputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
-  await act(async () =>
-    document
-      .querySelector("form.day-change-form")
-      .dispatchEvent(
-        new window.Event("submit", { bubbles: true, cancelable: true }),
-      ),
-  );
-  assert.deepEqual(venueWrites[0], {
-    kind: "venue_change",
-    expectedUpdatedAt: booking.updatedAt,
-    payload: {
-      venueKind: "customer_provided",
-      customerVenue: { name: "Hotel", address: "Address", instructions: null },
-    },
-  });
   await render({ status: "needs_details", quote: offer, failQuote: true });
   assert.match(text(), /Unable to load quotation.*Reply with more details/s);
 
@@ -900,28 +844,6 @@ test("customer event next steps and quotation states", async (t) => {
     ],
   });
 
-  const dayText = [...document.querySelectorAll(".customer-event-day")].map(
-    (section) => section.textContent,
-  );
-
-  assert.equal(dayText.length, 3);
-  assert.match(
-    dayText[0],
-    /January 9, 2027.*4:00 PM to 8:00 PM.*Moved.*Replacement date · .*12.*Garden · 3 hr included \+ 1 hr overtime.*Guests22 \(20 included \+ 2 additional\).*Garden package.*Acoustic Duo · 4 h.*Grazing Table · 30 pax/is,
-  );
-  assert.match(
-    dayText[1],
-    /January 10, 2027.*Requested.*Venue to be arranged/s,
-  );
-  assert.doesNotMatch(
-    dayText[1],
-    /guests|AM|PM|Time to be arranged|Package and services/,
-  );
-  assert.match(
-    dayText[2],
-    /January 12, 2027.*Postponed.*Hall · included in package/s,
-  );
-
   const budget = document.querySelector(".customer-event-budget");
   assert.equal(budget.open, false);
   assert.match(budget.textContent, /Your budget: .*50,000/s);
@@ -929,25 +851,307 @@ test("customer event next steps and quotation states", async (t) => {
     document.querySelector(".customer-event-note").textContent,
     /Your note.*Near/s,
   );
-  await press("Garden package");
-  assert.equal(
-    document.querySelector(".event-tabs [aria-selected=true]").textContent,
-    "Current package",
-  );
-  assert.equal(
-    document.querySelector('select[aria-label="Event day"]').value,
-    "early",
-  );
-  assert.deepEqual(packageDays, ["early"]);
-  assert.match(text(), /No package selected for this day/);
-  await press("Event details");
-  await press("Current package");
-  assert.equal(
-    document.querySelector('select[aria-label="Event day"]').value,
-    "early",
-  );
-  assert.deepEqual(packageDays, ["early", "early"]);
+  assert.equal(document.querySelectorAll('.event-tabs [role="tab"]').length, 2);
   await render();
   assert.doesNotMatch(text(), /Your budget|Your note/);
   assert.doesNotMatch(text(), /agreed/i);
+});
+
+test("customer preview retries a pinned package without losing chat", async (t) => {
+  const { document, act, server, root, createElement, NotificationProvider } =
+    await setupCustomerMessages(t);
+  const { CustomerPlanningPreview } = await server.ssrLoadModule(
+    "/src/components/messages/CustomerPlanningPreview.tsx",
+  );
+  let attempts = 0;
+  let chat = 0;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+
+    if (url.pathname.endsWith("/package")) {
+      attempts++;
+      assert.equal(url.searchParams.get("eventDayId"), "day");
+
+      if (attempts === 1) return new Response(null, { status: 503 });
+
+      return Response.json({ package: null });
+    }
+
+    return new Response(null, { status: 404 });
+  });
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        createElement(CustomerPlanningPreview, {
+          bookingId: "event",
+          day: {
+            id: "day",
+            packageId: "pkg",
+            packageName: "Saved package",
+            packageMaxGuests: 20,
+            packageIncludedMinutes: 120,
+            services: [],
+          },
+          selection: { entity: "package", id: "pkg" },
+          onChat: () => {
+            chat++;
+          },
+          onDetails() {},
+        }),
+      ),
+    ),
+  );
+  assert.match(document.body.textContent, /Unable to load this preview/);
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "Try again")
+      .click(),
+  );
+  assert.equal(attempts, 2);
+  assert.match(
+    document.body.textContent,
+    /Details saved with this event day.*Saved package/s,
+  );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "Chat")
+      .click(),
+  );
+  assert.equal(chat, 1);
+});
+
+test("preview keeps the chat draft and selected day across navigation", async (t) => {
+  const { document, act, server, root, createElement, NotificationProvider } =
+    await setupCustomerMessages(t);
+  const { CustomerEventWindow } = await server.ssrLoadModule(
+    "/src/components/messages/CustomerEventWindow.tsx",
+  );
+
+  const days = ["one", "two"].map((id, index) => ({
+    id,
+    guestCount: 22,
+    date: `2027-02-0${index + 1}`,
+    status: "requested",
+    packageId: `pkg-${id}`,
+    packageName: `Package ${id}`,
+    packageMaxGuests: 10,
+    packageIncludedMinutes: 120,
+    packageAddons: [],
+    venueId: `venue-${id}`,
+    venueName: `Venue ${id}`,
+    venueIsSeparate: true,
+    venueIncludedMinutes: 180,
+    venueExcessMinutes: 60,
+    services: [],
+    startsAt: `2027-02-0${index + 1}T08:00:00Z`,
+    endsAt: `2027-02-0${index + 1}T12:00:00Z`,
+  }));
+
+  const booking = {
+    id: "event",
+    eventType: "Wedding",
+    organizerId: "org",
+    timeZone: "Asia/Manila",
+    status: "pending",
+    inquiryDetails: {},
+    eventDays: days,
+  };
+  const packageDays = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+
+    if (url.pathname.endsWith("/package")) {
+      packageDays.push(url.searchParams.get("eventDayId"));
+
+      return Response.json({ package: null });
+    }
+
+    if (url.pathname.endsWith("/quotations"))
+      return Response.json({
+        bookingRequestId: "event",
+        quotations: [],
+        currentOffer: null,
+      });
+
+    if (url.pathname.endsWith("/preparation")) return Response.json(null);
+
+    if (url.pathname.endsWith("/mine/change-requests"))
+      return Response.json({ requests: [] });
+
+    return new Response(null, { status: 404 });
+  });
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        createElement(CustomerEventWindow, {
+          booking,
+          bookingId: "event",
+          conversationId: "chat",
+          initialView: "details",
+          panelId: "event-panel",
+          onBookingSaved() {},
+          onClose() {},
+          renderChat: () =>
+            createElement(
+              "div",
+              { className: "customer-window-chat" },
+              createElement("textarea", { defaultValue: "Unsent draft" }),
+            ),
+        }),
+      ),
+    ),
+  );
+
+  const click = (el) => act(async () => el.click());
+
+  assert.match(
+    document.querySelector('[data-planning-day="one"]').textContent,
+    /4:00 PM.*8:00 PM.*22 guests.*10 included.*12 additional.*Venue one.*Chosen separately.*4 hr total/s,
+  );
+  await click(
+    [...document.querySelectorAll(".planning-preview-card")].find((button) =>
+      button.textContent.includes("Package one"),
+    ),
+  );
+  assert.equal(document.querySelector(".customer-preview-chat").hidden, true);
+  assert.equal(
+    document.querySelector(".customer-window-chat textarea").value,
+    "Unsent draft",
+  );
+  assert.ok(packageDays.length >= 1 && packageDays.every((id) => id === "one"));
+  await click([...document.querySelectorAll(".planning-day-choice")][1]);
+  assert.equal(document.querySelector(".customer-preview-chat").hidden, false);
+  await click(
+    [...document.querySelectorAll(".planning-preview-card")].find((button) =>
+      button.textContent.includes("Package two"),
+    ),
+  );
+  assert.equal(packageDays.at(-1), "two");
+  assert.ok(packageDays.includes("one"));
+  await click(
+    [...document.querySelectorAll(".customer-planning-preview button")].find(
+      (button) => button.textContent === "Chat",
+    ),
+  );
+  assert.equal(
+    document.querySelector(".customer-window-chat textarea").value,
+    "Unsent draft",
+  );
+  await click(
+    [...document.querySelectorAll('[role="tab"]')].find(
+      (button) => button.textContent === "Quotation",
+    ),
+  );
+  await click(
+    [...document.querySelectorAll('[role="tab"]')].find(
+      (button) => button.textContent === "Event details",
+    ),
+  );
+  assert.ok(document.querySelector('[data-planning-day="two"]'));
+});
+
+test("draft service preview uses draft terms for the same saved service", async (t) => {
+  const { document, act, server, root, createElement, NotificationProvider } =
+    await setupCustomerMessages(t);
+  const { CustomerPlanningPreview } = await server.ssrLoadModule(
+    "/src/components/messages/CustomerPlanningPreview.tsx",
+  );
+  const saved = {
+    serviceId: "service",
+    name: "Host",
+    included: true,
+    includedMinutes: 60,
+    includedPax: null,
+    requestedHours: 1,
+    requestedPax: null,
+    allowExtraHours: false,
+    allowExtraGuests: false,
+  };
+  const draft = { ...saved, includedMinutes: 180, requestedHours: 3 };
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        createElement(CustomerPlanningPreview, {
+          bookingId: "event",
+          day: { id: "day", services: [saved] },
+          selection: { entity: "service", id: "service", draftService: draft },
+          onChat() {},
+          onDetails() {},
+        }),
+      ),
+    ),
+  );
+  assert.match(
+    document.body.textContent,
+    /Draft service terms.*Host.*3 hours.*3 included/s,
+  );
+  assert.doesNotMatch(document.body.textContent, /1 hour/);
+});
+
+test("included service preview uses its booking package image and saved terms", async (t) => {
+  const { document, act, server, root, createElement, NotificationProvider } =
+    await setupCustomerMessages(t);
+  const { CustomerPlanningPreview } = await server.ssrLoadModule(
+    "/src/components/messages/CustomerPlanningPreview.tsx",
+  );
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    calls.push(url.pathname);
+
+    if (url.pathname.endsWith("/package"))
+      return Response.json({
+        package: {
+          id: "pkg",
+          services: [
+            { serviceId: "service", imageUrl: "/v1/catalog-media/photo" },
+          ],
+        },
+      });
+
+    return new Response(null, { status: 404 });
+  });
+  const service = {
+    serviceId: "service",
+    name: "Host",
+    included: true,
+    includedMinutes: 120,
+    includedPax: null,
+    requestedHours: 2,
+    requestedPax: null,
+    allowExtraHours: false,
+    allowExtraGuests: false,
+  };
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        createElement(CustomerPlanningPreview, {
+          bookingId: "event",
+          day: { id: "day", packageId: "pkg", services: [service] },
+          selection: { entity: "service", id: "service" },
+          onChat() {},
+          onDetails() {},
+        }),
+      ),
+    ),
+  );
+  assert.match(
+    document.body.textContent,
+    /Details saved with this event day.*Host.*2 hours/s,
+  );
+  assert.match(
+    document
+      .querySelector(".customer-preview-snapshot-image")
+      .getAttribute("src"),
+    /catalog-media\/photo/,
+  );
+  assert.ok(calls.every((path) => path.endsWith("/package")));
 });

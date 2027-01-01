@@ -875,6 +875,7 @@ enum EventDayChangeKind {
   reschedule
   venue_change
   service_change
+  edit_day
 
   @@map("event_day_change_kind")
 }
@@ -883,6 +884,7 @@ enum EventDayChangeStatus {
   pending
   approved
   declined
+  outdated
 
   @@map("event_day_change_status")
 }

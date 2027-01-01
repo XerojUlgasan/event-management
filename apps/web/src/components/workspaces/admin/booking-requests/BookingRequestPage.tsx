@@ -1,4 +1,8 @@
 import {
+  useBlockedLineId,
+  useWriteAccess,
+} from "../../organizer/subscription/write-access";
+import {
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
@@ -33,15 +37,15 @@ import {
   BookingStatusBadge,
 } from "../../../booking-requests/BookingRequestDisplay";
 import { BookingOverview } from "../../../booking-requests/BookingOverview";
-import { InquiryDayDecision } from "../../organizer/operations/InquiryDayDecision";
+import { InquiryDayDecision } from "../../../booking-requests/InquiryDayDecision";
 import { InquiryDayActionDialog } from "../../organizer/operations/InquiryDayActionDialog";
-import { canPlanDays } from "../../organizer/operations/planning-access";
-import { focusPlanningControl } from "../../organizer/operations/planning-focus";
+import { canPlanDays } from "../../../booking-requests/planning-access";
+import { focusPlanningControl } from "../../../booking-requests/planning-focus";
 import { firstName } from "../../../../lib/utils/formatting/name";
 import {
   InquiryDayEditor,
   type DayEditorNavigation,
-} from "../../organizer/operations/InquiryDayEditor";
+} from "../../../booking-requests/InquiryDayEditor";
 import { BookingPackage } from "../../../booking-requests/BookingPackage";
 import { Quotations } from "../../../quotations/Quotations";
 import { AdminEventDays } from "../event-days/AdminEventDays";
@@ -57,6 +61,8 @@ function AdminDaySelection({
   onSaved: () => void;
   navigationRef: Ref<DayEditorNavigation>;
 }) {
+  const { manageBlocked } = useWriteAccess();
+  const lineId = useBlockedLineId();
   const { notifyError } = useNotifications();
   const generation = useRequestGeneration();
   const saving = useRef(false);
@@ -211,6 +217,8 @@ function AdminDaySelection({
         ))}
       {workflow && day && !editing && (
         <InquiryDayDecision
+          lineId={lineId}
+          manageBlocked={manageBlocked}
           day={day}
           decision={workflow.dayDecisions.find(
             ({ eventDayId }) => eventDayId === dayId,
@@ -252,6 +260,7 @@ function AdminDaySelection({
       )}
       {editing && workflow && editable && (
         <InquiryDayEditor
+          manageBlocked={manageBlocked}
           organizerId={booking.organizerId}
           inquiryId={booking.id}
           day={day}

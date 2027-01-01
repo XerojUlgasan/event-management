@@ -2501,3 +2501,104 @@ test("Planning resolves a venue and keeps no-op approvals and revisions", async 
     customer_venue_instructions: "private instructions",
   });
 });
+
+test("Planning moves preserve included, separate and private arrangements and selections", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const f = await createIssue261Fixtures(db, pool);
+  const catalog = await f.booking("scheduled", "catalog");
+  const privateBooking = await f.booking("scheduled", "private-help");
+  await db
+    .insertInto("conversations")
+    .values(
+      [catalog, privateBooking].map((booking) => ({
+        organizer_id: f.organizer.id,
+        booking_request_id: booking.id,
+        customer_id: f.customer.id,
+      })),
+    )
+    .execute();
+  const headers = {
+    Cookie: f.manager.cookie,
+    "X-Organizer-Id": f.organizer.id,
+  };
+
+  for (const [booking, day, mode, date] of [
+    [catalog, catalog.first, "included", "2099-01-05"],
+    [catalog, catalog.second, "separate", "2099-01-06"],
+    [privateBooking, privateBooking.first, "customer_provided", "2099-01-07"],
+  ] as const) {
+    const state = await readWorkflow(booking.id, headers);
+
+    const original = state.days.find((item) => item.id === day.id)!;
+
+    const selection = async (id: string) => ({
+      package: (
+        await pool.query(
+          "select package_id, package_version_id, added_by from event_days_package where event_day_id=$1",
+          [id],
+        )
+      ).rows,
+      venue: (
+        await pool.query(
+          "select venue_id, venue_version_id, added_by from event_days_venue where event_day_id=$1",
+          [id],
+        )
+      ).rows,
+      services: (
+        await pool.query(
+          "select service_id, service_version_id, added_by, requested_pax, requested_hours from event_days_services where event_day_id=$1 order by service_id",
+          [id],
+        )
+      ).rows,
+    });
+
+    const before = await selection(day.id);
+
+    const plan = {
+      ...plannedDay(original, {
+        date,
+        startsAt: `${date}T08:00:00Z`,
+        endsAt: `${date}T12:00:00Z`,
+      }),
+      services: original.services.map(
+        ({ serviceId, requestedPax, requestedHours, notes }) => ({
+          serviceId,
+          ...(requestedPax !== null && { requestedPax }),
+          ...(requestedHours !== null && { requestedHours }),
+          ...(notes !== null && { notes }),
+        }),
+      ),
+    };
+
+    const moved = await changeWorkflow(booking.id, headers, state, {
+      kind: "move_day",
+      eventDayId: day.id,
+      day:
+        mode === "customer_provided"
+          ? {
+              ...plan,
+              venueKind: "customer_provided",
+              venueId: null,
+              customerVenue: original.customerVenue!,
+            }
+          : { ...plan, venueKind: mode, venueId: original.venueId! },
+    });
+
+    const source = moved.days.find((item) => item.id === day.id)!;
+
+    assert.equal(source.status, "moved");
+    assert.ok(source.replacementEventDayId);
+    assert.notEqual(source.replacementEventDayId, day.id);
+
+    const replacement = moved.days.find(
+      (item) => item.id === source.replacementEventDayId,
+    )!;
+
+    assert.equal(replacement.venueKind, mode);
+    assert.equal(replacement.venueId, original.venueId);
+    assert.deepEqual(replacement.customerVenue, original.customerVenue);
+    assert.deepEqual(await selection(day.id), before);
+    assert.deepEqual(await selection(replacement.id), before);
+  }
+});

@@ -15,10 +15,11 @@
   min-width: 0;
 }
 
-/* Headings take focus for screen readers. They are not controls. */
+/* Programmatically focused headings must remain visible. */
 .planning-day-rail h2:focus,
 .planning-day-editor h2:focus {
-  outline: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .planning-day-rail-header,
@@ -236,7 +237,8 @@
 
 .planning-catalog-pair > section {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto;
+  align-content: start;
   min-width: 0;
 }
 
@@ -506,6 +508,87 @@
   width: 100%;
   text-align: left;
   color: inherit;
-  background: transparent;
+  background: var(--transparent);
   cursor: pointer;
+}
+
+.planning-preview-card {
+  grid-template-columns: 64px minmax(0, 1fr) 18px;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.planning-preview-indicator {
+  color: var(--accent);
+}
+
+.planning-preview-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-subtle);
+}
+
+.planning-preview-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.planning-empty-venue {
+  display: flex;
+  align-items: center;
+  min-height: 78px;
+  padding: 12px;
+  border: 1px dashed var(--border-default);
+  border-radius: 12px;
+}
+
+.customer-day-planning .planning-service-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.customer-day-planning .planning-service-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin-top: 4px;
+}
+
+.customer-day-planning .planning-service-summary small {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planning-preview-card {
+    transition: none;
+  }
+}
+
+@media (min-width: 761px) {
+  .planning-day-details .planning-catalog-pair > section {
+    grid-template-rows: auto minmax(78px, 1fr) auto;
+    align-content: stretch;
+  }
+}
+
+@container (max-width: 760px) {
+  .customer-day-planning
+    .planning-day-details
+    .planning-catalog-pair
+    > section {
+    grid-template-rows: auto;
+    align-content: start;
+  }
+}
+
+@media (max-width: 530px) {
+  .inquiry-planning-picker-results .inquiry-planning-picker-result {
+    grid-template-columns: 48px minmax(0, 1fr) 18px;
+    gap: 8px;
+  }
+
+  .inquiry-planning-picker-result .ui-catalog-thumbnail {
+    width: 48px;
+    height: 48px;
+  }
 }

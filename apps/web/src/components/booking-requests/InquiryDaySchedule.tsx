@@ -1,8 +1,8 @@
 import { additionalGuests } from "@event-management/contracts/booking-day-choices";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
-import { localInput } from "../../../../lib/utils/event-days/event-day-time";
-import { formatClockTime } from "../../../../lib/utils/formatting/dates";
-import { bookingDate } from "../../../booking-requests/BookingRequestDisplay";
+import { localInput } from "../../lib/utils/event-days/event-day-time";
+import { formatClockTime } from "../../lib/utils/formatting/dates";
+import { bookingDate } from "./BookingRequestDisplay";
 
 export function planningDayTimes(
   day: Pick<BookingEventDay, "startsAt" | "endsAt">,

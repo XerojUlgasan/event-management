@@ -17,7 +17,7 @@ import type { DayChangeDetail } from "@event-management/contracts/booking-reques
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
 import { CustomerEventHeader } from "./CustomerEventHeader";
-import { useCustomerDayChangeEditor } from "./CustomerDayChangeEditor";
+import { EventDayComparison } from "./EventDayComparison";
 import { groupCustomerEvents } from "../../lib/services/booking-requests/customer-event-timeline";
 import {
   eventDayTones,
@@ -27,29 +27,36 @@ import {
   closedDayChangeLabel,
 } from "./BookingRequestDisplay";
 
-const changeLabels = {
+export const changeLabels = {
   cancel: "Cancellation",
   reschedule: "Reschedule",
   venue_change: "Venue change",
   service_change: "Service changes",
+  edit_day: "Event day edit",
 };
 
 export function ChangeRequestDetails({
   request,
   onClose,
+  onDetail,
 }: {
   request: DayChangeRequest;
   onClose: () => void;
+  onDetail?: (detail: DayChangeDetail) => void;
 }) {
   const [detail, setDetail] = useState<DayChangeDetail | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
+    setDetail(null);
     setError("");
     getMyChangeRequest(request.id).then(
       (value) => {
-        if (active) setDetail(value);
+        if (active) {
+          setDetail(value);
+          onDetail?.(value);
+        }
       },
       (cause) => {
         if (active)
@@ -67,9 +74,17 @@ export function ChangeRequestDetails({
   return (
     <Dialog title="Change request" onClose={onClose}>
       <p>
-        {changeLabels[request.kind]} · {request.status}
+        {changeLabels[request.kind]} · {detail?.status ?? request.status}
       </p>
-      {request.declineReason && <p>Reason: {request.declineReason}</p>}
+      {(detail?.declineReason ?? request.declineReason) && (
+        <p>Reason: {detail?.declineReason ?? request.declineReason}</p>
+      )}
+      {detail?.status === "outdated" && (
+        <p role="status">
+          The current plan changed after this request. Open the latest plan to
+          submit a new request.
+        </p>
+      )}
       {error ? (
         <p role="alert">
           {error}{" "}
@@ -84,6 +99,16 @@ export function ChangeRequestDetails({
         <p role="status">Loading request details…</p>
       ) : (
         <>
+          {detail.kind === "edit_day" && (
+            <EventDayComparison
+              before={detail.payload.before}
+              after={detail.payload.after}
+              timeZone={detail.timeZone}
+              beforeLabel={
+                detail.status === "outdated" ? "When requested" : "Current"
+              }
+            />
+          )}
           {detail.kind === "reschedule" && (
             <p>Proposed: {bookingDate(detail.payload.proposedDate)}</p>
           )}
@@ -199,7 +224,7 @@ export function CustomerEventTimeline({
   now,
   onDetails,
   onOpenChat,
-  onSaved,
+  refreshKey = 0,
 }: {
   items: BookingRequest[];
   now: Date;
@@ -210,23 +235,13 @@ export function CustomerEventTimeline({
     dayId?: string,
   ) => void;
   onOpenChat?: (bookingId: string) => void;
-  onSaved: (item: BookingRequest) => void;
+  refreshKey?: number;
 }) {
   const [requests, setRequests] = useState<DayChangeRequest[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [pendingView, setPendingView] = useState<DayChangeRequest | null>(null);
-
-  const { openEditor, dialog: dayChangeDialog } = useCustomerDayChangeEditor({
-    onSaved,
-    onRequest: (request) =>
-      setRequests((rows) => [
-        ...rows.filter((row) => row.id !== request.id),
-        request,
-      ]),
-    onRefresh: () => setRevision((value) => value + 1),
-  });
 
   // Cancelling a booking closes its pending requests, so read them again.
   const cancelledBookings = items
@@ -236,6 +251,7 @@ export function CustomerEventTimeline({
 
   useEffect(() => {
     let active = true;
+    setLoaded(false);
     listMyChangeRequests().then(
       (rows) => {
         if (active) {
@@ -252,7 +268,7 @@ export function CustomerEventTimeline({
     return () => {
       active = false;
     };
-  }, [revision, cancelledBookings]);
+  }, [revision, cancelledBookings, refreshKey]);
 
   const events = groupCustomerEvents(items, now).flatMap(({ events }) =>
     events.map(({ item, group }) => ({
@@ -337,11 +353,13 @@ export function CustomerEventTimeline({
                         days[dayIndex - 1]?.date.slice(0, 4);
                     const dayLabel = bookingDate(day.date);
 
-                    const pending = requests.find(
-                      (entry) =>
-                        entry.eventDayId === day.id &&
-                        entry.status === "pending",
-                    );
+                    const pending = loaded
+                      ? requests.find(
+                          (entry) =>
+                            entry.eventDayId === day.id &&
+                            entry.status === "pending",
+                        )
+                      : undefined;
 
                     const canEdit =
                       day.status === "requested"
@@ -486,7 +504,12 @@ export function CustomerEventTimeline({
                                 aria-label={`${editLabel} for ${dayLabel}`}
                                 onClick={(e) => {
                                   closeDayMenu(e.currentTarget);
-                                  void openEditor(item, day);
+                                  onDetails(
+                                    item,
+                                    e.currentTarget,
+                                    "overview",
+                                    day.id,
+                                  );
                                 }}
                               >
                                 {editLabel}
@@ -571,7 +594,9 @@ export function CustomerEventTimeline({
                             ? "Approved"
                             : entry.status === "declined"
                               ? "Declined"
-                              : closedDayChangeLabel}
+                              : entry.status === "outdated"
+                                ? "Outdated"
+                                : closedDayChangeLabel}
                         </Badge>
                         {entry.declineReason && (
                           <p>Reason: {entry.declineReason}</p>
@@ -591,10 +616,14 @@ export function CustomerEventTimeline({
           );
         })}
       </ul>
-      {dayChangeDialog}
       {pendingView && (
         <ChangeRequestDetails
           request={pendingView}
+          onDetail={(detail) =>
+            setRequests((rows) =>
+              rows.map((row) => (row.id === detail.id ? detail : row)),
+            )
+          }
           onClose={() => setPendingView(null)}
         />
       )}

@@ -20,6 +20,12 @@
   background: var(--surface-base);
 }
 
+.messages-workspace-modern.customer-messages
+  > .messages-layout-inbox
+  > .conversation-row {
+  flex-shrink: 0;
+}
+
 .messages-workspace-modern > .messages-layout-inbox {
   overflow-y: auto;
   border-inline-end: 1px solid var(--border-subtle);

@@ -5,6 +5,7 @@ import {
   dayChangeDetailSchema,
   existingDayChangeInputSchema,
   dayChangeProposalSchema,
+  editDayInputSchema,
 } from "@event-management/contracts/booking-requests";
 import { body, errors, json } from "./http.js";
 import {
@@ -16,6 +17,7 @@ import { jsonError } from "../../utils/service-result.js";
 
 const scheduledChangeInputSchema = z.union([
   existingDayChangeInputSchema,
+  editDayInputSchema,
   z.discriminatedUnion("kind", [
     dayChangeProposalSchema.options[2],
     dayChangeProposalSchema.options[3],

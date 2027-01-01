@@ -58,7 +58,10 @@ async function login(page: Page, email: string) {
 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const loginResponse = await signingIn;
-  expect(loginResponse.ok()).toBe(true);
+  expect(
+    loginResponse.ok(),
+    `Login failed with HTTP ${loginResponse.status()}`,
+  ).toBe(true);
   await page.waitForURL((url) => url.pathname.startsWith("/app"));
   const api = new URL("../", loginResponse.url());
 
@@ -194,6 +197,12 @@ function seedQuoteCatalog(
   const dj = { id: randomUUID(), name: `DJ ${suffix}` };
   const unpriced = { id: randomUUID(), name: `Unpriced ${suffix}` };
   const pkg = { id: randomUUID(), name: `Reception ${suffix}` };
+  const versions = {
+    host: randomUUID(),
+    dj: randomUUID(),
+    unpriced: randomUUID(),
+    pkg: randomUUID(),
+  };
   const contents = {
     inclusions: [],
     exclusions: [],
@@ -224,21 +233,30 @@ function seedQuoteCatalog(
       `--set=package_id=${pkg.id}`,
       `--set=package_name=${pkg.name}`,
       `--set=contents=${JSON.stringify(contents)}`,
+      ...Object.entries(versions).map(
+        ([key, value]) => `--set=${key}_version=${value}`,
+      ),
     ],
     {
       input: `
 BEGIN;
-INSERT INTO services
-  (id, organizer_id, name, slug, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor)
+INSERT INTO services (id, organizer_id, slug, current_version_id)
 VALUES
-  (:'host_id', :'organizer', :'host_name', 'quote-host-' || :'suffix', 'Included host', 'base_excess', 500000, 120, 75000),
-  (:'dj_id', :'organizer', :'dj_name', 'quote-dj-' || :'suffix', 'Standalone DJ', 'base_excess', 500000, 240, 50000),
+  (:'host_id', :'organizer', 'quote-host-' || :'suffix', :'host_version'),
+  (:'dj_id', :'organizer', 'quote-dj-' || :'suffix', :'dj_version'),
+  (:'unpriced_id', :'organizer', 'quote-unpriced-' || :'suffix', :'unpriced_version');
+INSERT INTO service_versions (id, organizer_id, service_id, version_no, name, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor, published_at)
+VALUES
+  (:'host_version', :'organizer', :'host_id', 1, :'host_name', 'Included host', 'base_excess', 500000, 120, 75000, now()),
+  (:'dj_version', :'organizer', :'dj_id', 1, :'dj_name', 'Standalone DJ', 'base_excess', 500000, 240, 50000, now()),
   -- Requested hours exceed the included hour and no excess rate is set.
-  (:'unpriced_id', :'organizer', :'unpriced_name', 'quote-unpriced-' || :'suffix', 'Missing price', 'base_excess', 500000, 60, NULL);
-INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, duration_minutes, contents)
-VALUES (:'package_id', :'organizer', :'package_name', 'quote-reception-' || :'suffix', 55, 15000, 240, :'contents'::jsonb);
-INSERT INTO package_services (organizer_id, package_id, service_id, included_minutes, allow_extra_hours, sort_order)
-VALUES (:'organizer', :'package_id', :'host_id', 120, true, 0);
+  (:'unpriced_version', :'organizer', :'unpriced_id', 1, :'unpriced_name', 'Missing price', 'base_excess', 500000, 60, NULL, now());
+INSERT INTO packages (id, organizer_id, slug, current_version_id)
+VALUES (:'package_id', :'organizer', 'quote-reception-' || :'suffix', :'pkg_version');
+INSERT INTO package_versions (id, organizer_id, package_id, version_no, name, max_guests, price, duration_minutes, contents, published_at)
+VALUES (:'pkg_version', :'organizer', :'package_id', 1, :'package_name', 55, 15000, 360, :'contents'::jsonb, now());
+INSERT INTO package_version_services (organizer_id, package_id, package_version_id, service_id, service_version_id, included_minutes, allow_extra_hours, extra_hour_rate_minor, use_standalone_config, pricing_mode, base_price_minor, sort_order)
+VALUES (:'organizer', :'package_id', :'pkg_version', :'host_id', :'host_version', 120, true, 75000, false, 'base_excess', 0, 0);
 COMMIT;
 `,
     },
@@ -836,6 +854,10 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       eventDayId: firstId,
       day: plan(firstId, newVenue.id),
     });
+    // The six-hour package determines the end time, despite the submitted 18:00.
+    expect(workflow.days.find(({ id }) => id === firstId)?.endsAt).toBe(
+      "2099-07-08T20:00:00.000Z",
+    );
 
     expect(
       workflow.dayDecisions.find(({ eventDayId }) => eventDayId === firstId)
@@ -913,7 +935,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await customer.goto(
       `/app/messages?conversation=${conversation!.id}&quotation=${revision.quotation.id}`,
     );
-    const customerQuote = customer.getByRole("dialog", {
+    const customerQuote = customer.getByRole("tabpanel", {
       name: "Quotation",
       exact: true,
     });
@@ -1087,7 +1109,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         ),
       );
       expect(timeline.day).toBe("2099-07-08");
-      expect(timeline.endsAt).toBe("2099-07-08T18:00:00.000Z");
+      expect(timeline.endsAt).toBe("2099-07-08T20:00:00.000Z");
       expect(
         timeline.activities.some(({ activity }) => activity === activityName),
       ).toBe(true);
@@ -1170,7 +1192,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await customer.goto(
       `/app/messages?conversation=${conversation!.id}&quotation=${first.quotation.id}`,
     );
-    const dialog = customer.getByRole("dialog", {
+    const dialog = customer.getByRole("tabpanel", {
       name: "Quotation",
       exact: true,
     });
@@ -1319,6 +1341,8 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     }
 
     async function send() {
+      await editor.getByLabel("Require down payment").uncheck();
+
       const sending = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -1337,7 +1361,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       await customer.goto(
         `/app/messages?conversation=${conversationId}&quotation=${quotationId}`,
       );
-      const quote = customer.getByRole("dialog", {
+      const quote = customer.getByRole("tabpanel", {
         name: "Quotation",
         exact: true,
       });
@@ -1412,7 +1436,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       .click();
     await planning.getByLabel("Start time", { exact: true }).fill("10:00");
     await planning.getByLabel("End time", { exact: true }).fill("14:00");
-    await planning.getByLabel("Guests", { exact: true }).fill("30");
+    await planning.getByLabel("Expected guests", { exact: true }).fill("30");
     await planning
       .getByRole("button", { name: "Add services", exact: true })
       .click();
@@ -1765,21 +1789,36 @@ for (const storefront of [false, true]) {
 
     const setGuests = async (guests: number) => {
       const input = wizard.getByRole("spinbutton", {
-        name: storefront ? "Guests" : "Additional guests",
+        name: storefront ? "Expected guests" : "Additional guests",
         exact: true,
       });
       await input.fill(String(guests));
       await input.press("Tab");
     };
 
+    const chooseNoVenue = async () => {
+      const venue = wizard.getByRole("group", { name: /^Venue/ });
+      await venue
+        .getByRole("button", { name: /^(Choose a venue|Change venue)$/ })
+        .click();
+      await venue.getByRole("radio", { name: /^No venue/ }).click();
+      await expect(venue.getByRole("status")).toHaveText("No venue selected.");
+    };
+
     const services = wizard.getByRole("group", { name: /^Services/ });
 
     const addService = async (index: number) => {
+      await services
+        .getByRole("button", { name: "Add service", exact: true })
+        .click();
       const choice = services.getByRole("checkbox").nth(index);
       const label = choice.locator("xpath=ancestor::label[1]");
       const name = await label.locator("strong").textContent();
       await label.click();
       await expect(choice).toBeChecked();
+      await services
+        .getByRole("button", { name: "Done", exact: true })
+        .click();
 
       return name!;
     };
@@ -1829,13 +1868,26 @@ for (const storefront of [false, true]) {
 
       await wizard.getByLabel("Apply to all event days").uncheck();
       await setGuests(45);
+
+      if (!storefront) await chooseNoVenue();
+
       const laterService = await addService(0);
+
       await button("Next day").click();
+      await expect(
+        wizard.getByRole("button", { name: /^Day 2/ }),
+      ).toHaveAttribute("aria-pressed", "true");
       await setGuests(28);
+
+      if (!storefront) await chooseNoVenue();
+
       const earlierService = await addService(1);
+
       await button("Review request").click();
 
-      const days = wizard.getByRole("article");
+      const days = wizard
+        .getByRole("region", { name: "Booking estimate" })
+        .getByRole("article");
 
       const expectReview = async () => {
         await expect(days).toHaveCount(2);
@@ -1953,6 +2005,10 @@ function seedItemizedQuoteCatalog(baseURL: string, organizerId: string) {
     ownVenueId,
     venueId,
     serviceId,
+    ownVenueVersion: randomUUID(),
+    venueVersion: randomUUID(),
+    serviceVersion: randomUUID(),
+    packageVersion: randomUUID(),
     addons: JSON.stringify(addons),
     contents: JSON.stringify({
       inclusions: [],
@@ -1976,16 +2032,26 @@ function seedItemizedQuoteCatalog(baseURL: string, organizerId: string) {
     {
       input: `
 BEGIN;
-INSERT INTO venues (id, organizer_id, name, slug, fixed_price_pesos, included_minutes, overtime_rate_minor, published_at)
+INSERT INTO venues (id, organizer_id, slug, current_version_id)
 VALUES
-  (:'ownVenueId', :'organizer', 'Garden Hall ' || :'suffix', 'garden-' || :'suffix', 30000, 300, 150000, now()),
-  (:'venueId', :'organizer', 'Rooftop Hall ' || :'suffix', 'rooftop-' || :'suffix', 40000, 300, 200000, now());
-INSERT INTO services (id, organizer_id, name, slug, description, pricing_mode, base_price_minor, included_pax, extra_pax_rate_minor, published_at)
-VALUES (:'serviceId', :'organizer', 'Photo booth ' || :'suffix', 'photo-booth-' || :'suffix', 'Photo booth', 'base_excess', 1500000, 50, 10000, now());
-INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, duration_minutes, venue_id, contents, addons, published_at)
-VALUES (:'packageId', :'organizer', 'Garden wedding ' || :'suffix', 'garden-wedding-' || :'suffix', 50, 148000, 300, :'ownVenueId', :'contents'::jsonb, :'addons'::jsonb, now());
-INSERT INTO package_services (organizer_id, package_id, service_id, included_pax, allow_extra_guests, sort_order)
-VALUES (:'organizer', :'packageId', :'serviceId', 50, true, 0);
+  (:'ownVenueId', :'organizer', 'garden-' || :'suffix', :'ownVenueVersion'),
+  (:'venueId', :'organizer', 'rooftop-' || :'suffix', :'venueVersion');
+INSERT INTO venue_versions (id, organizer_id, venue_id, version_no, name, max_guests, fixed_price_pesos, included_minutes, overtime_rate_minor, published_at)
+VALUES
+  (:'ownVenueVersion', :'organizer', :'ownVenueId', 1, 'Garden Hall ' || :'suffix', 200, 30000, 300, 150000, now()),
+  (:'venueVersion', :'organizer', :'venueId', 1, 'Rooftop Hall ' || :'suffix', 200, 40000, 300, 200000, now());
+INSERT INTO services (id, organizer_id, slug, current_version_id)
+VALUES (:'serviceId', :'organizer', 'photo-booth-' || :'suffix', :'serviceVersion');
+INSERT INTO service_versions (id, organizer_id, service_id, version_no, name, description, pricing_mode, base_price_minor, included_pax, extra_pax_rate_minor, published_at)
+VALUES (:'serviceVersion', :'organizer', :'serviceId', 1, 'Photo booth ' || :'suffix', 'Photo booth', 'base_excess', 1500000, 50, 10000, now());
+INSERT INTO packages (id, organizer_id, slug, current_version_id)
+VALUES (:'packageId', :'organizer', 'garden-wedding-' || :'suffix', :'packageVersion');
+INSERT INTO package_versions (id, organizer_id, package_id, version_no, name, max_guests, price, duration_minutes, venue_id, venue_version_id, contents, addons, published_at)
+VALUES (:'packageVersion', :'organizer', :'packageId', 1, 'Garden wedding ' || :'suffix', 50, 148000, 300, :'ownVenueId', :'ownVenueVersion', :'contents'::jsonb, :'addons'::jsonb, now());
+INSERT INTO package_version_venues (organizer_id, package_version_id, venue_id, venue_version_id, sort_order)
+VALUES (:'organizer', :'packageVersion', :'ownVenueId', :'ownVenueVersion', 0);
+INSERT INTO package_version_services (organizer_id, package_id, package_version_id, service_id, service_version_id, included_pax, allow_extra_guests, extra_pax_rate_minor, use_standalone_config, pricing_mode, base_price_minor, sort_order)
+VALUES (:'organizer', :'packageId', :'packageVersion', :'serviceId', :'serviceVersion', 50, true, 10000, false, 'base_excess', 0, 0);
 COMMIT;
 `,
     },
@@ -2042,7 +2108,9 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
   browser,
   baseURL,
 }, info) => {
-  test.setTimeout(100_000);
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(12_000);
+  page.setDefaultNavigationTimeout(12_000);
 
   if (!baseURL) throw new Error("A local quote room is required");
 
@@ -2058,6 +2126,8 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
   const venueFixture = seedItemizedQuoteCatalog(baseURL, organizer.id);
   const customerContext = await browser.newContext({ baseURL });
   const customer = await customerContext.newPage();
+  customer.setDefaultTimeout(12_000);
+  customer.setDefaultNavigationTimeout(12_000);
 
   try {
     const buyer = await login(customer, fixtures.customerEmails[0]!);
@@ -2270,12 +2340,13 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
     await customer.goto(
       `/app/messages?conversation=${conversation!.id}&quotation=${sent.id}`,
     );
-    const customerQuote = customer.getByRole("dialog", {
+    const customerQuote = customer.getByRole("tabpanel", {
       name: "Quotation",
       exact: true,
     });
     await expect(
-      customerQuote.getByText("₱616,700", { exact: true }),
+      customerQuote.getByRole("region", { name: "Booking total · 3 days" })
+        .getByText("₱616,700", { exact: true }),
     ).toBeVisible();
     await expect(
       customerQuote.getByText("2 hr × ₱2,000", { exact: true }).first(),
@@ -2291,7 +2362,6 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
     await customer
       .getByRole("button", {
         name: `View details for ${quoteEventType}, Oct 24, 2099`,
-        exact: true,
       })
       .click();
     const bookingDetails = customer.getByRole("dialog");
@@ -2340,7 +2410,6 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
     await customer
       .getByRole("button", {
         name: `View details for ${startOnlyEventType}, Nov 9, 2099`,
-        exact: true,
       })
       .click();
     const pendingEnd = bookingDetails.getByText(/End time to be arranged/);

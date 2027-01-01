@@ -1,4 +1,5 @@
-import { getAdminVenue } from "../../../../lib/data/catalog/organizer-catalog";
+import type { OrganizerCatalog } from "@event-management/contracts/organizer-catalog";
+import { getAdminVenue } from "../../lib/data/catalog/organizer-catalog";
 import {
   useEffect,
   useId,
@@ -6,6 +7,7 @@ import {
   useRef,
   useState,
   type SubmitEvent,
+  type ReactNode,
 } from "react";
 import {
   Button,
@@ -21,11 +23,11 @@ import {
 import type { InquiryCatalogItem } from "@event-management/contracts/inquiry-desk";
 import { MAX_BOOKING_ADDON_SERVICES } from "@event-management/contracts/limits/booking-requests";
 import { MAX_CATALOG_SEARCH_LENGTH } from "@event-management/contracts/limits/catalog";
-import { SharedCatalogCard } from "../../../messages/SharedCatalogCard";
-import { getInquiryCatalog } from "../../../../lib/data/booking-requests/organizer-operations";
-import { catalogMediaSrc } from "../../../../lib/data/catalog/media";
-import { usePagination } from "../../../../lib/pagination/use-pagination";
-import { catalogPlaceholderIcons } from "../../../../lib/utils/formatting/catalog-icons";
+import { SharedCatalogCard } from "../messages/SharedCatalogCard";
+import { getInquiryCatalog } from "../../lib/data/booking-requests/organizer-operations";
+import { catalogMediaSrc } from "../../lib/data/catalog/media";
+import { usePagination } from "../../lib/pagination/use-pagination";
+import { catalogPlaceholderIcons } from "../../lib/utils/formatting/catalog-icons";
 
 const kinds = [
   { value: "package", label: "Packages" },
@@ -39,10 +41,13 @@ type DaySelection =
       selectedId: string | null;
       select: (item: InquiryCatalogItem) => void;
       capacity?: { organizerSlug: string; required: number };
+      venueChoices?: ReactNode;
+      includedVenueIds?: string[];
     }
   | {
       kind: "service";
       selectedIds: string[];
+      lockedIds?: string[];
       customCount: number;
       apply: (removedIds: string[], additions: InquiryCatalogItem[]) => void;
     };
@@ -50,6 +55,7 @@ type DaySelection =
 export function InquiryCatalogDialog({
   organizerId,
   inquiryId,
+  customerCatalog,
   onSelect,
   daySelection,
   dayLabel,
@@ -57,6 +63,7 @@ export function InquiryCatalogDialog({
 }: {
   organizerId: string;
   inquiryId: string;
+  customerCatalog?: OrganizerCatalog;
   onClose: () => void;
 } & (
   | {
@@ -135,6 +142,34 @@ export function InquiryCatalogDialog({
   useEffect(() => {
     if (!kind) return;
 
+    if (customerCatalog) {
+      const collection =
+        kind === "package"
+          ? "packages"
+          : kind === "service"
+            ? "services"
+            : "venues";
+
+      const items = customerCatalog.items
+        .filter(
+          (item) =>
+            item.collection === collection &&
+            item.name.toLowerCase().includes(search.toLowerCase()),
+        )
+        .map((item) => ({
+          id: item.id,
+          kind,
+          name: item.name,
+          organizerName: customerCatalog.organizer.name,
+          photoUrl: item.imageUrl,
+          summary: item.description || null,
+        }));
+
+      setResult({ key, data: { items, nextCursor: null } });
+
+      return;
+    }
+
     let current = true;
     getInquiryCatalog(organizerId, inquiryId, kind, search, page.cursor).then(
       (data) => {
@@ -155,7 +190,7 @@ export function InquiryCatalogDialog({
     return () => {
       current = false;
     };
-  }, [organizerId, inquiryId, kind, search, page.cursor, key]);
+  }, [organizerId, inquiryId, kind, search, page.cursor, key, customerCatalog]);
 
   const capacityConfig =
     daySelection?.kind === "venue" ? daySelection.capacity : undefined;
@@ -164,6 +199,18 @@ export function InquiryCatalogDialog({
   );
   useEffect(() => {
     if (!capacityConfig || !result?.data || result.key !== key) return;
+
+    if (customerCatalog) {
+      setCapacities(
+        Object.fromEntries(
+          customerCatalog.items
+            .filter((item) => item.collection === "venues")
+            .map((item) => [item.id, item.maxGuests]),
+        ),
+      );
+
+      return;
+    }
 
     let active = true;
     setCapacities({});
@@ -186,7 +233,7 @@ export function InquiryCatalogDialog({
     return () => {
       active = false;
     };
-  }, [capacityConfig?.organizerSlug, result, key]);
+  }, [capacityConfig?.organizerSlug, result, key, customerCatalog]);
 
   useEffect(() => {
     if (!daySelection || draft.trim() === search) return;
@@ -210,6 +257,12 @@ export function InquiryCatalogDialog({
 
   const response = result?.key === key ? result : undefined;
 
+  const displayItems = response?.data?.items.filter(
+    (item) =>
+      daySelection?.kind !== "venue" ||
+      !daySelection.includedVenueIds?.includes(item.id),
+  );
+
   function chooseItem(item: InquiryCatalogItem) {
     if (daySelection && daySelection.kind !== "service") {
       daySelection.select(item);
@@ -217,8 +270,10 @@ export function InquiryCatalogDialog({
       setSelectedServices((previous) => {
         const next = new Map(previous);
 
-        if (next.has(item.id)) next.delete(item.id);
-        else if (
+        if (next.has(item.id)) {
+          if (!serviceSelection.lockedIds?.includes(item.id))
+            next.delete(item.id);
+        } else if (
           next.size + serviceSelection.customCount <
           MAX_BOOKING_ADDON_SERVICES
         )
@@ -294,6 +349,7 @@ export function InquiryCatalogDialog({
         ) : (
           kind && (
             <>
+              {daySelection?.kind === "venue" && daySelection.venueChoices}
               {daySelection ? (
                 <div className="planning-picker-search" ref={searchArea}>
                   <SearchField
@@ -351,7 +407,7 @@ export function InquiryCatalogDialog({
               )}
               {response?.data && (
                 <>
-                  {response.data.items.length ? (
+                  {displayItems?.length ? (
                     <ul
                       className={
                         daySelection
@@ -359,7 +415,7 @@ export function InquiryCatalogDialog({
                           : "inquiry-catalog-results"
                       }
                     >
-                      {response.data.items.map((item) => {
+                      {displayItems.map((item) => {
                         const selected =
                           daySelection && daySelection.kind !== "service"
                             ? daySelection.selectedId === item.id
@@ -384,6 +440,9 @@ export function InquiryCatalogDialog({
                                 className="inquiry-planning-picker-result"
                                 aria-pressed={selected}
                                 disabled={
+                                  !!serviceSelection?.lockedIds?.includes(
+                                    item.id,
+                                  ) ||
                                   (!!serviceSelection &&
                                     !selected &&
                                     !canSelectMore) ||
@@ -402,6 +461,9 @@ export function InquiryCatalogDialog({
                                 />
                                 <span>
                                   <strong>{item.name}</strong>
+                                  {serviceSelection?.lockedIds?.includes(
+                                    item.id,
+                                  ) && <small>Included in package</small>}
                                   {item.summary && (
                                     <small>{item.summary}</small>
                                   )}

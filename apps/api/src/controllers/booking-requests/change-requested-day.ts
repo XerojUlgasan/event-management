@@ -1,4 +1,7 @@
-import { requestedVenueChangeSchema } from "@event-management/contracts/booking-requests";
+import {
+  editDayInputSchema,
+  requestedVenueChangeSchema,
+} from "@event-management/contracts/booking-requests";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
@@ -17,6 +20,7 @@ export const changeRequestedDayRoute = createRoute({
     body: body(
       z.union([
         requestedVenueChangeSchema,
+        editDayInputSchema,
         z.discriminatedUnion("kind", [
           z.strictObject({
             kind: z.literal("cancel"),
