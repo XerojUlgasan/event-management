@@ -310,15 +310,22 @@ async function seedDayRequests(db: SeedDb, s: Scenario) {
     const reason =
       "Our suppliers have committed to the original date and cannot change it this close to the event.";
     const details = { ...payload, kind, date: day.day, proposedDate } as const;
+    const source = await db
+      .selectFrom("event_days")
+      .select("updated_at")
+      .where("id", "=", day.id)
+      .executeTakeFirstOrThrow();
+
     await db
       .insertInto("event_day_change_requests")
       .values({
         id,
         booking_request_id: bookingId,
         event_day_id: day.id,
-        source_day_updated_at: at(540),
+        source_day_updated_at: source.updated_at,
         kind,
-        proposed_date: proposedDate,
+        payload: proposedDate ? { proposedDate } : {},
+        requested_by: customer.id,
         status: pending ? "pending" : approved ? "approved" : "declined",
         created_at: at(600),
         decided_at: pending ? null : at(660),
