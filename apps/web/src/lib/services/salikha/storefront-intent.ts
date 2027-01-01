@@ -738,59 +738,82 @@ export function inquiryPayload(
     notes: fields.details.trim() || undefined,
     // Browser keys identify unsaved rows only. The server assigns event day IDs.
     requestedDays: days.map(
-      ({ date, startsAt, endsAt, guestCount, notes, selections }) => ({
-        date,
-        ...(startsAt ? { startsAt } : {}),
-        ...(startsAt && endsAt ? { endsAt } : {}),
-        guestCount: guestCount ? Number(guestCount) : null,
-        ...(notes.trim() ? { notes: notes.trim() } : {}),
-        packageId: selections.package?.id ?? null,
-        venueId: selections.venue?.id ?? null,
-        ...(selections.venueKind ? { venueKind: selections.venueKind } : {}),
-        ...(selections.venueKind === "customer_provided" &&
-        selections.customerVenue
-          ? {
+      ({ date, startsAt, endsAt, guestCount, notes, selections }) => {
+        const venue = (() => {
+          if (
+            (selections.venueKind === "customer_provided" ||
+              selections.venueKind === "help_requested") &&
+            selections.venue
+          )
+            throw new Error("Venue details do not match the selected arrangement");
+
+          if (selections.venueKind === "customer_provided") {
+            if (!selections.customerVenue)
+              throw new Error("Customer venue details are required");
+
+            return {
+              venueKind: "customer_provided" as const,
+              venueId: null,
               customerVenue: {
                 name: selections.customerVenue.name.trim(),
                 address: selections.customerVenue.address.trim(),
                 instructions:
                   selections.customerVenue.instructions.trim() || null,
               },
-            }
-          : {}),
-        ...(selections.packageAddons
-          ? { packageAddons: selections.packageAddons }
-          : {}),
-        ...(selections.venueHours && selections.venue
-          ? { venueMinutes: Math.round(Number(selections.venueHours) * 60) }
-          : {}),
-        services: selections.services.map(
-          ({
-            id: serviceId,
-            requestedHours,
-            requestedPax,
-            notes,
-            addonQuantities,
-          }) => {
-            const pax =
-              requestedPax || (dayChoiceVersion === 2 ? "" : guestCount);
-
-            return {
-              serviceId,
-              ...(addonQuantities ? { addonQuantities } : {}),
-              ...(requestedHours
-                ? { requestedHours: Number(requestedHours) }
-                : {}),
-              ...(pax ? { requestedPax: Number(pax) } : {}),
-              ...(notes?.trim() ? { notes: notes.trim() } : {}),
             };
-          },
-        ),
-      }),
+          }
+
+          if (selections.venueKind === "help_requested")
+            return { venueKind: "help_requested" as const, venueId: null };
+
+          return {
+            venueId: selections.venue?.id ?? null,
+            ...(selections.venueKind
+              ? { venueKind: selections.venueKind }
+              : {}),
+          };
+        })();
+
+        return {
+          date,
+          ...(startsAt ? { startsAt } : {}),
+          ...(startsAt && endsAt ? { endsAt } : {}),
+          guestCount: guestCount ? Number(guestCount) : null,
+          ...(notes.trim() ? { notes: notes.trim() } : {}),
+          packageId: selections.package?.id ?? null,
+          ...venue,
+          ...(selections.packageAddons
+            ? { packageAddons: selections.packageAddons }
+            : {}),
+          ...(selections.venueHours && selections.venue
+            ? { venueMinutes: Math.round(Number(selections.venueHours) * 60) }
+            : {}),
+          services: selections.services.map(
+            ({
+              id: serviceId,
+              requestedHours,
+              requestedPax,
+              notes,
+              addonQuantities,
+            }) => {
+              const pax =
+                requestedPax || (dayChoiceVersion === 2 ? "" : guestCount);
+
+              return {
+                serviceId,
+                ...(addonQuantities ? { addonQuantities } : {}),
+                ...(requestedHours
+                  ? { requestedHours: Number(requestedHours) }
+                  : {}),
+                ...(pax ? { requestedPax: Number(pax) } : {}),
+                ...(notes?.trim() ? { notes: notes.trim() } : {}),
+              };
+            },
+          ),
+        };
+      },
     ),
-    // The browser data layer still uses the legacy intake DTO. Remove this
-    // assertion when its request type is aligned with the new venue contract.
-  } as unknown as OrganizerInquiryInput;
+  };
 }
 
 function validStoredSelection(

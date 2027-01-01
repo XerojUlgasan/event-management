@@ -19,22 +19,9 @@ export const requestedDayResponseSchema = z.object({
 
 export const durationModeSchema = z.enum(["one_day", "multi_day"]);
 
-import {
-  createBookingRequestSchema,
-  committedVenueDaySchema,
-} from "@event-management/contracts/booking-requests";
-import {
-  requestedDaySchema,
-  uniqueDays,
-} from "@event-management/contracts/booking-draft";
+import { createBookingRequestSchema } from "@event-management/contracts/booking-requests";
 
-export const createSchema = createBookingRequestSchema.extend({
-  requestedDays: z
-    .array(z.union([committedVenueDaySchema, requestedDaySchema]))
-    .min(1)
-    .max(366)
-    .refine(uniqueDays, "Choose distinct dates and day IDs"),
-});
+export const createSchema = createBookingRequestSchema;
 
 export const saveRequestedDayTimesSchema = z
   .object({

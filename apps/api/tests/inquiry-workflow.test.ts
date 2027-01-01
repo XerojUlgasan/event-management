@@ -191,10 +191,15 @@ const inquiryPath = (id: string) => `${operations}/inquiries/${id}`;
 
 const workflowPath = (id: string) => `${inquiryPath(id)}/workflow`;
 
+type NeutralDayPlan = Extract<
+  EventDayPlan,
+  { venueKind?: "included" | "separate" | "none" }
+>;
+
 function plannedDay(
   day: BookingEventDay,
-  input: Partial<EventDayPlan> = {},
-): EventDayPlan {
+  input: Partial<NeutralDayPlan> = {},
+): NeutralDayPlan {
   return {
     date: day.date,
     startsAt: day.startsAt,
