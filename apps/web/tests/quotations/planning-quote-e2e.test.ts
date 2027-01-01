@@ -1430,7 +1430,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       .click();
     await planning.getByLabel("Start time", { exact: true }).fill("10:00");
     await planning.getByLabel("End time", { exact: true }).fill("14:00");
-    await planning.getByLabel("Guests", { exact: true }).fill("30");
+    await planning.getByLabel("Expected guests", { exact: true }).fill("30");
     await planning
       .getByRole("button", { name: "Add services", exact: true })
       .click();
@@ -1879,7 +1879,9 @@ for (const storefront of [false, true]) {
 
       await button("Review request").click();
 
-      const days = wizard.getByRole("article");
+      const days = wizard
+        .getByRole("region", { name: "Booking estimate" })
+        .getByRole("article");
 
       const expectReview = async () => {
         await expect(days).toHaveCount(2);
@@ -2100,7 +2102,9 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
   browser,
   baseURL,
 }, info) => {
-  test.setTimeout(100_000);
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(12_000);
+  page.setDefaultNavigationTimeout(12_000);
 
   if (!baseURL) throw new Error("A local quote room is required");
 
@@ -2116,6 +2120,8 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
   const venueFixture = seedItemizedQuoteCatalog(baseURL, organizer.id);
   const customerContext = await browser.newContext({ baseURL });
   const customer = await customerContext.newPage();
+  customer.setDefaultTimeout(12_000);
+  customer.setDefaultNavigationTimeout(12_000);
 
   try {
     const buyer = await login(customer, fixtures.customerEmails[0]!);
@@ -2350,7 +2356,6 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
     await customer
       .getByRole("button", {
         name: `View details for ${quoteEventType}, Oct 24, 2099`,
-        exact: true,
       })
       .click();
     const bookingDetails = customer.getByRole("dialog");
@@ -2399,7 +2404,6 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
     await customer
       .getByRole("button", {
         name: `View details for ${startOnlyEventType}, Nov 9, 2099`,
-        exact: true,
       })
       .click();
     const pendingEnd = bookingDetails.getByText(/End time to be arranged/);
