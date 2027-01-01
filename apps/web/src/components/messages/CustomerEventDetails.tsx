@@ -24,6 +24,7 @@ import {
   bookingDayVenueSummary,
 } from "../booking-requests/BookingOverview";
 import { BookingPackage } from "../booking-requests/BookingPackage";
+import { VenueLocationSummary } from "../catalog/VenueLocationSummary";
 import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
 import { ConversationEventPreparation } from "./ConversationEventPreparation";
 import { VenueArrangementSummary } from "../booking-requests/VenueArrangementFields";
@@ -468,6 +469,9 @@ export function CustomerEventDetails({
                             {day.venueKind === "separate"
                               ? " · separate venue"
                               : ""}
+                            {day.venueKind !== "none" && (
+                              <VenueLocationSummary location={day.venueLocation} />
+                            )}
                           </>
                         )}
                       </dd>

@@ -1,4 +1,6 @@
 import { sql, type Transaction } from "kysely";
+import { publishedVenueLocation } from "../venues/published-venue-location.js";
+import type { VenueLocation } from "@event-management/contracts/organizer-catalog";
 import type { DB } from "../../db/types.js";
 import type { Database } from "../catalog/catalog-types.js";
 import type { Content } from "../../controllers/packages/schemas.js";
@@ -63,8 +65,9 @@ export async function loadPackageVenues(
     thumbnail_media_id: string | null;
     fixed_price_pesos: number | null;
     max_guests: number;
+    directions: VenueLocation | null;
   }>`
-    select pvv.package_version_id, v.id, vv.name, v.slug, vv.location, v.thumbnail_media_id, vv.fixed_price_pesos, vv.max_guests
+    select pvv.package_version_id, v.id, vv.name, v.slug, vv.location, v.thumbnail_media_id, vv.fixed_price_pesos, vv.max_guests, ${publishedVenueLocation(sql.ref("v.organizer_id"), sql.ref("v.id"))} as directions
     from package_version_venues pvv
     join venues v on v.id = pvv.venue_id and v.organizer_id = pvv.organizer_id
     join venue_versions vv on vv.id = pvv.venue_version_id and vv.organizer_id = pvv.organizer_id and vv.venue_id = v.id

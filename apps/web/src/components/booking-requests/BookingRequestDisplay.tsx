@@ -5,6 +5,7 @@ import {
   type SalesMilestone,
 } from "@event-management/contracts/booking-requests";
 import { Badge, type BadgeTone } from "@event-management/ui";
+import { VenueLocationSummary } from "../catalog/VenueLocationSummary";
 import type { ReactNode } from "react";
 import {
   formatClockTime,
@@ -210,13 +211,15 @@ export function BookingEventDays({
             Replacement date · {bookingDate(replacement.date)}
           </p>
         )}
-        {(day.venueName ||
+        {((day.venueKind !== "none" &&
+          (day.venueName || day.packageVenueName)) ||
           day.venueKind === "customer_provided" ||
           day.venueKind === "help_requested" ||
           day.setup ||
           day.services.length > 0) && (
           <dl className="booking-day-arrangements">
-            {(day.venueName ||
+            {((day.venueKind !== "none" &&
+              (day.venueName || day.packageVenueName)) ||
               day.venueKind === "customer_provided" ||
               day.venueKind === "help_requested") && (
               <div>
@@ -230,12 +233,13 @@ export function BookingEventDays({
                     />
                   ) : (
                     <>
-                      {day.venueName}
+                      {day.venueName ?? day.packageVenueName}
                       {day.venueKind === "included"
                         ? " · included in package"
                         : day.venueKind === "separate"
                           ? " · separate venue"
                           : ""}
+                      <VenueLocationSummary location={day.venueLocation} />
                     </>
                   )}
                 </dd>

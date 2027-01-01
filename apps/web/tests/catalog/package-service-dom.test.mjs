@@ -149,6 +149,23 @@ before(async () => {
   cache = await mkdtemp(join(tmpdir(), "clemora-package-dom-"));
   server = await createServer({
     root: rootDir,
+    plugins: [
+      {
+        name: "venue-map-without-webgl",
+        load(id) {
+          if (id.endsWith("/catalog/VenueMap.tsx"))
+            return `
+          import { useEffect } from "react";
+          export function VenueMap({ pin, onChange, onReadyChange }) {
+            useEffect(() => onReadyChange?.(true), [onReadyChange]);
+            return onChange
+              ? <button type="button" onClick={() => onChange({ latitude: 7, longitude: 125 })}>Drop test pin</button>
+              : <output data-map>{JSON.stringify(pin)}</output>;
+          }
+        `;
+        },
+      },
+    ],
     cacheDir: cache,
     configFile: false,
     appType: "custom",
@@ -1436,6 +1453,117 @@ test("venue uploads and saves in organizer scope", async (t) => {
   ]);
 });
 
+const locationVenue = {
+  id: "old-hall",
+  name: "Garden",
+  maxGuests: 150,
+  description: "Reception space",
+  location: "Cavite",
+  locationPin: { latitude: 14.11, longitude: 120.96 },
+  publishedAt: "2026-06-10T00:00:00.000Z",
+  updatedAt: "2026-06-10T00:00:00.000Z",
+};
+
+test("an estimated venue pin needs confirmation, survives failed saves and can be discarded", async (t) => {
+  const estimated = { latitude: 10.3, longitude: 123.9 };
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(init.headers["X-Organizer-Slug"], "garden");
+
+    if (url.endsWith("/admin/venues/lookup")) {
+      assert.equal(init.method, "POST");
+      assert.deepEqual(JSON.parse(init.body), { address: "Cebu" });
+
+      return json({ pin: estimated });
+    }
+
+    writes.push(JSON.parse(init.body));
+
+    return json({ error: "Stale save" }, 409);
+  });
+  await render(VenueEditor, {
+    organizerSlug: "garden",
+    venue: locationVenue,
+    onClose: () => {},
+    onSaved: () => assert.fail(),
+  });
+
+  const preview = () => document.querySelector("[data-map]")?.textContent;
+
+  assert.equal(preview(), JSON.stringify(locationVenue.locationPin));
+  await change("Address", "Cebu");
+  assert.equal(preview(), undefined);
+  await click("Find on map");
+  assert.match(container.textContent, /Estimated pin/);
+  assert.equal(preview(), undefined);
+  assert.equal(button("Save changes").disabled, true);
+  assert.equal(writes.length, 0);
+  await click("Confirm location");
+  assert.equal(preview(), JSON.stringify(estimated));
+  await click("Save changes");
+  assert.match(errorText(), /Stale save/);
+  assert.equal(writes[0].locationConfirmed, true);
+  assert.deepEqual(writes[0].locationPin, estimated);
+  assert.equal(writes[0].location, "Cebu");
+  assert.equal("picking" in writes[0], false);
+  await click("Discard");
+  assert.equal(input("Address").value, "Cavite");
+  assert.equal(preview(), JSON.stringify(locationVenue.locationPin));
+  await click("Edit pin");
+  await click("Drop test pin");
+  await click("Cancel pin");
+  assert.equal(preview(), JSON.stringify(locationVenue.locationPin));
+});
+
+test("failed venue lookup has no default pin and a retry cannot replace manual placement", async (t) => {
+  let attempts = 0,
+    finish;
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (!url.endsWith("/lookup")) {
+      writes.push(JSON.parse(init.body));
+
+      return json({});
+    }
+
+    attempts++;
+
+    if (attempts === 1) return json({ pin: null });
+
+    if (attempts === 2) return json({ error: "Unavailable" }, 503);
+
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  await render(VenueEditor, {
+    organizerSlug: "garden",
+    venue: locationVenue,
+    onClose: () => {},
+    onSaved: () => {},
+  });
+  await change("Address", "");
+  assert.equal(button("Find on map").disabled, true);
+  await change("Address", "Davao City");
+  await click("Find on map");
+  assert.match(container.textContent, /No match found/);
+  assert.equal(button("Confirm location").disabled, true);
+  await click("Try again");
+  assert.match(container.textContent, /lookup is unavailable/);
+  await click("Try again");
+  await click("Drop test pin");
+  await act(async () => finish(json({ pin: locationVenue.locationPin })));
+  await click("Confirm location");
+  await click("Save changes");
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].locationPin, { latitude: 7, longitude: 125 });
+  assert.equal(writes[0].location, "Davao City");
+  await change("Address", "Different entrance");
+  await click("Save changes");
+  assert.equal(writes.length, 1);
+  assert.match(errorText(), /confirm the location/);
+});
+
 test("an organizer listing edits details in the studio editor and persists in this browser", async () => {
   const { DemoOrganizerCatalog } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/catalog/DemoOrganizerCatalog.tsx",
@@ -1591,6 +1719,16 @@ test("Messages without organizer metadata cannot start an unscoped inquiry", asy
 test("Messages keeps the chosen storefront package across searches and submits to the original conversation", async (t) => {
   let catalogLoads = 0;
   const posts = [];
+  const venue = {
+    id: crypto.randomUUID(),
+    name: "Garden Hall",
+    maxGuests: 150,
+    slug: "garden-hall",
+    collection: "venues",
+    location: "Cavite",
+    description: "Garden",
+    gallery: [],
+  };
 
   const submitted = await renderCustomerMessages(
     t,
@@ -1603,6 +1741,15 @@ test("Messages keeps the chosen storefront package across searches and submits t
         return json({ inquiryId, conversationId: conversation.id }, 201);
       }
 
+      if (pathname.endsWith(`/catalog/venues/${venue.slug}`))
+        return json({
+          ...venue,
+          venueDetails: {
+            locationPin: locationVenue.locationPin,
+            setupMinutes: 30,
+          },
+        });
+
       if (pathname.endsWith(`/packages/${packageItem.id}`))
         return json(packageItem);
 
@@ -1612,6 +1759,7 @@ test("Messages keeps the chosen storefront package across searches and submits t
       return json({
         organizer,
         items: [
+          venue,
           { ...packageItem, collection: "packages" },
           // The search box appears once there are more than four packages.
           ...[1, 2, 3, 4].map((number) => ({
@@ -1645,6 +1793,22 @@ test("Messages keeps the chosen storefront package across searches and submits t
   await click("Continue");
 
   await change("Expected guests", "100");
+  await click("Choose a venue");
+  const venueChoice = [...document.querySelectorAll("label")].find((label) =>
+    label.textContent.includes("Garden Hall"),
+  );
+  await act(async () => venueChoice.querySelector("input").click());
+  await act(async () =>
+    document.querySelector('button[title="View Garden Hall"]').click(),
+  );
+  await flush();
+  const preview = document.querySelector(".wizard-preview-page");
+  assert.match(preview.textContent, /Location.*Cavite.*Access & overtime/);
+  assert.equal(
+    preview.querySelector("[data-map]").textContent,
+    JSON.stringify(locationVenue.locationPin),
+  );
+  await click("Remove venue");
   await click("Choose a package");
 
   const choice = [...document.querySelectorAll("label")].find((label) =>

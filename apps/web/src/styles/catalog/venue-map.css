@@ -1,0 +1,41 @@
+.venue-map-wrap {
+  position: relative;
+  min-width: 0;
+}
+.venue-map {
+  height: clamp(16rem, 36vh, 22rem);
+  width: 100%;
+  border-radius: var(--radius-dialog);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  background: var(--surface-subtle);
+}
+.venue-map-wrap > .button {
+  margin-top: 0.5rem;
+}
+.venue-map-wrap > .venue-map-recenter {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0.625rem;
+  inset-inline-start: 0.625rem;
+  margin: 0;
+}
+.catalog-detail-preview .venue-map,
+.venue-location-summary .venue-map {
+  height: 14rem;
+}
+.venue-location-summary {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.venue-location-summary > button {
+  justify-self: start;
+  padding-inline: 0;
+}

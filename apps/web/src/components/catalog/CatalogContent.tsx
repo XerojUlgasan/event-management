@@ -29,6 +29,7 @@ import type {
   PackageAddon,
   PackageContents,
 } from "@event-management/contracts/catalog-service-terms";
+import type { VenuePin } from "@event-management/contracts/organizer-catalog";
 import {
   priceBookingDay,
   type BookingDayPriceInput,
@@ -52,6 +53,8 @@ import {
   serviceTerms,
   serviceTermsPriceLabel,
 } from "../../lib/utils/catalog/service-terms";
+import { VenueMap } from "./VenueMap";
+import { VenueLocationSummary } from "./VenueLocationSummary";
 import "../../styles/catalog/catalog-detail.css";
 
 /** Organizer storefront path that linked listings open under, e.g. `/o/slug`. */
@@ -83,6 +86,7 @@ export type VenueContent = {
   name: string;
   description: string;
   location?: string | null;
+  locationPin?: VenuePin | null;
   maxGuests?: number | null;
   fixedPricePesos?: number | null;
   includedMinutes?: number | null;
@@ -603,12 +607,27 @@ export function PackageDetail({
                       image={
                         venue.imageUrl ? catalogMediaSrc(venue.imageUrl) : null
                       }
-                      metadata={[
-                        venue.location,
-                        venue.maxGuests && `Up to ${venue.maxGuests} guests`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      metadata={
+                        <>
+                          {venue.location && venue.locationPin ? (
+                            <VenueLocationSummary
+                              location={{
+                                address: venue.location,
+                                pin: venue.locationPin,
+                              }}
+                            />
+                          ) : (
+                            venue.location
+                          )}
+                          {venue.maxGuests ? (
+                            venue.location && venue.locationPin ? (
+                              <span>Up to {venue.maxGuests} guests</span>
+                            ) : (
+                              `${venue.location ? " · " : ""}Up to ${venue.maxGuests} guests`
+                            )
+                          ) : null}
+                        </>
+                      }
                     />
                   ))}
                   {included.map(serviceCard)}
@@ -1288,10 +1307,11 @@ export function ServiceDetail({
 export function VenueDetail({
   item,
   showEstimator = true,
+  showMapRecenter = true,
   preview = false,
   bookingAction,
   organizerName,
-}: DetailProps & { item: VenueContent }) {
+}: DetailProps & { item: VenueContent; showMapRecenter?: boolean }) {
   const id = useId();
   const [extraHours, setExtraHours] = useState(0);
   const name = item.name || "Untitled venue";
@@ -1323,7 +1343,8 @@ export function VenueDetail({
     });
 
   const rules = item.houseRules ?? [];
-  const hasDetails = access.length > 0 || rules.length > 0;
+  const address = item.location?.trim();
+  const hasDetails = !!address || access.length > 0 || rules.length > 0;
   const includedMinutes = item.includedMinutes ?? null;
   const venueMinutes =
     includedMinutes === null ? undefined : includedMinutes + extraHours * 60;
@@ -1368,12 +1389,6 @@ export function VenueDetail({
           {item.description && (
             <p className="catalog-detail-description">{item.description}</p>
           )}
-          {item.location && (
-            <p className="catalog-detail-location">
-              <Icon name="location" size={18} />
-              {item.location}
-            </p>
-          )}
         </>
       }
       meta={meta}
@@ -1389,6 +1404,20 @@ export function VenueDetail({
       main={
         hasDetails && (
           <div className="catalog-detail-stack">
+            {address && (
+              <Block id={`${id}location`} title="Location" preview={preview}>
+                <p className="catalog-detail-location">
+                  <Icon name="location" size={18} />
+                  {address}
+                </p>
+                {item.locationPin && (
+                  <VenueMap
+                    pin={item.locationPin}
+                    showRecenter={showMapRecenter}
+                  />
+                )}
+              </Block>
+            )}
             {access.length > 0 && (
               <Block
                 id={`${id}access`}

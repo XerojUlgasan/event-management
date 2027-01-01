@@ -261,6 +261,29 @@ test("package estimate displays venue capacity and expected guests", () => {
   assert.match(html, /Large hall/);
   assert.match(html, /No venue/);
 });
+test("package venue capacity has no dangling separator", () => {
+  const base = {
+    id: "v",
+    name: "Hall",
+    slug: "hall",
+    imageUrl: null,
+    fixedPricePesos: null,
+    maxGuests: 50,
+  };
+  const display = (location, locationPin) =>
+    render(content.PackageDetail, {
+      item: {
+        ...packageItem,
+        details: { inclusions: [], venue: { ...base, location, locationPin } },
+      },
+    });
+  assert.doesNotMatch(display(null, null), /· Up to 50 guests/);
+  assert.match(display("Old street", null), /Old street · Up to 50 guests/);
+  const mapped = display("New street", { latitude: 14, longitude: 121 });
+  assert.match(mapped, /New street/);
+  assert.match(mapped, /Up to 50 guests/);
+  assert.doesNotMatch(mapped, /· Up to 50 guests/);
+});
 test("SSR renders complete sanitized Markdown in the service description", () => {
   const html = render(publicDetails.PublicServiceDetail, {
     item: { ...service, description: markdown.source },
@@ -737,7 +760,13 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
           slug: "dinner",
         },
       ],
-      venue: { id: "v", name: "Grand Ballroom", slug: "grand-ballroom" },
+      venue: {
+        id: "v",
+        name: "Grand Ballroom",
+        slug: "grand-ballroom",
+        location: "New entrance",
+        locationPin: { latitude: 14.1, longitude: 120.9 },
+      },
     },
     addons: [
       { id: "g", label: "Extra guest", unit: "guest", priceMinor: 85000 },
@@ -752,6 +781,7 @@ test("package detail lists structured contents, add-ons and a de-duplicated gall
     /4 hours/,
     /₱20,000 down payment/,
     /Grand Ballroom/,
+    /New entrance.*Show map/s,
     /100 guests/,
     /Banquet chairs/,
     /100 items/,
@@ -960,6 +990,37 @@ test("venue detail shows access, house rules and an overtime estimate", () => {
     /₱45,000 \+ 0 × ₱4,500 overtime/,
   ])
     assert.match(html, pattern);
+});
+
+test("venue location renders only confirmed maps and stays ahead of access", () => {
+  const item = {
+    name: "Hall",
+    description: "",
+    location: "Cebu",
+    locationPin: { latitude: 10.3, longitude: 123.9 },
+    setupMinutes: 30,
+  };
+  const html = render(content.VenueDetail, { item });
+  assert.match(html, /Map of venue location/);
+  assert.match(
+    html,
+    />Location<.*Cebu.*Map of venue location.*Access &amp; overtime/s,
+  );
+  assert.equal((html.match(/Cebu/g) || []).length, 1);
+  assert.doesNotMatch(
+    render(content.VenueDetail, { item: { ...item, location: null } }),
+    /Map of venue location/,
+  );
+  assert.doesNotMatch(
+    render(content.VenueDetail, { item: { ...item, locationPin: null } }),
+    /Map of venue location/,
+  );
+  const preview = render(content.VenueDetail, {
+    preview: true,
+    item: { ...item, setupMinutes: null },
+  });
+  assert.match(preview, />Location<.*Cebu.*Map of venue location/s);
+  assert.doesNotMatch(preview, /Access &amp; overtime/);
 });
 
 test("landing previews keep each organizer’s links and cap offerings at five", async () => {

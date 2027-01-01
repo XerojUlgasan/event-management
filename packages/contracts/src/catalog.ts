@@ -1,4 +1,5 @@
 import type { EventType } from "./catalog-filters.js";
+import type { VenuePin } from "./organizer-catalog.js";
 import type { CatalogGalleryImage } from "./catalog-media.js";
 import type {
   PackageAddon,
@@ -59,6 +60,7 @@ export type PackageVenueSummary = {
   name: string;
   slug: string;
   location: string | null;
+  locationPin?: VenuePin | null;
   imageUrl: string | null;
   fixedPricePesos: number | null;
 };

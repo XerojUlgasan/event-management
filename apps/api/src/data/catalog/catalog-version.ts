@@ -1,5 +1,7 @@
 import { sql, type Selectable } from "kysely";
 import type { DB } from "../../db/types.js";
+import type { VenuePin } from "@event-management/contracts/organizer-catalog";
+import { venuePinCoordinates } from "../venues/venue-point.js";
 
 const catalogVersions = {
   packages: {
@@ -76,8 +78,14 @@ type VersionTable<T extends CatalogTable> = CatalogVersions[T]["versions"];
 export type CatalogItem<T extends CatalogTable> = Selectable<DB[T]> &
   Omit<
     Selectable<DB[VersionTable<T>]>,
-    "id" | "organizer_id" | "created_at" | CatalogVersions[T]["foreignKey"]
-  > & { version_id: string };
+    | "id"
+    | "organizer_id"
+    | "created_at"
+    | "location_point"
+    | CatalogVersions[T]["foreignKey"]
+  > & { version_id: string } & (T extends "venues"
+    ? { location_pin: VenuePin | null }
+    : object);
 
 function catalogVersionsSelection<T extends CatalogTable>(
   table: T,
@@ -88,6 +96,7 @@ function catalogVersionsSelection<T extends CatalogTable>(
   return sql<CatalogItem<T>>`(
     select item.*, version.id as version_id,
       ${sql.join(columns.map((column) => sql.ref("version." + column)))}
+      ${table === "venues" ? sql`, ${venuePinCoordinates("version.location_point")} as location_pin` : sql``}
     from ${sql.table(table)} as item
     join ${sql.table(versions)} as version
       on version.${sql.id(foreignKey)} = item.id

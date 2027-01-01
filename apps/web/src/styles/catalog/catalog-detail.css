@@ -271,3 +271,7 @@
   margin: 0;
   accent-color: var(--accent);
 }
+
+.catalog-detail-location + .venue-map-wrap {
+  margin-top: 1rem;
+}

@@ -21,6 +21,7 @@ export const config = {
   SUP_JWT_KEY: process.env.SUP_JWT_KEY,
   XENDIT_SECRET_KEY: process.env.XENDIT_SECRET_KEY,
   XENDIT_WEBHOOK_SECRET: process.env.XENDIT_WEBHOOK_SECRET,
+  GEOAPIFY_API_KEY: process.env.GEOAPIFY_API_KEY,
   RESEND_API_KEY: process.env.RESEND_API_KEY,
   RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL,
   SEED_CLOCK: process.env.SEED_CLOCK,

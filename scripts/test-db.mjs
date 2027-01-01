@@ -12,7 +12,8 @@ import { cleanEnvironment, processIdentity } from "./room.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 const name = "salikha-db-test";
-const image = "pgvector/pgvector:pg17";
+// This image supplies PostGIS and the pgvector binary required by older migrations.
+const image = "public.ecr.aws/supabase/postgres:17.11.0.011";
 const ownerLabel = "io.salikha.test-db.owner";
 const repoLabel = "io.salikha.test-db.repository";
 
@@ -222,7 +223,14 @@ async function runTests(suites, repository, keepGoing) {
         "60",
         "--env",
         "POSTGRES_PASSWORD",
+        "--env",
+        "POSTGRES_USER=postgres",
+        "--tmpfs",
+        "/docker-entrypoint-initdb.d",
         image,
+        "postgres",
+        "-c",
+        "listen_addresses=*",
       ],
       { ...environment, POSTGRES_PASSWORD: password },
       180000,
