@@ -616,9 +616,13 @@ export function PackageDetail({
                           ) : (
                             venue.location
                           )}
-                          {venue.maxGuests
-                            ? ` · Up to ${venue.maxGuests} guests`
-                            : null}
+                          {venue.maxGuests ? (
+                            venue.location && venue.locationPin ? (
+                              <span>Up to {venue.maxGuests} guests</span>
+                            ) : (
+                              `${venue.location ? " · " : ""}Up to ${venue.maxGuests} guests`
+                            )
+                          ) : null}
                         </>
                       }
                     />

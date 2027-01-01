@@ -735,6 +735,17 @@ test("direct and included venues follow published directions without repricing a
     added_by: "customer",
   });
 
+  await insertDayVenueFixture(db, {
+    event_day_id: saturday,
+    venue_id: venue.id,
+    added_by: "customer",
+  });
+  await db
+    .updateTable("event_days")
+    .set({ venue_kind: "included" })
+    .where("id", "=", saturday)
+    .execute();
+
   const customerDays = async () => {
     const { bookingRequest } = await read(
       await call(
@@ -756,7 +767,9 @@ test("direct and included venues follow published directions without repricing a
   });
   assert.deepEqual(original[1].venueLocation, original[0].venueLocation);
   await assert.rejects(
-    reviseVenueFixture(db, venue.id, { location_point: "SRID=4326;POINT EMPTY" }),
+    reviseVenueFixture(db, venue.id, {
+      location_point: "SRID=4326;POINT EMPTY",
+    }),
     { code: "23514" },
   );
   await assert.rejects(

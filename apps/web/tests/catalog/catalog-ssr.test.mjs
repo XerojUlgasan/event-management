@@ -261,6 +261,29 @@ test("package estimate displays venue capacity and expected guests", () => {
   assert.match(html, /Large hall/);
   assert.match(html, /No venue/);
 });
+test("package venue capacity has no dangling separator", () => {
+  const base = {
+    id: "v",
+    name: "Hall",
+    slug: "hall",
+    imageUrl: null,
+    fixedPricePesos: null,
+    maxGuests: 50,
+  };
+  const display = (location, locationPin) =>
+    render(content.PackageDetail, {
+      item: {
+        ...packageItem,
+        details: { inclusions: [], venue: { ...base, location, locationPin } },
+      },
+    });
+  assert.doesNotMatch(display(null, null), /· Up to 50 guests/);
+  assert.match(display("Old street", null), /Old street · Up to 50 guests/);
+  const mapped = display("New street", { latitude: 14, longitude: 121 });
+  assert.match(mapped, /New street/);
+  assert.match(mapped, /Up to 50 guests/);
+  assert.doesNotMatch(mapped, /· Up to 50 guests/);
+});
 test("SSR renders complete sanitized Markdown in the service description", () => {
   const html = render(publicDetails.PublicServiceDetail, {
     item: { ...service, description: markdown.source },
