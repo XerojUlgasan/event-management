@@ -1,6 +1,18 @@
 import { z } from "zod";
 import { packageAddonSchema } from "./catalog-service-terms.js";
 import {
+  hasAtLeastOneSelection,
+  packageAddonChoicesSchema,
+  requestedDaySchema,
+} from "./booking-draft.js";
+export { draftVenueChoiceSchema } from "./booking-draft.js";
+import {
+  MAX_BOOKING_ADDON_HOURS,
+  MAX_BOOKING_ADDON_SERVICES,
+  MAX_PREFERRED_VENUE_LOCATION_LENGTH,
+  MAX_SPECIAL_REQUESTS_LENGTH,
+} from "./limits/booking-requests.js";
+import {
   inquiryDetailsSchema,
   organizerInquirySchema,
 } from "./organizer-inquiry.js";
@@ -108,6 +120,30 @@ export const bookingEventDaySchema = z.object({
 
 export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
 
+// Staged read shape: the day reader must supply these fields before consumers use it.
+export const authorizedBookingEventDaySchema = bookingEventDaySchema.extend({
+  venueKind: z
+    .enum([
+      "included",
+      "separate",
+      "none",
+      "customer_provided",
+      "help_requested",
+    ])
+    .nullable(),
+  customerVenue: z
+    .strictObject({
+      name: z.string(),
+      address: z.string(),
+      instructions: z.string().nullable(),
+    })
+    .nullable(),
+  services: z.array(bookingDayServiceSchema.extend({ serviceLineId: id })),
+});
+export type AuthorizedBookingEventDay = z.infer<
+  typeof authorizedBookingEventDaySchema
+>;
+
 export const dayChangeDeclineReasonMaxLength = 500;
 
 export const dayChangeDeclineReasonSchema = z
@@ -115,6 +151,261 @@ export const dayChangeDeclineReasonSchema = z
   .trim()
   .min(1)
   .max(dayChangeDeclineReasonMaxLength);
+
+const venueText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((value) => !value.includes("\0"), "Invalid text");
+
+export const customerVenueSchema = z.strictObject({
+  name: venueText(200),
+  address: venueText(MAX_PREFERRED_VENUE_LOCATION_LENGTH),
+  instructions: z
+    .string()
+    .trim()
+    .max(MAX_SPECIAL_REQUESTS_LENGTH)
+    .refine((value) => !value.includes("\0"), "Invalid text")
+    .nullish()
+    .transform((value) => value || null),
+});
+
+export const proposedVenueSchema = z.discriminatedUnion("venueKind", [
+  z.strictObject({ venueKind: z.literal("catalog"), venueId: id }),
+  z.strictObject({
+    venueKind: z.literal("customer_provided"),
+    customerVenue: customerVenueSchema,
+  }),
+]);
+
+export const venueChoiceSchema = z.discriminatedUnion("venueKind", [
+  z.strictObject({ venueKind: z.literal("included"), venueId: id }),
+  z.strictObject({ venueKind: z.literal("separate"), venueId: id }),
+  z.strictObject({
+    venueKind: z.literal("customer_provided"),
+    venueId: z.null(),
+    customerVenue: customerVenueSchema,
+  }),
+  z.strictObject({ venueKind: z.literal("help_requested"), venueId: z.null() }),
+]);
+
+const committedDayFields = requestedDaySchema.omit({
+  venueKind: true,
+  venueId: true,
+});
+export const committedVenueDaySchema = z
+  .discriminatedUnion("venueKind", [
+    committedDayFields.extend({
+      venueKind: z.literal("included"),
+      venueId: id,
+    }),
+    committedDayFields.extend({
+      venueKind: z.literal("separate"),
+      venueId: id,
+    }),
+    committedDayFields.extend({
+      venueKind: z.literal("customer_provided"),
+      venueId: z.null(),
+      customerVenue: customerVenueSchema,
+    }),
+    committedDayFields.extend({
+      venueKind: z.literal("help_requested"),
+      venueId: z.null(),
+    }),
+  ])
+  .refine(
+    (day) =>
+      (day.venueKind !== "customer_provided" &&
+        day.venueKind !== "help_requested") ||
+      day.venueMinutes == null,
+    { message: "Venue time requires a catalog venue", path: ["venueMinutes"] },
+  )
+  .refine(hasAtLeastOneSelection, "Choose a package, catalog venue or service");
+
+export const requestedVenueChangeSchema = z.strictObject({
+  kind: z.literal("venue_change"),
+  expectedUpdatedAt: instant,
+  payload: z.union([
+    proposedVenueSchema,
+    z.strictObject({ venueKind: z.literal("help_requested") }),
+  ]),
+});
+
+const serviceValuesSchema = z.strictObject({
+  requestedPax: z.int().positive().max(2147483647).optional(),
+  requestedHours: z.number().positive().max(MAX_BOOKING_ADDON_HOURS).optional(),
+  addonQuantities: packageAddonChoicesSchema.optional(),
+});
+
+export const serviceOperationSchema = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("add"),
+    catalogServiceId: id,
+    values: serviceValuesSchema,
+  }),
+  z.strictObject({
+    op: z.literal("update"),
+    serviceLineId: id,
+    values: serviceValuesSchema.refine(
+      (values) => Object.values(values).some((value) => value !== undefined),
+      "Supply a value to update",
+    ),
+  }),
+  z.strictObject({ op: z.literal("remove"), serviceLineId: id }),
+]);
+
+export const serviceChangesSchema = z
+  .array(serviceOperationSchema)
+  .min(1)
+  .max(MAX_BOOKING_ADDON_SERVICES)
+  .refine((changes) => {
+    const targets = changes.map((change) =>
+      change.op === "add"
+        ? `catalog:${change.catalogServiceId.toLowerCase()}`
+        : `line:${change.serviceLineId.toLowerCase()}`,
+    );
+    return new Set(targets).size === targets.length;
+  }, "Choose each service target only once");
+
+export const dayChangeProposalSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("cancel"), payload: z.strictObject({}) }),
+  z.strictObject({
+    kind: z.literal("reschedule"),
+    payload: z.strictObject({
+      proposedDate: z.iso.date().refine((value) => !value.startsWith("0000-")),
+    }),
+  }),
+  z.strictObject({
+    kind: z.literal("venue_change"),
+    payload: proposedVenueSchema,
+  }),
+  z.strictObject({
+    kind: z.literal("service_change"),
+    payload: z.strictObject({ changes: serviceChangesSchema }),
+  }),
+]);
+
+export const dayChangeDecisionSchema = z.discriminatedUnion("decision", [
+  z.strictObject({
+    decision: z.literal("approve"),
+    availabilityConfirmed: z.boolean().optional(),
+  }),
+  z.strictObject({
+    decision: z.literal("decline"),
+    declineReason: dayChangeDeclineReasonSchema,
+  }),
+]);
+
+export const existingDayChangeInputSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("cancel"), proposedDate: z.null() }),
+  z.strictObject({
+    kind: z.literal("reschedule"),
+    proposedDate: z.iso.date().refine((value) => !value.startsWith("0000-")),
+  }),
+]);
+
+export type VenueChoice = z.infer<typeof venueChoiceSchema>;
+export type DayChangeProposal = z.infer<typeof dayChangeProposalSchema>;
+export type DayChangeDecision = z.infer<typeof dayChangeDecisionSchema>;
+
+export const dayChangeRequestQuerySchema = z.strictObject({
+  requestId: id.optional(),
+});
+
+export const dayChangeSummarySchema = z.strictObject({
+  id,
+  bookingId: id,
+  eventDayId: id,
+  customerName: z.string(),
+  eventType: z.string().nullable(),
+  date,
+  startsAt: instant.nullable(),
+  endsAt: instant.nullable(),
+  timeZone: z.string(),
+  kind: z.enum(["cancel", "reschedule", "venue_change", "service_change"]),
+  proposedDate: date.nullable(),
+  status: z.enum(["pending", "approved", "declined", "closed"]),
+  declineReason: z.string().nullable(),
+  replacementDayId: id.nullable(),
+  createdAt: instant,
+  decidedAt: instant.nullable(),
+});
+
+// Read-only labels and prior values are resolved by the server, never accepted on writes.
+const serviceDisplayValuesSchema = z.strictObject({
+  requestedPax: z.int().positive().nullable().optional(),
+  requestedHours: z.number().positive().nullable().optional(),
+  addonQuantities: packageAddonChoicesSchema.optional(),
+});
+const serviceDisplaySchema = z.strictObject({
+  name: z.string(),
+  before: serviceDisplayValuesSchema.nullable(),
+  after: serviceDisplayValuesSchema.nullable(),
+});
+const venueDisplayValue = z.strictObject({
+  venueKind: z.enum([
+    "included",
+    "separate",
+    "none",
+    "customer_provided",
+    "help_requested",
+    "catalog",
+  ]),
+  venueId: id.nullable(),
+  name: z.string().nullable(),
+  customerVenue: customerVenueSchema.nullable(),
+});
+const venueDisplay = z.strictObject({
+  before: venueDisplayValue,
+  after: venueDisplayValue,
+});
+const venueDetailPayload = z.discriminatedUnion("venueKind", [
+  z.strictObject({
+    venueKind: z.literal("catalog"),
+    venueId: id,
+    display: venueDisplay,
+  }),
+  z.strictObject({
+    venueKind: z.literal("customer_provided"),
+    customerVenue: customerVenueSchema,
+    display: venueDisplay,
+  }),
+]);
+export const dayChangeDetailSchema = z.discriminatedUnion("kind", [
+  dayChangeSummarySchema.extend({
+    kind: z.literal("cancel"),
+    payload: z.strictObject({}),
+  }),
+  dayChangeSummarySchema.extend({
+    kind: z.literal("reschedule"),
+    payload: z.strictObject({ proposedDate: date }),
+  }),
+  dayChangeSummarySchema.extend({
+    kind: z.literal("venue_change"),
+    payload: venueDetailPayload,
+  }),
+  dayChangeSummarySchema.extend({
+    kind: z.literal("service_change"),
+    payload: z
+      .strictObject({
+        changes: serviceChangesSchema,
+        display: z.strictObject({
+          changes: z
+            .array(serviceDisplaySchema)
+            .min(1)
+            .max(MAX_BOOKING_ADDON_SERVICES),
+        }),
+      })
+      .refine(
+        ({ changes, display }) => changes.length === display.changes.length,
+        "Each service change needs its own display",
+      ),
+  }),
+]);
+export type DayChangeSummary = z.infer<typeof dayChangeSummarySchema>;
+export type DayChangeDetail = z.infer<typeof dayChangeDetailSchema>;
 
 export type DayChangeRequest = {
   id: string;
@@ -126,7 +417,7 @@ export type DayChangeRequest = {
   startsAt: string | null;
   endsAt: string | null;
   timeZone: string;
-  kind: "cancel" | "reschedule";
+  kind: "cancel" | "reschedule" | "venue_change" | "service_change";
   proposedDate: string | null;
   status: "pending" | "approved" | "declined" | "closed";
   declineReason: string | null;

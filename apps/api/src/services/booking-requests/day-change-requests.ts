@@ -2,6 +2,7 @@ import type {
   BookingEventDay,
   DayChangeRequest,
 } from "@event-management/contracts/booking-requests";
+import { dayChangeDetailSchema } from "@event-management/contracts/booking-requests";
 import type { Kysely, Transaction } from "kysely";
 import { sql } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
@@ -18,7 +19,9 @@ import { applyInquiryDayAction } from "./inquiry-day-actions.js";
 import { recordApprovedChange } from "./inquiry-workflow.js";
 import { localClockInstant, localParts } from "./requested-day-times.js";
 
-type SubmitChange = Pick<DayChangeRequest, "kind" | "proposedDate">;
+type SubmitChange =
+  | { kind: "cancel"; proposedDate: null }
+  | { kind: "reschedule"; proposedDate: string };
 
 type DecideChange =
   | {
@@ -34,13 +37,30 @@ const notFound = (error: string) => ({ error, status: 404 as const });
 export async function listDayChangeRequests(
   db: Kysely<DB>,
   scope: { customerId: string } | { organizerId: string },
+  requestId?: string,
 ) {
-  const requests = await selectDayChangeRequests(db)
-    .where(
-      "customerId" in scope ? "b.customer_id" : "b.organizer_id",
-      "=",
-      "customerId" in scope ? scope.customerId : scope.organizerId,
-    )
+  const query = selectDayChangeRequests(db).where(
+    "customerId" in scope ? "b.customer_id" : "b.organizer_id",
+    "=",
+    "customerId" in scope ? scope.customerId : scope.organizerId,
+  );
+
+  if (requestId) {
+    const row = await query
+      .where("r.id", "=", requestId)
+      .select("r.payload as payload")
+      .executeTakeFirst();
+    return row
+      ? [
+          dayChangeDetailSchema.parse({
+            ...dayChangeResponse(row),
+            payload: row.payload,
+          }),
+        ]
+      : [];
+  }
+
+  const requests = await query
     .orderBy("r.created_at", "desc")
     .orderBy("r.id", "desc")
     .execute();
@@ -116,7 +136,10 @@ export async function submitDayChangeRequest(
         event_day_id: dayId,
         source_day_updated_at: day.revision,
         kind: input.kind,
-        proposed_date: input.proposedDate,
+        payload: JSON.stringify(
+          input.kind === "cancel" ? {} : { proposedDate: input.proposedDate },
+        ),
+        requested_by: customerId,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -134,7 +157,7 @@ export async function submitDayChangeRequest(
         payload: {
           bookingRequestId: bookingId,
           organizerId: booking.organizer_id,
-          kind: request.kind,
+          kind: input.kind,
           date: request.date,
           proposedDate: request.proposedDate,
         },
@@ -215,6 +238,8 @@ export async function decideDayChangeRequest(
       return { error: "Organizer admin access required", status: 403 as const };
 
     const request = await query.executeTakeFirstOrThrow();
+    if (request.kind !== "cancel" && request.kind !== "reschedule")
+      return conflict("This change request cannot be decided yet");
     const status = input.decision === "approve" ? "approved" : "declined";
 
     if (request.status === status)
