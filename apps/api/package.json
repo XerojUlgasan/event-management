@@ -47,7 +47,8 @@
     "worker:background-jobs": "tsx src/workers/background-jobs.ts",
     "test:background-jobs": "tsx --test tests/background-jobs.test.ts tests/background-jobs-worker.test.ts",
     "test:business-information": "tsx --test tests/business-information.test.ts",
-    "test:day-change-requests": "tsx --test tests/day-change-requests.test.ts"
+    "test:day-change-requests": "tsx --test tests/day-change-requests.test.ts",
+    "test:day-venue-foundations": "tsx --test --test-concurrency=1 tests/day-venue-schema.test.ts tests/issue-261-fixtures.test.ts"
   },
   "dependencies": {
     "@event-management/contracts": "workspace:*",
