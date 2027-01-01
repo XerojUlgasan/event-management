@@ -1,9 +1,10 @@
 import {
   inquiryWorkflowSchema,
-  saveInquiryWorkflowSchema,
+  type SaveInquiryWorkflow,
 } from "@event-management/contracts/inquiry-workflow";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  saveVenueInquiryWorkflowSchema,
   getInquiryWorkflow,
   saveInquiryWorkflow,
 } from "../../services/booking-requests/inquiry-workflow.js";
@@ -70,7 +71,7 @@ export function registerInquiryWorkflowRoutes(routes: OpenAPIHono<HonoEnv>) {
       path,
       tags,
       responses,
-      request: { params, body: body(saveInquiryWorkflowSchema) },
+      request: { params, body: body(saveVenueInquiryWorkflowSchema) },
     }),
     async (c) => {
       const organizer = c.get("organizer");
@@ -82,7 +83,7 @@ export function registerInquiryWorkflowRoutes(routes: OpenAPIHono<HonoEnv>) {
           storefrontOnly: organizer.inquiryOnly ?? false,
         },
         c.get("session").user.id,
-        c.req.valid("json"),
+        c.req.valid("json") as SaveInquiryWorkflow,
       );
 
       if ("error" in result) return jsonError(c, result.error, result.status);

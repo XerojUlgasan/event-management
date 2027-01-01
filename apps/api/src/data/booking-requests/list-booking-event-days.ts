@@ -12,6 +12,7 @@ import {
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
 import { countUnavailablePackageAddons } from "@event-management/contracts/booking-day-choices";
 import type { DB } from "../../db/types.js";
+import { utcTimestampSql } from "../../utils/sql-page.js";
 import { loadPackageServices } from "../packages/load-package-services.js";
 import { packageServiceTerms } from "../../services/packages/package-service-card.js";
 
@@ -52,6 +53,9 @@ export async function listBookingEventDaysData(
       "d.starts_at",
       "d.ends_at",
       "d.guest_count",
+      "d.customer_venue_name",
+      "d.customer_venue_address",
+      "d.customer_venue_instructions",
       sql<string | null>`d.venue_kind`.as("venue_kind"),
       sql<
         string[]
@@ -63,7 +67,7 @@ export async function listBookingEventDaysData(
       "d.status",
       "d.decline_reason",
       "d.replacement_event_day_id",
-      "d.updated_at",
+      utcTimestampSql("d.updated_at").as("day_revision"),
       "b.time_zone",
       "dv.venue_id",
       "dv.venue_version_id",
@@ -98,6 +102,7 @@ export async function listBookingEventDaysData(
         )
         .select([
           "ds.event_day_id",
+          "ds.id as service_line_id",
           "ds.service_id",
           "ds.service_version_id",
           "s.current_version_id as latest_service_version_id",
@@ -170,6 +175,14 @@ export async function listBookingEventDaysData(
       declineReason: row.decline_reason,
       venueId,
       venueKind: row.venue_kind,
+      customerVenue:
+        row.venue_kind === "customer_provided"
+          ? {
+              name: row.customer_venue_name!,
+              address: row.customer_venue_address!,
+              instructions: row.customer_venue_instructions,
+            }
+          : null,
       packageVenueIds: row.package_venue_ids,
       venueVersionId: row.venue_version_id,
       latestVenueVersionId: row.latest_venue_version_id,
@@ -206,7 +219,7 @@ export async function listBookingEventDaysData(
           ? row.venue_max_guests
           : null,
       replacementEventDayId: row.replacement_event_day_id,
-      updatedAt: row.updated_at.toISOString(),
+      updatedAt: row.day_revision,
       services: assignments
         .filter((service) => service.event_day_id === row.id)
         .map((service) => {
@@ -250,6 +263,7 @@ export async function listBookingEventDaysData(
               };
 
           return {
+            serviceLineId: service.service_line_id,
             serviceId: service.service_id,
             addonQuantities: packageAddonChoicesSchema.parse(
               service.service_addon_quantities ?? [],

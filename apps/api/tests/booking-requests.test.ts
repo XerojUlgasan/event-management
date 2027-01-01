@@ -2338,3 +2338,202 @@ test("customer day choices derive Manila end times and survive API and database 
     ],
   );
 });
+
+test("venue arrangements persist per day and requested edits enforce ownership and revisions", async () => {
+  const pkg = await insertPackageFixture(db, {
+    name: "Venue arrangement package",
+    slug: `venue-arrangement-${randomUUID()}`,
+    duration_minutes: 60,
+    max_guests: 100,
+    price: 10000,
+  });
+
+  const day = (date: string) => ({
+    date,
+    guestCount: 20,
+    packageId: pkg.id,
+    startsAt: `${date}T10:00:00+08:00`,
+    endsAt: `${date}T11:00:00+08:00`,
+  });
+
+  const input = {
+    submissionKey: randomUUID(),
+    eventType: "Meeting",
+    timeZone: "Asia/Manila",
+    contactName: "Customer",
+    phoneNumber: "09123456789",
+    requestedDays: [
+      { ...day("2098-05-01"), venueKind: "help_requested", venueId: null },
+      {
+        ...day("2098-05-02"),
+        venueKind: "customer_provided",
+        venueId: null,
+        customerVenue: {
+          name: "  Hotel  ",
+          address: "  Main Street  ",
+          instructions: "  ",
+        },
+      },
+    ],
+  };
+  const invalid = {
+    ...input,
+    requestedDays: [
+      input.requestedDays[0],
+      {
+        ...input.requestedDays[1],
+        customerVenue: { name: " ", address: "Main Street" },
+      },
+    ],
+  };
+  await read(
+    await call("/booking-requests", "POST", invalid, customerCookie),
+    400,
+  );
+  const created = (
+    await read(
+      await call("/booking-requests", "POST", input, customerCookie),
+      201,
+    )
+  ).bookingRequest;
+  assert.equal(created.eventDays[0].venueKind, "help_requested");
+  assert.deepEqual(created.eventDays[1].customerVenue, {
+    name: "Hotel",
+    address: "Main Street",
+    instructions: null,
+  });
+  const hotel = created.eventDays[1];
+  let cursor: string | null = null;
+  let minePreview: any;
+
+  do {
+    const page = await read(
+      await call(
+        `/booking-requests/mine?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    );
+    minePreview = page.bookingRequests.find(
+      (item: { id: string }) => item.id === created.id,
+    );
+    cursor = page.nextCursor;
+  } while (!minePreview && cursor);
+
+  const adminList = await read(
+    await call(
+      "/admin/booking-requests?preferredDate=2098-05-02",
+      "GET",
+      undefined,
+      adminCookie,
+    ),
+    200,
+  );
+
+  for (const preview of [
+    minePreview,
+    adminList.bookingRequests.find(
+      (item: { id: string }) => item.id === created.id,
+    ),
+  ]) {
+    assert.ok(preview);
+    assert.equal(preview.eventDays[1].venueKind, "customer_provided");
+    assert.equal(preview.eventDays[1].customerVenue, null);
+  }
+
+  for (const [detailPath, cookie] of [
+    [`/booking-requests/${created.id}`, customerCookie],
+    [`/admin/booking-requests/${created.id}`, adminCookie],
+  ]) {
+    const detail = await read(
+      await call(detailPath, "GET", undefined, cookie),
+      200,
+    );
+    assert.equal(
+      detail.bookingRequest.eventDays[1].customerVenue.address,
+      "Main Street",
+    );
+  }
+
+  await read(
+    await call(
+      `/booking-requests/${created.id}`,
+      "GET",
+      undefined,
+      otherCustomerCookie,
+    ),
+    404,
+  );
+  const path = `/booking-requests/${created.id}/days/${hotel.id}/requested-change`;
+  const payload = {
+    kind: "venue_change",
+    expectedUpdatedAt: created.updatedAt,
+    payload: {
+      venueKind: "customer_provided",
+      customerVenue: { name: "Hotel", address: "Main Street" },
+    },
+  };
+  await read(await call(path, "POST", payload, otherCustomerCookie), 404);
+  const unchanged = (
+    await read(await call(path, "POST", payload, customerCookie), 200)
+  ).bookingRequest;
+  assert.equal(unchanged.updatedAt, created.updatedAt);
+  assert.equal(unchanged.eventDays[1].updatedAt, hotel.updatedAt);
+  const changed = (
+    await read(
+      await call(
+        path,
+        "POST",
+        {
+          ...payload,
+          payload: {
+            ...payload.payload,
+            customerVenue: { name: "Hotel", address: "New Street" },
+          },
+        },
+        customerCookie,
+      ),
+      200,
+    )
+  ).bookingRequest;
+  assert.equal(changed.eventDays[1].id, hotel.id);
+  assert.equal(changed.eventDays[1].customerVenue.address, "New Street");
+  assert.notEqual(changed.updatedAt, created.updatedAt);
+  await read(await call(path, "POST", payload, customerCookie), 409);
+  const persisted = await pool.query(
+    "select venue_kind, customer_venue_name, customer_venue_address, customer_venue_instructions from event_days where id=$1",
+    [hotel.id],
+  );
+  assert.deepEqual(persisted.rows[0], {
+    venue_kind: "customer_provided",
+    customer_venue_name: "Hotel",
+    customer_venue_address: "New Street",
+    customer_venue_instructions: null,
+  });
+  const catalogVenue = await insertVenueFixture(db, {
+    name: "Customer selection",
+    slug: `customer-selection-${randomUUID()}`,
+    max_guests: 200,
+    published_at: new Date(),
+  });
+  await read(
+    await call(
+      path,
+      "POST",
+      {
+        kind: "venue_change",
+        expectedUpdatedAt: changed.updatedAt,
+        payload: { venueKind: "catalog", venueId: catalogVenue.id },
+      },
+      customerCookie,
+    ),
+    200,
+  );
+  const selected = await pool.query(
+    "select added_by from event_days_venue where event_day_id=$1",
+    [hotel.id],
+  );
+  assert.equal(selected.rows[0].added_by, "customer");
+});

@@ -1837,6 +1837,18 @@ test("removing the catalog venue leaves a package-only day ready to quote, confi
     state.dayDecisions[0]?.confirmedAt,
     samePlan.dayDecisions[0]?.confirmedAt,
   );
+  const staleDayRevision = state.days[0]!.updatedAt;
+  await pool.query(
+    "update event_days set updated_at=updated_at + interval '1 microsecond' where id=$1",
+    [day.id],
+  );
+  await call(`${path}/use-latest-version`, 409, admin, {
+    eventDayId: day.id,
+    kind: "package",
+    itemId: custom.id,
+    expectedDayUpdatedAt: staleDayRevision,
+  });
+  state = await readWorkflow(inquiryId, admin);
   state = inquiryWorkflowSchema.parse(
     await call(`${path}/use-latest-version`, 200, admin, {
       eventDayId: day.id,
@@ -2328,4 +2340,159 @@ test("daily planning keeps no-ops, reviews and selections scoped to their day", 
     [first!.id, second!.id],
   );
   assert.ok(origin.rows.every((row) => row.added_by === "organizer"));
+});
+
+test("Planning resolves a venue and keeps no-op approvals and revisions", async () => {
+  const business = await organizer("Venue planning");
+  const owner = await account(business, "admin");
+  const customer = await account();
+  const hall = await venue(business);
+  const service = await catalogService(business);
+  const { inquiryId } = await submitInquiry(business, customer, [
+    {
+      date: "2099-10-10",
+      guestCount: 22,
+      venueId: hall.id,
+      startsAt: "2099-10-10T10:00:00Z",
+      endsAt: "2099-10-10T18:00:00Z",
+      services: [{ serviceId: service.id }],
+    },
+  ]);
+  let state = await readWorkflow(inquiryId, owner);
+  state = await confirmRequestedDay(inquiryId, owner, state, state.days[0]!.id);
+  const original = state.days[0]!;
+  const privatePlan = {
+    ...plannedDay(original),
+    venueId: null,
+    venueKind: "customer_provided",
+    customerVenue: {
+      name: " Hotel ",
+      address: " Main Street ",
+      instructions: " ",
+    },
+  };
+  const changed = inquiryWorkflowSchema.parse(
+    await call(workflowPath(inquiryId), 200, owner, {
+      requestId: randomUUID(),
+      expectedRevision: state.revision,
+      expectedBookingRevision: state.bookingRevision,
+      action: { kind: "save_day", eventDayId: original.id, day: privatePlan },
+    }),
+  );
+  assert.deepEqual(changed.days[0]!.customerVenue, {
+    name: "Hotel",
+    address: "Main Street",
+    instructions: null,
+  });
+  assert.equal(changed.dayDecisions[0]!.confirmedAt, null);
+  assert.equal(changed.days[0]!.venueId, null);
+  const list = await call(`${operations}/inquiries`, 200, owner);
+
+  const preview = list.bookingRequests.find(
+    (booking: { id: string }) => booking.id === inquiryId,
+  );
+
+  assert.equal(preview.eventDays[0].venueKind, "customer_provided");
+  assert.equal(preview.eventDays[0].customerVenue, null);
+  const detail = await call(`${operations}/inquiries/${inquiryId}`, 200, owner);
+  assert.equal(
+    detail.bookingRequest.eventDays[0].customerVenue.address,
+    "Main Street",
+  );
+  const otherBusiness = await organizer("Other venue planner");
+  const outsider = await account(otherBusiness, "admin");
+  await call(`${operations}/inquiries/${inquiryId}`, 404, outsider);
+  await call(workflowPath(inquiryId), 400, owner, {
+    requestId: randomUUID(),
+    expectedRevision: changed.revision,
+    expectedBookingRevision: changed.bookingRevision,
+    action: {
+      kind: "save_day",
+      eventDayId: original.id,
+      day: {
+        ...plannedDay(changed.days[0]!),
+        venueId: null,
+        packageId: null,
+        services: [],
+      },
+    },
+  });
+  state = await confirmRequestedDay(inquiryId, owner, changed, original.id);
+  const unchanged = inquiryWorkflowSchema.parse(
+    await call(workflowPath(inquiryId), 200, owner, {
+      requestId: randomUUID(),
+      expectedRevision: state.revision,
+      expectedBookingRevision: state.bookingRevision,
+      action: { kind: "save_day", eventDayId: original.id, day: privatePlan },
+    }),
+  );
+  assert.equal(unchanged.bookingRevision, state.bookingRevision);
+  assert.equal(unchanged.days[0]!.updatedAt, state.days[0]!.updatedAt);
+  assert.equal(
+    unchanged.dayDecisions[0]!.confirmedAt,
+    state.dayDecisions[0]!.confirmedAt,
+  );
+  await send(inquiryId, original.id, owner);
+  state = await readWorkflow(inquiryId, owner);
+  await call(
+    `/booking-requests/${inquiryId}/days/${original.id}/requested-change`,
+    200,
+    customer,
+    {
+      kind: "venue_change",
+      expectedUpdatedAt: state.bookingRevision,
+      payload: {
+        venueKind: "customer_provided",
+        customerVenue: {
+          name: "Hotel",
+          address: "New Street",
+          instructions: "private instructions",
+        },
+      },
+    },
+  );
+  const comparison = await call(
+    `${inquiryPath(inquiryId)}/quotations/comparison?eventDayId=${original.id}`,
+    200,
+    owner,
+  );
+
+  const review = comparison.reviews.find(
+    (item: { changeType: string }) => item.changeType === "venue",
+  );
+
+  assert.ok(review);
+  assert.equal(review.previousSnapshot.address, "Main Street");
+  assert.equal(review.currentSnapshot.address, "New Street");
+  assert.equal(JSON.stringify(review).includes("private instructions"), false);
+  await pool.query("update event_days set status='scheduled' where id=$1", [
+    original.id,
+  ]);
+  const requested = await call(
+    `/booking-requests/${inquiryId}/days/${original.id}/change-requests`,
+    201,
+    customer,
+    { kind: "reschedule", proposedDate: "2099-10-12" },
+  );
+  const businessRow = await db
+    .selectFrom("organizers")
+    .select("slug")
+    .where("id", "=", business)
+    .executeTakeFirstOrThrow();
+  const decision = await call(
+    `/organizers/${businessRow.slug}/change-requests/${requested.request.id}/decision`,
+    200,
+    owner,
+    { decision: "approve", availabilityConfirmed: true },
+  );
+  const replacement = await pool.query(
+    "select venue_kind, customer_venue_name, customer_venue_address, customer_venue_instructions from event_days where id=$1",
+    [decision.request.replacementDayId],
+  );
+  assert.deepEqual(replacement.rows[0], {
+    venue_kind: "customer_provided",
+    customer_venue_name: "Hotel",
+    customer_venue_address: "New Street",
+    customer_venue_instructions: "private instructions",
+  });
 });
