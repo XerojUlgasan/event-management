@@ -1,31 +1,18 @@
-import type {
-  VenueInput,
-  VenuePin,
-} from "@event-management/contracts/organizer-catalog";
+import type { VenueInput } from "@event-management/contracts/organizer-catalog";
 import type { CatalogItem } from "../../data/catalog/catalog-version.js";
 import { serviceError } from "../../utils/service-result.js";
 
 type SavedLocation = Pick<
   CatalogItem<"venues">,
-  "location" | "latitude" | "longitude" | "published_at"
+  "location" | "location_pin" | "published_at"
 >;
-
-export function venuePin(
-  row: Omit<SavedLocation, "published_at">,
-): VenuePin | null {
-  const { location, latitude, longitude } = row;
-
-  return location?.trim() && latitude != null && longitude != null
-    ? { latitude, longitude }
-    : null;
-}
 
 /** Resolve against the locked version, including saves from older clients. */
 export function resolveVenueLocation(
   input: VenueInput,
   previous?: SavedLocation,
 ) {
-  const savedPin = previous && venuePin(previous);
+  const savedPin = previous?.location_pin;
   const sameAddress = previous?.location?.trim() === input.location?.trim();
   const pin =
     input.locationPin === undefined && sameAddress
@@ -59,7 +46,6 @@ export function resolveVenueLocation(
 
   return {
     location: input.location,
-    latitude: pin?.latitude ?? null,
-    longitude: pin?.longitude ?? null,
+    pin: pin ?? null,
   };
 }

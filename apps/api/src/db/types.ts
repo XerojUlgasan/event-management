@@ -641,9 +641,8 @@ export interface VenueVersions {
   house_rules: Generated<Json>;
   id: Generated<string>;
   included_minutes: number | null;
-  latitude: number | null;
   location: string | null;
-  longitude: number | null;
+  location_point: string | null;
   max_guests: number | null;
   name: string;
   organizer_id: string;

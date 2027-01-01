@@ -3,7 +3,11 @@ name: event_management_v2
 
 services:
   db:
-    image: postgres:17
+    # Use the extension binaries while keeping plain PostgreSQL initialization.
+    image: public.ecr.aws/supabase/postgres:17.11.0.011
+    command: ["postgres", "-c", "listen_addresses=*"]
+    tmpfs:
+      - /docker-entrypoint-initdb.d
     environment:
       POSTGRES_DB: ${DB_NAME:?Set DB_NAME in apps/api/.env}
       POSTGRES_USER: ${DB_USER:?Set DB_USER in apps/api/.env}

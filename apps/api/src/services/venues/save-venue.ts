@@ -4,6 +4,7 @@ import { sql, type Kysely } from "kysely";
 import type { VenueInput } from "@event-management/contracts/organizer-catalog";
 import type { DB, JsonValue } from "../../db/types.js";
 import { lockVenueData } from "../../data/venues/venue-queries.js";
+import { venuePinCoordinates, venuePoint } from "../../data/venues/venue-point.js";
 import { lockCatalogMediaSetData } from "../../data/catalog-media/lock-catalog-media.js";
 import { hasCatalogMediaReferenceData } from "../../data/catalog-media/has-catalog-media-reference.js";
 import { catalogTitle, duplicateTitle } from "../../utils/catalog-title.js";
@@ -13,7 +14,7 @@ import { nextUpdate } from "../packages/package-rules.js";
 import { cleanupCatalogMediaService } from "../catalog-media/cleanup-catalog-media.js";
 import { promoteOwnerCatalogMediaService } from "../catalog-media/promote-catalog-media.js";
 import { catalogCard } from "./organizer-catalog.js";
-import { resolveVenueLocation, venuePin } from "./venue-location.js";
+import { resolveVenueLocation } from "./venue-location.js";
 import { houseRulesSchema } from "@event-management/contracts/catalog-service-terms";
 
 export function adminVenueDto(venue: CatalogItem<"venues">) {
@@ -24,7 +25,7 @@ export function adminVenueDto(venue: CatalogItem<"venues">) {
 
   return {
     ...catalogCard(venue),
-    locationPin: venuePin(venue),
+    locationPin: venue.location_pin,
     gallery: galleryDto(venue.gallery_media_ids),
     fixedPricePesos: venue.fixed_price_pesos,
     includedMinutes: venue.included_minutes,
@@ -108,7 +109,8 @@ export async function saveVenueService(
       const values = {
         name: input.name,
         description: input.description,
-        ...location,
+        location: location.location,
+        location_point: venuePoint(location.pin),
         max_guests: input.maxGuests,
         fixed_price_pesos:
           input.fixedPricePesos === undefined
@@ -166,6 +168,7 @@ export async function saveVenueService(
           version_no: (previous?.version_no ?? 0) + 1, created_at: now,
         })
         .returningAll()
+        .returning(venuePinCoordinates("location_point").as("location_pin"))
         .executeTakeFirstOrThrow();
 
       return {

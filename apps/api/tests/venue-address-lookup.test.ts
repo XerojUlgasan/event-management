@@ -90,9 +90,12 @@ test("legacy published addresses may be retained, but new publications need a pi
     maxGuests: null,
     published: true,
   };
-  const legacy = { location: "Cebu", latitude: null, longitude: null };
+  const legacy = { location: "Cebu", location_pin: null };
   const previous = { ...legacy, published_at: new Date() };
-  assert.deepEqual(resolveVenueLocation(input, previous), legacy);
+  assert.deepEqual(resolveVenueLocation(input, previous), {
+    location: "Cebu",
+    pin: null,
+  });
   assert.equal("status" in resolveVenueLocation(input), true);
   assert.equal(
     "status" in resolveVenueLocation(input, { ...legacy, published_at: null }),
@@ -110,6 +113,6 @@ test("legacy published addresses may be retained, but new publications need a pi
       locationPin: pin,
       locationConfirmed: true,
     }),
-    { location: "Cebu", ...pin },
+    { location: "Cebu", pin },
   );
 });

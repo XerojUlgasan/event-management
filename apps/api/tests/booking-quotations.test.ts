@@ -758,20 +758,20 @@ test("direct and included venues follow published directions without repricing a
     pin: null,
   });
   assert.deepEqual(original[1].venueLocation, original[0].venueLocation);
-  await assert.rejects(reviseVenueFixture(db, venue.id, { latitude: 14 }), {
-    code: "23514",
-  });
+  await assert.rejects(
+    reviseVenueFixture(db, venue.id, { location_point: "SRID=4326;POINT EMPTY" }),
+    { code: "23514" },
+  );
   await assert.rejects(
     reviseVenueFixture(db, venue.id, {
-      latitude: 14,
-      longitude: 121,
+      location_point: "SRID=4326;POINT(121 14)",
       location: "  ",
     }),
     { code: "23514" },
   );
   const pin = { latitude: 14.117, longitude: 120.97 };
   await reviseVenueFixture(db, venue.id, {
-    ...pin,
+    location_point: "SRID=4326;POINT(120.97 14.117)",
     location: "New entrance",
     fixed_price_pesos: 900,
   });
@@ -791,8 +791,7 @@ test("direct and included venues follow published directions without repricing a
   await checkDirections();
   await reviseVenueFixture(db, venue.id, {
     location: "Private draft",
-    latitude: 0,
-    longitude: 0,
+    location_point: "SRID=4326;POINT(0 0)",
     published_at: null,
   });
   await checkDirections();
@@ -833,8 +832,7 @@ test("catalog edits leave quote prices pinned until an organizer updates one sel
     slug: `pinned-venue-${suffix}`,
     name: "Pinned venue",
     location: "Original entrance",
-    latitude: 14,
-    longitude: 121,
+    location_point: "SRID=4326;POINT(121 14)",
     published_at: new Date(),
     fixed_price_pesos: 500,
     included_minutes: 120,
@@ -914,8 +912,7 @@ test("catalog edits leave quote prices pinned until an organizer updates one sel
   const nextVenue = await reviseVenueFixture(db, venue.id, {
     name: "Updated venue",
     location: "New entrance",
-    latitude: 14.21,
-    longitude: 120.96,
+    location_point: "SRID=4326;POINT(120.96 14.21)",
     overtime_rate_minor: 17000,
   });
   assert.notEqual(nextService, service.version_id);

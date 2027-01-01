@@ -29,7 +29,6 @@ import type {
 import type { DB } from "../../db/types.js";
 import type { Database } from "../../data/catalog/catalog-types.js";
 import { activeVenues } from "../../data/venues/venue-queries.js";
-import { venuePin } from "./venue-location.js";
 import { buildShowcaseDto } from "../showcase/showcase-dto.js";
 import { findAssetsForRecordsData } from "../../data/showcase-records/find-assets-for-records.js";
 import { findGalleryForRecordsData } from "../../data/showcase-records/find-gallery-for-records.js";
@@ -567,7 +566,7 @@ export async function getPublicCatalogListing(
 
       return detail(row, venueCard(row), {
         venueDetails: {
-          locationPin: venuePin(row),
+          locationPin: row.location_pin,
           includedMinutes: row.included_minutes,
           overtimeRateMinor: minor(row.overtime_rate_minor),
           setupMinutes: row.setup_minutes,

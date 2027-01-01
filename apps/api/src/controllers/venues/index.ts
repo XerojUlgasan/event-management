@@ -29,7 +29,6 @@ import {
   allowVenueLookup,
   lookupVenueAddress,
 } from "../../services/venues/lookup-address.js";
-import { venuePin } from "../../services/venues/venue-location.js";
 import {
   catalogCard,
   findStorefrontOrganizer,
@@ -152,7 +151,7 @@ routes.openapi(
       {
         venues: venues.map((venue) => ({
           ...catalogCard(venue),
-          locationPin: venuePin(venue),
+          locationPin: venue.location_pin,
           fixedPricePesos: venue.fixed_price_pesos,
         })),
       },
