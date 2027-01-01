@@ -44,7 +44,14 @@ const eventDayUpdated = z.strictObject({
   payload: z.strictObject({
     ...bookingPayload,
     eventDayId: z.uuid(),
-    change: z.enum(["confirmed", "moved", "postponed", "cancelled"]),
+    change: z.enum([
+      "confirmed",
+      "moved",
+      "postponed",
+      "cancelled",
+      "venue_change",
+      "service_change",
+    ]),
     date: z.iso.date(),
     previousDate: z.iso.date().nullable(),
   }),
@@ -86,7 +93,7 @@ const consultationUpdated = z.strictObject({
 });
 
 const dayChange = {
-  kind: z.enum(["cancel", "reschedule"]),
+  kind: z.enum(["cancel", "reschedule", "venue_change", "service_change"]),
   date: z.iso.date(),
   proposedDate: z.iso.date().nullable(),
 };

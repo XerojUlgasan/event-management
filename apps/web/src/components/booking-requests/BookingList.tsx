@@ -68,6 +68,7 @@ function BookingCards({
   const { notify, notifyError } = useNotifications();
   const eventsPage = useRef<HTMLDivElement>(null);
   const detailsOpener = useRef<HTMLElement | null>(null);
+  const detailGeneration = useRef(0);
   const mounted = useRef(true);
   const generation = useRequestGeneration();
   const loadedOptionsRevision = useRef<number | null>(null);
@@ -377,7 +378,18 @@ function BookingCards({
 
               if (requestedId) dismissLink();
 
-              setManualBooking(item);
+              const current = ++detailGeneration.current;
+              setManualBooking(null);
+              void getMyBookingRequest(item.id).then(
+                ({ bookingRequest }) => {
+                  if (mounted.current && current === detailGeneration.current)
+                    setManualBooking(bookingRequest);
+                },
+                (cause) => {
+                  if (mounted.current && current === detailGeneration.current)
+                    notifyError(cause, "Unable to load event details.");
+                },
+              );
             }}
             onOpenChat={onOpenChat}
           />

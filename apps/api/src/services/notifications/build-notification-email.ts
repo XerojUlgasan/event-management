@@ -302,6 +302,11 @@ export async function buildNotificationEmail(
         shortDate: shortDate(date),
       };
 
+      if (change === "venue_change" || change === "service_change")
+        return toCustomer(
+          messages.dayChangeApproved({ ...input, kind: change }),
+        );
+
       if (change === "postponed")
         return toCustomer(messages.eventDayPostponed(input));
 

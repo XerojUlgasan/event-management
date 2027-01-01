@@ -5,6 +5,8 @@ import {
   insertDayPackageFixture,
   insertDayVenueFixture,
   insertDayServiceFixture,
+  insertPackageServiceFixture,
+  reviseServiceFixture,
 } from "./helpers/catalog-versions.js";
 import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
 import { serve } from "@hono/node-server";
@@ -27,7 +29,7 @@ const mine = "/booking-requests/mine/change-requests";
 
 const cancel = { kind: "cancel", proposedDate: null };
 
-const approve = { decision: "approve" };
+const approve = { decision: "approve" as const };
 
 const decline = { decision: "decline", declineReason: "  Unavailable  " };
 
@@ -1194,4 +1196,907 @@ test("Node and the Edge dispatcher document all four routes", async () => {
 
     assert.match(JSON.stringify(doc.paths[paths[0]![0]!]), /"closed"/);
   }
+});
+
+test("service proposal builds one mixed change without changing the day", async () => {
+  const f = await fixture();
+  const extra = await insertServiceFixture(db, {
+    organizer_id: f.id,
+    slug: randomUUID(),
+    name: "Additional service",
+    description: "Service",
+  });
+  const third = await insertServiceFixture(db, {
+    organizer_id: f.id,
+    slug: randomUUID(),
+    name: "Removable service",
+    description: "Service",
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: f.day,
+    service_id: third.id,
+    added_by: "customer",
+  });
+  const { listBookingEventDaysData } =
+    await import("../src/data/booking-requests/list-booking-event-days.js");
+  const { normalizeProposal, proposalPlan } =
+    await import("../src/services/booking-requests/day-change-proposals.js");
+
+  const day = (await listBookingEventDaysData(db, [f.booking]))
+    .get(f.booking)!
+    .find((item) => item.id === f.day)!;
+
+  const old = day.services.find((item) => item.serviceId !== third.id)!;
+
+  const removed = day.services.find((item) => item.serviceId === third.id)!;
+
+  const proposal = normalizeProposal({
+    kind: "service_change",
+    payload: {
+      changes: [
+        { op: "add", catalogServiceId: extra.id, values: { requestedPax: 3 } },
+        {
+          op: "update",
+          serviceLineId: old.serviceLineId!,
+          values: { requestedHours: 4 },
+        },
+        { op: "remove", serviceLineId: removed.serviceLineId! },
+      ],
+    },
+  });
+
+  const result = await db
+    .transaction()
+    .execute((trx) => proposalPlan(trx, f.id, day, proposal));
+
+  assert.ok(!("error" in result));
+
+  if ("error" in result) return;
+
+  assert.deepEqual(
+    result.plan.services?.map((item) => item.serviceId).sort(),
+    [old.serviceId, extra.id].sort(),
+  );
+  assert.equal(
+    result.plan.services?.find((item) => item.serviceId === old.serviceId)
+      ?.requestedHours,
+    4,
+  );
+  assert.equal(
+    (await listBookingEventDaysData(db, [f.booking]))
+      .get(f.booking)!
+      .find((item) => item.id === f.day)!.services.length,
+    2,
+  );
+  const invalid = normalizeProposal({
+    kind: "service_change",
+    payload: { changes: [{ op: "remove", serviceLineId: randomUUID() }] },
+  });
+
+  const rejected = await db
+    .transaction()
+    .execute((trx) => proposalPlan(trx, f.id, day, invalid));
+
+  assert.ok("error" in rejected);
+});
+
+test("scheduled venue routes enforce privacy, retries, and stale decisions", async () => {
+  const f = await fixture();
+  const stranger = await account();
+  const proposal = {
+    kind: "venue_change",
+    payload: {
+      venueKind: "customer_provided",
+      customerVenue: {
+        name: "Hotel",
+        address: "Private Road",
+        instructions: null,
+      },
+    },
+  };
+  await json(
+    await call(f.submit, f.customer, { ...proposal, proposedDate: null }),
+    400,
+  );
+  await json(
+    await call(f.submit, f.customer, {
+      ...proposal,
+      payload: { ...proposal.payload, display: {} },
+    }),
+    400,
+  );
+  const created = await request(
+    await call(f.submit, f.customer, proposal),
+    201,
+  );
+  assert.equal(
+    (await request(await call(f.submit, f.customer, proposal), 200)).id,
+    created.id,
+  );
+  await json(
+    await call(f.submit, f.customer, { kind: "cancel", proposedDate: null }),
+    409,
+  );
+  const query = `?requestId=${encodeURIComponent(created.id)}`;
+  assert.equal(
+    JSON.stringify(await list(await call(mine, f.customer))).includes(
+      "Private Road",
+    ),
+    false,
+  );
+  const detail = await json<{ requests: Array<{ payload: unknown }> }>(
+    await call(`${mine}${query}`, f.customer),
+    200,
+  );
+  assert.ok(JSON.stringify(detail).includes("Private Road"));
+  assert.deepEqual(
+    await list(await call(`${mine}${query}`, stranger.cookie)),
+    [],
+  );
+  await db
+    .updateTable("event_days")
+    .set({ updated_at: sql<Date>`updated_at + interval '1 second'` })
+    .where("id", "=", f.day)
+    .execute();
+  await json(await call(f.decision(created.id), f.manager, approve), 409);
+  assert.equal(
+    (
+      await request(
+        await call(f.decision(created.id), f.manager, {
+          decision: "decline",
+          declineReason: "Unavailable",
+        }),
+        200,
+      )
+    ).status,
+    "declined",
+  );
+});
+
+test("new change routes deny other customers and unauthorized organizers", async () => {
+  for (const kind of ["venue_change", "service_change"] as const) {
+    const f = await fixture();
+    const stranger = await account();
+    const other = await organizer();
+    const readOnly = await account();
+    await db
+      .insertInto("organizer_memberships")
+      .values({ organizer_id: f.id, user_id: readOnly.id, role: "customer" })
+      .execute();
+    const line = await db
+      .selectFrom("event_days_services")
+      .select("id")
+      .where("event_day_id", "=", f.day)
+      .executeTakeFirstOrThrow();
+    const proposal =
+      kind === "venue_change"
+        ? {
+            kind,
+            payload: {
+              venueKind: "customer_provided",
+              customerVenue: {
+                name: "Hotel",
+                address: "Private Road",
+                instructions: null,
+              },
+            },
+          }
+        : {
+            kind,
+            payload: {
+              changes: [
+                {
+                  op: "update",
+                  serviceLineId: line.id,
+                  values: { requestedHours: 4 },
+                },
+              ],
+            },
+          };
+    const before = await persistedDay(f.day);
+    await json(await call(f.submit, stranger.cookie, proposal), 404);
+    assert.deepEqual(await persistedDay(f.day), before);
+    assert.deepEqual(await notified(f.booking), []);
+    const created = await request(
+      await call(f.submit, f.customer, proposal),
+      201,
+    );
+    const saved = await db
+      .selectFrom("event_day_change_requests")
+      .selectAll()
+      .where("id", "=", created.id)
+      .executeTakeFirstOrThrow();
+    const notices = await notified(f.booking);
+    const query = `?requestId=${created.id}`;
+    assert.deepEqual(
+      await list(await call(`${mine}${query}`, stranger.cookie)),
+      [],
+    );
+    assert.deepEqual(
+      await list(await call(`${other.queue}${query}`, other.manager)),
+      [],
+    );
+    await json(
+      await call(
+        `${other.queue}/${created.id}/decision`,
+        other.manager,
+        approve,
+      ),
+      404,
+    );
+    await json(
+      await call(f.decision(created.id), readOnly.cookie, approve),
+      403,
+    );
+    assert.deepEqual(await persistedDay(f.day), before);
+    assert.deepEqual(
+      await db
+        .selectFrom("event_day_change_requests")
+        .selectAll()
+        .where("id", "=", created.id)
+        .executeTakeFirstOrThrow(),
+      saved,
+    );
+    assert.deepEqual(await notified(f.booking), notices);
+    assert.equal(JSON.stringify(notices).includes("Private Road"), false);
+  }
+});
+
+test("competing scheduled route submissions create only one request", async () => {
+  const f = await fixture();
+  const proposal = {
+    kind: "venue_change",
+    payload: {
+      venueKind: "customer_provided",
+      customerVenue: { name: "Hotel", address: "Road", instructions: null },
+    },
+  };
+  const responses = await Promise.all([
+    call(f.submit, f.customer, proposal),
+    call(f.submit, f.customer, { kind: "cancel", proposedDate: null }),
+  ]);
+  assert.deepEqual(
+    responses.map((response) => response.status).sort(),
+    [201, 409],
+  );
+});
+
+test("scheduled venue route approves a private proposal", async () => {
+  const f = await fixture();
+  const proposal = {
+    kind: "venue_change",
+    payload: {
+      venueKind: "customer_provided",
+      customerVenue: {
+        name: "Hotel",
+        address: "Private Road",
+        instructions: null,
+      },
+    },
+  };
+  const created = await request(
+    await call(f.submit, f.customer, proposal),
+    201,
+  );
+  const detail = await json<{ requests: unknown[] }>(
+    await call(`${f.queue}?requestId=${created.id}`, f.manager),
+    200,
+  );
+  assert.equal(detail.requests.length, 1);
+  assert.equal(
+    (await request(await call(f.decision(created.id), f.manager, approve), 200))
+      .status,
+    "approved",
+  );
+  assert.equal(
+    (await persistedDay(f.day)).customer_venue_address,
+    "Private Road",
+  );
+});
+
+test("venue request retry, privacy, approval, and competing decisions", async () => {
+  const f = await fixture();
+  const {
+    submitDayChangeRequest,
+    decideDayChangeRequest,
+    listDayChangeRequests,
+  } = await import("../src/services/booking-requests/day-change-requests.js");
+  const manager = await db
+    .selectFrom("organizer_memberships")
+    .select("user_id")
+    .where("organizer_id", "=", f.id)
+    .executeTakeFirstOrThrow();
+  const proposal = {
+    kind: "venue_change" as const,
+    payload: {
+      venueKind: "customer_provided" as const,
+      customerVenue: {
+        name: " Hotel ",
+        address: " Private Road ",
+        instructions: null,
+      },
+    },
+  };
+  const created = await submitDayChangeRequest(
+    db,
+    f.customerId,
+    f.booking,
+    f.day,
+    proposal,
+  );
+  assert.ok("request" in created);
+
+  if (!("request" in created)) return;
+
+  const retry = await submitDayChangeRequest(
+    db,
+    f.customerId,
+    f.booking,
+    f.day,
+    proposal,
+  );
+  assert.ok("request" in retry);
+
+  if (!("request" in retry)) return;
+
+  assert.equal(retry.request.id, created.request.id);
+  assert.equal(retry.status, 200);
+  const conflict = await submitDayChangeRequest(
+    db,
+    f.customerId,
+    f.booking,
+    f.day,
+    { kind: "cancel", proposedDate: null },
+  );
+  assert.ok("error" in conflict && conflict.status === 409);
+  const summaries = await listDayChangeRequests(db, {
+    customerId: f.customerId,
+  });
+  assert.ok(!JSON.stringify(summaries).includes("Private Road"));
+  const stranger = await account();
+  assert.deepEqual(
+    await listDayChangeRequests(
+      db,
+      { customerId: stranger.id },
+      created.request.id,
+    ),
+    [],
+  );
+  const before = await persistedDay(f.day);
+  const outcomes = await Promise.all([
+    decideDayChangeRequest(
+      db,
+      f.id,
+      manager.user_id,
+      created.request.id,
+      approve,
+    ),
+    decideDayChangeRequest(db, f.id, manager.user_id, created.request.id, {
+      decision: "decline",
+      declineReason: "Unavailable",
+    }),
+  ]);
+  assert.equal(outcomes.filter((item) => "request" in item).length, 1);
+
+  const winner = outcomes.find((item) => "request" in item)!;
+
+  if (!("request" in winner)) return;
+
+  const after = await persistedDay(f.day);
+
+  if (winner.request.status === "approved") {
+    assert.equal(after.id, before.id);
+    assert.equal(after.status, "scheduled");
+    assert.equal(after.customer_venue_address, "Private Road");
+  } else {
+    assert.equal(after.customer_venue_address, before.customer_venue_address);
+  }
+
+  assert.ok(
+    !JSON.stringify(await notified(f.booking)).includes("Private Road"),
+  );
+});
+
+test("stale venue approval conflicts but decline keeps the day intact", async () => {
+  const f = await fixture();
+  const { submitDayChangeRequest, decideDayChangeRequest } =
+    await import("../src/services/booking-requests/day-change-requests.js");
+  const manager = await db
+    .selectFrom("organizer_memberships")
+    .select("user_id")
+    .where("organizer_id", "=", f.id)
+    .executeTakeFirstOrThrow();
+  const created = await submitDayChangeRequest(
+    db,
+    f.customerId,
+    f.booking,
+    f.day,
+    {
+      kind: "venue_change",
+      payload: {
+        venueKind: "customer_provided",
+        customerVenue: { name: "Hotel", address: "Road", instructions: null },
+      },
+    },
+  );
+  assert.ok("request" in created);
+
+  if (!("request" in created)) return;
+
+  await db
+    .updateTable("event_days")
+    .set({ updated_at: sql<Date>`updated_at + interval '1 second'` })
+    .where("id", "=", f.day)
+    .execute();
+  const before = await persistedDay(f.day);
+  const stale = await decideDayChangeRequest(
+    db,
+    f.id,
+    manager.user_id,
+    created.request.id,
+    approve,
+  );
+  assert.ok("error" in stale && stale.status === 409);
+  const declined = await decideDayChangeRequest(
+    db,
+    f.id,
+    manager.user_id,
+    created.request.id,
+    { decision: "decline", declineReason: "Unavailable" },
+  );
+  assert.ok("request" in declined && declined.request.status === "declined");
+  assert.deepEqual(await persistedDay(f.day), before);
+});
+
+test("mixed service approval applies once, and a failed decision rolls back", async () => {
+  const f = await fixture();
+  await db
+    .updateTable("event_days")
+    .set({ venue_kind: "separate" })
+    .where("id", "=", f.day)
+    .execute();
+  const { decideDayChangeRequest } =
+    await import("../src/services/booking-requests/day-change-requests.js");
+  const { listBookingEventDaysData } =
+    await import("../src/data/booking-requests/list-booking-event-days.js");
+  const manager = await db
+    .selectFrom("organizer_memberships")
+    .select("user_id")
+    .where("organizer_id", "=", f.id)
+    .executeTakeFirstOrThrow();
+  const add = await insertServiceFixture(db, {
+    organizer_id: f.id,
+    slug: randomUUID(),
+    name: "Added",
+    description: "Added service",
+  });
+  const remove = await insertServiceFixture(db, {
+    organizer_id: f.id,
+    slug: randomUUID(),
+    name: "Removed",
+    description: "Removed service",
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: f.day,
+    service_id: remove.id,
+    added_by: "customer",
+  });
+
+  const original = (await listBookingEventDaysData(db, [f.booking]))
+    .get(f.booking)!
+    .find((day) => day.id === f.day)!;
+
+  const first = original.services.find((item) => item.serviceId !== remove.id)!;
+
+  const second = original.services.find(
+    (item) => item.serviceId === remove.id,
+  )!;
+
+  const proposal = {
+    kind: "service_change",
+    payload: {
+      changes: [
+        { op: "add", catalogServiceId: add.id, values: {} },
+        {
+          op: "update",
+          serviceLineId: first.serviceLineId!,
+          values: { requestedHours: 4 },
+        },
+        { op: "remove", serviceLineId: second.serviceLineId! },
+      ],
+    },
+  };
+  const invalid = {
+    kind: "service_change",
+    payload: {
+      changes: [
+        ...proposal.payload.changes,
+        { op: "remove", serviceLineId: randomUUID() },
+      ],
+    },
+  };
+  await json(await call(f.submit, f.customer, invalid), 409);
+  const createdRequest = await request(
+    await call(f.submit, f.customer, proposal),
+    201,
+  );
+  const created = { request: createdRequest };
+  assert.equal(
+    (await request(await call(f.submit, f.customer, proposal), 200)).id,
+    createdRequest.id,
+  );
+  const detail = await json<{ requests: unknown[] }>(
+    await call(`${f.queue}?requestId=${createdRequest.id}`, f.manager),
+    200,
+  );
+  assert.equal(detail.requests.length, 1);
+
+  const before = await persistedBooking(f.booking);
+  await pool.query(
+    "ALTER TABLE event_day_change_requests ADD CONSTRAINT test_reject_service_approval CHECK (status <> 'approved') NOT VALID",
+  );
+
+  try {
+    await assert.rejects(
+      decideDayChangeRequest(
+        db,
+        f.id,
+        manager.user_id,
+        created.request.id,
+        approve,
+      ),
+    );
+  } finally {
+    await pool.query(
+      "ALTER TABLE event_day_change_requests DROP CONSTRAINT test_reject_service_approval",
+    );
+  }
+
+  assert.deepEqual(await persistedBooking(f.booking), before);
+  const decided = await request(
+    await call(f.decision(createdRequest.id), f.manager, approve),
+    200,
+  );
+  assert.equal(decided.status, "approved");
+  const repeated = await request(
+    await call(f.decision(createdRequest.id), f.manager, approve),
+    200,
+  );
+  assert.equal(repeated.status, "approved");
+
+  const current = (await listBookingEventDaysData(db, [f.booking]))
+    .get(f.booking)!
+    .find((day) => day.id === f.day)!;
+
+  assert.deepEqual(
+    current.services.map((item) => item.serviceId).sort(),
+    [first.serviceId, add.id].sort(),
+  );
+  assert.equal(
+    current.services.find((item) => item.serviceId === first.serviceId)
+      ?.requestedHours,
+    4,
+  );
+  assert.equal(current.status, "scheduled");
+  const addedRow = await db
+    .selectFrom("event_days_services")
+    .select("added_by")
+    .where("event_day_id", "=", f.day)
+    .where("service_id", "=", add.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(addedRow.added_by, "customer");
+  const notices = await notified(f.booking);
+  assert.equal(
+    notices.filter((notice) => notice.type === "event_day_updated").length,
+    1,
+  );
+  const { listDayChangeRequests } =
+    await import("../src/services/booking-requests/day-change-requests.js");
+  const { dayChangeDetailSchema } =
+    await import("@event-management/contracts/booking-requests");
+  const history = dayChangeDetailSchema.parse(
+    (
+      await listDayChangeRequests(
+        db,
+        { customerId: f.customerId },
+        created.request.id,
+      )
+    )[0],
+  );
+  assert.equal(history.kind, "service_change");
+
+  if (history.kind === "service_change")
+    assert.equal(history.payload.display.changes[2]?.name, "Removed");
+});
+
+test("same-price private venue approval outdates the accepted quote without erasing its response", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const { submitDayChangeRequest, decideDayChangeRequest } =
+    await import("../src/services/booking-requests/day-change-requests.js");
+  const f = await createIssue261Fixtures(db, pool);
+  const booking = await f.booking("scheduled", "private-help");
+  const quote = await f.acceptedQuote(booking);
+  const created = await submitDayChangeRequest(
+    db,
+    f.customer.id,
+    booking.id,
+    booking.first.id,
+    {
+      kind: "venue_change",
+      payload: {
+        venueKind: "customer_provided",
+        customerVenue: {
+          name: "Other hotel",
+          address: "Other Road",
+          instructions: null,
+        },
+      },
+    },
+  );
+  assert.ok("request" in created);
+
+  if (!("request" in created)) return;
+
+  const result = await decideDayChangeRequest(
+    db,
+    f.organizer.id,
+    f.manager.id,
+    created.request.id,
+    approve,
+  );
+  assert.ok("request" in result && result.request.status === "approved");
+  const after = await db
+    .selectFrom("booking_quotations")
+    .select(["status", "customer_response", "responded_by"])
+    .where("id", "=", quote.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(after.status, "outdated");
+  assert.equal(after.customer_response, "accepted");
+  assert.equal(after.responded_by, f.customer.id);
+  const current = await persistedDay(booking.first.id);
+  assert.equal(current.customer_venue_address, "Other Road");
+  assert.equal(current.status, "scheduled");
+});
+
+test("proposal retries preserve add-on case and ignore add-on ordering", async () => {
+  const { normalizeProposal } =
+    await import("../src/services/booking-requests/day-change-proposals.js");
+  const serviceLineId = randomUUID();
+
+  const input = (addonQuantities: { addonId: string; quantity: number }[]) =>
+    normalizeProposal({
+      kind: "service_change",
+      payload: {
+        changes: [{ op: "update", serviceLineId, values: { addonQuantities } }],
+      },
+    });
+
+  const vip = { addonId: "VIP", quantity: 1 };
+  const other = { addonId: "audio", quantity: 2 };
+  assert.deepEqual(input([vip, other]), input([other, vip]));
+  assert.notDeepEqual(input([vip]), input([{ ...vip, addonId: "vip" }]));
+});
+
+test("package service removals distinguish mandatory from paid", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const { listBookingEventDaysData } =
+    await import("../src/data/booking-requests/list-booking-event-days.js");
+  const { proposalPlan, normalizeProposal } =
+    await import("../src/services/booking-requests/day-change-proposals.js");
+  const f = await createIssue261Fixtures(db, pool);
+  await insertPackageServiceFixture(db, {
+    organizer_id: f.organizer.id,
+    package_id: f.package.id,
+    service_id: f.services.catering.id,
+    add_price_minor: 0,
+    sort_order: 0,
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: f.organizer.id,
+    package_id: f.package.id,
+    service_id: f.services.sound.id,
+    add_price_minor: 500,
+    sort_order: 1,
+  });
+  const booking = await f.booking("scheduled", "catalog");
+
+  const day = (await listBookingEventDaysData(db, [booking.id]))
+    .get(booking.id)!
+    .find((item) => item.id === booking.first.id)!;
+
+  const mandatory = day.services.find(
+    (item) => item.serviceId === f.services.catering.id,
+  )!;
+
+  const paid = day.services.find(
+    (item) => item.serviceId === f.services.sound.id,
+  )!;
+
+  const plan = (id: string) =>
+    db.transaction().execute((trx) =>
+      proposalPlan(
+        trx,
+        f.organizer.id,
+        day,
+        normalizeProposal({
+          kind: "service_change",
+          payload: { changes: [{ op: "remove", serviceLineId: id }] },
+        }),
+      ),
+    );
+
+  assert.ok("error" in (await plan(mandatory.serviceLineId!)));
+  assert.ok(!("error" in (await plan(paid.serviceLineId!))));
+  const { submitDayChangeRequest, decideDayChangeRequest } =
+    await import("../src/services/booking-requests/day-change-requests.js");
+  const created = await submitDayChangeRequest(
+    db,
+    f.customer.id,
+    booking.id,
+    day.id,
+    {
+      kind: "service_change",
+      payload: {
+        changes: [{ op: "remove", serviceLineId: paid.serviceLineId! }],
+      },
+    },
+  );
+  assert.ok("request" in created);
+
+  if (!("request" in created)) return;
+
+  const approved = await decideDayChangeRequest(
+    db,
+    f.organizer.id,
+    f.manager.id,
+    created.request.id,
+    { decision: "approve" },
+  );
+  assert.ok("request" in approved);
+  const rows = await db
+    .selectFrom("event_days_services")
+    .select("service_id")
+    .where("event_day_id", "=", day.id)
+    .execute();
+  assert.ok(rows.some((row) => row.service_id === mandatory.serviceId));
+  assert.ok(!rows.some((row) => row.service_id === paid.serviceId));
+});
+
+test("reordering stored add-ons is an effective no-op", async () => {
+  const f = await fixture();
+  const { submitDayChangeRequest } =
+    await import("../src/services/booking-requests/day-change-requests.js");
+  const service = await insertServiceFixture(db, {
+    organizer_id: f.id,
+    slug: randomUUID(),
+    name: "Options",
+    description: "Options",
+    addons: JSON.stringify([
+      { id: "VIP", label: "VIP", unit: "item", priceMinor: 20 },
+      { id: "audio", label: "Audio", unit: "item", priceMinor: 30 },
+    ]),
+  });
+  await insertDayServiceFixture(db, {
+    event_day_id: f.day,
+    service_id: service.id,
+    added_by: "customer",
+    addon_quantities: JSON.stringify([
+      { addonId: "audio", quantity: 2 },
+      { addonId: "VIP", quantity: 1 },
+    ]),
+  });
+  const line = await db
+    .selectFrom("event_days_services")
+    .select("id")
+    .where("event_day_id", "=", f.day)
+    .where("service_id", "=", service.id)
+    .executeTakeFirstOrThrow();
+  const before = await persistedDay(f.day);
+  const result = await submitDayChangeRequest(
+    db,
+    f.customerId,
+    f.booking,
+    f.day,
+    {
+      kind: "service_change",
+      payload: {
+        changes: [
+          {
+            op: "update",
+            serviceLineId: line.id,
+            values: {
+              addonQuantities: [
+                { addonId: "VIP", quantity: 1 },
+                { addonId: "audio", quantity: 2 },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  );
+  assert.ok("error" in result && result.status === 409);
+  assert.deepEqual(await persistedDay(f.day), before);
+  const stored = await db
+    .selectFrom("event_days_services")
+    .select("addon_quantities")
+    .where("id", "=", line.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(stored.addon_quantities, [
+    { addonId: "audio", quantity: 2 },
+    { addonId: "VIP", quantity: 1 },
+  ]);
+});
+
+test("package service proposal snapshots pinned names and add-on labels", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const { listBookingEventDaysData } =
+    await import("../src/data/booking-requests/list-booking-event-days.js");
+  const { proposalPlan, normalizeProposal } =
+    await import("../src/services/booking-requests/day-change-proposals.js");
+  const f = await createIssue261Fixtures(db, pool);
+  await reviseServiceFixture(db, f.services.lighting.id, {
+    name: "Pinned lighting",
+    addons: JSON.stringify([
+      { id: "VIP", label: "Pinned VIP", unit: "item", priceMinor: 25 },
+    ]),
+  });
+  await insertPackageServiceFixture(db, {
+    organizer_id: f.organizer.id,
+    package_id: f.package.id,
+    service_id: f.services.lighting.id,
+    add_price_minor: 500,
+    sort_order: 0,
+  });
+  await reviseServiceFixture(db, f.services.lighting.id, {
+    name: "New lighting",
+    addons: JSON.stringify([
+      { id: "VIP", label: "New VIP", unit: "item", priceMinor: 30 },
+    ]),
+  });
+  const booking = await f.booking("scheduled", "catalog");
+
+  const day = (await listBookingEventDaysData(db, [booking.id]))
+    .get(booking.id)!
+    .find((item) => item.id === booking.first.id)!;
+
+  const proposal = normalizeProposal({
+    kind: "service_change",
+    payload: {
+      changes: [
+        {
+          op: "add",
+          catalogServiceId: f.services.lighting.id,
+          values: { addonQuantities: [{ addonId: "VIP", quantity: 1 }] },
+        },
+      ],
+    },
+  });
+
+  const result = await db
+    .transaction()
+    .execute((trx) => proposalPlan(trx, f.organizer.id, day, proposal));
+
+  assert.ok(!("error" in result));
+
+  if ("error" in result) return;
+
+  assert.deepEqual(result.display, {
+    changes: [
+      {
+        name: "Pinned lighting",
+        before: null,
+        after: {
+          requestedPax: null,
+          requestedHours: null,
+          addonQuantities: [
+            { addonId: "VIP", quantity: 1, name: "Pinned VIP" },
+          ],
+        },
+      },
+    ],
+  });
 });

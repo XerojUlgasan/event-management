@@ -45,6 +45,11 @@ const outdatedQuote = {
       startsAt: null,
       endsAt: null,
       setup: null,
+      venue: {
+        venueKind: "customer_provided",
+        venueName: "Original hotel",
+        address: "Original address",
+      },
     },
   ],
   downPaymentMinor: 75000,
@@ -55,7 +60,7 @@ const outdatedQuote = {
   respondedAt: null,
   withdrawnAt: null,
   canRespond: false,
-  canWithdraw: false,
+  canWithdraw: true,
 };
 
 const json = (value) =>
@@ -219,6 +224,8 @@ test("outdated quote remains visible and can be replaced", async () => {
     /The organizer will send a new one/,
   );
   assert.doesNotMatch(document.body.textContent, /Expired/);
+  assert.match(document.body.textContent, /Original hotel · Original address/);
+  assert.doesNotMatch(document.body.textContent, /Withdraw approval/);
   assert.equal(
     [...document.querySelectorAll("button")].some((button) =>
       button.textContent.includes("Accept quotation"),

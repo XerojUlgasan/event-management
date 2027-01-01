@@ -27,6 +27,13 @@ import { BookingPackage } from "../booking-requests/BookingPackage";
 import { VenueLocationSummary } from "../catalog/VenueLocationSummary";
 import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
 import { ConversationEventPreparation } from "./ConversationEventPreparation";
+import { VenueArrangementSummary } from "../booking-requests/VenueArrangementFields";
+import { useCustomerDayChangeEditor } from "../booking-requests/CustomerDayChangeEditor";
+import { ChangeRequestDetails } from "../booking-requests/CustomerEventTimeline";
+import {
+  listMyChangeRequests,
+  type DayChangeRequest,
+} from "../../lib/data/booking-requests/change-requests";
 
 import { localInput } from "../../lib/utils/event-days/event-day-time";
 import {
@@ -83,18 +90,60 @@ export function CustomerEventDetails({
   booking,
   preparation,
   onViewQuotation,
+  onSaved,
 }: {
   booking: BookingRequest;
   preparation: { state: ConversationPreparationState; onRetry: () => void };
   packageDayId?: string;
   onViewPackage: (id: string) => void;
   onViewQuotation: () => void;
+  onSaved: (booking: BookingRequest) => void;
 }) {
   const [quote, setQuote] = useState<
     | { status: "loading" | "failed"; offer: null }
     | { status: "loaded"; offer: BookingQuotation | null }
   >({ status: "loading", offer: null });
   const [attempt, setAttempt] = useState(0);
+  const [requests, setRequests] = useState<DayChangeRequest[]>([]);
+  const [requestsLoaded, setRequestsLoaded] = useState(false);
+  const [requestAttempt, setRequestAttempt] = useState(0);
+  const [requestError, setRequestError] = useState(false);
+  const [selectedRequest, setSelectedRequest] =
+    useState<DayChangeRequest | null>(null);
+
+  const { openEditor, dialog: dayChangeDialog } = useCustomerDayChangeEditor({
+    onSaved: (updated) => {
+      onSaved(updated);
+      setAttempt((value) => value + 1);
+    },
+    onRequest: (request) =>
+      setRequests((rows) => [
+        ...rows.filter((row) => row.id !== request.id),
+        request,
+      ]),
+    onRefresh: () => setRequestAttempt((value) => value + 1),
+  });
+
+  useEffect(() => {
+    let active = true;
+    setRequestsLoaded(false);
+    listMyChangeRequests().then(
+      (rows) => {
+        if (active) {
+          setRequests(rows);
+          setRequestsLoaded(true);
+          setRequestError(false);
+        }
+      },
+      () => {
+        if (active) setRequestError(true);
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [booking.id, requestAttempt]);
   const [now, setNow] = useState(Date.now);
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -134,9 +183,16 @@ export function CustomerEventDetails({
   }, [expiry, now]);
 
   const reviewableOffer =
-    offer?.canRespond && (expiry === null || expiry > now) ? offer : null;
+    offer?.status === "sent" &&
+    offer.canRespond &&
+    (expiry === null || expiry > now)
+      ? offer
+      : null;
   const accepted =
-    !!offer && offer.customerResponse === "accepted" && !offer.withdrawnAt;
+    !!offer &&
+    offer.status === "sent" &&
+    offer.customerResponse === "accepted" &&
+    !offer.withdrawnAt;
   const expired =
     !!offer &&
     offer.status === "sent" &&
@@ -328,10 +384,34 @@ export function CustomerEventDetails({
                   {days.length === 1 ? "Event day" : "Event days"}
                 </h3>
               )}
+              {requestError && (
+                <p role="alert">
+                  Unable to load change requests.{" "}
+                  <Button
+                    variant="link"
+                    onClick={() => setRequestAttempt((value) => value + 1)}
+                  >
+                    Try again
+                  </Button>
+                </p>
+              )}
               {days.map((day) => {
                 const replacement = days.find(
                   (d) => d.id === day.replacementEventDayId,
                 );
+
+                const pending = requests.find(
+                  (request) =>
+                    request.eventDayId === day.id &&
+                    request.status === "pending",
+                );
+
+                const terminal = inquiryTerminalState(booking);
+                const canEdit =
+                  day.status === "requested"
+                    ? !terminal
+                    : day.status === "scheduled" &&
+                      (!terminal || terminal === "confirmed");
 
                 return (
                   <section className="customer-event-day" key={day.id}>
@@ -351,11 +431,49 @@ export function CustomerEventDetails({
                     {replacement && (
                       <p>Replacement date · {bookingDate(replacement.date)}</p>
                     )}
+                    {requestsLoaded && pending ? (
+                      <Button
+                        variant="link"
+                        onClick={() => setSelectedRequest(pending)}
+                      >
+                        View pending request
+                      </Button>
+                    ) : (
+                      requestsLoaded &&
+                      canEdit && (
+                        <Button
+                          variant="link"
+                          onClick={() => void openEditor(booking, day)}
+                        >
+                          {day.status === "requested"
+                            ? "Edit event day"
+                            : "Request a change"}
+                        </Button>
+                      )
+                    )}
                     <dl className="event-plan">
                       <dt>Venue</dt>
                       <dd>
-                        {bookingDayVenueSummary(day, "Venue to be arranged")}
-                        <VenueLocationSummary location={day.venueLocation} />
+                        {day.venueKind === "customer_provided" ||
+                        day.venueKind === "help_requested" ? (
+                          <VenueArrangementSummary
+                            kind={day.venueKind}
+                            customerVenue={day.customerVenue}
+                          />
+                        ) : (
+                          <>
+                            {bookingDayVenueSummary(
+                              day,
+                              "Venue to be arranged",
+                            )}
+                            {day.venueKind === "separate"
+                              ? " · separate venue"
+                              : ""}
+                            {day.venueKind !== "none" && (
+                              <VenueLocationSummary location={day.venueLocation} />
+                            )}
+                          </>
+                        )}
                       </dd>
                       {day.guestCount != null &&
                         (days.length > 1 ||
@@ -487,6 +605,13 @@ export function CustomerEventDetails({
             <Icon name="arrow" size={16} />
           </Button>
         </footer>
+      )}
+      {dayChangeDialog}
+      {selectedRequest && (
+        <ChangeRequestDetails
+          request={selectedRequest}
+          onClose={() => setSelectedRequest(null)}
+        />
       )}
     </div>
   );

@@ -49,9 +49,12 @@ type ChangeRow = Awaited<
   >
 >;
 
-export function dayChangeResponse(row: ChangeRow): DayChangeRequest {
+export function dayChangeResponse(
+  row: ChangeRow & { payload?: unknown },
+): DayChangeRequest {
   const {
     sourceDayRevision: _sourceDayRevision,
+    payload: _payload,
     startsAt,
     endsAt,
     createdAt,

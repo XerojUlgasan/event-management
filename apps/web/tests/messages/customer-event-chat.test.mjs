@@ -498,8 +498,15 @@ test("Event details loads scoped preparation, discards late responses, and retri
 });
 
 test("customer event next steps and quotation states", async (t) => {
-  const { document, act, server, root, createElement, NotificationProvider } =
-    await setupCustomerMessages(t);
+  const {
+    window,
+    document,
+    act,
+    server,
+    root,
+    createElement,
+    NotificationProvider,
+  } = await setupCustomerMessages(t);
   const { ConversationContext } = await server.ssrLoadModule(
     "/src/components/messages/ConversationContext.tsx",
   );
@@ -527,6 +534,7 @@ test("customer event next steps and quotation states", async (t) => {
     bookingRequestId: "event",
     totalAmountMinor: 7200000,
     version: 3,
+    status: "sent",
     days: [day],
     canRespond: true,
     canWithdraw: false,
@@ -535,9 +543,32 @@ test("customer event next steps and quotation states", async (t) => {
   };
   let booking, quote, prep, failQuote, quoteGate, prepGate;
   const packageDays = [];
+  const venueWrites = [];
 
-  t.mock.method(globalThis, "fetch", async (input) => {
+  t.mock.method(globalThis, "fetch", async (input, options) => {
     const { pathname } = new URL(input);
+
+    if (pathname.endsWith("/mine/change-requests"))
+      return Response.json({ requests: [] });
+
+    if (pathname === "/v1/organizer-directory")
+      return Response.json({
+        organizers: [
+          { id: "organizer", slug: "organizer", name: "Test Events" },
+        ],
+      });
+
+    if (pathname === "/v1/organizers/organizer/catalog")
+      return Response.json({
+        organizer: { id: "organizer", slug: "organizer", name: "Test Events" },
+        items: [],
+      });
+
+    if (pathname.endsWith("/days/day/requested-change")) {
+      venueWrites.push(JSON.parse(options.body));
+
+      return Response.json({ bookingRequest: booking });
+    }
 
     if (pathname.endsWith("/quotations") && failQuote) {
       failQuote = false;
@@ -574,6 +605,8 @@ test("customer event next steps and quotation states", async (t) => {
   const render = async (config = {}) => {
     booking = {
       id: "event",
+      organizerId: "organizer",
+      updatedAt: "2026-12-11T00:00:00Z",
       eventType: "Wedding",
       timeZone: "Asia/Manila",
       status:
@@ -671,6 +704,11 @@ test("customer event next steps and quotation states", async (t) => {
   await render({ quote: accepted });
   assert.match(text(), /Waiting for the organizer to confirm your booking\./);
   assert.match(text(), /Agreed total/);
+  await render({ quote: { ...accepted, status: "outdated" } });
+  assert.doesNotMatch(
+    text(),
+    /Agreed total|Waiting for the organizer|Quotation accepted/,
+  );
   await render({
     quote: accepted,
     days: [day, { ...day, id: "second", date: "2027-01-11" }],
@@ -688,6 +726,58 @@ test("customer event next steps and quotation states", async (t) => {
   assert.doesNotMatch(text(), /Agreed total|Waiting for the organizer/);
   await render();
   assert.doesNotMatch(text(), /Quotation version|Agreed total/);
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "Edit event day")
+      .click(),
+  );
+  await act(async () =>
+    [...document.querySelectorAll('input[name="change-kind"]')][2].click(),
+  );
+  await act(async () => {
+    const select = document.querySelector(".day-change-form select");
+    select.value = "customer_provided";
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+
+  const venueInputs = [
+    ...document.querySelectorAll(".day-change-form input"),
+  ].filter((input) => input.type === "text");
+
+  await act(async () => {
+    document
+      .querySelector("form.day-change-form")
+      .dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+      );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+  assert.ok(document.activeElement === venueInputs[0]);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    setter.call(venueInputs[0], " Hotel ");
+    venueInputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
+    setter.call(venueInputs[1], " Address ");
+    venueInputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    document
+      .querySelector("form.day-change-form")
+      .dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+      ),
+  );
+  assert.deepEqual(venueWrites[0], {
+    kind: "venue_change",
+    expectedUpdatedAt: booking.updatedAt,
+    payload: {
+      venueKind: "customer_provided",
+      customerVenue: { name: "Hotel", address: "Address", instructions: null },
+    },
+  });
   await render({ status: "needs_details", quote: offer, failQuote: true });
   assert.match(text(), /Unable to load quotation.*Reply with more details/s);
 
@@ -705,7 +795,7 @@ test("customer event next steps and quotation states", async (t) => {
     status: "needs_details",
     quote: { ...offer, expiresAt: "2000-01-01T00:00:00Z" },
   });
-  assert.match(text(), /Reply with more details/);
+  assert.match(text(), /Quotation expired/);
   assert.doesNotMatch(text(), /Review your quotation/);
   await render({
     quote: { ...accepted, canWithdraw: false },
@@ -782,6 +872,8 @@ test("customer event next steps and quotation states", async (t) => {
         id: "late",
         date: "2027-01-12",
         status: "postponed",
+        venueName: "Hall",
+        venueIsSeparate: false,
         packageVenueName: "Hall",
       },
       {
@@ -790,6 +882,7 @@ test("customer event next steps and quotation states", async (t) => {
         date: "2027-01-09",
         status: "moved",
         venueName: "Garden",
+        venueIsSeparate: true,
         guestCount: 22,
         packageMaxGuests: 20,
         venueIncludedMinutes: 180,

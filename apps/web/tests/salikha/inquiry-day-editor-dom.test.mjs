@@ -114,6 +114,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           durationMinutes: 360,
           maxGuests: 80,
           addons: [],
+          services: [],
           venueId: null,
           venueIds: ["small-hall", "large-hall"],
         });
@@ -153,7 +154,11 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         JSON.stringify({
           package: null,
           bookingUpdatedAt: day.updatedAt,
-          customPackage: { id: day.packageId, name: day.packageName },
+          customPackage: {
+            id: day.packageId,
+            name: day.packageName,
+            services: [],
+          },
         }),
         { status: 200 },
       );
@@ -558,7 +563,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     assert.equal(host.querySelector('[name="end"]').value, "19:00");
     assert.equal(host.querySelector('[name="end"]').readOnly, true);
     assert.equal(host.querySelector('[name="addon-hour"]').value, "2");
-    assert.equal(host.querySelector('[name="venueHours"]'), null);
+    assert.ok(!host.querySelector('[name="venueHours"]'));
 
     const hours = ".planning-service-quantity input:first-of-type";
     const pax = ".planning-service-quantity label:nth-child(2) input";
@@ -592,7 +597,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     assert.equal(host.querySelector('[name="guestCount"]').value, "70");
     assert.equal(host.querySelector('[name="addon-hour"]').value, "2");
     assert.equal(host.querySelector('[name="end"]').value, "19:00");
-    assert.equal(host.querySelector('[name="venueHours"]'), null);
+    assert.ok(!host.querySelector('[name="venueHours"]'));
 
     await renderSecond("replace-package", second);
     await act(async () =>
@@ -603,13 +608,66 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     await act(async () => button("Garden package").click());
     assert.equal(host.querySelector('[name="end"]').value, "18:00");
     assert.ok(button("small-hall").disabled);
-    assert.equal(button("large-hall").getAttribute("aria-pressed"), "true");
+    assert.equal(button("large-hall").getAttribute("aria-pressed"), "false");
+    assert.match(host.textContent, /Garden/);
     await act(async () => button("No venue").click());
     await submit();
     assert.equal(saved.day.venueKind, "none");
     assert.equal(saved.day.venueId, null);
     assert.equal(saved.day.packageId, "a2cdd394-c206-447d-a49d-1ef340e906fc");
     assert.equal(saved.day.endsAt, "2099-03-02T10:00:00.000Z");
+
+    await renderSecond("help-arrangement", {
+      ...second,
+      venueId: null,
+      venueName: null,
+      venueKind: "help_requested",
+    });
+    await submit();
+    assert.equal(saved.day.venueKind, "help_requested");
+    assert.equal(saved.day.venueId, null);
+    await act(async () => button("Customer-provided venue").click());
+    await submit();
+    const firstVenueInput = host.querySelector(".choice-venue-details input");
+    assert.ok(document.activeElement === firstVenueInput);
+    await setInput(".choice-venue-details input:first-of-type", "  Hotel  ");
+    await submit();
+    assert.ok(
+      document.activeElement ===
+        host.querySelectorAll(".choice-venue-details input")[1],
+    );
+    const venueInputs = host.querySelectorAll(".choice-venue-details input");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLInputElement.prototype,
+        "value",
+      ).set.call(venueInputs[1], "  Main Street  ");
+      venueInputs[1].dispatchEvent(
+        new browser.Event("input", { bubbles: true }),
+      );
+    });
+    await submit();
+    assert.deepEqual(saved.day.customerVenue, {
+      name: "Hotel",
+      address: "Main Street",
+      instructions: null,
+    });
+    assert.equal(saved.day.venueKind, "customer_provided");
+
+    await act(async () => button("Help requested").click());
+    await act(async () => button("Customer-provided venue").click());
+    assert.equal(
+      host.querySelectorAll(".choice-venue-details input")[0].value,
+      "",
+    );
+    assert.equal(
+      host.querySelectorAll(".choice-venue-details input")[1].value,
+      "",
+    );
+    await act(async () => button("No venue").click());
+    await submit();
+    assert.equal(saved.day.venueKind, "none");
+    assert.equal(saved.day.customerVenue, undefined);
 
     await renderSecond("venue-only", {
       ...second,

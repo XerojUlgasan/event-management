@@ -1,3 +1,4 @@
+import { VenueArrangementSummary } from "../../../booking-requests/VenueArrangementFields";
 import { additionalPackageHours } from "@event-management/contracts/booking-day-choices";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
@@ -295,6 +296,12 @@ export function InquiryDayDetails({
                 {day.setup && <small>{day.setup}</small>}
               </div>
             </button>
+          ) : day.venueKind === "customer_provided" ||
+            day.venueKind === "help_requested" ? (
+            <VenueArrangementSummary
+              kind={day.venueKind}
+              customerVenue={day.customerVenue}
+            />
           ) : (
             <p className="planning-muted">No venue</p>
           )}

@@ -18,6 +18,7 @@ import type {
   BookingRequest,
   BookingStatus,
 } from "../../lib/data/booking-requests/requests";
+import { VenueArrangementSummary } from "./VenueArrangementFields";
 
 export const bookingStatusLabels: Record<BookingStatus, string> = {
   under_review: "Under review",
@@ -210,17 +211,37 @@ export function BookingEventDays({
             Replacement date · {bookingDate(replacement.date)}
           </p>
         )}
-        {(day.venueName ||
-          day.packageVenueName ||
+        {((day.venueKind !== "none" &&
+          (day.venueName || day.packageVenueName)) ||
+          day.venueKind === "customer_provided" ||
+          day.venueKind === "help_requested" ||
           day.setup ||
           day.services.length > 0) && (
           <dl className="booking-day-arrangements">
-            {(day.venueName || day.packageVenueName) && (
+            {((day.venueKind !== "none" &&
+              (day.venueName || day.packageVenueName)) ||
+              day.venueKind === "customer_provided" ||
+              day.venueKind === "help_requested") && (
               <div>
                 <dt>Venue</dt>
                 <dd>
-                  {day.venueName ?? day.packageVenueName}
-                  <VenueLocationSummary location={day.venueLocation} />
+                  {day.venueKind === "customer_provided" ||
+                  day.venueKind === "help_requested" ? (
+                    <VenueArrangementSummary
+                      kind={day.venueKind}
+                      customerVenue={day.customerVenue}
+                    />
+                  ) : (
+                    <>
+                      {day.venueName ?? day.packageVenueName}
+                      {day.venueKind === "included"
+                        ? " · included in package"
+                        : day.venueKind === "separate"
+                          ? " · separate venue"
+                          : ""}
+                      <VenueLocationSummary location={day.venueLocation} />
+                    </>
+                  )}
                 </dd>
               </div>
             )}

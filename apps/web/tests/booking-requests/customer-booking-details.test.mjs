@@ -238,8 +238,32 @@ test("My events shows public day arrangements and restores focus after viewing d
     });
 
     const pages = [];
+    const venueWrites = [];
+    let failCatalog = false;
+    const serviceWrites = [];
+    const scheduled = {
+      ...common,
+      id: "scheduled",
+      eventDays: [
+        {
+          ...eventDay,
+          id: "scheduled-day",
+          status: "scheduled",
+          services: [
+            {
+              ...service("one", "Photography", 4),
+              serviceLineId: "11111111-1111-4111-8111-111111111111",
+            },
+            {
+              ...service("two", "Flowers", null),
+              serviceLineId: "22222222-2222-4222-8222-222222222222",
+            },
+          ],
+        },
+      ],
+    };
     const offer = Promise.withResolvers();
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = async (input, options) => {
       const url = new URL(input);
 
       if (url.pathname === "/v1/services/photography")
@@ -252,6 +276,105 @@ test("My events shows public day arrangements and restores focus after viewing d
       }
 
       switch (url.pathname) {
+        case "/v1/booking-requests/mine/change-requests":
+          if (url.searchParams.has("requestId"))
+            return Response.json({
+              requests: [
+                {
+                  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                  bookingId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                  eventDayId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                  customerName: "Customer",
+                  eventType: null,
+                  date: "2027-01-16",
+                  startsAt: null,
+                  endsAt: null,
+                  timeZone: "Asia/Manila",
+                  kind: "service_change",
+                  proposedDate: null,
+                  status: "approved",
+                  declineReason: null,
+                  replacementDayId: null,
+                  createdAt: "2026-12-11T00:00:00Z",
+                  decidedAt: "2026-12-11T00:00:00Z",
+                  payload: {
+                    changes: [
+                      {
+                        op: "add",
+                        catalogServiceId:
+                          "33333333-3333-4333-8333-333333333333",
+                        values: { addonQuantities: [] },
+                      },
+                    ],
+                    display: {
+                      changes: [
+                        {
+                          name: "Lights",
+                          before: null,
+                          after: { addonQuantities: [] },
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            });
+
+          return Response.json({ requests: [] });
+        case "/v1/organizer-directory":
+          if (failCatalog) {
+            failCatalog = false;
+
+            return new Response(null, { status: 503 });
+          }
+
+          return Response.json({
+            organizers: [
+              { id: "organizer", slug: "organizer", name: "Test Events" },
+            ],
+          });
+        case "/v1/organizers/organizer/catalog":
+          return Response.json({
+            organizer: {
+              id: "organizer",
+              slug: "organizer",
+              name: "Test Events",
+            },
+            items: [
+              {
+                id: "33333333-3333-4333-8333-333333333333",
+                name: "Lights",
+                collection: "services",
+                serviceAddons: [
+                  { id: "item", label: "Lamp", unit: "item", priceMinor: 100 },
+                  {
+                    id: "hour",
+                    label: "Extra hour",
+                    unit: "hour",
+                    priceMinor: 100,
+                  },
+                ],
+              },
+            ],
+          });
+        case "/v1/booking-requests/scheduled":
+          return Response.json({ bookingRequest: scheduled });
+        case "/v1/booking-requests/scheduled/days/scheduled-day/change-requests":
+          serviceWrites.push(JSON.parse(options.body));
+
+          return Response.json({
+            request: {
+              id: "new-request",
+              eventDayId: "scheduled-day",
+              bookingId: "scheduled",
+              status: "pending",
+              kind: "service_change",
+            },
+          });
+        case "/v1/booking-requests/inquiry/days/requested-day/requested-change":
+          venueWrites.push(JSON.parse(options.body));
+
+          return Response.json({ bookingRequest: item });
         case "/v1/packages/garden":
         case "/v1/services/lights":
           return Response.json({ name: "Renamed", imageUrl: "/photo.jpg" });
@@ -259,8 +382,6 @@ test("My events shows public day arrangements and restores focus after viewing d
           return Response.json({ imageUrl: null });
         case "/v1/services/archived":
           return Response.json({ error: "Archived" }, { status: 404 });
-        case "/v1/booking-requests/mine/change-requests":
-          return Response.json({ requests: [] });
         case "/v1/booking-requests/mine": {
           const cursor = url.searchParams.get("cursor");
           pages.push(cursor);
@@ -272,6 +393,10 @@ test("My events shows public day arrangements and restores focus after viewing d
         }
         case "/v1/booking-requests/linked":
           return Response.json({ bookingRequest: linked });
+        case "/v1/booking-requests/inquiry":
+          return Response.json({ bookingRequest: item });
+        case "/v1/booking-requests/earlier":
+          return Response.json({ bookingRequest: earlier });
         case "/v1/booking-requests/confirmed":
           return Response.json({ bookingRequest: confirmed });
         case "/v1/booking-requests/inquiry/package":
@@ -601,6 +726,246 @@ test("My events shows public day arrangements and restores focus after viewing d
       card.querySelector(".customer-time-full").textContent,
       "Time to be arranged",
     );
+
+    await act(async () =>
+      root.render(
+        createElement(
+          NotificationProvider,
+          null,
+          createElement(CustomerEventTimeline, {
+            items: [item],
+            now: new Date("2026-12-30T16:05:00Z"),
+            onDetails: () => {},
+            onSaved: () => {},
+          }),
+        ),
+      ),
+    );
+    const editDay = document.querySelector(
+      'button[aria-label^="Edit event day"]',
+    );
+    assert.ok(editDay);
+    failCatalog = true;
+    await act(async () => editDay.click());
+    const changeVenue = [
+      ...document.querySelectorAll('input[name="change-kind"]'),
+    ][2];
+    await act(async () => changeVenue.click());
+
+    const retryCatalog = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Retry catalog",
+    );
+
+    assert.ok(retryCatalog);
+    await act(async () => retryCatalog.click());
+    assert.ok(
+      ![...document.querySelectorAll("button")].some(
+        (button) => button.textContent === "Retry catalog",
+      ),
+    );
+
+    const arrangement = [...document.querySelectorAll("select")].find(
+      (select) => select.value === "catalog",
+    );
+
+    await act(async () => {
+      arrangement.value = "customer_provided";
+      arrangement.dispatchEvent(new browser.Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      const input = document.querySelector("[data-venue-fields] input");
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLInputElement.prototype,
+        "value",
+      ).set.call(input, "Private venue");
+      input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      arrangement.value = "help_requested";
+      arrangement.dispatchEvent(new browser.Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      arrangement.value = "customer_provided";
+      arrangement.dispatchEvent(new browser.Event("change", { bubbles: true }));
+    });
+    assert.equal(document.querySelector("[data-venue-fields] input").value, "");
+
+    const name = [...document.querySelectorAll("input")].find(
+      (input) =>
+        input.id &&
+        document.querySelector(`label[for="${input.id}"]`)?.textContent ===
+          "Venue name",
+    );
+
+    const address = [...document.querySelectorAll("input")].find(
+      (input) =>
+        input.id &&
+        document.querySelector(`label[for="${input.id}"]`)?.textContent ===
+          "Venue address",
+    );
+
+    assert.ok(name && address);
+    await act(async () => {
+      document
+        .querySelector("form.day-change-form")
+        .dispatchEvent(
+          new browser.Event("submit", { bubbles: true, cancelable: true }),
+        );
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    assert.ok(document.activeElement === name);
+    assert.match(
+      document.querySelector("form.day-change-form").textContent,
+      /Enter a valid venue name/,
+    );
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        browser.HTMLInputElement.prototype,
+        "value",
+      ).set;
+      setValue.call(name, "  Hotel  ");
+      name.dispatchEvent(new browser.Event("input", { bubbles: true }));
+      setValue.call(address, "  Main Street  ");
+      address.dispatchEvent(new browser.Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      document
+        .querySelector("form.day-change-form")
+        .dispatchEvent(
+          new browser.Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    assert.deepEqual(venueWrites[0], {
+      kind: "venue_change",
+      expectedUpdatedAt: item.updatedAt,
+      payload: {
+        venueKind: "customer_provided",
+        customerVenue: {
+          name: "Hotel",
+          address: "Main Street",
+          instructions: null,
+        },
+      },
+    });
+    await act(async () =>
+      root.render(
+        createElement(
+          NotificationProvider,
+          null,
+          createElement(CustomerEventTimeline, {
+            items: [scheduled],
+            now: new Date("2026-12-30T16:05:00Z"),
+            onDetails: () => {},
+            onSaved: () => {},
+          }),
+        ),
+      ),
+    );
+    await act(async () =>
+      document.querySelector('button[aria-label^="Request a change"]').click(),
+    );
+    await act(async () =>
+      [...document.querySelectorAll('input[name="change-kind"]')][3].click(),
+    );
+
+    const groups = () =>
+      [...document.querySelectorAll("fieldset")].filter((field) =>
+        field.querySelector("legend")?.textContent.startsWith("Service change"),
+      );
+
+    const choose = async (element, value) =>
+      act(async () => {
+        element.value = value;
+        element.dispatchEvent(new browser.Event("change", { bubbles: true }));
+      });
+
+    const addChange = () =>
+      [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Add another change",
+      );
+
+    await choose(
+      groups()[0].querySelectorAll("select")[1],
+      "33333333-3333-4333-8333-333333333333",
+    );
+    await act(async () =>
+      groups()[0].querySelector('input[type="checkbox"]').click(),
+    );
+    assert.match(groups()[0].textContent, /Lamp quantity/);
+    assert.doesNotMatch(groups()[0].textContent, /Extra hour quantity/);
+    await act(async () =>
+      groups()[0].querySelector('input[type="checkbox"]').click(),
+    );
+    await act(async () => addChange().click());
+    await choose(groups()[1].querySelectorAll("select")[0], "update");
+    await choose(
+      groups()[1].querySelectorAll("select")[1],
+      "11111111-1111-4111-8111-111111111111",
+    );
+    await act(async () => {
+      const field = groups()[1].querySelector('input[type="number"]');
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLInputElement.prototype,
+        "value",
+      ).set.call(field, "6");
+      field.dispatchEvent(new browser.Event("input", { bubbles: true }));
+    });
+    await act(async () => addChange().click());
+    await choose(groups()[2].querySelectorAll("select")[0], "remove");
+    await choose(
+      groups()[2].querySelectorAll("select")[1],
+      "22222222-2222-4222-8222-222222222222",
+    );
+    await act(async () =>
+      document
+        .querySelector("form.day-change-form")
+        .dispatchEvent(
+          new browser.Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    assert.deepEqual(serviceWrites[0], {
+      kind: "service_change",
+      payload: {
+        changes: [
+          {
+            op: "add",
+            catalogServiceId: "33333333-3333-4333-8333-333333333333",
+            values: {},
+          },
+          {
+            op: "update",
+            serviceLineId: "11111111-1111-4111-8111-111111111111",
+            values: { requestedHours: 6 },
+          },
+          {
+            op: "remove",
+            serviceLineId: "22222222-2222-4222-8222-222222222222",
+          },
+        ],
+      },
+    });
+    const { ChangeRequestDetails } = await server.ssrLoadModule(
+      "/src/components/booking-requests/CustomerEventTimeline.tsx",
+    );
+    await act(async () =>
+      root.render(
+        createElement(
+          NotificationProvider,
+          null,
+          createElement(ChangeRequestDetails, {
+            request: {
+              id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              kind: "service_change",
+              status: "approved",
+              declineReason: null,
+            },
+            onClose() {},
+          }),
+        ),
+      ),
+    );
+    assert.match(document.body.textContent, /Before · None/);
+    assert.match(document.body.textContent, /After · No add-ons/);
   } finally {
     await unmount?.();
     await server.close();

@@ -78,10 +78,25 @@ export function HomeEvent({
                 {day.guestCount === 1 ? "guest" : "guests"}
               </span>
             )}
-            {day.venueName && (
+            {(day.venueName ||
+              day.venueKind === "customer_provided" ||
+              day.venueKind === "help_requested") && (
               <span>
                 <Icon name="location" size={18} />
-                {day.venueName}
+                {day.venueKind === "customer_provided" ? (
+                  "Customer-provided venue"
+                ) : day.venueKind === "help_requested" ? (
+                  "Help finding a venue requested"
+                ) : (
+                  <>
+                    {day.venueName}
+                    {day.venueKind === "included"
+                      ? " · included in package"
+                      : day.venueKind === "separate"
+                        ? " · separate venue"
+                        : ""}
+                  </>
+                )}
               </span>
             )}
           </div>

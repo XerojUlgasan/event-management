@@ -4,22 +4,20 @@ import {
   Badge,
   Button,
   Dialog,
-  FormField,
   Icon,
-  Input,
   notificationErrorMessage,
-  useNotifications,
 } from "@event-management/ui";
 import type { BookingRequest } from "../../lib/data/booking-requests/requests";
 import {
   listMyChangeRequests,
-  requestDayChange,
-  changeRequestedDay,
+  getMyChangeRequest,
   type DayChangeRequest,
 } from "../../lib/data/booking-requests/change-requests";
+import type { DayChangeDetail } from "@event-management/contracts/booking-requests";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
 import { CustomerEventHeader } from "./CustomerEventHeader";
+import { useCustomerDayChangeEditor } from "./CustomerDayChangeEditor";
 import { groupCustomerEvents } from "../../lib/services/booking-requests/customer-event-timeline";
 import {
   eventDayTones,
@@ -29,7 +27,134 @@ import {
   closedDayChangeLabel,
 } from "./BookingRequestDisplay";
 
-type Day = BookingRequest["eventDays"][number];
+const changeLabels = {
+  cancel: "Cancellation",
+  reschedule: "Reschedule",
+  venue_change: "Venue change",
+  service_change: "Service changes",
+};
+
+export function ChangeRequestDetails({
+  request,
+  onClose,
+}: {
+  request: DayChangeRequest;
+  onClose: () => void;
+}) {
+  const [detail, setDetail] = useState<DayChangeDetail | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setError("");
+    getMyChangeRequest(request.id).then(
+      (value) => {
+        if (active) setDetail(value);
+      },
+      (cause) => {
+        if (active)
+          setError(
+            notificationErrorMessage(cause, "Unable to load request details."),
+          );
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [request.id, attempt]);
+
+  return (
+    <Dialog title="Change request" onClose={onClose}>
+      <p>
+        {changeLabels[request.kind]} · {request.status}
+      </p>
+      {request.declineReason && <p>Reason: {request.declineReason}</p>}
+      {error ? (
+        <p role="alert">
+          {error}{" "}
+          <Button
+            variant="link"
+            onClick={() => setAttempt((value) => value + 1)}
+          >
+            Try again
+          </Button>
+        </p>
+      ) : !detail ? (
+        <p role="status">Loading request details…</p>
+      ) : (
+        <>
+          {detail.kind === "reschedule" && (
+            <p>Proposed: {bookingDate(detail.payload.proposedDate)}</p>
+          )}
+          {detail.kind === "venue_change" &&
+            (["before", "after"] as const).map((side) => {
+              const venue = detail.payload.display[side];
+
+              return (
+                <div key={side}>
+                  <strong>
+                    {side === "before"
+                      ? "Venue when requested"
+                      : "Proposed venue"}
+                  </strong>
+                  <p>
+                    {venue.customerVenue?.name ??
+                      venue.name ??
+                      (venue.venueKind === "help_requested"
+                        ? "Help requested"
+                        : "No venue")}
+                  </p>
+                  {venue.customerVenue && (
+                    <>
+                      <p>{venue.customerVenue.address}</p>
+                      {venue.customerVenue.instructions && (
+                        <p>{venue.customerVenue.instructions}</p>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          {detail.kind === "service_change" &&
+            detail.payload.changes.map((change, index) => {
+              const display = detail.payload.display.changes[index];
+
+              return (
+                <div key={index}>
+                  <strong>
+                    {change.op}: {display.name}
+                  </strong>
+                  {(["before", "after"] as const).map((side) => {
+                    const values = display[side];
+
+                    return values ? (
+                      <p key={side}>
+                        {side === "before" ? "Before" : "After"}
+                        {values.requestedHours != null &&
+                          ` · ${values.requestedHours} h`}
+                        {values.requestedPax != null &&
+                          ` · ${values.requestedPax} pax`}
+                        {values.addonQuantities?.map(
+                          (addon) => ` · ${addon.name} × ${addon.quantity}`,
+                        )}
+                        {values.addonQuantities?.length === 0 &&
+                          " · No add-ons"}
+                      </p>
+                    ) : (
+                      <p key={side}>
+                        {side === "before" ? "Before" : "After"} · None
+                      </p>
+                    );
+                  })}
+                </div>
+              );
+            })}
+        </>
+      )}
+    </Dialog>
+  );
+}
 
 function closeDayMenu(button: HTMLButtonElement) {
   const menu = button.closest("details");
@@ -91,16 +216,17 @@ export function CustomerEventTimeline({
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [editing, setEditing] = useState<{
-    item: BookingRequest;
-    day: Day;
-  } | null>(null);
   const [pendingView, setPendingView] = useState<DayChangeRequest | null>(null);
-  const [kind, setKind] = useState<"cancel" | "reschedule">("reschedule");
-  const [date, setDate] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const { notify } = useNotifications();
+
+  const { openEditor, dialog: dayChangeDialog } = useCustomerDayChangeEditor({
+    onSaved,
+    onRequest: (request) =>
+      setRequests((rows) => [
+        ...rows.filter((row) => row.id !== request.id),
+        request,
+      ]),
+    onRefresh: () => setRevision((value) => value + 1),
+  });
 
   // Cancelling a booking closes its pending requests, so read them again.
   const cancelledBookings = items
@@ -137,50 +263,6 @@ export function CustomerEventTimeline({
         .sort((a, b) => a.date.localeCompare(b.date)),
     })),
   );
-
-  async function submit(event: React.SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!editing || busy) return;
-
-    setBusy(true);
-    setError("");
-
-    try {
-      const input = {
-        kind,
-        proposedDate: kind === "reschedule" ? date : null,
-      };
-
-      if (editing.day.status === "requested") {
-        const updated = await changeRequestedDay(
-          editing.item,
-          editing.day.id,
-          input,
-        );
-        onSaved(updated);
-        notify(
-          kind === "cancel" ? "Event day cancelled." : "Event day rescheduled.",
-        );
-      } else {
-        const request = await requestDayChange(
-          editing.item.id,
-          editing.day.id,
-          input,
-        );
-        setRequests((rows) => [...rows, request]);
-        notify("Change request sent.");
-      }
-
-      setEditing(null);
-    } catch (cause) {
-      setError(
-        notificationErrorMessage(cause, "Unable to change this event day."),
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <>
@@ -404,10 +486,7 @@ export function CustomerEventTimeline({
                                 aria-label={`${editLabel} for ${dayLabel}`}
                                 onClick={(e) => {
                                   closeDayMenu(e.currentTarget);
-                                  setKind("reschedule");
-                                  setDate("");
-                                  setError("");
-                                  setEditing({ item, day });
+                                  void openEditor(item, day);
                                 }}
                               >
                                 {editLabel}
@@ -476,9 +555,7 @@ export function CustomerEventTimeline({
                           {bookingDate(entry.date)}
                         </time>
                         {" · "}
-                        {entry.kind === "cancel"
-                          ? "Cancellation"
-                          : "Reschedule"}
+                        {changeLabels[entry.kind]}
                         {entry.proposedDate &&
                           ` · Proposed: ${bookingDate(entry.proposedDate)}`}{" "}
                         <Badge
@@ -499,6 +576,12 @@ export function CustomerEventTimeline({
                         {entry.declineReason && (
                           <p>Reason: {entry.declineReason}</p>
                         )}
+                        <Button
+                          variant="link"
+                          onClick={() => setPendingView(entry)}
+                        >
+                          View request
+                        </Button>
                       </li>
                     ))}
                   </ul>
@@ -508,93 +591,12 @@ export function CustomerEventTimeline({
           );
         })}
       </ul>
-      {editing && (
-        <Dialog
-          title={
-            editing.day.status === "requested"
-              ? "Edit event day"
-              : "Request a change"
-          }
-          onClose={() => {
-            if (!busy) setEditing(null);
-          }}
-        >
-          <form className="day-change-form" onSubmit={submit}>
-            <p>
-              {editing.day.status === "requested"
-                ? `Changes to ${bookingDate(editing.day.date)} take effect as soon as you save.`
-                : `${bookingDate(editing.day.date)} stays booked until your organizer approves the request.`}
-            </p>
-            <fieldset disabled={busy}>
-              <legend>What would you like to change?</legend>
-              <label>
-                <Input
-                  variant="plain"
-                  type="radio"
-                  name="change-kind"
-                  checked={kind === "reschedule"}
-                  onChange={() => setKind("reschedule")}
-                />{" "}
-                Reschedule date
-              </label>
-              <label>
-                <Input
-                  variant="plain"
-                  type="radio"
-                  name="change-kind"
-                  checked={kind === "cancel"}
-                  onChange={() => setKind("cancel")}
-                />{" "}
-                Cancel this day
-              </label>
-              {kind === "reschedule" && (
-                <FormField label="Proposed date">
-                  {(props) => (
-                    <Input
-                      {...props}
-                      type="date"
-                      required
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                    />
-                  )}
-                </FormField>
-              )}
-            </fieldset>
-            {error && <p role="alert">{error}</p>}
-            <div className="form-actions">
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() => setEditing(null)}
-              >
-                Back
-              </Button>
-              <Button type="submit" pending={busy}>
-                {editing.day.status === "requested"
-                  ? kind === "cancel"
-                    ? "Cancel event day"
-                    : "Save new date"
-                  : "Send request"}
-              </Button>
-            </div>
-          </form>
-        </Dialog>
-      )}
+      {dayChangeDialog}
       {pendingView && (
-        <Dialog
-          title="Pending change request"
+        <ChangeRequestDetails
+          request={pendingView}
           onClose={() => setPendingView(null)}
-        >
-          <p>
-            {pendingView.kind === "cancel"
-              ? "Cancel this day"
-              : `Reschedule to ${pendingView.proposedDate ? bookingDate(pendingView.proposedDate) : ""}`}
-          </p>
-          <p>
-            Your day remains booked while the organizer reviews this request.
-          </p>
-        </Dialog>
+        />
       )}
     </>
   );

@@ -357,6 +357,7 @@ function Offer({
   const old = q.status === "superseded";
   const ready = !old && !outdated && !expired && q.canRespond;
   const canPay = !admin && !old && !outdated && !expired && payment?.canPay;
+  const canWithdraw = !old && !outdated && !expired && q.canWithdraw;
 
   const paymentAction = canPay && (
     <>
@@ -519,6 +520,15 @@ function Offer({
                     <Icon name="chevron" size={17} />
                   </summary>
                   <div className="quotation-day-lines">
+                    {d.venue && d.venue.venueKind !== "none" && (
+                      <p>
+                        {d.venue.venueKind === "help_requested"
+                          ? "Help finding a venue requested"
+                          : d.venue.venueKind === "customer_provided"
+                            ? `Customer-provided venue · ${d.venue.venueName} · ${d.venue.address}`
+                            : `Venue · ${d.venue.venueName} · ${d.venue.venueKind === "included" ? "included in package" : "separate venue"}`}
+                      </p>
+                    )}
                     {d.setup && <p>{d.setup}</p>}
                     {groupedQuotationLines(d.items).map(
                       ({ item, indented }, index) => (
@@ -574,7 +584,7 @@ function Offer({
             <p>Only the latest version can receive a response.</p>
           ) : outdated ? null : expired ? (
             <p>This quotation has expired. A new version is needed.</p>
-          ) : q.canWithdraw ? (
+          ) : canWithdraw ? (
             <p>
               {awaitingDeposit
                 ? "Quotation accepted. The booking is awaiting the down payment."
@@ -626,10 +636,10 @@ function Offer({
                   Decline
                 </Button>
               </div>
-            ) : !admin && (canPay || q.canWithdraw) ? (
+            ) : !admin && (canPay || canWithdraw) ? (
               <div className="quotation-customer-actions">
                 {!conversationFooter && paymentAction}
-                {q.canWithdraw && (
+                {canWithdraw && (
                   <Button
                     variant="secondary"
                     disabled={paying}

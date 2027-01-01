@@ -1,8 +1,13 @@
 import type {
   BookingEventDay,
   DayChangeRequest,
+  DayChangeProposal,
 } from "@event-management/contracts/booking-requests";
-import { dayChangeDetailSchema } from "@event-management/contracts/booking-requests";
+import { isDeepStrictEqual } from "node:util";
+import {
+  dayChangeDetailSchema,
+  dayChangeProposalSchema,
+} from "@event-management/contracts/booking-requests";
 import type { Kysely, Transaction } from "kysely";
 import { sql } from "kysely";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
@@ -15,13 +20,16 @@ import {
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import { createNotificationData } from "../../data/notifications/create-notification.js";
 import type { DB } from "../../db/types.js";
-import { applyInquiryDayAction } from "./inquiry-day-actions.js";
+import { normalizeProposal, proposalPlan } from "./day-change-proposals.js";
+import { outdateBookingQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
+import { applyInquiryDayAction, savePlan } from "./inquiry-day-actions.js";
 import { recordApprovedChange } from "./inquiry-workflow.js";
 import { localClockInstant, localParts } from "./requested-day-times.js";
 
 type SubmitChange =
   | { kind: "cancel"; proposedDate: null }
-  | { kind: "reschedule"; proposedDate: string };
+  | { kind: "reschedule"; proposedDate: string }
+  | Extract<DayChangeProposal, { kind: "venue_change" | "service_change" }>;
 
 type DecideChange =
   | {
@@ -29,6 +37,25 @@ type DecideChange =
       availabilityConfirmed?: boolean;
     }
   | { decision: "decline"; declineReason: string };
+
+function readStoredProposal(
+  kind: "venue_change" | "service_change",
+  stored: unknown,
+) {
+  if (!stored || typeof stored !== "object" || Array.isArray(stored))
+    throw new Error("Invalid stored proposal payload");
+
+  const payload = Object.fromEntries(
+    Object.entries(stored).filter(([key]) => key !== "display"),
+  );
+
+  const proposal = dayChangeProposalSchema.parse({ kind, payload });
+
+  if (proposal.kind !== "venue_change" && proposal.kind !== "service_change")
+    throw new Error("Invalid stored proposal");
+
+  return normalizeProposal(proposal);
+}
 
 const conflict = (error: string) => ({ error, status: 409 as const });
 
@@ -96,7 +123,7 @@ export async function submitDayChangeRequest(
   return db.transaction().execute(async (trx) => {
     const booking = await trx
       .selectFrom("booking_requests")
-      .select(["id", "organizer_id"])
+      .selectAll()
       .where("id", "=", bookingId)
       .where("customer_id", "=", customerId)
       .where("submitted_at", "is not", null)
@@ -112,10 +139,32 @@ export async function submitDayChangeRequest(
     if (day.status !== "scheduled")
       return conflict("Only scheduled event days can be changed");
 
-    if (input.proposedDate === day.date)
+    if (input.kind === "reschedule" && input.proposedDate === day.date)
       return { error: "Choose a different date", status: 400 as const };
 
+    const proposal =
+      input.kind === "venue_change" || input.kind === "service_change"
+        ? normalizeProposal(input)
+        : null;
+
+    if (proposal) {
+      const workflow = await trx
+        .selectFrom("inquiry_workflows")
+        .select("closed_at")
+        .where("booking_request_id", "=", booking.id)
+        .executeTakeFirst();
+
+      if (
+        booking.status === "cancelled" ||
+        booking.status === "declined" ||
+        workflow?.closed_at
+      )
+        return conflict("This booking is read-only");
+
+    }
+
     const pending = await selectDayChangeRequests(trx)
+      .select("r.payload as payload")
       .where("r.event_day_id", "=", dayId)
       .where("r.status", "=", "pending")
       .executeTakeFirst();
@@ -123,11 +172,66 @@ export async function submitDayChangeRequest(
     if (pending) {
       if (
         pending.kind === input.kind &&
-        pending.proposedDate === input.proposedDate
+        (proposal
+          ? isDeepStrictEqual(
+              readStoredProposal(proposal.kind, pending.payload),
+              proposal,
+            )
+          : pending.proposedDate ===
+            ("proposedDate" in input ? input.proposedDate : null))
       )
         return { request: dayChangeResponse(pending), status: 200 as const };
 
       return conflict("This day already has a pending change request");
+    }
+
+    let payload: object =
+      input.kind === "cancel"
+        ? {}
+        : input.kind === "reschedule"
+          ? { proposedDate: input.proposedDate }
+          : proposal!.payload;
+
+    if (proposal) {
+      if (!booking.time_zone)
+        throw new Error("A scheduled day requires a booking time zone");
+
+      const days =
+        (await listBookingEventDaysData(trx, [booking.id])).get(booking.id) ??
+        [];
+
+      const previous = days.find((item) => item.id === dayId);
+
+      if (!previous) return notFound("Event day not found");
+
+      const resolved = await proposalPlan(
+        trx,
+        booking.organizer_id,
+        previous,
+        proposal,
+      );
+
+      if ("error" in resolved) return resolved;
+
+      const validation = await savePlan(
+        trx,
+        booking,
+        { days, dayDecisions: [], bookingTimeZone: booking.time_zone },
+        customerId,
+        resolved.plan,
+        previous,
+        false,
+        "scheduled",
+        "customer",
+        true,
+      );
+
+      if ("error" in validation) return validation;
+
+      if ("unchanged" in validation)
+        return conflict("Choose an effective change");
+
+      payload = { ...proposal.payload, display: resolved.display };
     }
 
     const { id } = await trx
@@ -137,9 +241,7 @@ export async function submitDayChangeRequest(
         event_day_id: dayId,
         source_day_updated_at: day.revision,
         kind: input.kind,
-        payload: JSON.stringify(
-          input.kind === "cancel" ? {} : { proposedDate: input.proposedDate },
-        ),
+        payload: JSON.stringify(payload),
         requested_by: customerId,
       })
       .returning("id")
@@ -238,10 +340,23 @@ export async function decideDayChangeRequest(
     if (!membership)
       return { error: "Organizer admin access required", status: 403 as const };
 
-    const request = await query.executeTakeFirstOrThrow();
+    const lockedDay = await lockDay(trx, booking.id, reference.eventDayId);
 
-    if (request.kind !== "cancel" && request.kind !== "reschedule")
-      return conflict("This change request cannot be decided yet");
+    if (!lockedDay) return notFound("Event day not found");
+
+    const lockedRequest = await trx
+      .selectFrom("event_day_change_requests")
+      .select("id")
+      .where("id", "=", requestId)
+      .where("booking_request_id", "=", booking.id)
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!lockedRequest) return notFound("Change request not found");
+
+    const request = await query
+      .select("r.payload as payload")
+      .executeTakeFirstOrThrow();
 
     const status = input.decision === "approve" ? "approved" : "declined";
 
@@ -258,11 +373,9 @@ export async function decideDayChangeRequest(
     let replacementDayId: string | null = null;
 
     if (input.decision === "approve") {
-      const day = await lockDay(trx, booking.id, request.eventDayId);
-
       if (
-        day?.status !== "scheduled" ||
-        day.revision !== request.sourceDayRevision
+        lockedDay.status !== "scheduled" ||
+        lockedDay.revision !== request.sourceDayRevision
       )
         return conflict(
           "The event day changed after this request was submitted",
@@ -278,9 +391,92 @@ export async function decideDayChangeRequest(
         [];
       const at = new Date().toISOString();
       const state = { days, dayDecisions: [], bookingTimeZone: zone };
-      let action: Parameters<typeof recordApprovedChange>[4];
+      let action:
+        | Extract<
+            Parameters<typeof recordApprovedChange>[4],
+            { kind: "move_day" | "cancel_day" }
+          >
+        | undefined;
 
-      if (request.kind === "reschedule") {
+      if (
+        request.kind === "venue_change" ||
+        request.kind === "service_change"
+      ) {
+        const workflow = await trx
+          .selectFrom("inquiry_workflows")
+          .select("closed_at")
+          .where("booking_request_id", "=", booking.id)
+          .executeTakeFirst();
+
+        if (
+          booking.status === "cancelled" ||
+          booking.status === "declined" ||
+          workflow?.closed_at
+        )
+          return conflict("This booking is read-only");
+
+        const proposal = readStoredProposal(request.kind, request.payload);
+
+        const original = days.find(({ id }) => id === request.eventDayId);
+
+        if (!original) return conflict("The event day no longer exists");
+
+        const resolved = await proposalPlan(
+          trx,
+          booking.organizer_id,
+          original,
+          proposal,
+        );
+
+        if ("error" in resolved) return resolved;
+
+        const result = await savePlan(
+          trx,
+          booking,
+          state,
+          actorId,
+          resolved.plan,
+          original,
+          false,
+          "scheduled",
+          "customer",
+        );
+
+        if ("error" in result) return result;
+
+        if ("unchanged" in result)
+          return conflict("The event day already has this selection");
+
+        await outdateBookingQuotationData(trx, booking.id);
+        await touchBookingRevisionData(trx, booking.id);
+        await recordApprovedChange(
+          trx,
+          booking.id,
+          actorId,
+          request.id,
+          { kind: "save_day", eventDayId: original.id, day: resolved.plan },
+          {
+            summary:
+              request.kind === "venue_change"
+                ? "Venue change approved"
+                : "Service change approved",
+            scope: [{ label: "Date", value: original.date }],
+            notification: {
+              sourceEventId: request.id,
+              content: {
+                type: "event_day_updated",
+                payload: {
+                  bookingRequestId: booking.id,
+                  eventDayId: original.id,
+                  change: request.kind,
+                  date: original.date,
+                  previousDate: null,
+                },
+              },
+            },
+          },
+        );
+      } else if (request.kind === "reschedule") {
         if (input.availabilityConfirmed !== true)
           return {
             error: "Confirm availability for the replacement day",
@@ -317,37 +513,39 @@ export async function decideDayChangeRequest(
         action = { kind: "cancel_day", eventDayId: request.eventDayId };
       }
 
-      const result = await applyInquiryDayAction(
-        trx,
-        booking,
-        state,
-        actorId,
-        action,
-        at,
-      );
+      if (action) {
+        const result = await applyInquiryDayAction(
+          trx,
+          booking,
+          state,
+          actorId,
+          action,
+          at,
+        );
 
-      if (!result) throw new Error("Approved change did not update the day");
+        if (!result) throw new Error("Approved change did not update the day");
 
-      if ("error" in result) return result;
+        if ("error" in result) return result;
 
-      if (action.kind === "move_day") {
-        const moved = await trx
-          .selectFrom("event_days")
-          .select("replacement_event_day_id")
-          .where("id", "=", request.eventDayId)
-          .executeTakeFirstOrThrow();
-        replacementDayId = moved.replacement_event_day_id;
+        if (action.kind === "move_day") {
+          const moved = await trx
+            .selectFrom("event_days")
+            .select("replacement_event_day_id")
+            .where("id", "=", request.eventDayId)
+            .executeTakeFirstOrThrow();
+          replacementDayId = moved.replacement_event_day_id;
+        }
+
+        await touchBookingRevisionData(trx, booking.id);
+        await recordApprovedChange(
+          trx,
+          booking.id,
+          actorId,
+          request.id,
+          action,
+          result,
+        );
       }
-
-      await touchBookingRevisionData(trx, booking.id);
-      await recordApprovedChange(
-        trx,
-        booking.id,
-        actorId,
-        request.id,
-        action,
-        result,
-      );
     }
 
     await trx
