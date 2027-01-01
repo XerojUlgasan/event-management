@@ -1,5 +1,16 @@
 # Booking requests and event planning
 
+## Planned venue arrangements and scheduled changes
+
+The following behavior is planned for #261 and is not yet live.
+
+- For each day, a customer will be able to select an organizer's catalog venue, provide their own venue, or ask for help finding one. A customer-provided venue needs a name and address. Instructions are optional. These details stay private to the booking and authorized views, not public catalog pages, list previews, notifications, or emails.
+- A customer-provided venue or help request will add no catalog venue fee, venue overtime, or catalog slot. Applicable package and service charges remain. The organizer must resolve every help request in Planning by selecting an eligible catalog venue or recording the customer's venue before manual or automatic booking confirmation.
+- Customers will be able to edit eligible requested days from **My events** or **Event details** in Messages. A real venue change clears that day's planning confirmation and makes the sent quotation outdated, even if the price is unchanged. The customer must accept the revised quotation again. The prior quotation's details and responses remain readable. Saving the same details keeps the confirmation and quotation valid.
+- For a scheduled day, a customer will propose a venue or service change for organizer review. The live plan stays in place until approval, and only one request of any kind may be pending per day. A service proposal may combine additions, updates, and removals. The organizer approves or declines the whole set. If any operation cannot be applied, none is applied. A decline leaves the plan and quotation unchanged.
+- An approved venue or service change updates the scheduled day, keeps the booking status, and makes the sent quotation outdated. Both parties can review the original proposal and decision in history, including names and values preserved after a later rename or removal. Approval changes the event plan immediately. It does not replace the agreed prices. Any revised pricing follows the usual quotation acceptance and confirmation process.
+- A customer changing only the date of a requested day keeps the same day and its arrangements. An organizer move or approved scheduled reschedule creates a linked replacement day that carries the arrangements and selections forward. The original remains in history. Reschedule approval still requires an availability check.
+
 ## Customers
 
 Give each event day a specific date. Choose that day's venue, package and services from the catalog. You can leave selections, guest counts and times open until you know them. For an overnight event, use the next-day option when entering times.
