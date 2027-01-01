@@ -27,7 +27,10 @@ import {
   postgresTimestampSchema,
 } from "../../utils/pagination.js";
 import { keysetPredicate } from "../../utils/sql-page.js";
-import { bookingRequestDtos } from "../booking-requests/booking-request-response.js";
+import {
+  bookingRequestDtos,
+  redactVenueDetails,
+} from "../booking-requests/booking-request-response.js";
 
 const inboxCursor = z.object({
   submittedAt: postgresTimestampSchema.and(z.iso.datetime({ precision: 6 })),
@@ -107,6 +110,7 @@ export async function listInquiryDesk(
       return {
         bookingRequests: bookings.map((booking, index) => ({
           ...booking,
+          eventDays: booking.eventDays.map(redactVenueDetails),
           attention: attentionDto(page.items[index]!),
         })),
         nextCursor: page.nextCursor,

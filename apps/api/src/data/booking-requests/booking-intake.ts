@@ -33,9 +33,17 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       "d.starts_at",
       "d.ends_at",
       "d.guest_count",
-      sql<"none" | "included" | "separate" | null>`d.venue_kind`.as(
-        "venue_kind",
-      ),
+      "d.customer_venue_name",
+      "d.customer_venue_address",
+      "d.customer_venue_instructions",
+      sql<
+        | "none"
+        | "included"
+        | "separate"
+        | "customer_provided"
+        | "help_requested"
+        | null
+      >`d.venue_kind`.as("venue_kind"),
       "d.setup",
       "d.notes",
       "v.venue_id",
@@ -86,6 +94,14 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       notes: day.notes,
       venueId: day.venue_id,
       venueKind: day.venue_kind,
+      customerVenue:
+        day.venue_kind === "customer_provided"
+          ? {
+              name: day.customer_venue_name!,
+              address: day.customer_venue_address!,
+              instructions: day.customer_venue_instructions,
+            }
+          : undefined,
       venueVersionId: day.venue_version_id,
       packageId: day.package_id,
       packageVersionId: day.package_version_id,
@@ -207,6 +223,18 @@ export async function writeBookingIntakeData(
       ends_at: day.endsAt ? new Date(day.endsAt) : null,
       guest_count: day.guestCount ?? null,
       venue_kind: day.venueKind ?? null,
+      customer_venue_name:
+        day.venueKind === "customer_provided"
+          ? (day.customerVenue?.name ?? null)
+          : null,
+      customer_venue_address:
+        day.venueKind === "customer_provided"
+          ? (day.customerVenue?.address ?? null)
+          : null,
+      customer_venue_instructions:
+        day.venueKind === "customer_provided"
+          ? (day.customerVenue?.instructions ?? null)
+          : null,
       setup: day.setup ?? null,
       notes: day.notes ?? null,
       status: "requested" as const,

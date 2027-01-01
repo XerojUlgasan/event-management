@@ -115,7 +115,7 @@ export const requestedDaySchema = z.strictObject({
   services: dayServices.optional(),
 });
 
-function uniqueDays(days: { date: string; eventDayId?: string }[]) {
+export function uniqueDays(days: { date: string; eventDayId?: string }[]) {
   const ids = days.flatMap((day) => (day.eventDayId ? [day.eventDayId] : []));
 
   return (
@@ -123,12 +123,6 @@ function uniqueDays(days: { date: string; eventDayId?: string }[]) {
     new Set(ids).size === ids.length
   );
 }
-
-export const requestedDaysSchema = z
-  .array(requestedDaySchema)
-  .min(1)
-  .max(366)
-  .refine(uniqueDays, "Choose distinct dates and day IDs");
 
 export function hasAtLeastOneSelection(day: {
   packageId?: string | null;
@@ -141,6 +135,64 @@ export function hasAtLeastOneSelection(day: {
     Boolean(day.services?.length)
   );
 }
+
+const venueText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((value) => !value.includes("\0"), "Invalid text");
+
+export const customerVenueSchema = z.strictObject({
+  name: venueText(200),
+  address: venueText(MAX_PREFERRED_VENUE_LOCATION_LENGTH),
+  instructions: z
+    .string()
+    .trim()
+    .max(MAX_SPECIAL_REQUESTS_LENGTH)
+    .refine((value) => !value.includes("\0"), "Invalid text")
+    .nullish()
+    .transform((value) => value || null),
+});
+
+export const venueChoiceSchema = z.discriminatedUnion("venueKind", [
+  z.strictObject({ venueKind: z.literal("included"), venueId: id }),
+  z.strictObject({ venueKind: z.literal("separate"), venueId: id }),
+  z.strictObject({
+    venueKind: z.literal("customer_provided"),
+    venueId: z.null(),
+    customerVenue: customerVenueSchema,
+  }),
+  z.strictObject({ venueKind: z.literal("help_requested"), venueId: z.null() }),
+]);
+
+const committedDayFields = requestedDaySchema.omit({
+  venueKind: true,
+  venueId: true,
+});
+
+export const committedVenueDaySchema = z
+  .discriminatedUnion("venueKind", [
+    committedDayFields.extend(venueChoiceSchema.options[0].shape),
+    committedDayFields.extend(venueChoiceSchema.options[1].shape),
+    committedDayFields.extend(venueChoiceSchema.options[2].shape),
+    committedDayFields.extend(venueChoiceSchema.options[3].shape),
+  ])
+  .refine(
+    (day) =>
+      (day.venueKind !== "customer_provided" &&
+        day.venueKind !== "help_requested") ||
+      day.venueMinutes == null,
+    { message: "Venue time requires a catalog venue", path: ["venueMinutes"] },
+  )
+  .refine(hasAtLeastOneSelection, "Choose a package, catalog venue or service");
+
+export const requestedDaysSchema = z
+  .array(z.union([committedVenueDaySchema, requestedDaySchema]))
+  .min(1)
+  .max(366)
+  .refine(uniqueDays, "Choose distinct dates and day IDs");
 
 export const draftCustomerVenueSchema = z.strictObject({
   name: z.string().max(MAX_CONTACT_NAME_LENGTH).optional(),

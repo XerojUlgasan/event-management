@@ -278,6 +278,43 @@ async function fixture(
   return { bookingId, friday, saturday };
 }
 
+test("venue details participate in quote scope without changing pinned prices", async () => {
+  const { bookingId, friday } = await fixture();
+  const { dailyBasis } = await import("../src/services/quotations/daily-quotation.js");
+  const before = (await dailyBasis(db, bookingId, friday))!;
+  const prepared = await preparation(bookingId, friday);
+
+  await pool.query(
+    `update event_days set venue_kind='customer_provided', customer_venue_name='Hotel',
+       customer_venue_address='Main Street', customer_venue_instructions='Use side door'
+     where id=$1`,
+    [friday],
+  );
+  const hotel = (await dailyBasis(db, bookingId, friday))!;
+  assert.notEqual(hotel.scopeRevision, before.scopeRevision);
+  assert.equal(hotel.pricingRevision, before.pricingRevision);
+  await read(await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+    eventDayId: friday,
+    expectedScopeRevision: prepared.expectedScopeRevision,
+    expectedPricingRevision: prepared.expectedPricingRevision,
+    expectedDayUpdatedAt: prepared.expectedDayUpdatedAt,
+    currentOffer: prepared.currentOffer,
+    expectedDraftRevision: null,
+    revisionReason: null,
+    reviewed: true,
+    items: prepared.items.map(({ item }) => item),
+  }), 409);
+
+  await pool.query(
+    "update event_days set customer_venue_instructions='Use rear door' where id=$1",
+    [friday],
+  );
+  const changed = (await dailyBasis(db, bookingId, friday))!;
+  assert.notEqual(changed.scopeRevision, hotel.scopeRevision);
+  assert.equal(changed.pricingRevision, hotel.pricingRevision);
+  assert.equal((await dailyBasis(db, bookingId, friday))!.scopeRevision, changed.scopeRevision);
+});
+
 test("booking quotation protects drafts, pricing and customer response", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const prefix = `/organizer-operations/inquiries/${bookingId}/quotations`;
@@ -1055,6 +1092,7 @@ async function deliver(
     SendQuotationInput,
     "downPayment" | "expiryDays" | "autoConfirm" | "previousPaymentMinor"
   > = { downPayment: null, expiryDays: null },
+  includePendingReviews = false,
 ) {
   const days = [];
   const state = await workflow(bookingId);
@@ -1106,10 +1144,16 @@ async function deliver(
       200,
     );
 
+    const comparison = includePendingReviews
+      ? await read(await call(`${inquiryPath(bookingId)}/quotations/comparison?eventDayId=${day.id}`), 200)
+      : null;
+
     days.push({
       eventDayId: day.id,
       expectedDraftRevision: draft.revision,
-      expectedPendingReviewIds: [],
+      expectedPendingReviewIds: comparison?.reviews
+        .filter((review: { status: string }) => review.status === "pending")
+        .map((review: { id: string }) => review.id) ?? [],
     });
   }
 
@@ -1156,6 +1200,276 @@ async function confirm(bookingId: string, quotationId: string, status = 200) {
 
   return status === 200 ? confirmationStateSchema.parse(result) : result;
 }
+
+for (const destination of ["separate", "included", "customer_provided"] as const) {
+  test(`submitted venue journey resolves help as ${destination} and preserves quote history`, async () => {
+    const pkg = await insertPackageFixture(db, {
+      name: "Venue journey package",
+      slug: `venue-journey-${randomUUID()}`,
+      duration_minutes: 120,
+      price: 2000,
+      max_guests: 60,
+      venue_id: destination === "included" ? venueId : null,
+      published_at: new Date(),
+    });
+
+    const day = (date: string) => ({
+      date,
+      guestCount: 20,
+      packageId: pkg.id,
+      startsAt: `${date}T08:00:00Z`,
+      endsAt: `${date}T10:00:00Z`,
+    });
+
+    const created = (await read(await call("/booking-requests", "POST", {
+      submissionKey: randomUUID(),
+      eventType: "Meeting",
+      timeZone: "Asia/Manila",
+      contactName: "Customer",
+      phoneNumber: "09123456789",
+      requestedDays: [
+        { ...day("2098-05-01"), venueKind: "help_requested", venueId: null },
+        {
+          ...day("2098-05-02"),
+          venueKind: "customer_provided",
+          venueId: null,
+          customerVenue: { name: " Hotel ", address: " Main Street ", instructions: " Private entry " },
+        },
+      ],
+    }, customerCookie), 201)).bookingRequest;
+    const [help, hotel] = created.eventDays;
+    assert.equal(help.venueKind, "help_requested");
+    assert.deepEqual(hotel.customerVenue, {
+      name: "Hotel", address: "Main Street", instructions: "Private entry",
+    });
+
+    const state = await workflow(created.id);
+
+    const helpDay = state.days.find(({ id }) => id === help.id)!;
+
+    const choice = destination === "customer_provided"
+      ? { venueKind: destination, venueId: null, customerVenue: { name: "Hall B", address: "Other Street", instructions: null } }
+      : { venueKind: destination, venueId };
+
+    const plan = {
+      date: helpDay.date,
+      startsAt: helpDay.startsAt,
+      endsAt: helpDay.endsAt,
+      guestCount: helpDay.guestCount,
+      packageId: helpDay.packageId,
+      setup: helpDay.setup,
+      notes: helpDay.notes,
+      services: helpDay.services.map(({ serviceId, requestedHours, notes }) => ({
+        serviceId,
+        ...(requestedHours !== null && { requestedHours }),
+        ...(notes !== null && { notes }),
+      })),
+      ...choice,
+    };
+
+    const resolved = inquiryWorkflowSchema.parse(await changeDay(created.id, {
+      kind: "save_day", eventDayId: help.id, day: plan,
+    }));
+    assert.equal(resolved.days.find(({ id }) => id === help.id)?.venueKind, destination);
+    const quote = await deliver(created.id, undefined, [], undefined, {
+      expiryDays: 7, downPayment: { type: "fixed", value: 100 },
+    });
+    await answer(quote.id, "accepted");
+    const approved = await workflow(created.id);
+
+    const hotelPlan = approved.days.find(({ id }) => id === hotel.id)!;
+
+    const decision = approved.dayDecisions.find(({ eventDayId }) => eventDayId === hotel.id)!;
+
+    assert.ok(decision.confirmedAt);
+    const customerPath = `/booking-requests/${created.id}`;
+    const booking = (await read(await call(customerPath, "GET", undefined, customerCookie), 200)).bookingRequest;
+    const editPath = `${customerPath}/days/${hotel.id}/requested-change`;
+
+    const edit = (address: string, expectedUpdatedAt: string) => ({
+      kind: "venue_change",
+      expectedUpdatedAt,
+      payload: { venueKind: "customer_provided", customerVenue: { name: " Hotel ", address, instructions: " Private entry " } },
+    });
+
+    const unchanged = (await read(await call(editPath, "POST", edit(" Main Street ", booking.updatedAt), customerCookie), 200)).bookingRequest;
+    assert.equal(unchanged.updatedAt, booking.updatedAt);
+    assert.equal(unchanged.eventDays.find((item: { id: string }) => item.id === hotel.id).updatedAt, hotelPlan.updatedAt);
+    assert.equal((await workflow(created.id)).dayDecisions.find(({ eventDayId }) => eventDayId === hotel.id)?.confirmedAt, decision.confirmedAt);
+    assert.equal(await storedQuotationStatus(quote.id), "sent");
+    const { dailyBasis } = await import("../src/services/quotations/daily-quotation.js");
+    const before = (await dailyBasis(db, created.id, hotel.id))!;
+    const changed = (await read(await call(editPath, "POST", edit("New Street", unchanged.updatedAt), customerCookie), 200)).bookingRequest;
+    assert.notEqual(changed.updatedAt, unchanged.updatedAt);
+    const after = (await dailyBasis(db, created.id, hotel.id))!;
+    assert.notEqual(after.scopeRevision, before.scopeRevision);
+    assert.equal(after.pricingRevision, before.pricingRevision);
+    assert.equal(await storedQuotationStatus(quote.id), "outdated");
+    assert.equal((await workflow(created.id)).dayDecisions.find(({ eventDayId }) => eventDayId === hotel.id)?.confirmedAt, null);
+    const { config } = await import("../src/env.js");
+    const oldSecret = config.XENDIT_SECRET_KEY;
+    const oldWebhook = config.XENDIT_WEBHOOK_SECRET;
+    const originalFetch = globalThis.fetch;
+    let providerCalled = false;
+
+    config.XENDIT_SECRET_KEY = "test-secret";
+    config.XENDIT_WEBHOOK_SECRET = "test-webhook";
+    globalThis.fetch = async () => {
+      providerCalled = true;
+      throw new Error("Provider calls are forbidden in this test");
+    };
+
+    try {
+      await read(await call(`/quotations/${quote.id}/payment`, "POST", {}, customerCookie), 409);
+      assert.equal(providerCalled, false);
+    } finally {
+      config.XENDIT_SECRET_KEY = oldSecret;
+      config.XENDIT_WEBHOOK_SECRET = oldWebhook;
+      globalThis.fetch = originalFetch;
+    }
+
+    const reopened = bookingQuotationSchema.parse((await read(await call(`/quotations/${quote.id}`, "GET", undefined, customerCookie), 200)).quotation);
+    assert.deepEqual(reopened.days.find(({ eventDayId }) => eventDayId === hotel.id)?.venue, {
+      venueKind: "customer_provided", venueName: "Hotel", address: "Main Street",
+    });
+    assert.equal(reopened.customerResponse, "accepted");
+    assert.equal(JSON.stringify(reopened).includes("Private entry"), false);
+
+    const automatic = destination !== "separate";
+    const replacement = await deliver(created.id, undefined, [], undefined, automatic
+      ? { expiryDays: 7, downPayment: { type: "fixed", value: 100 }, autoConfirm: true }
+      : { expiryDays: 7, downPayment: null }, true);
+    assert.deepEqual(replacement.days.find(({ eventDayId }) => eventDayId === hotel.id)?.venue, {
+      venueKind: "customer_provided", venueName: "Hotel", address: "New Street",
+    });
+    assert.notEqual(replacement.customerResponse, "accepted");
+    await answer(replacement.id, "accepted");
+
+    if (automatic) {
+      const { rows } = await pool.query<{ id: string }>(
+        `INSERT INTO booking_payments (organizer_id, booking_request_id, booking_quotation_id,
+           amount_minor, currency, checkout_expires_at, xendit_business_id)
+         SELECT organizer_id, id, $2, 10000, 'PHP', clock_timestamp() + interval '15 minutes',
+           'booking-payments-test' FROM booking_requests WHERE id=$1 RETURNING id`,
+        [created.id, replacement.id],
+      );
+      const reference = rows[0]!.id;
+      const payment = {
+        reference_id: reference, payment_id: randomUUID(), business_id: "booking-payments-test",
+        currency: "PHP", type: "PAY", status: "SUCCEEDED", capture_method: "AUTOMATIC",
+        request_amount: 100,
+        captures: [{ capture_id: randomUUID(), capture_amount: 100, capture_timestamp: new Date().toISOString() }],
+      };
+      const { applyBookingPaymentUpdate, autoConfirmPaidBooking } =
+        await import("../src/services/booking-payments/fulfill.js");
+      const savedFetch = globalThis.fetch;
+
+      globalThis.fetch = async () => { throw new Error("Provider calls are forbidden in this test"); };
+
+      try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await db.transaction().execute((trx) =>
+            applyBookingPaymentUpdate(trx, "payment.capture", payment.business_id, payment, payment),
+          );
+          await autoConfirmPaidBooking(db, reference);
+        }
+      } finally {
+        globalThis.fetch = savedFetch;
+      }
+
+      const paid = await pool.query("SELECT status, review_reason FROM booking_payments WHERE id=$1", [reference]);
+      assert.deepEqual(paid.rows, [{ status: "paid", review_reason: null }]);
+      const notices = await pool.query("SELECT type FROM notifications WHERE source_event_id=$1 ORDER BY type", [reference]);
+      assert.deepEqual(notices.rows.map(({ type }) => type), ["payment_received", "payment_sent"]);
+    } else {
+      await confirm(created.id, replacement.id);
+    }
+
+    const confirmed = await workflow(created.id);
+    assert.equal(confirmed.days.length, 2);
+    assert.ok(confirmed.days.every(({ status }) => status === "scheduled"));
+  });
+}
+
+test("quotation snapshots expose the venue but not private instructions", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  await pool.query(
+    `update event_days set venue_kind='customer_provided', customer_venue_name='Hotel',
+       customer_venue_address='Main Street', customer_venue_instructions='Private entry'
+     where id=$1`,
+    [friday],
+  );
+  await pool.query("update event_days set venue_kind='help_requested' where id=$1", [saturday]);
+  const quote = await deliver(bookingId);
+  assert.deepEqual(quote.days.find((day) => day.eventDayId === friday)?.venue, {
+    venueKind: "customer_provided", venueName: "Hotel", address: "Main Street",
+  });
+  assert.deepEqual(quote.days.find((day) => day.eventDayId === saturday)?.venue, {
+    venueKind: "help_requested",
+  });
+  assert.equal(JSON.stringify(quote).includes("Private entry"), false);
+});
+
+test("manual and covered automatic confirmation stop on a live help request", async () => {
+  const { bookingId, saturday } = await fixture();
+  await pool.query("update event_days set venue_kind='help_requested' where id=$1", [saturday]);
+  const first = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7, downPayment: { type: "fixed", value: 2_000 },
+  });
+  await answer(first.id, "accepted");
+  await recordPaidDownPayment(bookingId, first.id, 200_000);
+  const quote = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7, downPayment: { type: "fixed", value: 1_500 },
+    autoConfirm: true, previousPaymentMinor: 200_000,
+  });
+  assert.equal(quote.payment.dueMinor, 0);
+  await answer(quote.id, "accepted");
+  const state = confirmationStateSchema.parse(
+    await read(await call(`${inquiryPath(bookingId)}/confirmation`), 200),
+  );
+  assert.equal(state.canConfirm, false);
+  assert.ok(state.blockers.some((blocker) => blocker.eventDayId === saturday && /venue help/i.test(blocker.message)));
+  await confirm(bookingId, quote.id, 409);
+  const result = await pool.query("select status from event_days where id=$1", [saturday]);
+  assert.equal(result.rows[0].status, "requested");
+});
+
+test("a repeated verified payment cannot bypass a live venue help request", async () => {
+  const { bookingId, saturday } = await fixture();
+  await pool.query("update event_days set venue_kind='help_requested' where id=$1", [saturday]);
+  const quote = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7, downPayment: { type: "fixed", value: 2_000 }, autoConfirm: true,
+  });
+  await answer(quote.id, "accepted");
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into booking_payments (organizer_id, booking_request_id, booking_quotation_id,
+       amount_minor, currency, checkout_expires_at, xendit_business_id)
+     select organizer_id, id, $2, 200000, 'PHP', clock_timestamp() + interval '15 minutes',
+       'booking-payments-test' from booking_requests where id=$1 returning id`,
+    [bookingId, quote.id],
+  );
+  const reference = rows[0]!.id;
+  const payment = {
+    reference_id: reference, payment_id: randomUUID(), business_id: "booking-payments-test",
+    currency: "PHP", type: "PAY", status: "SUCCEEDED", capture_method: "AUTOMATIC",
+    request_amount: 2_000,
+    captures: [{ capture_id: randomUUID(), capture_amount: 2_000, capture_timestamp: new Date().toISOString() }],
+  };
+  const { applyBookingPaymentUpdate, autoConfirmPaidBooking } =
+    await import("../src/services/booking-payments/fulfill.js");
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await db.transaction().execute((trx) =>
+      applyBookingPaymentUpdate(trx, "payment.capture", payment.business_id, payment, payment),
+    );
+    await autoConfirmPaidBooking(db, reference);
+  }
+
+  const saved = await pool.query("select status, review_reason from booking_payments where id=$1", [reference]);
+  assert.deepEqual(saved.rows, [{ status: "paid", review_reason: null }]);
+  const day = await pool.query("select status from event_days where id=$1", [saturday]);
+  assert.equal(day.rows[0].status, "requested");
+});
 
 async function recordPaidDownPayment(
   bookingId: string,
@@ -1827,7 +2141,9 @@ test("readiness blocks decisions and every material plan input clears a confirme
     "date",
   );
 
-  const edits: Record<string, Partial<EventDayPlan>> = {
+  const edits: Record<string, Partial<Pick<EventDayPlan,
+    "startsAt" | "endsAt" | "guestCount" | "setup" | "venueId" | "packageId" | "services" | "notes"
+  >>> = {
     start: { startsAt: "2099-01-01T08:30:00Z" },
     end: { endsAt: "2099-01-01T10:30:00Z" },
     guests: { guestCount: 26 },

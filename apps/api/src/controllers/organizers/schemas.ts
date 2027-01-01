@@ -17,8 +17,11 @@ export const workspaceSchema = z.object({
 
 export const inquiryParams = z.object({ organizerId: requestId });
 
-export { organizerInquirySchema as inquirySchema } from "@event-management/contracts/organizer-inquiry";
-export type { OrganizerInquiryInput as InquiryInput } from "@event-management/contracts/organizer-inquiry";
+import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
+
+export const inquirySchema = organizerInquirySchema;
+
+export type InquiryInput = z.infer<typeof inquirySchema>;
 
 export const replySchema = z
   .strictObject({

@@ -671,7 +671,19 @@ export function useLatestDaySelectionVersion(
         "Only an open requested day can use a new catalog version",
       );
 
-    if (Date.parse(day.updatedAt) !== Date.parse(input.expectedDayUpdatedAt))
+    const lockedDay = await trx
+      .selectFrom("event_days")
+      .select(
+        sql<boolean>`updated_at = ${input.expectedDayUpdatedAt}::timestamptz`.as(
+          "matches",
+        ),
+      )
+      .where("id", "=", day.id)
+      .where("booking_request_id", "=", booking.id)
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!lockedDay?.matches)
       return conflict("The event day changed. Refresh and try again.");
 
     const now = sql<Date>`greatest(clock_timestamp(), updated_at + interval '1 millisecond')`;

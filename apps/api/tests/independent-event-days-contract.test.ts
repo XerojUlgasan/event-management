@@ -8,8 +8,10 @@ import {
 } from "@event-management/contracts/booking-draft";
 import {
   createBookingRequestSchema,
+  createVenueBookingRequestSchema,
   committedVenueDaySchema,
   authorizedBookingEventDaySchema,
+  bookingEventDaySchema,
   customerVenueSchema,
   dayChangeDetailSchema,
   dayChangeDecisionSchema,
@@ -19,6 +21,7 @@ import {
   draftVenueChoiceSchema,
   existingDayChangeInputSchema,
   inquiryTerminalState,
+  organizerVenueInquirySchema,
   requestedVenueChangeSchema,
   saveRequestedDayTimesSchema,
   venueChoiceSchema,
@@ -30,10 +33,12 @@ import {
 } from "@event-management/contracts/inquiry-confirmation";
 import {
   inquiryPlanningScope,
+  eventDayVenuePlanSchema,
   saveInquiryWorkflowSchema,
 } from "@event-management/contracts/inquiry-workflow";
 import {
   keepQuotationSchema,
+  bookingQuotationSchema,
   organizerQuotationComparisonSchema,
   quotationHistorySchema,
   quotationItemInputSchema,
@@ -248,6 +253,42 @@ test("drafts preserve incomplete venue data; committed days require valid choice
 });
 
 test("request detail contract separates private payload from summary and quote snapshots", () => {
+  assert.deepEqual(
+    bookingEventDaySchema.shape.customerVenue.parse({
+      name: "Hotel",
+      address: "Road",
+      instructions: null,
+    }),
+    { name: "Hotel", address: "Road", instructions: null },
+  );
+  assert.equal(
+    bookingEventDaySchema.shape.venueKind.parse("help_requested"),
+    "help_requested",
+  );
+  assert.equal(
+    bookingEventDaySchema.shape.services.element.shape.serviceLineId.parse(
+      ids.service,
+    ),
+    ids.service,
+  );
+  const quoteVenue = bookingQuotationSchema.shape.days.element.shape.venue;
+  assert.deepEqual(
+    quoteVenue.parse({
+      venueKind: "customer_provided",
+      venueName: "Hotel",
+      address: "Road",
+    }),
+    { venueKind: "customer_provided", venueName: "Hotel", address: "Road" },
+  );
+  assert.equal(
+    quoteVenue.safeParse({
+      venueKind: "customer_provided",
+      venueName: "Hotel",
+      address: "Road",
+      instructions: "private",
+    }).success,
+    false,
+  );
   assert.equal(
     authorizedBookingEventDaySchema.shape.services.element.shape.serviceLineId.safeParse(
       ids.first,
@@ -433,6 +474,81 @@ const inquiry = {
   timeZone: "Asia/Manila",
   requestedDays: days,
 };
+
+test("venue intake preserves normalized choices and rejects duplicate days", () => {
+  const venueInquiry = {
+    ...inquiry,
+    requestedDays: [
+      {
+        date: "2027-01-16",
+        packageId: ids.package,
+        venueKind: "customer_provided",
+        venueId: null,
+        customerVenue: {
+          name: " Hotel ",
+          address: " Road ",
+          instructions: " ",
+        },
+      },
+      {
+        date: "2027-01-17",
+        packageId: ids.package,
+        venueKind: "help_requested",
+        venueId: null,
+      },
+    ],
+  };
+
+  for (const schema of [
+    createVenueBookingRequestSchema,
+    organizerVenueInquirySchema,
+  ]) {
+    const result = schema.parse(venueInquiry);
+    const first = result.requestedDays[0];
+    assert.equal(first.venueKind, "customer_provided");
+
+    if (first.venueKind !== "customer_provided")
+      throw new Error("wrong venue kind");
+
+    assert.deepEqual(first.customerVenue, {
+      name: "Hotel",
+      address: "Road",
+      instructions: null,
+    });
+    assert.equal(
+      schema.safeParse({
+        ...venueInquiry,
+        requestedDays: [
+          venueInquiry.requestedDays[0],
+          venueInquiry.requestedDays[0],
+        ],
+      }).success,
+      false,
+    );
+  }
+
+  assert.equal(
+    createBookingRequestSchema.safeParse({
+      ...venueInquiry,
+      requestedDays: [venueInquiry.requestedDays[0], days[1]],
+    }).success,
+    true,
+  );
+  assert.equal(
+    createBookingRequestSchema.safeParse({
+      ...venueInquiry,
+      requestedDays: [{ ...venueInquiry.requestedDays[0], venueId: ids.venue }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    createBookingRequestSchema.safeParse({
+      ...venueInquiry,
+      requestedDays: [{ ...venueInquiry.requestedDays[0], packageId: null }],
+    }).success,
+    false,
+  );
+});
 
 test("dated submissions retain each day's selections and allow shared catalog items", () => {
   const parsed = requestedDaysSchema.parse(days);
@@ -663,6 +779,43 @@ test("workflow actions use event day IDs, specific dates and valid clocks", () =
 });
 
 test("planning is available with a package, venue, or service", () => {
+  const plan = {
+    ...baseDay,
+    venueKind: "customer_provided",
+    customerVenue: { name: " Hotel ", address: " Road " },
+  };
+  const parsed = eventDayVenuePlanSchema.parse(plan);
+
+  assert.equal(
+    workflow({ kind: "save_day", eventDayId: ids.first, day: plan }).success,
+    true,
+  );
+  assert.equal(
+    workflow({
+      kind: "save_day",
+      eventDayId: ids.first,
+      day: { ...plan, venueId: ids.venue },
+    }).success,
+    false,
+  );
+  assert.equal(parsed.venueKind, "customer_provided");
+
+  if (parsed.venueKind !== "customer_provided")
+    throw new Error("wrong venue kind");
+
+  assert.deepEqual(parsed.customerVenue, {
+    name: "Hotel",
+    address: "Road",
+    instructions: null,
+  });
+  assert.equal(
+    eventDayVenuePlanSchema.safeParse({ ...plan, venueId: ids.venue }).success,
+    false,
+  );
+  assert.equal(
+    eventDayVenuePlanSchema.safeParse({ ...plan, venueMinutes: 30 }).success,
+    false,
+  );
   assert.equal(inquiryPlanningScope(baseDay).available, false);
   assert.equal(
     inquiryPlanningScope({ ...baseDay, venueId: ids.venue }).available,
@@ -931,6 +1084,29 @@ test("public quotation excludes private review snapshots and organizer compariso
     canRespond: true,
     canWithdraw: false,
   };
+  const venue = {
+    venueKind: "customer_provided" as const,
+    venueName: "Hotel",
+    address: "Road",
+  };
+  const withVenue = bookingQuotationSchema.parse({
+    ...currentQuotation,
+    days: [{ ...currentQuotation.days[0], venue }],
+  });
+
+  assert.deepEqual(withVenue.days[0].venue, venue);
+  assert.equal(
+    bookingQuotationSchema.safeParse({
+      ...currentQuotation,
+      days: [
+        {
+          ...currentQuotation.days[0],
+          venue: { ...venue, instructions: "private" },
+        },
+      ],
+    }).success,
+    false,
+  );
   const pending = {
     bookingRequestId: ids.request,
     timeZone: "Asia/Manila",

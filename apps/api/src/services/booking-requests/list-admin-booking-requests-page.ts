@@ -9,7 +9,10 @@ import {
   listAdminBookingRequestsPageData,
 } from "../../data/booking-requests/list-admin-booking-requests-page.js";
 import { encodePageCursor, parsePageCursor } from "../../utils/pagination.js";
-import { bookingRequestDtos } from "./booking-request-response.js";
+import {
+  bookingRequestDtos,
+  redactVenueDetails,
+} from "./booking-request-response.js";
 
 const positionSchema = z.object({
   submittedAt: z.iso
@@ -70,12 +73,19 @@ export async function listAdminBookingRequestsPageService(
       );
 
       return {
-        bookingRequests: await bookingRequestDtos(
-          trx,
-          page.items,
-          !customerId &&
-            !("storefrontOnly" in input.viewer && input.viewer.storefrontOnly),
-        ),
+        bookingRequests: (
+          await bookingRequestDtos(
+            trx,
+            page.items,
+            !customerId &&
+              !(
+                "storefrontOnly" in input.viewer && input.viewer.storefrontOnly
+              ),
+          )
+        ).map((booking) => ({
+          ...booking,
+          eventDays: booking.eventDays.map(redactVenueDetails),
+        })),
         nextCursor: page.nextCursor,
         ...(customerId && input.includeFilterOptions
           ? { filterOptions: await customerBookingOptions(trx, customerId) }

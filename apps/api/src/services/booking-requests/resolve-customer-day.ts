@@ -15,10 +15,19 @@ import {
 import { packageServiceTerms } from "../packages/package-service-card.js";
 import type { readBookingDayCatalog } from "../../data/booking-requests/read-booking-draft-catalog.js";
 
-export function resolveCustomerDay<Day extends CustomerDayChoices>(
-  requested: Day,
-  catalog: Awaited<ReturnType<typeof readBookingDayCatalog>>,
-) {
+type VenueArrangement = {
+  venueKind?:
+    "none" | "included" | "separate" | "customer_provided" | "help_requested";
+  customerVenue?: {
+    name: string;
+    address: string;
+    instructions?: string | null;
+  };
+};
+
+export function resolveCustomerDay<
+  Day extends Omit<CustomerDayChoices, "venueKind"> & VenueArrangement,
+>(requested: Day, catalog: Awaited<ReturnType<typeof readBookingDayCatalog>>) {
   const pkg = requested.packageId
     ? catalog.packages.get(requested.packageId)
     : undefined;
@@ -45,7 +54,14 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
   const included =
     !!venueId && options.some((option) => option.venue_id === venueId);
 
-  const venueKind = venueId ? (included ? "included" : "separate") : "none";
+  const venueKind = venueId
+    ? included
+      ? "included"
+      : "separate"
+    : requested.venueKind === "customer_provided" ||
+        requested.venueKind === "help_requested"
+      ? requested.venueKind
+      : "none";
   const venue = venueId ? catalog.venues.get(venueId) : undefined;
   const unavailable = [];
   const services: DayService[] = [];
@@ -105,7 +121,8 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
   const venueError =
     (requested.venueKind === "none" && venueId) ||
     (requested.venueKind !== undefined &&
-      requested.venueKind !== "none" &&
+      (requested.venueKind === "included" ||
+        requested.venueKind === "separate") &&
       !venueId) ||
     (requested.venueKind === "included" && !included) ||
     (requested.venueKind === "separate" && included) ||
@@ -165,28 +182,40 @@ export function resolveCustomerDay<Day extends CustomerDayChoices>(
         serviceProblem ??
         null);
 
-  const normalized = normalizeCustomerDay(requested, {
-    package: pkg
-      ? {
-          includedGuests: pkg.max_guests,
-          durationMinutes: pkg.duration_minutes,
-          addons,
-          venueIds: options.map((o) => o.venue_id),
-          includedServiceIds: packageServices
-            .filter((row) => Number(row.add_price_minor) === 0)
-            .map((row) => row.service_id),
-        }
-      : null,
-    venue: venue
-      ? { id: venue.id, includedMinutes: venue.included_minutes }
-      : null,
-    services,
-  });
+  const normalized = normalizeCustomerDay(
+    {
+      ...requested,
+      venueKind: venueId
+        ? included
+          ? ("included" as const)
+          : ("separate" as const)
+        : ("none" as const),
+    },
+    {
+      package: pkg
+        ? {
+            includedGuests: pkg.max_guests,
+            durationMinutes: pkg.duration_minutes,
+            addons,
+            venueIds: options.map((o) => o.venue_id),
+            includedServiceIds: packageServices
+              .filter((row) => Number(row.add_price_minor) === 0)
+              .map((row) => row.service_id),
+          }
+        : null,
+      venue: venue
+        ? { id: venue.id, includedMinutes: venue.included_minutes }
+        : null,
+      services,
+    },
+  );
 
   const day = {
     ...normalized,
     venueId,
-    venueKind: venueKind as "included" | "separate" | "none",
+    venueKind,
+    customerVenue:
+      venueKind === "customer_provided" ? requested.customerVenue : undefined,
     venueMinutes: included || !venueId ? null : normalized.venueMinutes,
   };
 

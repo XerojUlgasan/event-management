@@ -138,6 +138,21 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
         message: "Add an active event day.",
       });
 
+    const unresolvedVenues = await trx
+      .selectFrom("event_days")
+      .select("id")
+      .where("booking_request_id", "=", viewer.bookingId)
+      .where("status", "in", ["requested", "scheduled"])
+      .where("venue_kind", "=", "help_requested")
+      .execute();
+
+    for (const day of unresolvedVenues)
+      blockers.push({
+        kind: "day",
+        eventDayId: day.id,
+        message: "Resolve the venue help request for this event day before confirming.",
+      });
+
     for (const decision of workflow.dayDecisions) {
       if (decision.blockedReason || !decision.confirmedAt)
         blockers.push({

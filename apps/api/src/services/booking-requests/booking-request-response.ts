@@ -14,6 +14,10 @@ export function hidePrivateDayNotes(day: BookingEventDay): BookingEventDay {
   };
 }
 
+export function redactVenueDetails(day: BookingEventDay): BookingEventDay {
+  return { ...day, customerVenue: null };
+}
+
 // Expects booking_requests as b and the optional inquiry_workflows row as w.
 export const bookingMilestone = sql<
   "booking_confirmed" | "inquiry_closed" | "quote_sent" | null

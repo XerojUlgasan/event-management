@@ -1,3 +1,4 @@
+import { requestedVenueChangeSchema } from "@event-management/contracts/booking-requests";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
@@ -14,19 +15,22 @@ export const changeRequestedDayRoute = createRoute({
   request: {
     params: z.object({ id: z.uuid(), dayId: z.uuid() }),
     body: body(
-      z.discriminatedUnion("kind", [
-        z.strictObject({
-          kind: z.literal("cancel"),
-          proposedDate: z.null(),
-          expectedUpdatedAt: revision,
-        }),
-        z.strictObject({
-          kind: z.literal("reschedule"),
-          proposedDate: z.iso
-            .date()
-            .refine((date) => !date.startsWith("0000-")),
-          expectedUpdatedAt: revision,
-        }),
+      z.union([
+        requestedVenueChangeSchema,
+        z.discriminatedUnion("kind", [
+          z.strictObject({
+            kind: z.literal("cancel"),
+            proposedDate: z.null(),
+            expectedUpdatedAt: revision,
+          }),
+          z.strictObject({
+            kind: z.literal("reschedule"),
+            proposedDate: z.iso
+              .date()
+              .refine((date) => !date.startsWith("0000-")),
+            expectedUpdatedAt: revision,
+          }),
+        ]),
       ]),
     ),
   },
