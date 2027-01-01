@@ -2508,13 +2508,16 @@ test("Planning moves preserve included, separate and private arrangements and se
   const f = await createIssue261Fixtures(db, pool);
   const catalog = await f.booking("scheduled", "catalog");
   const privateBooking = await f.booking("scheduled", "private-help");
-  await db.insertInto("conversations").values(
-    [catalog, privateBooking].map((booking) => ({
-      organizer_id: f.organizer.id,
-      booking_request_id: booking.id,
-      customer_id: f.customer.id,
-    })),
-  ).execute();
+  await db
+    .insertInto("conversations")
+    .values(
+      [catalog, privateBooking].map((booking) => ({
+        organizer_id: f.organizer.id,
+        booking_request_id: booking.id,
+        customer_id: f.customer.id,
+      })),
+    )
+    .execute();
   const headers = {
     Cookie: f.manager.cookie,
     "X-Organizer-Id": f.organizer.id,
@@ -2558,10 +2561,6 @@ test("Planning moves preserve included, separate and private arrangements and se
         startsAt: `${date}T08:00:00Z`,
         endsAt: `${date}T12:00:00Z`,
       }),
-      venueKind: mode,
-      ...(mode === "customer_provided"
-        ? { customerVenue: original.customerVenue! }
-        : {}),
       services: original.services.map(
         ({ serviceId, requestedPax, requestedHours, notes }) => ({
           serviceId,
@@ -2575,7 +2574,15 @@ test("Planning moves preserve included, separate and private arrangements and se
     const moved = await changeWorkflow(booking.id, headers, state, {
       kind: "move_day",
       eventDayId: day.id,
-      day: plan,
+      day:
+        mode === "customer_provided"
+          ? {
+              ...plan,
+              venueKind: "customer_provided",
+              venueId: null,
+              customerVenue: original.customerVenue!,
+            }
+          : { ...plan, venueKind: mode, venueId: original.venueId! },
     });
 
     const source = moved.days.find((item) => item.id === day.id)!;
