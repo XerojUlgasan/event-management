@@ -10,6 +10,7 @@ import {
   MAX_CONTACT_NAME_LENGTH,
   MAX_EVENT_TYPE_LENGTH,
   MAX_PHONE_NUMBER_LENGTH,
+  MAX_PREFERRED_VENUE_LOCATION_LENGTH,
   MAX_SPECIAL_REQUESTS_LENGTH,
   MAX_VENUE_MINUTES,
 } from "@event-management/contracts/limits/booking-requests";
@@ -20,6 +21,7 @@ import {
   type OrganizerCatalogCollection as StorefrontCollection,
 } from "@event-management/contracts/organizer-catalog";
 import type { OrganizerInquiryInput } from "@event-management/contracts/organizer-inquiry";
+import { customerVenueSchema } from "@event-management/contracts/booking-requests";
 import type { StorefrontListing } from "../../data/salikha/storefront";
 import { LOGIN_PATH } from "../../navigation/login-continuation";
 import {
@@ -123,7 +125,9 @@ export type InquirySelections = {
   chooseVenue?: boolean;
   venueHours?: string;
   venue?: InquirySelection;
-  venueKind?: "included" | "separate" | "none";
+  venueKind?:
+    "included" | "separate" | "none" | "customer_provided" | "help_requested";
+  customerVenue?: { name: string; address: string; instructions: string };
   services: (InquirySelection & {
     requestedHours?: string;
     requestedPax?: string;
@@ -200,6 +204,7 @@ export function selectInquiryListing(
       ...selections,
       venue: item,
       venueKind: "separate",
+      customerVenue: undefined,
       venueHours: undefined,
     };
 
@@ -373,17 +378,40 @@ export function applyStorefrontEstimate(
         venueIds.includes(estimate.venueId)
           ? estimate.venueId
           : undefined;
+      const previous = day.selections;
+      const privateChoice =
+        previous.venueKind === "customer_provided" ||
+        previous.venueKind === "help_requested";
+      const catalogChoice = privateChoice ? undefined : previous.venue;
+      const neutralChoice =
+        !privateChoice && !catalogChoice && previous.venueKind === "none";
+      const catalogKind =
+        catalogChoice && venueIds.includes(catalogChoice.id)
+          ? "included"
+          : "separate";
       next.selections = {
         package: { id: listing.id, name: listing.name },
-        venueKind:
-          estimate.venueKind === "none"
-            ? "none"
-            : includedVenue
-              ? "included"
-              : undefined,
-        venue: includedVenue
-          ? { id: includedVenue, name: "Included venue" }
-          : undefined,
+        customerVenue: privateChoice ? previous.customerVenue : undefined,
+        venueKind: privateChoice
+          ? previous.venueKind
+          : catalogChoice
+            ? catalogKind
+            : neutralChoice || estimate.venueKind === "none"
+              ? "none"
+              : includedVenue
+                ? "included"
+                : undefined,
+        venue:
+          catalogChoice ??
+          (!privateChoice && !neutralChoice && includedVenue
+            ? { id: includedVenue, name: "Included venue" }
+            : undefined),
+        chooseVenue:
+          catalogChoice && catalogKind === "separate" ? true : undefined,
+        venueHours:
+          catalogChoice && catalogKind === "separate"
+            ? previous.venueHours
+            : undefined,
         services: (estimate.services ?? []).flatMap((service) => {
           const row = listing.packageServices?.find(
             (entry) => entry.serviceId === service.serviceId,
@@ -601,6 +629,32 @@ export function inquirySelectionErrors(selections: InquirySelections) {
   if (!selections.package && !selections.venue && !services.length)
     errors.selections = "Choose a package, venue, or service.";
 
+  if (selections.venueKind === "customer_provided") {
+    const venue = selections.customerVenue;
+
+    if (
+      !venue?.name.trim() ||
+      venue.name.length > MAX_CONTACT_NAME_LENGTH ||
+      venue.name.includes("\0")
+    )
+      errors.venueName = "Enter a valid venue name.";
+
+    if (
+      !venue?.address.trim() ||
+      venue.address.length > MAX_PREFERRED_VENUE_LOCATION_LENGTH ||
+      venue.address.includes("\0")
+    )
+      errors.venueAddress = "Enter a valid venue address.";
+
+    if (
+      venue &&
+      !customerVenueSchema.safeParse(venue).success &&
+      !errors.venueName &&
+      !errors.venueAddress
+    )
+      errors.venueInstructions = "Check the venue instructions.";
+  }
+
   if (
     selections.packageAddons &&
     !packageAddonChoicesSchema.safeParse(selections.packageAddons).success
@@ -693,6 +747,17 @@ export function inquiryPayload(
         packageId: selections.package?.id ?? null,
         venueId: selections.venue?.id ?? null,
         ...(selections.venueKind ? { venueKind: selections.venueKind } : {}),
+        ...(selections.venueKind === "customer_provided" &&
+        selections.customerVenue
+          ? {
+              customerVenue: {
+                name: selections.customerVenue.name.trim(),
+                address: selections.customerVenue.address.trim(),
+                instructions:
+                  selections.customerVenue.instructions.trim() || null,
+              },
+            }
+          : {}),
         ...(selections.packageAddons
           ? { packageAddons: selections.packageAddons }
           : {}),
@@ -723,7 +788,9 @@ export function inquiryPayload(
         ),
       }),
     ),
-  };
+    // The browser data layer still uses the legacy intake DTO. Remove this
+    // assertion when its request type is aligned with the new venue contract.
+  } as unknown as OrganizerInquiryInput;
 }
 
 function validStoredSelection(
@@ -778,8 +845,36 @@ function readStoredDayChoices(value: InquirySelections) {
 
   if (typeof choices.chooseVenue !== "boolean") delete choices.chooseVenue;
 
-  if (!["included", "separate", "none"].includes(choices.venueKind ?? ""))
+  if (
+    ![
+      "included",
+      "separate",
+      "none",
+      "customer_provided",
+      "help_requested",
+    ].includes(choices.venueKind ?? "")
+  )
     delete choices.venueKind;
+
+  if (choices.customerVenue) {
+    const venue = choices.customerVenue;
+
+    if (
+      typeof venue !== "object" ||
+      Array.isArray(venue) ||
+      [venue.name, venue.address, venue.instructions].some(
+        (value) => value !== undefined && typeof value !== "string",
+      )
+    ) {
+      delete choices.customerVenue;
+    } else {
+      choices.customerVenue = {
+        name: venue.name ?? "",
+        address: venue.address ?? "",
+        instructions: venue.instructions ?? "",
+      };
+    }
+  }
 
   if (Array.isArray(choices.packageAddons)) {
     const addonIds = new Set<string>();

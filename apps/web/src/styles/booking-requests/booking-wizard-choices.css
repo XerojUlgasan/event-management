@@ -445,3 +445,8 @@
 .choice-empty + .choice-number {
   margin-top: 10px;
 }
+
+.choice-venue-details {
+  display: grid;
+  gap: var(--field-gap, 1rem);
+}

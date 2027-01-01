@@ -448,7 +448,17 @@ export function chooseInquiryPackage(
       venue.maxGuests >= required,
   );
 
-  const keepSeparate = !item && day.selections.venueKind === "separate";
+  const selectedVenue = day.selections.venue;
+  const keepCatalog =
+    Boolean(selectedVenue) &&
+    (day.selections.venueKind === "included" ||
+      day.selections.venueKind === "separate");
+  const catalogKind =
+    selectedVenue && ids.includes(selectedVenue.id) ? "included" : "separate";
+  const keepNone = day.selections.venueKind === "none";
+  const keepPrivate =
+    day.selections.venueKind === "customer_provided" ||
+    day.selections.venueKind === "help_requested";
   const onlyOption = options.length === 1 ? options[0] : undefined;
 
   return {
@@ -469,20 +479,31 @@ export function chooseInquiryPackage(
             )) ||
             includesService(nextPackage, id)),
       ),
-      chooseVenue: false,
-      venueKind: keepSeparate
-        ? "separate"
-        : onlyOption
-          ? "included"
-          : item && !options.length
-            ? "none"
-            : undefined,
-      venue: keepSeparate
-        ? day.selections.venue
-        : onlyOption
-          ? inquiryListingChoice(onlyOption)
+      chooseVenue: keepCatalog && catalogKind === "separate",
+      venueKind: keepPrivate
+        ? day.selections.venueKind
+        : keepNone
+          ? "none"
+          : keepCatalog
+            ? catalogKind
+            : onlyOption
+              ? "included"
+              : item && !options.length
+                ? "none"
+                : undefined,
+      customerVenue: keepPrivate ? day.selections.customerVenue : undefined,
+      venue:
+        keepPrivate || keepNone
+          ? undefined
+          : keepCatalog
+            ? selectedVenue
+            : onlyOption
+              ? inquiryListingChoice(onlyOption)
+              : undefined,
+      venueHours:
+        keepCatalog && catalogKind === "separate"
+          ? day.selections.venueHours
           : undefined,
-      venueHours: keepSeparate ? day.selections.venueHours : undefined,
     },
   };
 }

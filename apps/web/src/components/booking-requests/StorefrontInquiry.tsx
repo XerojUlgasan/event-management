@@ -207,9 +207,30 @@ export function StorefrontInquiry({
             const replacement = days[index];
 
             return Boolean(
-              previous.venue ||
-              previous.chooseVenue ||
-              previous.services.length ||
+              (previous.venue &&
+                previous.venue.id !== replacement.selections.venue?.id) ||
+              previous.services.some((service) => {
+                const kept = replacement.selections.services.find(
+                  (entry) => entry.id === service.id,
+                );
+
+                return (
+                  !kept ||
+                  kept.requestedHours !== service.requestedHours ||
+                  kept.requestedPax !== service.requestedPax ||
+                  kept.notes !== service.notes ||
+                  (kept.addonQuantities?.length ?? 0) !==
+                    (service.addonQuantities?.length ?? 0) ||
+                  (service.addonQuantities ?? []).some(
+                    (addon) =>
+                      !kept.addonQuantities?.some(
+                        (entry) =>
+                          entry.addonId === addon.addonId &&
+                          entry.quantity === addon.quantity,
+                      ),
+                  )
+                );
+              }) ||
               (previous.package && previous.package.id !== listing.id) ||
               (day.guestCount && day.guestCount !== replacement.guestCount) ||
               previous.packageAddons?.some(
