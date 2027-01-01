@@ -58,7 +58,10 @@ async function login(page: Page, email: string) {
 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const loginResponse = await signingIn;
-  expect(loginResponse.ok()).toBe(true);
+  expect(
+    loginResponse.ok(),
+    `Login failed with HTTP ${loginResponse.status()}`,
+  ).toBe(true);
   await page.waitForURL((url) => url.pathname.startsWith("/app"));
   const api = new URL("../", loginResponse.url());
 
@@ -194,6 +197,12 @@ function seedQuoteCatalog(
   const dj = { id: randomUUID(), name: `DJ ${suffix}` };
   const unpriced = { id: randomUUID(), name: `Unpriced ${suffix}` };
   const pkg = { id: randomUUID(), name: `Reception ${suffix}` };
+  const versions = {
+    host: randomUUID(),
+    dj: randomUUID(),
+    unpriced: randomUUID(),
+    pkg: randomUUID(),
+  };
   const contents = {
     inclusions: [],
     exclusions: [],
@@ -224,21 +233,30 @@ function seedQuoteCatalog(
       `--set=package_id=${pkg.id}`,
       `--set=package_name=${pkg.name}`,
       `--set=contents=${JSON.stringify(contents)}`,
+      ...Object.entries(versions).map(
+        ([key, value]) => `--set=${key}_version=${value}`,
+      ),
     ],
     {
       input: `
 BEGIN;
-INSERT INTO services
-  (id, organizer_id, name, slug, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor)
+INSERT INTO services (id, organizer_id, slug, current_version_id)
 VALUES
-  (:'host_id', :'organizer', :'host_name', 'quote-host-' || :'suffix', 'Included host', 'base_excess', 500000, 120, 75000),
-  (:'dj_id', :'organizer', :'dj_name', 'quote-dj-' || :'suffix', 'Standalone DJ', 'base_excess', 500000, 240, 50000),
+  (:'host_id', :'organizer', 'quote-host-' || :'suffix', :'host_version'),
+  (:'dj_id', :'organizer', 'quote-dj-' || :'suffix', :'dj_version'),
+  (:'unpriced_id', :'organizer', 'quote-unpriced-' || :'suffix', :'unpriced_version');
+INSERT INTO service_versions (id, organizer_id, service_id, version_no, name, description, pricing_mode, base_price_minor, included_minutes, extra_hour_rate_minor, published_at)
+VALUES
+  (:'host_version', :'organizer', :'host_id', 1, :'host_name', 'Included host', 'base_excess', 500000, 120, 75000, now()),
+  (:'dj_version', :'organizer', :'dj_id', 1, :'dj_name', 'Standalone DJ', 'base_excess', 500000, 240, 50000, now()),
   -- Requested hours exceed the included hour and no excess rate is set.
-  (:'unpriced_id', :'organizer', :'unpriced_name', 'quote-unpriced-' || :'suffix', 'Missing price', 'base_excess', 500000, 60, NULL);
-INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, duration_minutes, contents)
-VALUES (:'package_id', :'organizer', :'package_name', 'quote-reception-' || :'suffix', 55, 15000, 240, :'contents'::jsonb);
-INSERT INTO package_services (organizer_id, package_id, service_id, included_minutes, allow_extra_hours, sort_order)
-VALUES (:'organizer', :'package_id', :'host_id', 120, true, 0);
+  (:'unpriced_version', :'organizer', :'unpriced_id', 1, :'unpriced_name', 'Missing price', 'base_excess', 500000, 60, NULL, now());
+INSERT INTO packages (id, organizer_id, slug, current_version_id)
+VALUES (:'package_id', :'organizer', 'quote-reception-' || :'suffix', :'pkg_version');
+INSERT INTO package_versions (id, organizer_id, package_id, version_no, name, max_guests, price, duration_minutes, contents, published_at)
+VALUES (:'pkg_version', :'organizer', :'package_id', 1, :'package_name', 55, 15000, 240, :'contents'::jsonb, now());
+INSERT INTO package_version_services (organizer_id, package_id, package_version_id, service_id, service_version_id, included_minutes, allow_extra_hours, extra_hour_rate_minor, use_standalone_config, pricing_mode, base_price_minor, sort_order)
+VALUES (:'organizer', :'package_id', :'pkg_version', :'host_id', :'host_version', 120, true, 75000, false, 'base_excess', 0, 0);
 COMMIT;
 `,
     },
@@ -1763,7 +1781,7 @@ for (const storefront of [false, true]) {
 
     const setGuests = async (guests: number) => {
       const input = wizard.getByRole("spinbutton", {
-        name: storefront ? "Guests" : "Additional guests",
+        name: storefront ? "Expected guests" : "Additional guests",
         exact: true,
       });
       await input.fill(String(guests));
@@ -1773,11 +1791,17 @@ for (const storefront of [false, true]) {
     const services = wizard.getByRole("group", { name: /^Services/ });
 
     const addService = async (index: number) => {
+      await services
+        .getByRole("button", { name: "Add service", exact: true })
+        .click();
       const choice = services.getByRole("checkbox").nth(index);
       const label = choice.locator("xpath=ancestor::label[1]");
       const name = await label.locator("strong").textContent();
       await label.click();
       await expect(choice).toBeChecked();
+      await services
+        .getByRole("button", { name: "Done", exact: true })
+        .click();
 
       return name!;
     };
@@ -1951,6 +1975,10 @@ function seedItemizedQuoteCatalog(baseURL: string, organizerId: string) {
     ownVenueId,
     venueId,
     serviceId,
+    ownVenueVersion: randomUUID(),
+    venueVersion: randomUUID(),
+    serviceVersion: randomUUID(),
+    packageVersion: randomUUID(),
     addons: JSON.stringify(addons),
     contents: JSON.stringify({
       inclusions: [],
@@ -1974,16 +2002,26 @@ function seedItemizedQuoteCatalog(baseURL: string, organizerId: string) {
     {
       input: `
 BEGIN;
-INSERT INTO venues (id, organizer_id, name, slug, fixed_price_pesos, included_minutes, overtime_rate_minor, published_at)
+INSERT INTO venues (id, organizer_id, slug, current_version_id)
 VALUES
-  (:'ownVenueId', :'organizer', 'Garden Hall ' || :'suffix', 'garden-' || :'suffix', 30000, 300, 150000, now()),
-  (:'venueId', :'organizer', 'Rooftop Hall ' || :'suffix', 'rooftop-' || :'suffix', 40000, 300, 200000, now());
-INSERT INTO services (id, organizer_id, name, slug, description, pricing_mode, base_price_minor, included_pax, extra_pax_rate_minor, published_at)
-VALUES (:'serviceId', :'organizer', 'Photo booth ' || :'suffix', 'photo-booth-' || :'suffix', 'Photo booth', 'base_excess', 1500000, 50, 10000, now());
-INSERT INTO packages (id, organizer_id, name, slug, max_guests, price, duration_minutes, venue_id, contents, addons, published_at)
-VALUES (:'packageId', :'organizer', 'Garden wedding ' || :'suffix', 'garden-wedding-' || :'suffix', 50, 148000, 300, :'ownVenueId', :'contents'::jsonb, :'addons'::jsonb, now());
-INSERT INTO package_services (organizer_id, package_id, service_id, included_pax, allow_extra_guests, sort_order)
-VALUES (:'organizer', :'packageId', :'serviceId', 50, true, 0);
+  (:'ownVenueId', :'organizer', 'garden-' || :'suffix', :'ownVenueVersion'),
+  (:'venueId', :'organizer', 'rooftop-' || :'suffix', :'venueVersion');
+INSERT INTO venue_versions (id, organizer_id, venue_id, version_no, name, max_guests, fixed_price_pesos, included_minutes, overtime_rate_minor, published_at)
+VALUES
+  (:'ownVenueVersion', :'organizer', :'ownVenueId', 1, 'Garden Hall ' || :'suffix', 200, 30000, 300, 150000, now()),
+  (:'venueVersion', :'organizer', :'venueId', 1, 'Rooftop Hall ' || :'suffix', 200, 40000, 300, 200000, now());
+INSERT INTO services (id, organizer_id, slug, current_version_id)
+VALUES (:'serviceId', :'organizer', 'photo-booth-' || :'suffix', :'serviceVersion');
+INSERT INTO service_versions (id, organizer_id, service_id, version_no, name, description, pricing_mode, base_price_minor, included_pax, extra_pax_rate_minor, published_at)
+VALUES (:'serviceVersion', :'organizer', :'serviceId', 1, 'Photo booth ' || :'suffix', 'Photo booth', 'base_excess', 1500000, 50, 10000, now());
+INSERT INTO packages (id, organizer_id, slug, current_version_id)
+VALUES (:'packageId', :'organizer', 'garden-wedding-' || :'suffix', :'packageVersion');
+INSERT INTO package_versions (id, organizer_id, package_id, version_no, name, max_guests, price, duration_minutes, venue_id, venue_version_id, contents, addons, published_at)
+VALUES (:'packageVersion', :'organizer', :'packageId', 1, 'Garden wedding ' || :'suffix', 50, 148000, 300, :'ownVenueId', :'ownVenueVersion', :'contents'::jsonb, :'addons'::jsonb, now());
+INSERT INTO package_version_venues (organizer_id, package_version_id, venue_id, venue_version_id, sort_order)
+VALUES (:'organizer', :'packageVersion', :'ownVenueId', :'ownVenueVersion', 0);
+INSERT INTO package_version_services (organizer_id, package_id, package_version_id, service_id, service_version_id, included_pax, allow_extra_guests, extra_pax_rate_minor, use_standalone_config, pricing_mode, base_price_minor, sort_order)
+VALUES (:'organizer', :'packageId', :'packageVersion', :'serviceId', :'serviceVersion', 50, true, 10000, false, 'base_excess', 0, 0);
 COMMIT;
 `,
     },

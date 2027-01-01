@@ -32,7 +32,12 @@ async function login(page: Page, email: string) {
   await page.getByLabel("Password", { exact: true }).fill(fixtures.password);
   const response = posted(page, /\/v1\/auth\/login$/);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const api = new URL("/v1/", (await response).url());
+  const loginResponse = await response;
+  expect(
+    loginResponse.ok(),
+    `Login failed with HTTP ${loginResponse.status()}`,
+  ).toBe(true);
+  const api = new URL("/v1/", loginResponse.url());
   const profile = await read<{
     role: string;
     organizerMemberships: { id: string; slug: string; role: string }[];
