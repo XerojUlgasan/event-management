@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { OrganizerCatalogItem } from "@event-management/contracts/organizer-catalog";
@@ -28,10 +29,38 @@ async function login(page: Page, email: string) {
 async function catalogFixture(browser: Browser, baseURL: string) {
   const target = new URL(baseURL);
   expect(target.hostname).toMatch(/^127\./);
+  const checkout = fileURLToPath(new URL("../../../../", import.meta.url));
+  const inventory = JSON.parse(
+    execFileSync(process.execPath, ["scripts/room.mjs", "inventory"], {
+      cwd: checkout,
+      encoding: "utf8",
+    }),
+  ) as {
+    rooms: {
+      state: string;
+      path: string;
+      web: string;
+      api: string;
+      project: string;
+    }[];
+  };
+
+  const room = inventory.rooms.find(
+    (item) =>
+      item.state === "ready" &&
+      item.path === checkout.replace(/\/$/, "") &&
+      new URL(item.web).origin === target.origin &&
+      /^room-[a-z0-9-]+$/.test(item.project),
+  );
+
+  if (!room)
+    throw new Error("A ready local room serving this checkout is required");
+
   const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
   await page.goto("/login");
   const api = await login(page, fixtures.organizerAdminEmails.dapithapon);
+  expect(api.origin).toBe(new URL(room.api).origin);
   await page.waitForURL((url) => url.pathname.startsWith("/app/"));
   const me = await page.request.get(new URL("me", api).href);
   expect(me.ok()).toBe(true);
@@ -830,3 +859,132 @@ test("listing preview, full screen and mobile keep the same inquiry", async ({
   await expect(page).toHaveURL(original);
   expect(loads).toEqual([]);
 });
+
+test("guest retains private and help venues through sign-in", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90_000);
+  const { reception, packageVenue } = await catalogFixture(browser, baseURL!);
+  await openPackageWizard(
+    page,
+    `/o/${slug}/packages/${reception.slug}`,
+    "Inquire about this package",
+  );
+  await enterDetails(page);
+  await page.getByLabel("Number of event days").fill("2");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await scheduleDay(page, "Tomorrow");
+  await page.getByRole("button", { name: /^Day 2/ }).click();
+  await scheduleDay(page, "In a week");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Apply to all event days").uncheck();
+
+  // Explicitly activate the already selected default with both input methods.
+  await page.getByRole("button", { name: "Change venue" }).click();
+  const defaultVenue = page.getByRole("radio", {
+    name: new RegExp(packageVenue.name),
+  });
+  await expect(defaultVenue).toBeChecked();
+  await defaultVenue.focus();
+  await page.keyboard.press("Space");
+  await expect(defaultVenue).toHaveCount(0);
+  await page.getByRole("button", { name: "Change venue" }).click();
+  await page.getByRole("radio", { name: "I have my own venue" }).check();
+  await page.getByRole("button", { name: "Next day" }).click();
+  await expect(page.getByLabel("Venue name", { exact: true })).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+  await page
+    .getByLabel("Venue name", { exact: true })
+    .fill("  Private hotel  ");
+  await page
+    .getByLabel("Venue address", { exact: true })
+    .fill("  Private address  ");
+  await page.getByRole("button", { name: "Next day" }).click();
+  await page.getByRole("button", { name: "Change venue" }).click();
+  await page
+    .getByRole("radio", { name: new RegExp(packageVenue.name) })
+    .click();
+  await page.getByRole("button", { name: "Change venue" }).click();
+  await page
+    .getByRole("radio", { name: "I need help finding a venue" })
+    .check();
+  await page.getByRole("button", { name: "Review request" }).click();
+  const review = page.getByRole("dialog", {
+    name: "Review your booking request",
+  });
+  await expect(review).toContainText("Private hotel");
+  await review.getByRole("button", { name: "Sign in to continue" }).click();
+  const api = await login(page, fixtures.customerEmails[0]!);
+  await expect(review).toContainText("Private hotel");
+  const { booking } = await submitInquiry(page, api);
+  expect(booking.eventDays[0]).toMatchObject({
+    venueKind: "customer_provided",
+    customerVenue: {
+      name: "Private hotel",
+      address: "Private address",
+      instructions: null,
+    },
+  });
+  expect(booking.eventDays[1]).toMatchObject({
+    venueKind: "help_requested",
+    customerVenue: null,
+  });
+});
+
+for (const activation of ["implicit", "mouse", "keyboard"] as const) {
+  test(`package removal handles the ${activation} venue choice`, async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000);
+    const { reception, packageVenue } = await catalogFixture(browser, baseURL!);
+    await openPackageWizard(
+      page,
+      `/o/${slug}/packages/${reception.slug}`,
+      "Inquire about this package",
+    );
+    await enterDetails(page);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await scheduleDay(page, "Tomorrow");
+    await page.getByRole("button", { name: "Continue" }).click();
+
+    if (activation !== "implicit") {
+      await page.getByRole("button", { name: "Change venue" }).click();
+      const venue = page.getByRole("radio", {
+        name: new RegExp(packageVenue.name),
+      });
+      await expect(venue).toBeChecked();
+
+      if (activation === "keyboard") {
+        await venue.focus();
+        await page.keyboard.press("Space");
+      } else {
+        await venue.click();
+      }
+
+      await expect(venue).toHaveCount(0);
+    }
+
+    await page.getByRole("button", { name: "Change package" }).click();
+    await page
+      .getByRole("button", { name: "Remove package", exact: true })
+      .click();
+    const selections = page.getByRole("dialog", { name: "Your selections" });
+
+    if (activation === "implicit") {
+      await expect(
+        selections.getByRole("button", { name: "Choose a venue" }),
+      ).toBeVisible();
+    } else {
+      await expect(
+        selections.getByRole("button", { name: "Remove venue" }),
+      ).toBeVisible();
+      await expect(selections).toContainText(packageVenue.name);
+    }
+  });
+}

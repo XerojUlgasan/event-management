@@ -34,7 +34,11 @@ async function read<T>(response: APIResponse): Promise<T> {
 }
 
 /** Creates real room data; the caller owns the room and its eventual cleanup. */
-async function prepareChangeBooking(customer: Page, organizer: Page) {
+async function prepareChangeBooking(
+  customer: Page,
+  organizer: Page,
+  options: { services?: boolean; requested?: boolean } = {},
+) {
   const checkout = resolve(
     fileURLToPath(new URL("../../../../", import.meta.url)),
   );
@@ -122,6 +126,46 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
   }
 
   const venue = await createVenue(`Day change venue ${suffix}`);
+  const services: { id: string; name: string }[] = [];
+
+  if (options.services) {
+    for (const name of ["Lighting", "Music", "Catering"]) {
+      const media = await read<{ id: string }>(
+        await organizer.request.post(api("admin/catalog-media"), {
+          headers: catalogHeaders,
+          multipart: {
+            file: {
+              name: "wedding.jpg",
+              mimeType: "image/jpeg",
+              buffer: image,
+            },
+          },
+        }),
+      );
+      services.push(
+        await read<{ id: string; name: string }>(
+          await organizer.request.post(
+            api("admin/organizer-catalog/services"),
+            {
+              headers: catalogHeaders,
+              data: {
+                name: `${name} ${suffix}`,
+                description: "Day change fixture",
+                pricingMode: "base_excess",
+                basePriceMinor: 100000,
+                includedPax: 35,
+                extraPaxRateMinor: 10000,
+                includedMinutes: 180,
+                extraHourRateMinor: 50000,
+                thumbnailMediaId: media.id,
+                galleryMediaIds: [media.id],
+              },
+            },
+          ),
+        ),
+      );
+    }
+  }
 
   const created = await read<{ bookingRequest: unknown }>(
     await customer.request.post(api("booking-requests"), {
@@ -131,11 +175,23 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
         contactName: "Isabel Rivera",
         phoneNumber: "09171234567",
         timeZone: "Asia/Manila",
-        requestedDays: dates.map((date) => ({
+        requestedDays: dates.map((date, index) => ({
           date,
           guestCount: 35,
-          venueId: venue.id,
-          services: [],
+          ...(options.requested && index === 0
+            ? {
+                venueKind: "customer_provided",
+                venueId: null,
+                customerVenue: {
+                  name: "Original hotel",
+                  address: "Original address",
+                  instructions: null,
+                },
+              }
+            : { venueKind: "separate", venueId: venue.id }),
+          services: services
+            .slice(0, 2)
+            .map((item) => ({ serviceId: item.id, requestedPax: 35 })),
         })),
       },
     }),
@@ -145,6 +201,22 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
   expect(booking.customerId).toBe(buyer.id);
   expect(booking.organizerId).toBe(membership.id);
   expect(booking.eventDays.map((day) => day.date)).toEqual([...dates]);
+
+  if (options.requested) {
+    return {
+      bookingId: booking.id,
+      customerId: buyer.id,
+      organizerId: membership.id,
+      organizerSlug: membership.slug,
+      eventName,
+      dates,
+      eventDays: booking.eventDays,
+      quotationId: "",
+      venueId: venue.id,
+      services,
+    };
+  }
+
   const path = `organizer-operations/inquiries/${booking.id}`;
   let workflow = await read<InquiryWorkflow>(
     await organizer.request.get(api(`${path}/workflow`), { headers }),
@@ -172,11 +244,14 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
         startsAt: `${day.date}T02:00:00Z`,
         endsAt: `${day.date}T08:00:00Z`,
         guestCount: day.guestCount,
+        venueKind: "separate",
         venueId: day.venueId,
         packageId: day.packageId,
         setup: "Indoor",
         notes: null,
-        services: [],
+        services: services
+          .slice(0, 2)
+          .map((item) => ({ serviceId: item.id, requestedPax: 35 })),
       },
     });
 
@@ -293,6 +368,7 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
     eventDays: saved.eventDays,
     quotationId: quotation.id,
     venueId: venue.id,
+    services,
   };
 }
 
@@ -1218,4 +1294,553 @@ test("customers can reschedule and cancel unconfirmed days immediately", async (
       }),
     ]),
   );
+});
+
+test("scheduled venue and bundled services retain history and privacy", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(240000);
+  const customerContext = await browser.newContext({ baseURL });
+  const organizerContext = await browser.newContext({ baseURL });
+  const customer = await customerContext.newPage();
+  const organizer = await organizerContext.newPage();
+  customer.setDefaultTimeout(15000);
+  organizer.setDefaultTimeout(15000);
+
+  try {
+    const api = await login(customer, fixtures.customerEmails[0]!);
+    await login(organizer, fixtures.organizerAdminEmails.amac);
+    const f = await prepareChangeBooking(customer, organizer, {
+      services: true,
+    });
+    expect(f.eventDays.every((day) => day.services.length >= 2)).toBe(true);
+    expect(
+      f.eventDays.every((day) =>
+        day.services.every((service) => service.serviceLineId),
+      ),
+    ).toBe(true);
+
+    const getBooking = async () =>
+      bookingRequestSchema.parse(
+        (
+          await read<{ bookingRequest: unknown }>(
+            await customer.request.get(
+              new URL(`booking-requests/${f.bookingId}`, api).href,
+            ),
+          )
+        ).bookingRequest,
+      );
+
+    const original = await getBooking();
+    const itinerary = customer
+      .locator(".customer-itinerary")
+      .filter({ hasText: f.eventName })
+      .first();
+    await customer.goto("/app/events");
+    const days = itinerary.locator(".customer-day");
+    await expect(days).toHaveCount(2);
+    await days.nth(0).locator("summary").click();
+    await days.nth(0).getByRole("button", { name: "Request a change" }).click();
+    let modal = customer.getByRole("dialog", { name: "Request a change" });
+    await modal.getByRole("radio", { name: "Change venue" }).check();
+    await modal
+      .getByLabel("Venue arrangement")
+      .selectOption("customer_provided");
+    await modal.getByLabel("Venue name", { exact: true }).fill("Fixture hotel");
+    await modal
+      .getByLabel("Venue address", { exact: true })
+      .fill("Fixture address");
+    await modal
+      .getByLabel("Venue instructions (optional)")
+      .fill("Fixture entrance");
+
+    const venueSent = customer.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" && r.url().endsWith("/change-requests"),
+    );
+
+    await modal.getByRole("button", { name: "Send request" }).click();
+    const venueResponse = await venueSent;
+    expect(venueResponse.status()).toBe(201);
+    const venueRequest = (await venueResponse.json()).request;
+    const pending = await getBooking();
+    expect(pending.eventDays[0]!.venueKind).toBe(
+      original.eventDays[0]!.venueKind,
+    );
+    const queue = `/app/organizers/${f.organizerId}/change-requests`;
+    async function approve(kind: "venue" | "service") {
+      await organizer.goto(queue);
+      const request = organizer
+        .getByRole("listitem")
+        .filter({ hasText: f.eventName })
+        .first();
+      await request.getByRole("button").first().click();
+      const details = organizer.getByRole("complementary", {
+        name: "Request details",
+      });
+      await expect(details).toContainText(f.eventName);
+      const label =
+        kind === "venue" ? "Approve venue change" : "Approve service change";
+      await details.getByRole("button", { name: label, exact: true }).click();
+      const confirm = organizer.getByRole("dialog");
+
+      const decision = organizer.waitForResponse(
+        (r) => r.request().method() === "POST" && r.url().endsWith("/decision"),
+      );
+
+      await confirm.getByRole("button", { name: label, exact: true }).click();
+      expect((await decision).status()).toBe(200);
+      await expect(confirm).toHaveCount(0);
+    }
+    await approve("venue");
+    const venueAfter = await getBooking();
+    expect(venueAfter.eventDays[0]!.id).toBe(original.eventDays[0]!.id);
+    expect(venueAfter.eventDays[0]!.venueKind).toBe("customer_provided");
+    expect(venueAfter.eventDays[0]!.customerVenue?.name).toBe("Fixture hotel");
+    expect(venueAfter.eventDays[0]!.updatedAt).not.toBe(
+      original.eventDays[0]!.updatedAt,
+    );
+    expect(venueAfter.status).toBe(original.status);
+    const quoteResponse = await customer.request.get(
+      new URL(`booking-requests/${f.bookingId}/quotations`, api).href,
+    );
+    const quotes = await read<{
+      quotations: {
+        id: string;
+        status: string;
+        customerResponse: string | null;
+      }[];
+    }>(quoteResponse);
+    expect(quotes.quotations.find((q) => q.id === f.quotationId)).toMatchObject(
+      { status: "outdated", customerResponse: "accepted" },
+    );
+    const conversations = await read<{ conversations: { id: string }[] }>(
+      await customer.request.get(
+        new URL(`messages/conversations?bookingRequestId=${f.bookingId}`, api)
+          .href,
+      ),
+    );
+    const conversationId = conversations.conversations[0]!.id;
+    await customer.goto(`/app/messages?conversation=${conversationId}`);
+    await customer
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    const panel = customer.getByRole("dialog", { name: "My event" });
+    await expect(panel).toBeVisible();
+    await panel
+      .getByRole("button", { name: "Request a change" })
+      .nth(1)
+      .click();
+    modal = customer.getByRole("dialog", { name: "Request a change" });
+    await modal.getByRole("radio", { name: "Change services" }).check();
+    const one = modal.getByRole("group", { name: "Service change 1" });
+    await one.getByLabel("Action").selectOption("remove");
+    await one
+      .getByLabel("Service")
+      .selectOption({ label: f.services[0]!.name });
+    await modal.getByRole("button", { name: "Add another change" }).click();
+    const two = modal.getByRole("group", { name: "Service change 2" });
+    await two.getByLabel("Action").selectOption("update");
+    await two
+      .getByLabel("Service")
+      .selectOption({ label: f.services[1]!.name });
+    await two.getByLabel("Requested guests (optional)").fill("36");
+    await modal.getByRole("button", { name: "Add another change" }).click();
+    const three = modal.getByRole("group", { name: "Service change 3" });
+    await three
+      .getByLabel("Service")
+      .selectOption({ label: f.services[2]!.name });
+
+    const serviceSent = customer.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" && r.url().endsWith("/change-requests"),
+    );
+
+    await modal.getByRole("button", { name: "Send request" }).click();
+    const serviceResponse = await serviceSent;
+    expect(serviceResponse.status()).toBe(201);
+    const serviceRequest = (await serviceResponse.json()).request;
+    await approve("service");
+    const after = await getBooking();
+    expect(after.eventDays[1]!.id).toBe(original.eventDays[1]!.id);
+    expect(after.eventDays[1]!.updatedAt).not.toBe(
+      original.eventDays[1]!.updatedAt,
+    );
+    expect(after.status).toBe(original.status);
+    expect(after.eventDays[1]!.services.map((s) => s.serviceId)).toEqual(
+      expect.arrayContaining([f.services[1]!.id, f.services[2]!.id]),
+    );
+    expect(after.eventDays[1]!.services.map((s) => s.serviceId)).not.toContain(
+      f.services[0]!.id,
+    );
+    expect(
+      after.eventDays[1]!.services.find(
+        (s) => s.serviceId === f.services[1]!.id,
+      )?.requestedPax,
+    ).toBe(36);
+    const history = await read<{ requests: { id: string; status: string }[] }>(
+      await customer.request.get(
+        new URL("booking-requests/mine/change-requests", api).href,
+      ),
+    );
+    expect(
+      history.requests
+        .filter((r) => [venueRequest.id, serviceRequest.id].includes(r.id))
+        .map((r) => r.status),
+    ).toEqual(["approved", "approved"]);
+    await customer.reload();
+    await expect(
+      customer.getByRole("button", { name: "Event details", exact: true }),
+    ).toBeVisible();
+    const mine = await read<{ requests: unknown[] }>(
+      await customer.request.get(
+        new URL("booking-requests/mine/change-requests", api).href,
+      ),
+    );
+    expect(JSON.stringify(mine)).not.toContain("Fixture address");
+    const otherContext = await browser.newContext({ baseURL });
+
+    try {
+      const other = await otherContext.newPage();
+      await login(other, fixtures.customerEmails[1]!);
+      const otherMe = await read<Profile>(
+        await other.request.get(new URL("me", api).href),
+      );
+      expect(otherMe.id).not.toBe(f.customerId);
+      const detail = await read<{ requests: unknown[] }>(
+        await other.request.get(
+          new URL(
+            `booking-requests/mine/change-requests?requestId=${venueRequest.id}`,
+            api,
+          ).href,
+        ),
+      );
+      expect(detail.requests).toHaveLength(0);
+    } finally {
+      await otherContext.close();
+    }
+
+    await organizer.reload();
+    await expect(
+      organizer.getByRole("heading", { name: "Change requests", exact: true }),
+    ).toBeVisible();
+    await expect(organizer.getByText("Loading change requests…")).toHaveCount(
+      0,
+    );
+    await organizer
+      .getByRole("button", { name: "History", exact: true })
+      .click();
+    await expect(
+      organizer.getByRole("list", { name: "Request history" }),
+    ).toBeVisible();
+    await expect(
+      organizer.getByRole("listitem").filter({ hasText: f.eventName }),
+    ).toHaveCount(2);
+    await customer.goto("/app/events");
+    await expect(itinerary.locator(".customer-day")).toHaveCount(2);
+    await itinerary
+      .getByText("Change request history", { exact: true })
+      .click();
+    await expect(itinerary.getByText("Approved", { exact: true })).toHaveCount(
+      2,
+    );
+    const venueHistory = itinerary
+      .locator(".customer-change-history li")
+      .filter({ hasText: "Venue change" });
+    await venueHistory.getByRole("button", { name: "View request" }).click();
+    const historyDialog = customer.getByRole("dialog", {
+      name: "Change request",
+    });
+    await expect(historyDialog).toContainText("Day change venue");
+    await expect(historyDialog).toContainText("Fixture hotel");
+    await expect(historyDialog).toContainText("Fixture address");
+    await customer.keyboard.press("Escape");
+    const serviceHistory = itinerary
+      .locator(".customer-change-history li")
+      .filter({ hasText: "Service change" });
+    await serviceHistory.getByRole("button", { name: "View request" }).click();
+    await expect(historyDialog).toContainText(f.services[0]!.name);
+    await expect(historyDialog).toContainText(f.services[1]!.name);
+    await expect(historyDialog).toContainText(f.services[2]!.name);
+  } finally {
+    await customerContext.close();
+    await organizerContext.close();
+  }
+});
+
+test("requested venue edits recover from stale saves and request list failures", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(240000);
+  const buyerContext = await browser.newContext({ baseURL });
+  const adminContext = await browser.newContext({ baseURL });
+  const customer = await buyerContext.newPage(),
+    organizer = await adminContext.newPage();
+  customer.setDefaultTimeout(15000);
+  organizer.setDefaultTimeout(15000);
+
+  try {
+    const api = await login(customer, fixtures.customerEmails[0]!);
+    await login(organizer, fixtures.organizerAdminEmails.amac);
+    const f = await prepareChangeBooking(customer, organizer, {
+      requested: true,
+    });
+    const day = f.eventDays[0]!;
+    expect(day.status).toBe("requested");
+    expect(day.venueKind).toBe("customer_provided");
+    const conversations = await read<{ conversations: { id: string }[] }>(
+      await customer.request.get(
+        new URL(`messages/conversations?bookingRequestId=${f.bookingId}`, api)
+          .href,
+      ),
+    );
+    const conversation = conversations.conversations[0]!.id;
+    await customer.goto("/app/events");
+    const itinerary = customer
+      .locator(".customer-itinerary")
+      .filter({ hasText: f.eventName })
+      .first();
+    const first = itinerary.locator(".customer-day").first();
+    await first.locator("summary").click();
+    await first.getByRole("button", { name: "Edit event day" }).click();
+    const edit = customer.getByRole("dialog", { name: "Edit event day" });
+    await edit.getByRole("radio", { name: "Change venue" }).check();
+    await expect(edit.getByLabel("Venue name", { exact: true })).toHaveValue(
+      "Original hotel",
+    );
+    await edit
+      .getByLabel("Venue address", { exact: true })
+      .fill("Customer address");
+    await organizer.goto(
+      `/app/organizers/${f.organizerId}/messages?inquiry=${f.bookingId}`,
+    );
+    await organizer
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    const details = organizer.getByRole("dialog", {
+      name: "Event details",
+      exact: true,
+    });
+    await details.getByRole("tab", { name: "Planning", exact: true }).click();
+    const planning = details.getByRole("tabpanel", { name: "Planning" });
+    await planning
+      .getByRole("button", { name: /Needs decision$/ })
+      .first()
+      .click();
+    await planning.getByRole("button", { name: "Edit", exact: true }).click();
+    await planning
+      .getByLabel("Venue name", { exact: true })
+      .fill("Organizer name");
+
+    const saving = organizer.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/workflow"),
+    );
+
+    await planning
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    expect((await saving).ok()).toBe(true);
+
+    const stale = customer.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        r.url().endsWith("/requested-change"),
+    );
+
+    await edit.getByRole("button", { name: "Save venue" }).click();
+    expect((await stale).status()).toBe(409);
+    await edit.getByRole("button", { name: "Refresh saved day" }).click();
+    await expect(edit.getByLabel("Venue name", { exact: true })).toHaveValue(
+      "Organizer name",
+    );
+    await expect(edit.getByLabel("Venue address", { exact: true })).toHaveValue(
+      "Customer address",
+    );
+    const acknowledge = edit.getByRole("checkbox", {
+      name: "I reviewed the saved venue and my pending edits.",
+    });
+
+    if (await acknowledge.isVisible()) await acknowledge.check();
+
+    const retry = customer.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        r.url().endsWith("/requested-change"),
+    );
+
+    await edit.getByRole("button", { name: "Save venue" }).click();
+    expect((await retry).status()).toBe(200);
+    await expect(edit).toHaveCount(0);
+    await customer.reload();
+    await first.locator("summary").click();
+    await first.getByRole("button", { name: "Edit event day" }).click();
+    await edit.getByRole("radio", { name: "Change venue" }).check();
+    await expect(edit.getByLabel("Venue name", { exact: true })).toHaveValue(
+      "Organizer name",
+    );
+    await expect(edit.getByLabel("Venue address", { exact: true })).toHaveValue(
+      "Customer address",
+    );
+    await edit
+      .getByLabel("Venue name", { exact: true })
+      .fill("Customer conflict name");
+    await organizer.reload();
+    await organizer
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    await details.getByRole("tab", { name: "Planning", exact: true }).click();
+    await planning
+      .getByRole("button", { name: /Needs decision$/ })
+      .first()
+      .click();
+    await planning.getByRole("button", { name: "Edit", exact: true }).click();
+    await planning
+      .getByLabel("Venue name", { exact: true })
+      .fill("Organizer conflict name");
+
+    const conflictSave = organizer.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/workflow"),
+    );
+
+    await planning
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    expect((await conflictSave).ok()).toBe(true);
+
+    const conflict = customer.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        r.url().endsWith("/requested-change"),
+    );
+
+    await edit.getByRole("button", { name: "Save venue" }).click();
+    expect((await conflict).status()).toBe(409);
+    await edit.getByRole("button", { name: "Refresh saved day" }).click();
+    await expect(edit).toContainText("Organizer conflict name");
+    await expect(edit.getByLabel("Venue name", { exact: true })).toHaveValue(
+      "Customer conflict name",
+    );
+    await expect(acknowledge).toBeVisible();
+    await expect(acknowledge).not.toBeChecked();
+    await edit.getByRole("button", { name: "Save venue" }).click();
+    await expect(edit.getByRole("alert")).toContainText(
+      "Review the saved venue and your pending edits before continuing.",
+    );
+    await acknowledge.check();
+
+    const reviewedSave = customer.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        r.url().endsWith("/requested-change"),
+    );
+
+    await edit.getByRole("button", { name: "Save venue" }).click();
+    expect((await reviewedSave).status()).toBe(200);
+    await customer.reload();
+    await first.locator("summary").click();
+    await first.getByRole("button", { name: "Edit event day" }).click();
+    await edit.getByRole("radio", { name: "Change venue" }).check();
+    await expect(edit.getByLabel("Venue name", { exact: true })).toHaveValue(
+      "Customer conflict name",
+    );
+    await customer.keyboard.press("Escape");
+    await organizer.reload();
+    await organizer
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    await details.getByRole("tab", { name: "Planning", exact: true }).click();
+    await planning
+      .getByRole("button", { name: /Needs decision$/ })
+      .first()
+      .click();
+    await expect(planning).toContainText("Customer conflict name");
+    await expect(planning).toContainText("Customer address");
+    const scheduled = await prepareChangeBooking(customer, organizer);
+    const submit = new URL(
+      `booking-requests/${scheduled.bookingId}/days/${scheduled.eventDays[0]!.id}/change-requests`,
+      api,
+    );
+    const pending = await customer.request.post(submit.href, {
+      data: { kind: "cancel", proposedDate: null },
+    });
+    expect(pending.status()).toBe(201);
+    await customer.route(
+      "**/v1/booking-requests/mine/change-requests**",
+      async (route) => {
+        if (route.request().method() === "GET")
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: '{"error":"simulated list failure"}',
+          });
+        else await route.continue();
+      },
+    );
+    await customer.goto(`/app/messages?conversation=${conversation}`);
+    await customer
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    let panel = customer.getByRole("dialog", { name: "My event" });
+    await expect(panel.getByRole("alert")).toContainText(
+      "Unable to load change requests",
+    );
+    await panel.getByRole("button", { name: "Edit event day" }).first().click();
+    let requested = customer.getByRole("dialog", { name: "Edit event day" });
+    await requested.getByRole("radio", { name: "Change venue" }).check();
+    await requested
+      .getByLabel("Venue address", { exact: true })
+      .fill("Offline-list address");
+
+    const reqsave = customer.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        r.url().endsWith("/requested-change"),
+    );
+
+    await requested.getByRole("button", { name: "Save venue" }).click();
+    expect((await reqsave).status()).toBe(200);
+    const sc = await read<{ conversations: { id: string }[] }>(
+      await customer.request.get(
+        new URL(
+          `messages/conversations?bookingRequestId=${scheduled.bookingId}`,
+          api,
+        ).href,
+      ),
+    );
+    await customer.goto(
+      `/app/messages?conversation=${sc.conversations[0]!.id}`,
+    );
+    await customer
+      .getByRole("button", { name: "Event details", exact: true })
+      .click();
+    panel = customer.getByRole("dialog", { name: "My event" });
+    await expect(panel.getByRole("alert")).toContainText(
+      "Unable to load change requests",
+    );
+    await expect(
+      panel.getByRole("button", { name: "Request a change" }),
+    ).toHaveCount(0);
+    await expect(
+      panel.getByRole("button", { name: "View pending request" }),
+    ).toHaveCount(0);
+    const verified = await read<{
+      bookingRequest: {
+        eventDays: { id: string; customerVenue: { address: string } | null }[];
+      };
+    }>(
+      await customer.request.get(
+        new URL(`booking-requests/${f.bookingId}`, api).href,
+      ),
+    );
+    expect(
+      verified.bookingRequest.eventDays.find((d) => d.id === day.id)
+        ?.customerVenue?.address,
+    ).toBe("Offline-list address");
+  } finally {
+    await customer.unrouteAll({ behavior: "ignoreErrors" });
+    await buyerContext.close();
+    await adminContext.close();
+  }
 });
