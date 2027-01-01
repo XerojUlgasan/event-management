@@ -21,7 +21,7 @@ async function login(page: Page, email: string) {
 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const response = await posted;
-  expect(response.ok()).toBe(true);
+  expect(response.ok(), `Login failed with HTTP ${response.status()}`).toBe(true);
 
   return new URL("/v1/", response.url());
 }
@@ -876,43 +876,44 @@ test("guest retains private and help venues through sign-in", async ({
   await page.getByLabel("Number of event days").fill("2");
   await page.getByRole("button", { name: "Continue" }).click();
   await scheduleDay(page, "Tomorrow");
-  await page.getByRole("button", { name: /^Day 2/ }).click();
+  await expect(page.getByRole("button", { name: /^Day 2/ })).toHaveAttribute("aria-expanded", "true");
   await scheduleDay(page, "In a week");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Apply to all event days").uncheck();
 
+  const choices = page.getByRole("dialog", { name: "Your selections" });
   // Explicitly activate the already selected default with both input methods.
-  await page.getByRole("button", { name: "Change venue" }).click();
-  const defaultVenue = page.getByRole("radio", {
+  await choices.getByRole("button", { name: "Change venue" }).click();
+  const defaultVenue = choices.getByRole("radio", {
     name: new RegExp(packageVenue.name),
   });
   await expect(defaultVenue).toBeChecked();
   await defaultVenue.focus();
   await page.keyboard.press("Space");
   await expect(defaultVenue).toHaveCount(0);
-  await page.getByRole("button", { name: "Change venue" }).click();
-  await page.getByRole("radio", { name: "I have my own venue" }).check();
-  await page.getByRole("button", { name: "Next day" }).click();
-  await expect(page.getByLabel("Venue name", { exact: true })).toHaveAttribute(
+  await choices.getByRole("button", { name: "Change venue" }).click();
+  await choices.getByRole("radio", { name: "I have my own venue" }).check();
+  await choices.getByRole("button", { name: "Next day" }).click();
+  await expect(choices.getByLabel("Venue name", { exact: true })).toHaveAttribute(
     "aria-invalid",
     "true",
   );
-  await page
+  await choices
     .getByLabel("Venue name", { exact: true })
     .fill("  Private hotel  ");
-  await page
+  await choices
     .getByLabel("Venue address", { exact: true })
     .fill("  Private address  ");
-  await page.getByRole("button", { name: "Next day" }).click();
-  await page.getByRole("button", { name: "Change venue" }).click();
-  await page
+  await choices.getByRole("button", { name: "Next day" }).click();
+  await choices.getByRole("button", { name: "Change venue" }).click();
+  await choices
     .getByRole("radio", { name: new RegExp(packageVenue.name) })
     .click();
-  await page.getByRole("button", { name: "Change venue" }).click();
-  await page
+  await choices.getByRole("button", { name: "Change venue" }).click();
+  await choices
     .getByRole("radio", { name: "I need help finding a venue" })
     .check();
-  await page.getByRole("button", { name: "Review request" }).click();
+  await choices.getByRole("button", { name: "Review request" }).click();
   const review = page.getByRole("dialog", {
     name: "Review your booking request",
   });
@@ -955,7 +956,7 @@ for (const activation of ["implicit", "mouse", "keyboard"] as const) {
 
     if (activation !== "implicit") {
       await page.getByRole("button", { name: "Change venue" }).click();
-      const venue = page.getByRole("radio", {
+      const venue = page.getByRole("dialog", { name: "Your selections" }).getByRole("radio", {
         name: new RegExp(packageVenue.name),
       });
       await expect(venue).toBeChecked();

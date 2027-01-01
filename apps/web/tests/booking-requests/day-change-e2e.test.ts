@@ -385,7 +385,7 @@ async function login(page: Page, email: string) {
 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const response = await signingIn;
-  expect(response.ok()).toBe(true);
+  expect(response.ok(), `Login failed with HTTP ${response.status()}`).toBe(true);
   await page.waitForURL((url) => url.pathname.startsWith("/app"));
 
   return new URL("../", response.url());
@@ -461,7 +461,7 @@ test("My events keeps filters and day actions available across screen sizes", as
     .getByRole("button", { name: "View pending request" })
     .click();
   await expect(page.getByRole("dialog")).toContainText(
-    "Pending change request",
+    "Reschedule · pending",
   );
   await page.keyboard.press("Escape");
   await expect(pendingMenu).toBeFocused();
@@ -906,6 +906,15 @@ test("customer cancellation closes a pending day change in both histories", asyn
     const pendingBefore = Number(await pendingCount.innerText());
     const noticesBefore = await noticeCounts();
 
+    await requests.getByRole("button", { name: /Review/ }).click();
+    await organizer
+      .getByRole("button", { name: "Decline", exact: true })
+      .click();
+    const decision = organizer.getByRole("dialog", {
+      name: /request\?$|reschedule\?$|cancellation\?$/i,
+    });
+    await decision.getByLabel("Reason for declining").fill("Too late");
+
     await itinerary
       .getByRole("button", { name: /View details/ })
       .first()
@@ -953,14 +962,6 @@ test("customer cancellation closes a pending day change in both histories", asyn
     await expectCustomerHistory();
 
     // The organizer's open tab is stale; its decision is refused.
-    await requests.getByRole("button", { name: /Review/ }).click();
-    await organizer
-      .getByRole("button", { name: "Decline", exact: true })
-      .click();
-    const decision = organizer.getByRole("dialog", {
-      name: /request\?$|reschedule\?$|cancellation\?$/i,
-    });
-    await decision.getByLabel("Reason for declining").fill("Too late");
 
     const refused = organizer.waitForResponse((response) =>
       response.url().endsWith(`${pending.request.id}/decision`),
@@ -1217,11 +1218,12 @@ test("customers can reschedule and cancel unconfirmed days immediately", async (
             requestedDays: [
               {
                 date: "2032-08-09",
+                guestCount: 35,
                 startsAt: "2032-08-09T02:00:00Z",
                 endsAt: "2032-08-09T08:00:00Z",
                 venueId,
               },
-              { date: "2032-08-10", venueId },
+              { date: "2032-08-10", guestCount: 35, venueId },
             ],
           },
         }),
@@ -1586,6 +1588,7 @@ test("requested venue edits recover from stale saves and request list failures",
     await login(organizer, fixtures.organizerAdminEmails.amac);
     const f = await prepareChangeBooking(customer, organizer, {
       requested: true,
+      services: true,
     });
     const day = f.eventDays[0]!;
     expect(day.status).toBe("requested");
