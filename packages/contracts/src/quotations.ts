@@ -441,6 +441,8 @@ export const bookingQuotationSchema = quotationSchema
           startsAt: timestamp.nullable(),
           endsAt: timestamp.nullable(),
           setup: z.string().nullable(),
+          // The sent snapshot excludes private operational instructions.
+          venue: quotationVenueSnapshotSchema.optional(),
           // An unconfirmed offer can propose a different price for a scheduled day.
           agreedAmountMinor: amount.optional(),
         }),

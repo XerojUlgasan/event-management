@@ -12,6 +12,7 @@ export type {
   BookingRequest,
   BookingEventDay,
   CreateBookingRequestInput,
+  CreateVenueBookingRequestInput,
 } from "@event-management/contracts/booking-requests";
 
 export type BookingRequestFilters = {

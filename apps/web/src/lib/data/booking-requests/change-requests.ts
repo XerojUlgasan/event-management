@@ -4,6 +4,7 @@ import type { BookingRequest } from "./requests";
 import { request } from "../../http/request";
 
 export type { DayChangeRequest };
+export type { RequestedVenueChange } from "@event-management/contracts/booking-requests";
 
 type RequestList = { requests: DayChangeRequest[] };
 
