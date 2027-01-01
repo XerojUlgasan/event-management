@@ -2512,6 +2512,201 @@ for (const scenario of [
   });
 }
 
+for (const bundled of [false, true]) {
+  for (const changed of [false, true]) {
+    test(`a moved ${bundled ? "included" : "standalone"} service ${changed ? "updates add-ons" : "keeps agreed add-ons"}`, async () => {
+      const { bookingId, friday, saturday } = await fixture();
+      const service = randomUUID();
+      const fountain = randomUUID();
+      const album = randomUUID();
+      const removed = randomUUID();
+      const added = randomUUID();
+      const unchanged = randomUUID();
+      const choices = [
+        { addonId: fountain, quantity: 2 },
+        { addonId: album, quantity: 1 },
+        { addonId: removed, quantity: 1 },
+        { addonId: unchanged, quantity: 2 },
+      ];
+      await insertServiceFixture(db, {
+        id: service,
+        organizer_id: testOrganizerId,
+        slug: service,
+        name: "Photography",
+        description: "Photography service",
+        pricing_mode: "fixed",
+        base_price_minor: 100000,
+        addons: JSON.stringify([
+          { id: fountain, label: "Fountain", unit: "item", priceMinor: 10000 },
+          { id: album, label: "Album", unit: "item", priceMinor: 20000 },
+          { id: removed, label: "Print", unit: "item", priceMinor: 30000 },
+          { id: added, label: "Guestbook", unit: "item", priceMinor: 40000 },
+          { id: unchanged, label: "Frames", unit: "item", priceMinor: 7000 },
+        ]),
+      });
+      await pool.query(
+        "delete from event_days_services where event_day_id=$1",
+        [friday],
+      );
+      await insertDayServiceFixture(db, {
+        event_day_id: friday,
+        service_id: service,
+        added_by: "customer",
+        addon_quantities: JSON.stringify(choices),
+      });
+      if (bundled) {
+        const pkg = randomUUID();
+        await insertPackageFixture(db, {
+          id: pkg,
+          organizer_id: testOrganizerId,
+          slug: pkg,
+          name: "Photography package",
+          price: 1000,
+          max_guests: 50,
+        });
+        await insertPackageServiceFixture(db, {
+          organizer_id: testOrganizerId,
+          package_id: pkg,
+          service_id: service,
+        });
+        await insertDayPackageFixture(db, {
+          event_day_id: friday,
+          package_id: pkg,
+          added_by: "customer",
+        });
+      }
+      const original = await deliver(bookingId, friday, [5000, -1000]);
+      await answer(original.id, "accepted");
+      await confirm(bookingId, original.id);
+      const replacement = await organizerMove(bookingId, friday, "2099-01-03", [
+        {
+          serviceId: service,
+          addonQuantities: changed
+            ? [
+                { addonId: fountain, quantity: 1 },
+                { addonId: album, quantity: 3 },
+                { addonId: added, quantity: 1 },
+                { addonId: unchanged, quantity: 2 },
+              ]
+            : [...choices].reverse(),
+        },
+      ]);
+      const prep = await preparation(bookingId, replacement);
+      const lines = prep.items.map(({ item }) => item);
+      const extras = new Map(
+        lines
+          .filter((item) => item.serviceId === service && item.part === "item")
+          .map((item) => [item.addonId, [item.quantity, item.fixedPriceMinor]]),
+      );
+      assert.deepEqual(extras.get(fountain), changed ? [1, 10000] : [2, 20000]);
+      assert.deepEqual(extras.get(album), changed ? [3, 60000] : [1, 20000]);
+      assert.deepEqual(extras.get(removed), changed ? undefined : [1, 30000]);
+      assert.deepEqual(extras.get(added), changed ? [1, 40000] : undefined);
+      assert.deepEqual(extras.get(unchanged), [2, 14000]);
+      assert.equal(
+        lines.find((item) => item.type === "fee")?.fixedPriceMinor,
+        5000,
+      );
+      assert.equal(
+        lines.find((item) => item.type === "discount")?.fixedPriceMinor,
+        1000,
+      );
+      const base = lines.find(
+        (item) => item.serviceId === service && item.part === "base",
+      );
+      if (bundled) assert.equal(base, undefined);
+      else assert.equal(base?.fixedPriceMinor, 100000);
+      await read(
+        await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
+          eventDayId: replacement,
+          expectedScopeRevision: prep.expectedScopeRevision,
+          expectedPricingRevision: prep.expectedPricingRevision,
+          expectedDayUpdatedAt: prep.expectedDayUpdatedAt,
+          currentOffer: prep.currentOffer,
+          expectedDraftRevision: prep.draft?.revision ?? null,
+          revisionReason: null,
+          reviewed: true,
+          items: lines,
+        }),
+        200,
+      );
+      const reopened = await preparation(bookingId, replacement);
+      assert.ok(reopened.draft);
+      const amounts = (items: QuotationItemInput[]) =>
+        items.map((item) => [
+          item.type,
+          item.serviceId,
+          item.part,
+          item.addonId,
+          item.quantity,
+          item.unitPriceMinor,
+          item.fixedPriceMinor,
+        ]);
+      assert.deepEqual(amounts(reopened.draft.items), amounts(lines));
+      const next = await deliver(bookingId);
+      const customer = bookingQuotationSchema.parse(
+        (
+          await read(
+            await call(
+              `/quotations/${next.id}`,
+              "GET",
+              undefined,
+              customerCookie,
+            ),
+            200,
+          )
+        ).quotation,
+      );
+      const customerDay = customer.days.find(
+        (day) => day.eventDayId === replacement,
+      );
+      assert.ok(customerDay);
+      assert.deepEqual(amounts(customerDay.items), amounts(lines));
+      assert.equal(
+        customer.totalAmountMinor,
+        original.totalAmountMinor + (changed ? 40000 : 0),
+      );
+      const originalOtherDay = original.days.find(
+        (day) => day.eventDayId === saturday,
+      );
+      const nextOtherDay = next.days.find((day) => day.eventDayId === saturday);
+      assert.ok(originalOtherDay && nextOtherDay);
+      assert.equal(
+        nextOtherDay.totalAmountMinor,
+        originalOtherDay.totalAmountMinor,
+      );
+      assert.deepEqual(
+        amounts(nextOtherDay.items),
+        amounts(originalOtherDay.items),
+      );
+      const previous = bookingQuotationSchema.parse(
+        (
+          await read(
+            await call(
+              `/quotations/${original.id}`,
+              "GET",
+              undefined,
+              customerCookie,
+            ),
+            200,
+          )
+        ).quotation,
+      );
+      const historicalAmounts = (quote: typeof original) =>
+        quote.days.map(({ eventDayId, totalAmountMinor, items }) => ({
+          eventDayId,
+          totalAmountMinor,
+          items,
+        }));
+      assert.equal(previous.totalAmountMinor, original.totalAmountMinor);
+      assert.deepEqual(
+        historicalAmounts(previous),
+        historicalAmounts(original),
+      );
+    });
+  }
+}
+
 test("the first quote prices a fixed service for any number of guests", async () => {
   const { bookingId, friday } = await fixture();
   const fixedService = randomUUID();

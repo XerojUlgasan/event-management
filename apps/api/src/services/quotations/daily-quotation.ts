@@ -182,7 +182,10 @@ function inheritedQuotationItems(
   for (const serviceId of retained.service_ids) {
     const key = `service:${serviceId}`;
 
-    if (retained.package_id || (catalogBases.has(key) && agreedBases.has(key)))
+    if (
+      retained.service_choices_unchanged_ids.includes(serviceId) &&
+      (retained.package_id || (catalogBases.has(key) && agreedBases.has(key)))
+    )
       stableListings.add(key);
     else retainedBases.add(key);
   }
@@ -197,7 +200,7 @@ function inheritedQuotationItems(
     const key = quotationItemKey(item);
     const suggested = current.get(key);
 
-    if (!isExtra(item)) return Boolean(suggested);
+    if (!isExtra(item)) return item.type === "service" || Boolean(suggested);
 
     return (
       suggested !== undefined &&

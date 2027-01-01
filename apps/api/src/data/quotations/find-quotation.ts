@@ -181,6 +181,7 @@ export async function findRetainedQuotationSelections(
     package_id: string | null;
     venue_id: string | null;
     service_ids: string[];
+    service_choices_unchanged_ids: string[];
     package_choices_unchanged: boolean;
     venue_choices_unchanged: boolean;
     legacy_package_id: string | null;
@@ -198,7 +199,16 @@ export async function findRetainedQuotationSelections(
       where service.event_day_id = any(${dayIds}::uuid[])
       group by service.service_id, service.service_version_id, service.requested_hours, service.requested_pax, service.notes
       having count(*) = ${dayIds.length}
-    ) as service_ids,
+    ) as service_ids, array(
+      select service.service_id
+      from event_days_services service
+      where service.event_day_id = any(${dayIds}::uuid[])
+      group by service.service_id, service.service_version_id, service.requested_hours, service.requested_pax, service.notes, (
+        select jsonb_agg(choice order by choice->>'addonId')
+        from jsonb_array_elements(service.addon_quantities) as choice
+      )
+      having count(*) = ${dayIds.length}
+    ) as service_choices_unchanged_ids,
     exists (
       select 1 from event_days_package p join event_days d on d.id = p.event_day_id
       where p.event_day_id = any(${dayIds}::uuid[])
