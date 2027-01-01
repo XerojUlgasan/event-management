@@ -91,6 +91,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
       "@event-management/contracts/calendar-date",
     );
     const existingService = {
+      serviceLineId: "b52b0e1a-62f8-4f43-b3f8-11e90fd7a111",
       serviceId: "643eca12-23a4-48de-b293-ba4ceaaccf09",
       serviceVersionId: "9f63fcab-86ad-4ac7-aa85-d13ed96d2cd7",
       latestServiceVersionId: "9f63fcab-86ad-4ac7-aa85-d13ed96d2cd7",
@@ -254,8 +255,9 @@ test("inquiry Overview and Planning workflows", async (t) => {
         packageName: null,
         packageMaxGuests: null,
         updatedAt: bookingRevision,
-        services: (day.services ?? []).map((service) => ({
+        services: (day.services ?? []).map((service, index) => ({
           ...service,
+          serviceLineId: `b52b0e1a-62f8-4f43-b3f8-${String(index + 1).padStart(12, "0")}`,
           serviceVersionId: existingService.serviceVersionId,
           latestServiceVersionId: existingService.latestServiceVersionId,
           name:
