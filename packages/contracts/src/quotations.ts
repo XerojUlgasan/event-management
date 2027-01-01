@@ -406,6 +406,7 @@ export const quotationVenueSnapshotSchema = z.discriminatedUnion("venueKind", [
   z.strictObject({ venueKind: z.literal("help_requested") }),
   z.strictObject({ venueKind: z.literal("none") }),
 ]);
+
 export type QuotationVenueSnapshot = z.infer<
   typeof quotationVenueSnapshotSchema
 >;

@@ -177,14 +177,17 @@ export const bookingDraftDaySchema = requestedDaySchema.extend({
 function hasCompatibleDraftVenue(day: z.infer<typeof bookingDraftDaySchema>) {
   if (day.venueKind === "help_requested")
     return !day.venueId && !day.customerVenue && day.venueMinutes == null;
+
   if (day.venueKind === "customer_provided")
     return !day.venueId && day.venueMinutes == null;
+
   if (
     day.venueKind === "included" ||
     day.venueKind === "separate" ||
     day.venueKind === "none"
   )
     return !day.customerVenue;
+
   return true;
 }
 
@@ -223,13 +226,16 @@ const dayPatchSchema = bookingDraftDaySchema
   })
   .refine(({ venueKind, venueId, customerVenue }) => {
     if (venueKind === "help_requested") return !venueId && !customerVenue;
+
     if (venueKind === "customer_provided") return !venueId;
+
     if (
       venueKind === "included" ||
       venueKind === "separate" ||
       venueKind === "none"
     )
       return !customerVenue;
+
     return true;
   }, "Venue details do not match the selected arrangement");
 
@@ -337,8 +343,10 @@ export function applyBookingDraftPatch(
         }),
       eventDayId,
     });
+
     if (!hasCompatibleDraftVenue(mergedDay))
       throw new Error("Venue details do not match the selected arrangement");
+
     days.set(eventDayId, mergedDay);
   }
 

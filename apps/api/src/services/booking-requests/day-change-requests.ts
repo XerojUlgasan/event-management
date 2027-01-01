@@ -50,6 +50,7 @@ export async function listDayChangeRequests(
       .where("r.id", "=", requestId)
       .select("r.payload as payload")
       .executeTakeFirst();
+
     return row
       ? [
           dayChangeDetailSchema.parse({
@@ -238,8 +239,10 @@ export async function decideDayChangeRequest(
       return { error: "Organizer admin access required", status: 403 as const };
 
     const request = await query.executeTakeFirstOrThrow();
+
     if (request.kind !== "cancel" && request.kind !== "reschedule")
       return conflict("This change request cannot be decided yet");
+
     const status = input.decision === "approve" ? "approved" : "declined";
 
     if (request.status === status)

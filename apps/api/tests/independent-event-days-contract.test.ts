@@ -350,6 +350,7 @@ test("service proposals reject empty changes and duplicate targets", () => {
       kind: "service_change",
       payload: { changes },
     }).success;
+
   assert.equal(proposal([]), false);
   assert.equal(
     proposal([

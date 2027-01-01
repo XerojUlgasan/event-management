@@ -15,11 +15,13 @@ test("issue 261 fixtures create isolated roles, drafts, arrangements and accepte
   const name = `em_261_fixture_${randomUUID().replaceAll("-", "")}`;
   let pool: Pool | undefined;
   let db: Kysely<DB> | undefined;
+
   try {
     await admin.query(`CREATE DATABASE "${name}"`);
     url.pathname = name;
     pool = new Pool({ connectionString: url.href });
     const root = new URL("../prisma/migrations/", import.meta.url);
+
     for (const entry of (await readdir(root, { withFileTypes: true }))
       .filter((item) => item.isDirectory())
       .sort((a, b) => a.name.localeCompare(b.name))) {
@@ -27,6 +29,7 @@ test("issue 261 fixtures create isolated roles, drafts, arrangements and accepte
         await readFile(new URL(`${entry.name}/migration.sql`, root), "utf8"),
       );
     }
+
     db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
     const f = await createIssue261Fixtures(db, pool);
     assert.equal(
@@ -126,6 +129,7 @@ test("issue 261 fixtures create isolated roles, drafts, arrangements and accepte
   } finally {
     if (db) await db.destroy();
     else await pool?.end();
+
     try {
       await admin.query(`DROP DATABASE IF EXISTS "${name}"`);
     } finally {

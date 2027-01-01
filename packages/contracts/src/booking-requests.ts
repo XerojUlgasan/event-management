@@ -6,6 +6,7 @@ import {
   packageAddonChoicesSchema,
   requestedDaySchema,
 } from "./booking-draft.js";
+
 export { draftVenueChoiceSchema } from "./booking-draft.js";
 import {
   MAX_BOOKING_ADDON_HOURS,
@@ -143,6 +144,7 @@ export const authorizedBookingEventDaySchema = bookingEventDaySchema.extend({
     .nullable(),
   services: z.array(bookingDayServiceSchema.extend({ serviceLineId: id })),
 });
+
 export type AuthorizedBookingEventDay = z.infer<
   typeof authorizedBookingEventDaySchema
 >;
@@ -198,6 +200,7 @@ const committedDayFields = requestedDaySchema.omit({
   venueKind: true,
   venueId: true,
 });
+
 export const committedVenueDaySchema = z
   .discriminatedUnion("venueKind", [
     committedDayFields.extend({
@@ -269,6 +272,7 @@ export const serviceChangesSchema = z
         ? `catalog:${change.catalogServiceId.toLowerCase()}`
         : `line:${change.serviceLineId.toLowerCase()}`,
     );
+
     return new Set(targets).size === targets.length;
   }, "Choose each service target only once");
 
@@ -310,7 +314,9 @@ export const existingDayChangeInputSchema = z.discriminatedUnion("kind", [
 ]);
 
 export type VenueChoice = z.infer<typeof venueChoiceSchema>;
+
 export type DayChangeProposal = z.infer<typeof dayChangeProposalSchema>;
+
 export type DayChangeDecision = z.infer<typeof dayChangeDecisionSchema>;
 
 export const dayChangeRequestQuerySchema = z.strictObject({
@@ -342,11 +348,13 @@ const serviceDisplayValuesSchema = z.strictObject({
   requestedHours: z.number().positive().nullable().optional(),
   addonQuantities: packageAddonChoicesSchema.optional(),
 });
+
 const serviceDisplaySchema = z.strictObject({
   name: z.string(),
   before: serviceDisplayValuesSchema.nullable(),
   after: serviceDisplayValuesSchema.nullable(),
 });
+
 const venueDisplayValue = z.strictObject({
   venueKind: z.enum([
     "included",
@@ -360,10 +368,12 @@ const venueDisplayValue = z.strictObject({
   name: z.string().nullable(),
   customerVenue: customerVenueSchema.nullable(),
 });
+
 const venueDisplay = z.strictObject({
   before: venueDisplayValue,
   after: venueDisplayValue,
 });
+
 const venueDetailPayload = z.discriminatedUnion("venueKind", [
   z.strictObject({
     venueKind: z.literal("catalog"),
@@ -376,6 +386,7 @@ const venueDetailPayload = z.discriminatedUnion("venueKind", [
     display: venueDisplay,
   }),
 ]);
+
 export const dayChangeDetailSchema = z.discriminatedUnion("kind", [
   dayChangeSummarySchema.extend({
     kind: z.literal("cancel"),
@@ -407,7 +418,9 @@ export const dayChangeDetailSchema = z.discriminatedUnion("kind", [
       ),
   }),
 ]);
+
 export type DayChangeSummary = z.infer<typeof dayChangeSummarySchema>;
+
 export type DayChangeDetail = z.infer<typeof dayChangeDetailSchema>;
 
 export type DayChangeRequest = {

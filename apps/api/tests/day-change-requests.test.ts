@@ -342,6 +342,7 @@ test("scoped detail reads retain private venue history while lists stay brief", 
     assert.equal(result.requests[0]?.id, id);
     assert.deepEqual(result.requests[0]?.payload, payload);
   }
+
   assert.deepEqual(
     await list(await call(`${mine}${detailPath}`, stranger.cookie)),
     [],
@@ -575,6 +576,7 @@ test("only the booking customer submits and only the scoped manager decides; can
     .executeTakeFirstOrThrow();
   assert.deepEqual(stored.payload, {});
   assert.equal(stored.requested_by, f.customerId);
+
   for (const [path, cookie] of [
     [mine, f.customer],
     [f.queue, f.manager],
@@ -585,6 +587,7 @@ test("only the booking customer submits and only the scoped manager decides; can
     );
     assert.deepEqual(filtered.requests, [{ ...pending, payload: {} }]);
   }
+
   assert.deepEqual(await request(submitted[1]!, 200), pending);
   await json(
     await call(f.submit, f.customer, {
