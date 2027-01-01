@@ -2,7 +2,10 @@ import { useEffect, useState, useRef } from "react";
 import { Button, Badge, Icon, ActionLink } from "@event-management/ui";
 import { type BookingRequest } from "../../lib/data/booking-requests/requests";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import type { BookingQuotation } from "@event-management/contracts/quotations";
+import {
+  quotationHasExpired,
+  type BookingQuotation,
+} from "@event-management/contracts/quotations";
 import { getQuotations } from "../../lib/data/quotations/quotations";
 import {
   formatBudget,
@@ -140,15 +143,10 @@ export function CustomerEventDetails({
     offer.status === "sent" &&
     offer.customerResponse === "accepted" &&
     !offer.withdrawnAt;
-  const expired =
-    !!offer &&
-    offer.status === "sent" &&
-    expiry !== null &&
-    expiry <= now &&
-    (!offer.customerResponse ||
-      (accepted && !!offer.payment?.required && offer.payment.dueMinor > 0));
+  const expired = !!offer && quotationHasExpired(offer, now);
+  const paymentPending = accepted && offer.payment?.pendingCheckout;
   const awaitingDeposit =
-    accepted && !expired && offer.status === "sent" && offer.payment?.canPay;
+    accepted && (expiry === null || expiry > now) && offer.payment?.canPay;
   const step =
     quote.status === "loading"
       ? null
@@ -164,13 +162,20 @@ export function CustomerEventDetails({
               text: "Open the quotation to pay your down payment.",
               quote: true,
             }
-          : nextStep(booking, reviewableOffer, preparation.state);
+          : paymentPending
+            ? {
+                title: "Payment in progress",
+                text: "Open the quotation to check your down payment.",
+                quote: true,
+              }
+            : nextStep(booking, reviewableOffer, preparation.state);
   const showWaiting =
     !awaitingDeposit &&
     !step &&
     preparation.state.status !== "loading" &&
     accepted &&
-    offer.canWithdraw &&
+    (offer.canWithdraw ||
+      (offer.payment?.required && offer.payment.dueMinor === 0)) &&
     !inquiryTerminalState(booking);
   const budget = booking.inquiryDetails.budget?.trim();
   const note = booking.inquiryDetails.notes?.trim();
