@@ -438,7 +438,7 @@ export function CustomerEventDetails({
                         View pending request
                       </Button>
                     ) : (
-                      requestsLoaded &&
+                      (day.status === "requested" || requestsLoaded) &&
                       canEdit && (
                         <Button
                           variant="link"
