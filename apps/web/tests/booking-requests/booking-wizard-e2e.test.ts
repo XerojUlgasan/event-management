@@ -882,6 +882,9 @@ test("guest retains private and help venues through sign-in", async ({
   await page.getByLabel("Apply to all event days").uncheck();
 
   const choices = page.getByRole("dialog", { name: "Your selections" });
+  await expect(choices.getByRole("button", { name: /^Day 1/ })).toHaveAttribute("aria-pressed", "true");
+  await choices.getByRole("spinbutton", { name: "Expected guests", exact: true }).fill("35");
+  await expect(choices.getByRole("button", { name: "Change package" })).toBeVisible();
   // Explicitly activate the already selected default with both input methods.
   await choices.getByRole("button", { name: "Change venue" }).click();
   const defaultVenue = choices.getByRole("radio", {
@@ -901,6 +904,7 @@ test("guest retains private and help venues through sign-in", async ({
     "aria-invalid",
     "true",
   );
+  await expect(choices.getByLabel("Venue address", { exact: true })).toHaveAttribute("aria-invalid", "true");
   await choices
     .getByLabel("Venue name", { exact: true })
     .fill("  Private hotel  ");
@@ -908,6 +912,9 @@ test("guest retains private and help venues through sign-in", async ({
     .getByLabel("Venue address", { exact: true })
     .fill("  Private address  ");
   await choices.getByRole("button", { name: "Next day" }).click();
+  await expect(choices.getByRole("button", { name: /^Day 2/ })).toHaveAttribute("aria-pressed", "true");
+  await choices.getByRole("spinbutton", { name: "Expected guests", exact: true }).fill("35");
+  await expect(choices.getByRole("button", { name: "Change package" })).toBeVisible();
   await choices.getByRole("button", { name: "Change venue" }).click();
   await choices
     .getByRole("radio", { name: new RegExp(packageVenue.name) })
@@ -922,7 +929,7 @@ test("guest retains private and help venues through sign-in", async ({
   const review = page.getByRole("dialog", {
     name: "Review your booking request",
   });
-  const reviewDays = review.locator(".wizard-review article");
+  const reviewDays = review.getByRole("region", { name: "Booking estimate" }).locator(":scope > article");
   await expect(reviewDays).toHaveCount(2);
   await expect(reviewDays.nth(0)).toContainText("Customer-provided venue");
   await expect(reviewDays.nth(0)).toContainText("Private hotel");
