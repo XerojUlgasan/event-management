@@ -254,7 +254,7 @@ VALUES
 INSERT INTO packages (id, organizer_id, slug, current_version_id)
 VALUES (:'package_id', :'organizer', 'quote-reception-' || :'suffix', :'pkg_version');
 INSERT INTO package_versions (id, organizer_id, package_id, version_no, name, max_guests, price, duration_minutes, contents, published_at)
-VALUES (:'pkg_version', :'organizer', :'package_id', 1, :'package_name', 55, 15000, 240, :'contents'::jsonb, now());
+VALUES (:'pkg_version', :'organizer', :'package_id', 1, :'package_name', 55, 15000, 360, :'contents'::jsonb, now());
 INSERT INTO package_version_services (organizer_id, package_id, package_version_id, service_id, service_version_id, included_minutes, allow_extra_hours, extra_hour_rate_minor, use_standalone_config, pricing_mode, base_price_minor, sort_order)
 VALUES (:'organizer', :'package_id', :'pkg_version', :'host_id', :'host_version', 120, true, 75000, false, 'base_excess', 0, 0);
 COMMIT;
@@ -929,7 +929,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await customer.goto(
       `/app/messages?conversation=${conversation!.id}&quotation=${revision.quotation.id}`,
     );
-    const customerQuote = customer.getByRole("dialog", {
+    const customerQuote = customer.getByRole("tabpanel", {
       name: "Quotation",
       exact: true,
     });
@@ -1186,7 +1186,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
     await customer.goto(
       `/app/messages?conversation=${conversation!.id}&quotation=${first.quotation.id}`,
     );
-    const dialog = customer.getByRole("dialog", {
+    const dialog = customer.getByRole("tabpanel", {
       name: "Quotation",
       exact: true,
     });
@@ -1335,6 +1335,8 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     }
 
     async function send() {
+      await editor.getByLabel("Require down payment").uncheck();
+
       const sending = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -1353,7 +1355,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
       await customer.goto(
         `/app/messages?conversation=${conversationId}&quotation=${quotationId}`,
       );
-      const quote = customer.getByRole("dialog", {
+      const quote = customer.getByRole("tabpanel", {
         name: "Quotation",
         exact: true,
       });
@@ -1788,6 +1790,15 @@ for (const storefront of [false, true]) {
       await input.press("Tab");
     };
 
+    const chooseNoVenue = async () => {
+      const venue = wizard.getByRole("group", { name: /^Venue/ });
+      await venue
+        .getByRole("button", { name: /^(Choose a venue|Change venue)$/ })
+        .click();
+      await venue.getByRole("radio", { name: /^No venue/ }).click();
+      await expect(venue.getByRole("status")).toHaveText("No venue selected.");
+    };
+
     const services = wizard.getByRole("group", { name: /^Services/ });
 
     const addService = async (index: number) => {
@@ -1851,10 +1862,21 @@ for (const storefront of [false, true]) {
 
       await wizard.getByLabel("Apply to all event days").uncheck();
       await setGuests(45);
+
+      if (!storefront) await chooseNoVenue();
+
       const laterService = await addService(0);
+
       await button("Next day").click();
+      await expect(
+        wizard.getByRole("button", { name: /^Day 2/ }),
+      ).toHaveAttribute("aria-pressed", "true");
       await setGuests(28);
+
+      if (!storefront) await chooseNoVenue();
+
       const earlierService = await addService(1);
+
       await button("Review request").click();
 
       const days = wizard.getByRole("article");
@@ -2306,12 +2328,13 @@ test("itemizes both ticket examples and keeps Day 2 edits on Day 2", async ({
     await customer.goto(
       `/app/messages?conversation=${conversation!.id}&quotation=${sent.id}`,
     );
-    const customerQuote = customer.getByRole("dialog", {
+    const customerQuote = customer.getByRole("tabpanel", {
       name: "Quotation",
       exact: true,
     });
     await expect(
-      customerQuote.getByText("₱616,700", { exact: true }),
+      customerQuote.getByRole("region", { name: "Booking total · 3 days" })
+        .getByText("₱616,700", { exact: true }),
     ).toBeVisible();
     await expect(
       customerQuote.getByText("2 hr × ₱2,000", { exact: true }).first(),
