@@ -451,11 +451,13 @@ export function chooseInquiryPackage(
   const selectedVenue = day.selections.venue;
   const keepCatalog =
     Boolean(selectedVenue) &&
+    !day.selections.venueDefaulted &&
     (day.selections.venueKind === "included" ||
       day.selections.venueKind === "separate");
   const catalogKind =
     selectedVenue && ids.includes(selectedVenue.id) ? "included" : "separate";
-  const keepNone = day.selections.venueKind === "none";
+  const keepNone =
+    day.selections.venueKind === "none" && !day.selections.venueDefaulted;
   const keepPrivate =
     day.selections.venueKind === "customer_provided" ||
     day.selections.venueKind === "help_requested";
@@ -480,6 +482,11 @@ export function chooseInquiryPackage(
             includesService(nextPackage, id)),
       ),
       chooseVenue: keepCatalog && catalogKind === "separate",
+      venueDefaulted:
+        !keepPrivate && !keepNone && !keepCatalog &&
+        Boolean(onlyOption || (item && !options.length))
+          ? true
+          : undefined,
       venueKind: keepPrivate
         ? day.selections.venueKind
         : keepNone

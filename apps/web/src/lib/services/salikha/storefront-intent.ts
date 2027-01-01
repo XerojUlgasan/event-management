@@ -36,6 +36,7 @@ export type StorefrontEstimateChoices = { guestCount?: number } & (
       collection: "packages";
       packageAddons?: PackageAddonChoice[];
       venueKind?: "included" | "none";
+      venueDefaulted?: boolean;
       venueId?: string | null;
       services?: {
         serviceId: string;
@@ -123,6 +124,8 @@ export type InquirySelections = {
   package?: InquirySelection;
   packageAddons?: PackageAddonChoice[];
   chooseVenue?: boolean;
+  /** The current venue choice was supplied automatically by a package. */
+  venueDefaulted?: boolean;
   venueHours?: string;
   venue?: InquirySelection;
   venueKind?:
@@ -204,6 +207,7 @@ export function selectInquiryListing(
       ...selections,
       venue: item,
       venueKind: "separate",
+      venueDefaulted: undefined,
       customerVenue: undefined,
       venueHours: undefined,
     };
@@ -245,6 +249,9 @@ function validEstimateChoices(
           value.venueKind === undefined ||
           value.venueKind === "none" ||
           value.venueKind === "included") &&
+        (!("venueDefaulted" in value) ||
+          value.venueDefaulted === undefined ||
+          typeof value.venueDefaulted === "boolean") &&
         (!("venueId" in value) ||
           value.venueId === undefined ||
           value.venueId === null ||
@@ -382,9 +389,13 @@ export function applyStorefrontEstimate(
       const privateChoice =
         previous.venueKind === "customer_provided" ||
         previous.venueKind === "help_requested";
-      const catalogChoice = privateChoice ? undefined : previous.venue;
+      const catalogChoice =
+        privateChoice || previous.venueDefaulted ? undefined : previous.venue;
       const neutralChoice =
-        !privateChoice && !catalogChoice && previous.venueKind === "none";
+        !privateChoice &&
+        !catalogChoice &&
+        !previous.venueDefaulted &&
+        previous.venueKind === "none";
       const catalogKind =
         catalogChoice && venueIds.includes(catalogChoice.id)
           ? "included"
@@ -392,6 +403,12 @@ export function applyStorefrontEstimate(
       next.selections = {
         package: { id: listing.id, name: listing.name },
         customerVenue: privateChoice ? previous.customerVenue : undefined,
+        venueDefaulted:
+          !privateChoice && !catalogChoice && !neutralChoice &&
+          (includedVenue || estimate.venueKind === "none") &&
+          estimate.venueDefaulted
+            ? true
+            : undefined,
         venueKind: privateChoice
           ? previous.venueKind
           : catalogChoice
@@ -867,6 +884,8 @@ function readStoredDayChoices(value: InquirySelections) {
   if (typeof choices.venueHours !== "string") delete choices.venueHours;
 
   if (typeof choices.chooseVenue !== "boolean") delete choices.chooseVenue;
+
+  if (typeof choices.venueDefaulted !== "boolean") delete choices.venueDefaulted;
 
   if (
     ![

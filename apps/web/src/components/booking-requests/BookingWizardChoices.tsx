@@ -743,7 +743,11 @@ export function BookingWizardChoices({
     changes: Partial<InquirySelections>,
     guestCount = day.guestCount,
   ) {
-    const selections = { ...choice, ...changes };
+    const selections = {
+      ...choice,
+      ...changes,
+      ...("venueKind" in changes ? { venueDefaulted: undefined } : {}),
+    };
 
     const selected =
       selections.venue &&
@@ -763,6 +767,7 @@ export function BookingWizardChoices({
         `${selected.name} fits ${selected.maxGuests} guests. Your guest count was kept. Choose a larger venue or No venue.`,
       );
       selections.venue = undefined;
+      selections.venueDefaulted = undefined;
       selections.chooseVenue = false;
       setChangeVenue(true);
       selections.venueHours = undefined;
@@ -1068,6 +1073,12 @@ export function BookingWizardChoices({
                       choice.venueKind === "included" &&
                       choice.venue?.id === item.id
                     }
+                    onClick={() => {
+                      if (choice.venueDefaulted && choice.venueKind === "included" && choice.venue?.id === item.id) {
+                        update({ venueKind: "included" });
+                        setChangeVenue(false);
+                      }
+                    }}
                     onChange={() => {
                       update({
                         venueKind: "included",
@@ -1095,6 +1106,12 @@ export function BookingWizardChoices({
                   variant="plain"
                   name={venueMode}
                   checked={choice.venueKind === "none"}
+                  onClick={() => {
+                    if (choice.venueDefaulted && choice.venueKind === "none") {
+                      update({ venueKind: "none" });
+                      setChangeVenue(false);
+                    }
+                  }}
                   onChange={() => {
                     update({
                       venueKind: "none",

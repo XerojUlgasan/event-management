@@ -411,6 +411,7 @@ export function PackageDetail({
     return valid.length === 1 ? valid[0].id : valid.length === 0 ? "none" : "";
   });
 
+  const [venueDefaulted, setVenueDefaulted] = useState(true);
   const [venueWarning, setVenueWarning] = useState("");
 
   const selectedOption = venues.find((option) => option.id === selectedVenue);
@@ -425,6 +426,7 @@ export function PackageDetail({
 
     if ((selectedOption && !fits(selectedOption, count)) || !anyFits) {
       setSelectedVenue(anyFits ? "" : "none");
+      setVenueDefaulted(true);
       setVenueWarning(
         anyFits
           ? "Your selected venue is too small. Choose a different venue or No venue."
@@ -488,6 +490,7 @@ export function PackageDetail({
   const estimateChoices: StorefrontEstimateChoices = {
     collection: "packages",
     guestCount: guestCount ?? undefined,
+    venueDefaulted: selectedVenue ? venueDefaulted : undefined,
     ...(selectedVenue === "none"
       ? { venueKind: "none" as const, venueId: null }
       : selectedOption
@@ -786,8 +789,13 @@ export function PackageDetail({
                             name={`${id}-venue`}
                             checked={selectedVenue === option.id}
                             disabled={!fits(option)}
+                            onClick={() => {
+                              if (venueDefaulted && selectedVenue === option.id)
+                                setVenueDefaulted(false);
+                            }}
                             onChange={() => {
                               setSelectedVenue(option.id);
+                              setVenueDefaulted(false);
                               setVenueWarning("");
                             }}
                           />{" "}
@@ -802,8 +810,13 @@ export function PackageDetail({
                           type="radio"
                           name={`${id}-venue`}
                           checked={selectedVenue === "none"}
+                          onClick={() => {
+                            if (venueDefaulted && selectedVenue === "none")
+                              setVenueDefaulted(false);
+                          }}
                           onChange={() => {
                             setSelectedVenue("none");
+                            setVenueDefaulted(false);
                             setVenueWarning("");
                           }}
                         />{" "}
