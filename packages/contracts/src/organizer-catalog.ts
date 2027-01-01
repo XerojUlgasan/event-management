@@ -34,6 +34,36 @@ export type OrganizerCatalogCollection = z.infer<
   typeof catalogCollectionSchema
 >;
 
+export const venuePinSchema = z.strictObject({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
+
+export type VenuePin = z.infer<typeof venuePinSchema>;
+
+export const venueLocationSchema = z.object({
+  address: z.string().trim().min(1),
+  pin: venuePinSchema.nullable(),
+});
+
+export type VenueLocation = z.infer<typeof venueLocationSchema>;
+
+const venueAddressSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_CATALOG_TEXT_LENGTH);
+
+export const venueLookupInputSchema = z.strictObject({
+  address: venueAddressSchema,
+});
+
+export const venueLookupResultSchema = z.object({
+  pin: venuePinSchema.nullable(),
+});
+
+export type VenueLookupResult = z.infer<typeof venueLookupResultSchema>;
+
 const listingFields = {
   id: z.guid(),
   slug: z.string(),
@@ -93,6 +123,7 @@ const optionalStructuredInt = z
 
 /** Venue timing/rules payload on public storefront listing details. */
 export const venueDetailsSchema = z.object({
+  locationPin: venuePinSchema.nullable().optional(),
   includedMinutes: z.number().int().positive().nullable(),
   overtimeRateMinor: structuredMinor,
   setupMinutes: z.number().int().min(0).nullable(),
@@ -162,6 +193,7 @@ export const packageDetailsSchema = z.object({
       name: z.string(),
       slug: z.string(),
       location: z.string().nullable(),
+      locationPin: venuePinSchema.nullable().optional(),
       imageUrl: z.string().nullable(),
       fixedPricePesos: z.number().int().nullable(),
     })
@@ -214,7 +246,9 @@ export const venueInputSchema = z
   .object({
     name: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH),
     description: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH),
-    location: z.string().trim().min(1).max(MAX_CATALOG_TEXT_LENGTH).nullable(),
+    location: venueAddressSchema.nullable(),
+    locationPin: venuePinSchema.nullable().optional(),
+    locationConfirmed: z.literal(true).optional(),
     maxGuests: z.number().int().positive().max(2147483647),
     fixedPricePesos: z
       .number()
@@ -240,6 +274,7 @@ export const venueUpdateSchema = venueInputSchema.extend({
 
 export const adminVenueSchema = z.object({
   ...listingFields,
+  locationPin: venuePinSchema.nullable().optional(),
   fixedPricePesos: z.number().int().nullable(),
   includedMinutes: z.number().int().nullable().optional(),
   overtimeRateMinor: z.number().int().nullable().optional(),

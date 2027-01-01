@@ -1,4 +1,6 @@
 import { pinnedCatalog } from "../catalog/catalog-version.js";
+import { publishedVenueLocation } from "../venues/published-venue-location.js";
+import { effectiveVenueId } from "./effective-day-venue.js";
 import {
   bookingEventDaySchema,
   type BookingEventDay,
@@ -69,6 +71,9 @@ export async function listBookingEventDaysData(
       "dv.venue_version_id",
       "v.current_version_id as latest_venue_version_id",
       "v.name as venue_name",
+      publishedVenueLocation(sql.ref("b.organizer_id"), effectiveVenueId).as(
+        "venue_location",
+      ),
       "v.max_guests as venue_max_guests",
       "v.included_minutes as venue_included_minutes",
       "v.overtime_rate_minor as venue_overtime_rate_minor",
@@ -174,6 +179,7 @@ export async function listBookingEventDaysData(
       venueVersionId: row.venue_version_id,
       latestVenueVersionId: row.latest_venue_version_id,
       venueName: venueId ? row.venue_name : null,
+      venueLocation: row.venue_location,
       venueIsSeparate: Boolean(
         venueId && !row.package_venue_ids.includes(venueId),
       ),

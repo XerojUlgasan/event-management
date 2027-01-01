@@ -6,6 +6,7 @@ import { useContext, type ReactNode } from "react";
 import { PlanningPreviewContext } from "./planning-preview";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
+import { VenueLocationSummary } from "../../../catalog/VenueLocationSummary";
 import { InquiryDayDecision } from "./InquiryDayDecision";
 import { InquiryDaySchedule } from "./InquiryDaySchedule";
 import { serviceChoiceSummary } from "./InquiryServiceRow";
@@ -276,6 +277,7 @@ export function InquiryDayDetails({
               />
               <div>
                 <strong>{venueName}</strong>
+                <VenueLocationSummary location={day.venueLocation} />
                 <small>
                   {day.venueIsSeparate
                     ? "Chosen separately"

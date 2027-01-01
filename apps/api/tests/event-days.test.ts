@@ -225,6 +225,13 @@ test("Node and Edge expose catalog venues but no retired scheduling, staff or ch
       );
 
     assert.ok(document.paths["/v1/admin/venues"].get);
+    assert.ok(document.paths["/v1/admin/venues/lookup"].post);
+    const lookup = await runtime.request("/v1/admin/venues/lookup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: "Cavite" }),
+    });
+    assert.equal(lookup.status, 401);
     assert.ok(document.paths["/v1/admin/venues/{id}/archive"].post);
     assert.equal(document.paths["/v1/admin/venues/{id}"].delete, undefined);
 

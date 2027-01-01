@@ -29,7 +29,7 @@
     "test:storage": "tsx --test tests/r2-storage.test.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed-admin": "tsx src/db/seed-admin.ts",
-    "test:packages": "tsx --test tests/packages.test.ts tests/package-venues-schema.test.ts tests/service-content-schema.test.ts tests/thumbnail-migration.test.ts tests/package-services-removal-migration.test.ts",
+    "test:packages": "tsx --test tests/packages.test.ts tests/venue-address-lookup.test.ts tests/venue-postgis-migration.test.ts tests/package-venues-schema.test.ts tests/service-content-schema.test.ts tests/thumbnail-migration.test.ts tests/package-services-removal-migration.test.ts",
     "test:booking-quotations": "tsx --test tests/booking-quotations.test.ts",
     "test:quotations": "tsx --test tests/quotations.test.ts tests/quotation-service-items.test.ts tests/quotation-schedule.test.ts tests/quotation-acceptance-removal-migration.test.ts tests/quotation-terms-removal-migration.test.ts",
     "test:proposal-migration": "tsx --test tests/proposal-migration.test.ts",

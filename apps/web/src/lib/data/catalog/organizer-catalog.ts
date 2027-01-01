@@ -3,6 +3,7 @@ import type {
   AdminVenue,
   OrganizerCatalog,
   VenueInput,
+  VenueLookupResult,
 } from "@event-management/contracts/organizer-catalog";
 import { request } from "../../http/request";
 import type { AdminPackage, PackageContent } from "./packages";
@@ -16,6 +17,15 @@ export const listAdminOrganizerCatalog = (slug: string) =>
     undefined,
     undefined,
     "GET",
+    scope(slug),
+  );
+
+export const lookupVenueAddress = (slug: string, address: string) =>
+  request<VenueLookupResult>(
+    "/admin/venues/lookup",
+    { address },
+    undefined,
+    "POST",
     scope(slug),
   );
 

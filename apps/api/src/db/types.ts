@@ -654,6 +654,7 @@ export interface VenueVersions {
   id: Generated<string>;
   included_minutes: number | null;
   location: string | null;
+  location_point: string | null;
   max_guests: number;
   name: string;
   organizer_id: string;

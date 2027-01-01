@@ -18,6 +18,7 @@ export const listAdminVenuesData = (db: Database, organizerId: string) =>
       "name",
       "description",
       "location",
+      "location_pin",
       "max_guests",
       "fixed_price_pesos",
       "thumbnail_media_id",

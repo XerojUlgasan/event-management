@@ -30,6 +30,7 @@ import { resolvePackageServiceTerms } from "@event-management/contracts/catalog-
 import { loadPackageServices } from "../src/data/packages/load-package-services.js";
 import { readBookingDayCatalog } from "../src/data/booking-requests/read-booking-draft-catalog.js";
 import { packageServiceCard } from "../src/services/packages/package-service-card.js";
+import { resolvePackageDetails } from "../src/services/packages/package-response.js";
 import { resolveCustomerDay } from "../src/services/booking-requests/resolve-customer-day.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
@@ -706,6 +707,115 @@ test("included service drafts and day edits use the complete package-pinned serv
   );
 });
 
+test("direct and included venues follow published directions without repricing a booking", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const venue = await insertVenueFixture(db, {
+    slug: `directions-${randomUUID()}`,
+    name: "Old hall",
+    fixed_price_pesos: 500,
+    location: "Original street",
+    published_at: new Date(),
+  });
+  const pkg = await insertPackageFixture(db, {
+    slug: `directions-package-${randomUUID()}`,
+    name: "Garden package",
+    price: 1200,
+    max_guests: 50,
+    venue_id: venue.id,
+    published_at: new Date(),
+  });
+  await insertDayVenueFixture(db, {
+    event_day_id: friday,
+    venue_id: venue.id,
+    added_by: "customer",
+  });
+  await insertDayPackageFixture(db, {
+    event_day_id: saturday,
+    package_id: pkg.id,
+    added_by: "customer",
+  });
+
+  await insertDayVenueFixture(db, {
+    event_day_id: saturday,
+    venue_id: venue.id,
+    added_by: "customer",
+  });
+  await db
+    .updateTable("event_days")
+    .set({ venue_kind: "included" })
+    .where("id", "=", saturday)
+    .execute();
+
+  const customerDays = async () => {
+    const { bookingRequest } = await read(
+      await call(
+        `/booking-requests/${bookingId}`,
+        "GET",
+        undefined,
+        customerCookie,
+      ),
+      200,
+    );
+
+    return bookingRequest.eventDays;
+  };
+
+  const original = await customerDays();
+  assert.deepEqual(original[0].venueLocation, {
+    address: "Original street",
+    pin: null,
+  });
+  assert.deepEqual(original[1].venueLocation, original[0].venueLocation);
+  await assert.rejects(
+    reviseVenueFixture(db, venue.id, {
+      location_point: "SRID=4326;POINT EMPTY",
+    }),
+    { code: "23514" },
+  );
+  await assert.rejects(
+    reviseVenueFixture(db, venue.id, {
+      location_point: "SRID=4326;POINT(121 14)",
+      location: "  ",
+    }),
+    { code: "23514" },
+  );
+  const pin = { latitude: 14.117, longitude: 120.97 };
+  await reviseVenueFixture(db, venue.id, {
+    location_point: "SRID=4326;POINT(120.97 14.117)",
+    location: "New entrance",
+    fixed_price_pesos: 900,
+  });
+
+  const checkDirections = async () => {
+    const [direct, included] = await customerDays();
+    assert.equal(direct.venueVersionId, venue.version_id);
+    assert.equal(included.packageVersionId, pkg.version_id);
+    assert.deepEqual(direct.venueLocation, { address: "New entrance", pin });
+    assert.deepEqual(included.venueLocation, direct.venueLocation);
+    const details = await resolvePackageDetails(db, pkg);
+    assert.equal(details.venue?.fixedPricePesos, 500);
+    assert.equal(details.venue?.location, "New entrance");
+    assert.deepEqual(details.venue?.locationPin, pin);
+  };
+
+  await checkDirections();
+  await reviseVenueFixture(db, venue.id, {
+    location: "Private draft",
+    location_point: "SRID=4326;POINT(0 0)",
+    published_at: null,
+  });
+  await checkDirections();
+  await db
+    .updateTable("venues")
+    .set({ archived_at: new Date() })
+    .where("id", "=", venue.id)
+    .execute();
+  const archivedDays = await customerDays();
+
+  for (const day of archivedDays)
+    assert.deepEqual(day.venueLocation, { address: "New entrance", pin });
+});
+
 test("catalog edits leave quote prices pinned until an organizer updates one selection", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const addonId = randomUUID();
@@ -731,6 +841,9 @@ test("catalog edits leave quote prices pinned until an organizer updates one sel
   const venue = await insertVenueFixture(db, {
     slug: `pinned-venue-${suffix}`,
     name: "Pinned venue",
+    location: "Original entrance",
+    location_point: "SRID=4326;POINT(121 14)",
+    published_at: new Date(),
     fixed_price_pesos: 500,
     included_minutes: 120,
     overtime_rate_minor: 9000,
@@ -807,6 +920,8 @@ test("catalog edits leave quote prices pinned until an organizer updates one sel
   });
   const nextVenue = await reviseVenueFixture(db, venue.id, {
     name: "Updated venue",
+    location: "New entrance",
+    location_point: "SRID=4326;POINT(120.96 14.21)",
     overtime_rate_minor: 17000,
   });
   assert.notEqual(nextService, service.version_id);
@@ -829,6 +944,10 @@ test("catalog edits leave quote prices pinned until an organizer updates one sel
   assert.equal(day.latestPackageVersionId, nextPackage);
   assert.equal(day.venueVersionId, venue.version_id);
   assert.equal(day.latestVenueVersionId, nextVenue);
+  assert.deepEqual(day.venueLocation, {
+    address: "New entrance",
+    pin: { latitude: 14.21, longitude: 120.96 },
+  });
   await assert.rejects(
     db
       .updateTable("event_days_package")

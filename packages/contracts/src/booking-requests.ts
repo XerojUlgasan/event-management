@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { venueLocationSchema } from "./organizer-catalog.js";
 import { packageAddonSchema } from "./catalog-service-terms.js";
 import {
   inquiryDetailsSchema,
@@ -78,6 +79,8 @@ export const bookingEventDaySchema = z.object({
   venueVersionId: id.nullable(),
   latestVenueVersionId: id.nullable(),
   venueName: z.string().nullable(),
+  /** Current published directions for the effective venue, including a package venue. */
+  venueLocation: venueLocationSchema.nullable().optional(),
   // True when the venue is charged apart from the package.
   venueIsSeparate: z.boolean(),
   venueMaxGuests: count.nullable(),

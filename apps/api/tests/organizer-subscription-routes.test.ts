@@ -211,6 +211,7 @@ POST /v1/admin/showcase-records
 POST /v1/admin/showcase-records/:id/publish
 POST /v1/admin/showcase-records/:id/unpublish
 POST /v1/admin/venues
+POST /v1/admin/venues/lookup
 POST /v1/admin/venues/:id/archive
 POST /v1/organizer-operations/inquiries/:id/clear-wait
 POST /v1/organizer-operations/inquiries/:id/confirmation

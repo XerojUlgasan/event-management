@@ -17,6 +17,7 @@ export function CatalogStudioEditor<T>({
   onClose,
   onSaved,
   onSave,
+  savePending,
   validate,
   renderFields,
   renderPreview,
@@ -34,6 +35,8 @@ export function CatalogStudioEditor<T>({
   onClose: () => void;
   onSaved: () => void;
   onSave: (content: T) => Promise<void>;
+  /** A nested edit must be confirmed or canceled first. */
+  savePending?: (content: T) => boolean;
   /** Return a message for the header, or false for errors shown on the fields. */
   validate?: (content: T) => string | false | undefined;
   renderFields: (content: T, setContent: (next: T) => void) => ReactNode;
@@ -56,6 +59,8 @@ export function CatalogStudioEditor<T>({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const heading = `${isNew ? "New" : "Edit"} ${entity}`;
+  const saveDisabled =
+    !!blockedReason || gallery?.uploading || savePending?.(content);
 
   const dirty =
     JSON.stringify(content) !== JSON.stringify(initialRef.current) ||
@@ -89,7 +94,7 @@ export function CatalogStudioEditor<T>({
   };
 
   const save = async () => {
-    if (blockedReason || busy || uploading || gallery?.uploading) return;
+    if (busy || uploading || saveDisabled) return;
 
     const problem = validate?.(content);
 
@@ -166,7 +171,7 @@ export function CatalogStudioEditor<T>({
               <Button
                 icon="check"
                 pending={busy}
-                disabled={gallery?.uploading || !!blockedReason}
+                disabled={saveDisabled}
                 aria-describedby={blockedReason ? lineId : undefined}
                 onClick={() => void save()}
               >

@@ -5,6 +5,8 @@ import {
   organizerCatalogDetailSchema,
   organizerCatalogSchema,
   venueInputSchema,
+  venueLookupInputSchema,
+  venueLookupResultSchema,
   venueUpdateSchema,
 } from "@event-management/contracts/organizer-catalog";
 import {
@@ -22,6 +24,11 @@ import {
   saveVenueService,
 } from "../../services/venues/save-venue.js";
 import { archiveVenueService } from "../../services/venues/archive-venue.js";
+import { config } from "../../env.js";
+import {
+  allowVenueLookup,
+  lookupVenueAddress,
+} from "../../services/venues/lookup-address.js";
 import {
   catalogCard,
   findStorefrontOrganizer,
@@ -83,6 +90,49 @@ routes.use("/admin/organizer-catalog", requireSession, requireOrganizerAdmin);
 
 routes.openapi(
   createRoute({
+    method: "post",
+    path: "/admin/venues/lookup",
+    tags,
+    request: {
+      body: { content: openapiJson(venueLookupInputSchema), required: true },
+    },
+    responses: {
+      200: jsonResponse(venueLookupResultSchema, "Address lookup result"),
+      429: jsonResponse(
+        z.object({ error: z.string() }),
+        "Lookup rate limit reached",
+      ),
+      503: jsonResponse(
+        z.object({ error: z.string() }),
+        "Address lookup unavailable",
+      ),
+      ...errors,
+    },
+  }),
+  async (c) => {
+    if (!allowVenueLookup(c.get("organizer").id))
+      return c.json(
+        { error: "Too many address lookup requests. Try again later." },
+        429,
+      );
+
+    const result = await lookupVenueAddress(
+      c.req.valid("json").address,
+      config.GEOAPIFY_API_KEY,
+    );
+
+    if (result.kind === "unavailable")
+      return c.json(
+        { error: "Address lookup is unavailable. Place the pin manually." },
+        503,
+      );
+
+    return c.json({ pin: result.pin }, 200);
+  },
+);
+
+routes.openapi(
+  createRoute({
     method: "get",
     path: "/admin/venues",
     tags,
@@ -101,6 +151,7 @@ routes.openapi(
       {
         venues: venues.map((venue) => ({
           ...catalogCard(venue),
+          locationPin: venue.location_pin,
           fixedPricePesos: venue.fixed_price_pesos,
         })),
       },
