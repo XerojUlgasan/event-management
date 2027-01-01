@@ -181,6 +181,7 @@ const dates: CalendarColumns = {
 async function updateDays(db: SeedDb) {
   // A one-day shift can put the first day on the old second date. Move
   // unobstructed rows first, then their neighbours. Never displace a real day.
+  // Child triggers advance updated_at; that revision alone is not a calendar change.
   for (let pass = 0; pass < 2; pass++) {
     await sql`update public.event_days t set
     event_date=s.event_date, starts_at=s.starts_at, ends_at=s.ends_at,
@@ -190,8 +191,8 @@ async function updateDays(db: SeedDb) {
       'start',extract(epoch from s.starts_at),'end',extract(epoch from s.ends_at))
    from pg_temp.event_days s
    where t.id=s.id and t.booking_request_id=s.booking_request_id
-    and (t.event_date,t.starts_at,t.ends_at,t.created_at,t.updated_at)
-      is distinct from (s.event_date,s.starts_at,s.ends_at,s.created_at,s.updated_at)
+    and (t.event_date,t.starts_at,t.ends_at,t.created_at)
+      is distinct from (s.event_date,s.starts_at,s.ends_at,s.created_at)
     and (t.status<>'requested' or not exists (
       select from public.event_days other where other.booking_request_id=t.booking_request_id
         and other.status='requested' and other.id<>t.id and other.event_date=s.event_date))`.execute(
@@ -271,6 +272,15 @@ export async function refreshSeedDates(
   await generate();
 
   await sql`set local search_path to pg_catalog, public, pg_temp`.execute(db);
+  // Earlier fixture writes may have queued this constraint on event_days.
+  // Flush it before ALTER TABLE, then preserve its deferred behavior while the
+  // calendar and related request snapshots are refreshed together.
+  await sql`set constraints public.invalidate_pending_edit_day immediate`.execute(
+    db,
+  );
+  await sql`set constraints public.invalidate_pending_edit_day deferred`.execute(
+    db,
+  );
   await pauseHistoryGuards(db);
   await updateDays(db);
 
@@ -310,6 +320,15 @@ export async function refreshSeedDates(
        and (${sql.join(changed, sql` or `)})
        ${where ? sql`and (${where})` : sql``}`.execute(db);
   }
+
+  // ALTER TABLE cannot run with pending events for this constraint trigger.
+  // Flush after all related rows are refreshed, then restore its default mode.
+  await sql`set constraints public.invalidate_pending_edit_day immediate`.execute(
+    db,
+  );
+  await sql`set constraints public.invalidate_pending_edit_day deferred`.execute(
+    db,
+  );
 
   // An error anywhere above rolls back the ALTERs with all the seed writes.
   for (const [table, trigger] of historyGuards)

@@ -1,38 +1,22 @@
 import "../../styles/booking-requests/event-drawer.css";
-import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import {
   Button,
   FormField,
   Icon,
-  Input,
   NativeDialog,
-  notificationErrorMessage,
   Select,
   Tabs,
-  useNotifications,
 } from "@event-management/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import {
-  getMyBookingRequest,
-  updateRequestedDayTimes,
-  type BookingRequest,
-} from "../../lib/data/booking-requests/requests";
-import { ApiError } from "../../lib/http/request";
+import type { BookingRequest } from "../../lib/data/booking-requests/requests";
 import { getLatestSentQuotation } from "../../lib/services/quotations/latest-sent-quotation";
-import {
-  localInput,
-  zonedInstant,
-} from "../../lib/utils/event-days/event-day-time";
 import { Quotations } from "../quotations/Quotations";
-import { BookingOverview } from "./BookingOverview";
+import { CustomerDayPlanning } from "./CustomerDayPlanning";
 import { BookingPackage } from "./BookingPackage";
+import { formatBudget } from "../../lib/utils/formatting/money";
 import {
-  BookingEventDate,
-  BookingEventDays,
   CurrentPackage,
-  requestedSummary,
   bookingDate,
   bookingDateTime,
   bookingRequestLabel,
@@ -58,6 +42,7 @@ export function BookingDetails({
   onOpenChat,
   onSaved,
   requestActions,
+  onRequestsChanged,
 }: {
   item: BookingRequest;
   initialSection?: "overview" | "quotation";
@@ -67,8 +52,12 @@ export function BookingDetails({
   onOpenChat?: (bookingId: string) => void;
   onSaved: (item: BookingRequest) => void;
   requestActions: ReactNode;
+  onRequestsChanged?: () => void;
 }) {
   const [pageTab, setPageTab] = useState<string>(initialSection);
+  const [planningBusy, setPlanningBusy] = useState(false);
+  const [planningEditing, setPlanningEditing] = useState(false);
+  const planningLocked = planningBusy || planningEditing;
 
   const [selectedDayId, setSelectedDayId] = useState(
     () =>
@@ -84,7 +73,6 @@ export function BookingDetails({
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
   >("loading");
-  const terminal = inquiryTerminalState(item);
   const dialog = useRef<HTMLDialogElement>(null);
   const quotationPanel = useRef<HTMLDivElement>(null);
   const focusQuotation = useRef(initialSection === "quotation");
@@ -132,20 +120,6 @@ export function BookingDetails({
 
   const section = sections.find(({ value }) => value === pageTab)!;
 
-  const currentDays = item.eventDays.filter(
-    ({ status }) => status === "requested" || status === "scheduled",
-  );
-
-  const changedDays = item.eventDays.filter(
-    ({ status }) => status !== "requested" && status !== "scheduled",
-  );
-
-  const days = [...currentDays, ...changedDays];
-  const scheduleHeading =
-    terminal === "confirmed" || changedDays.length > 0
-      ? "Current schedule"
-      : "Planned schedule";
-
   const details = item.inquiryDetails;
   const { name: contactName, phoneNumber } = details.contact;
 
@@ -156,7 +130,8 @@ export function BookingDetails({
       aria-labelledby="booking-details-title"
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+
+        if (!planningLocked) onClose();
       }}
     >
       <div className="modal inquiry-drawer">
@@ -165,6 +140,7 @@ export function BookingDetails({
           icon="close"
           className="modal-close"
           aria-label="Close request details"
+          disabled={planningLocked}
           onClick={onClose}
         />
         <h2 id="booking-details-title" className="drawer-title">
@@ -185,9 +161,12 @@ export function BookingDetails({
           active={pageTab}
           onChange={setPageTab}
           aria-label="Booking sections"
-          items={sections}
+          items={sections.map((section) => ({
+            ...section,
+            disabled: planningLocked,
+          }))}
         />
-        {pageTab !== "quotation" && item.eventDays.length > 0 && (
+        {pageTab === "package" && item.eventDays.length > 0 && (
           <FormField label="Event day">
             {(props) => (
               <Select
@@ -217,119 +196,96 @@ export function BookingDetails({
         >
           {pageTab === "overview" && (
             <>
-              <div className="booking-details-overview">
-                <section
-                  className="booking-details-schedule"
-                  aria-label={scheduleHeading}
-                >
-                  <div className="booking-details-heading">
-                    <div>
-                      <h3>{scheduleHeading}</h3>
-                      {days.some(
-                        ({ startsAt, endsAt }) => startsAt || endsAt,
-                      ) && (
-                        <p className="booking-details-zone">{item.timeZone}</p>
-                      )}
-                    </div>
-                    <div className="booking-details-next">
-                      {quoteState === "loading" ? (
-                        <p role="status">Checking for a quotation…</p>
-                      ) : quoteState === "available" ? (
-                        <Button
-                          onClick={() => {
-                            focusQuotation.current = true;
-                            setPageTab("quotation");
-                          }}
-                        >
-                          View quotation
-                        </Button>
-                      ) : (
-                        <>
-                          {quoteState === "missing" && <p>No quotation yet</p>}
-                          {quoteState === "unavailable" && (
-                            <p>Unable to check for a quotation</p>
-                          )}
-                          {onOpenChat && (
-                            <Button
-                              variant="secondary"
-                              icon="message"
-                              onClick={() => onOpenChat(item.id)}
-                            >
-                              Open chat
-                            </Button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  {days.length > 0 ? (
-                    <>
-                      {terminal === "confirmed" && !currentDays.length && (
-                        <p>No days are currently scheduled.</p>
-                      )}
-                      <BookingEventDays
-                        days={days}
-                        timeZone={item.timeZone}
-                        renderActions={(day) =>
-                          !terminal &&
-                          day.status === "requested" && (
-                            <EditRequestedDayTimes
-                              item={item}
-                              day={day}
-                              onSaved={onSaved}
-                            />
-                          )
-                        }
-                      />
-                    </>
-                  ) : (
-                    <BookingEventDate
-                      date={null}
-                      fallback={requestedSummary(item)}
-                    ></BookingEventDate>
-                  )}
-                </section>
-                <BookingOverview
-                  item={{
-                    ...item,
-                    eventDays: selectedDay ? [selectedDay] : [],
-                  }}
-                />
-                <CurrentPackage booking={item} />
-                <div className="booking-details-more">
-                  <details className="inquiry-brief-details">
-                    <summary>
-                      <Icon name="clipboard" size={17} /> Request details{" "}
-                      <Icon name="chevron" size={16} />
-                    </summary>
-                    <h3>Contact information</h3>
-                    {contactName || phoneNumber ? (
-                      <dl>
-                        {contactName && (
-                          <Detail label="Contact person">{contactName}</Detail>
-                        )}
-                        {phoneNumber && (
-                          <Detail label="Phone number">{phoneNumber}</Detail>
-                        )}
-                      </dl>
-                    ) : (
-                      <p>Contact information unavailable.</p>
+              <div className="booking-details-next">
+                {quoteState === "loading" ? (
+                  <p role="status">Checking for a quotation…</p>
+                ) : quoteState === "available" ? (
+                  <Button
+                    disabled={planningLocked}
+                    onClick={() => {
+                      focusQuotation.current = true;
+                      setPageTab("quotation");
+                    }}
+                  >
+                    View quotation
+                  </Button>
+                ) : (
+                  <>
+                    {quoteState === "missing" && <p>No quotation yet</p>}
+                    {quoteState === "unavailable" && (
+                      <p>Unable to check for a quotation</p>
                     )}
-                    <h3>Intake answers</h3>
-                    <div className="booking-details-intake">
-                      <dl>
-                        <Detail label="Special requests">
-                          {details.notes || "None"}
-                        </Detail>
-                      </dl>
-                    </div>
-                  </details>
-                </div>
+                  </>
+                )}
+                {onOpenChat && (
+                  <Button
+                    variant="secondary"
+                    icon="message"
+                    disabled={planningLocked}
+                    onClick={() => onOpenChat(item.id)}
+                  >
+                    Open chat
+                  </Button>
+                )}
+              </div>
+              <CustomerDayPlanning
+                booking={item}
+                initialDayId={selectedDayId}
+                onSelectedDayChange={setSelectedDayId}
+                onSaved={onSaved}
+                onRequestsChanged={onRequestsChanged}
+                onBusyChange={setPlanningBusy}
+                onEditingChange={setPlanningEditing}
+              />
+              <CurrentPackage booking={item} />
+              {item.inquiryDetails.budget?.trim() && (
+                <dl className="booking-overview-facts">
+                  <div>
+                    <dt>
+                      <Icon name="bank" size={18} /> Budget
+                    </dt>
+                    <dd>{formatBudget(item.inquiryDetails.budget.trim())}</dd>
+                  </div>
+                </dl>
+              )}
+              <div className="booking-details-more">
+                <details className="inquiry-brief-details">
+                  <summary>
+                    <Icon name="clipboard" size={17} /> Request details{" "}
+                    <Icon name="chevron" size={16} />
+                  </summary>
+                  <h3>Contact information</h3>
+                  {contactName || phoneNumber ? (
+                    <dl>
+                      {contactName && (
+                        <Detail label="Contact person">{contactName}</Detail>
+                      )}
+                      {phoneNumber && (
+                        <Detail label="Phone number">{phoneNumber}</Detail>
+                      )}
+                    </dl>
+                  ) : (
+                    <p>Contact information unavailable.</p>
+                  )}
+                  <h3>Intake answers</h3>
+                  <div className="booking-details-intake">
+                    <dl>
+                      <Detail label="Special requests">
+                        {details.notes || "None"}
+                      </Detail>
+                    </dl>
+                  </div>
+                </details>
               </div>
               <p className="booking-details-record">
                 Submitted {bookingDateTime(item.submittedAt, item.timeZone)}
               </p>
-              {requestActions}
+              <fieldset
+                disabled={planningLocked}
+                style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+              >
+                {requestActions}
+              </fieldset>
             </>
           )}
           {pageTab === "package" && selectedDay && (
@@ -359,212 +315,6 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
     <div>
       <dt>{label}</dt>
       <dd>{children}</dd>
-    </div>
-  );
-}
-
-function EditRequestedDayTimes({
-  item,
-  day,
-  onSaved,
-}: {
-  item: BookingRequest;
-  day: BookingEventDay;
-  onSaved: (item: BookingRequest) => void;
-}) {
-  const { notify, notifyError } = useNotifications();
-  const [editing, setEditing] = useState(false);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const restoreEditFocus = useRef(false);
-  const initialStart = localInput(day.startsAt, item.timeZone),
-    initialEnd = localInput(day.endsAt, item.timeZone);
-  const [start, setStart] = useState(initialStart.slice(11));
-  const [end, setEnd] = useState(initialEnd.slice(11));
-  const [endDate, setEndDate] = useState(initialEnd.slice(0, 10) || day.date);
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const [stale, setStale] = useState(false);
-  const [draftRevision, setDraftRevision] = useState(item.updatedAt);
-  const bookingChanged = draftRevision !== item.updatedAt;
-  const dirty = useRef(false);
-
-  const resetTimes = (saved: typeof day) => {
-    const savedStart = localInput(saved.startsAt, item.timeZone),
-      savedEnd = localInput(saved.endsAt, item.timeZone);
-    setStart(savedStart.slice(11));
-    setEnd(savedEnd.slice(11));
-    setEndDate(savedEnd.slice(0, 10) || saved.date);
-    dirty.current = false;
-  };
-
-  useEffect(() => {
-    if (!dirty.current) resetTimes(day);
-  }, [day.startsAt, day.endsAt, day.date, item.timeZone]);
-
-  useEffect(() => {
-    if (!editing && !busy && restoreEditFocus.current) {
-      restoreEditFocus.current = false;
-      editButton.current?.focus();
-    }
-  }, [editing, busy]);
-
-  async function save(event: React.SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (busy || stale || bookingChanged) return;
-
-    setError("");
-    setBusy(true);
-
-    try {
-      if (!start || !end || !endDate)
-        throw new Error("Enter the start time, end date and end time.");
-
-      const startsAt = zonedInstant(`${day.date}T${start}`, item.timeZone),
-        endsAt =
-          day.endsAt &&
-          localInput(day.endsAt, item.timeZone) === `${endDate}T${end}`
-            ? day.endsAt
-            : zonedInstant(`${endDate}T${end}`, item.timeZone);
-
-      if (Date.parse(endsAt) <= Date.parse(startsAt))
-        throw new Error("End time must be after start time.");
-
-      const result = await updateRequestedDayTimes(item.id, day.id, {
-        startsAt,
-        endsAt,
-        expectedUpdatedAt: draftRevision,
-      });
-      dirty.current = false;
-      onSaved(result.bookingRequest);
-      restoreEditFocus.current = true;
-      setEditing(false);
-      notify("Requested-day times saved.");
-    } catch (cause) {
-      setStale(cause instanceof ApiError && cause.status === 409);
-      setError(notificationErrorMessage(cause, "Unable to save times."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="requested-day-editor">
-      <Button
-        ref={editButton}
-        variant="secondary"
-        size="small"
-        aria-expanded={editing}
-        aria-label={`${editing ? "Cancel edit" : "Edit times"} for ${bookingDate(day.date)}`}
-        disabled={busy}
-        onClick={() => {
-          resetTimes(day);
-          setDraftRevision(item.updatedAt);
-          setError("");
-          setStale(false);
-          setEditing(!editing);
-        }}
-      >
-        {editing ? "Cancel edit" : "Edit times"}
-      </Button>
-      {editing && (
-        <form className="requested-day-form" onSubmit={save}>
-          <fieldset disabled={busy}>
-            <div className="requested-day-times">
-              <FormField label="Start time">
-                {(props) => (
-                  <Input
-                    {...props}
-                    type="time"
-                    required
-                    value={start}
-                    onChange={(e) => {
-                      dirty.current = true;
-                      setStart(e.target.value);
-                    }}
-                  />
-                )}
-              </FormField>
-              <FormField label="End time">
-                {(props) => (
-                  <Input
-                    {...props}
-                    type="time"
-                    required
-                    value={end}
-                    onChange={(e) => {
-                      dirty.current = true;
-                      setEnd(e.target.value);
-                    }}
-                  />
-                )}
-              </FormField>
-            </div>
-            <FormField label="End date">
-              {(props) => (
-                <Input
-                  {...props}
-                  type="date"
-                  required
-                  min={day.date}
-                  value={endDate}
-                  onChange={(e) => {
-                    dirty.current = true;
-                    setEndDate(e.target.value);
-                  }}
-                />
-              )}
-            </FormField>
-            {error && <p role="alert">{error}</p>}
-            {bookingChanged && !error && (
-              <p role="status">
-                This booking changed. Refresh saved times before saving.
-              </p>
-            )}
-            <div className="requested-day-actions">
-              {(stale || bookingChanged) && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={async () => {
-                    setBusy(true);
-
-                    try {
-                      const result = await getMyBookingRequest(item.id);
-
-                      const refreshed = result.bookingRequest.eventDays.find(
-                        (entry) =>
-                          entry.id === day.id && entry.status === "requested",
-                      );
-
-                      if (refreshed) {
-                        resetTimes(refreshed);
-                        setDraftRevision(result.bookingRequest.updatedAt);
-                      }
-
-                      onSaved(result.bookingRequest);
-                      setStale(false);
-                      setError("");
-                      notify("Saved times refreshed.", "info");
-                    } catch (cause) {
-                      setError(
-                        notifyError(cause, "Unable to refresh request."),
-                      );
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  Refresh saved times
-                </Button>
-              )}
-              <Button type="submit" disabled={stale || bookingChanged}>
-                {busy ? "Saving…" : "Save times"}
-              </Button>
-            </div>
-          </fieldset>
-        </form>
-      )}
     </div>
   );
 }

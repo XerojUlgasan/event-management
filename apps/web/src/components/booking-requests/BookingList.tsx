@@ -78,6 +78,7 @@ function BookingCards({
     "overview" | "quotation"
   >("overview");
   const [initialDayId, setInitialDayId] = useState<string | undefined>();
+  const [changeRequestsRevision, setChangeRequestsRevision] = useState(0);
   const [items, setItems] = useState<BookingRequest[]>([]);
   const [manualBooking, setManualBooking] = useState<BookingRequest | null>(
     null,
@@ -366,9 +367,9 @@ function BookingCards({
       {!loading && items.length > 0 && (
         <>
           <CustomerEventTimeline
+            refreshKey={changeRequestsRevision}
             items={items}
             now={now}
-            onSaved={saveItem}
             onDetails={(item, opener, section, dayId) => {
               setInitialDayId(dayId);
               detailsOpener.current =
@@ -453,6 +454,9 @@ function BookingCards({
             }
           }}
           onSaved={saveItem}
+          onRequestsChanged={() =>
+            setChangeRequestsRevision((value) => value + 1)
+          }
           requestActions={
             <>
               {cancelError && <p role="alert">{cancelError}</p>}

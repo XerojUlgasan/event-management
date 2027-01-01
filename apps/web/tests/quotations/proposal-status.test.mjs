@@ -34,6 +34,29 @@ const quotedDay = (date, fields = {}) => ({
   startsAt: null,
   endsAt: null,
   endDate: null,
+  guestCount: null,
+  venueVersionId: null,
+  latestVenueVersionId: null,
+  venueIsSeparate: false,
+  venueMaxGuests: null,
+  venueIncludedMinutes: null,
+  venueExcessMinutes: 0,
+  venueOvertimeRateMinor: null,
+  packageId: null,
+  packageVersionId: null,
+  latestPackageVersionId: null,
+  packageName: null,
+  packageMaxGuests: null,
+  packageIncludedMinutes: null,
+  packageAddons: [],
+  packageVenueId: null,
+  packageVenueName: null,
+  packageVenueMaxGuests: null,
+  notes: null,
+  status: "requested",
+  replacementEventDayId: null,
+  declineReason: null,
+  updatedAt: time,
   venueId: null,
   venueName: null,
   venueDetails: null,
@@ -108,6 +131,17 @@ function fakeFetch(url, options = {}) {
     body: options.body,
     search: new URL(url).search,
   });
+
+  if (path === "/v1/booking-requests/mine/change-requests")
+    return Promise.resolve(json({ requests: [] }));
+
+  if (path.endsWith("/planning-catalog"))
+    return Promise.resolve(
+      json({
+        organizer: { id: "org", slug: "org", name: "Organizer" },
+        items: [],
+      }),
+    );
 
   if (scenario.intercept) {
     const result = scenario.intercept(path, method, options);
@@ -476,15 +510,15 @@ for (const [status, salesMilestone, badge, editable] of [
     const dialog = document.querySelector("dialog[open]");
     assert.equal(dialog.querySelector(".badge").textContent, badge);
     assert.match(dialog.textContent, /Request details.*Ada Santos/);
-    assert.match(dialog.textContent, /December 5, 2099.*Time to be arranged/);
+    assert.match(dialog.textContent, /December 5, 2099/);
+    assert.match(dialog.textContent, /StartsNot setEndsNot set/);
     assert.match(dialog.textContent, /Step-free entrance/);
     assert.equal(!!button("Cancel request"), editable);
-    assert.equal(!!button("Edit times"), editable);
-    assert.ok(!button("Save times"));
-
-    if (editable) await click("Edit times");
-
-    assert.equal(!!button("Save times"), editable);
+    assert.equal(
+      !!button("Edit"),
+      editable || salesMilestone === "booking_confirmed",
+    );
+    assert.ok(!button("Save changes"));
     assert.ok(button("Quotation"));
 
     if (!editable) assert.doesNotMatch(dialog.textContent, /not reserved/);
@@ -749,8 +783,8 @@ test("customers can edit requested times and see the previous day after a confir
     },
   };
   await render(BookingList, { requestedId: booking.id });
-  await click("Edit times");
-  assert.ok(button("Save times"));
+  assert.ok(button("Edit"));
+  assert.ok(!button("Save changes"));
   await act(async () => root.unmount());
   container.remove();
   root = null;
@@ -762,42 +796,44 @@ test("customers can edit requested times and see the previous day after a confir
   ];
   await render(BookingList, { requestedId: booking.id });
   const dialog = document.querySelector("dialog");
-  assert.match(dialog.textContent, /June 12, 2099.*Scheduled/);
-  assert.match(
-    dialog.textContent,
-    /May 21, 2099.*Moved.*Replacement date · Jun 12, 2099/,
-  );
-  assert.ok(!button("Edit times"));
-  assert.ok(!button("Save times"));
+  assert.match(dialog.textContent, /Scheduled/);
+  assert.match(dialog.textContent, /May 21, 2099.*Moved to June 12, 2099/);
+  assert.ok(!button("Save changes"));
   assert.equal(writes().length, 0);
 });
 
-test("refreshing one day cannot submit a second day's draft on the new revision", async () => {
-  const dates = ["2099-05-21", "2099-05-22"];
-
-  const days = dates.map((date) => ({
-    ...quotedDay(date),
-    id: date,
-    status: "requested",
-    startsAt: `${date}T03:00:00Z`,
-    endsAt: `${date}T05:00:00Z`,
-    replacementEventDayId: null,
-  }));
-
+test("stale requested day requires latest plan before saving", async () => {
+  const day = {
+    ...quotedDay("2099-05-21"),
+    id: "day-1",
+    guestCount: 20,
+    startsAt: "2099-05-21T03:00:00Z",
+    endsAt: "2099-05-21T05:00:00Z",
+    updatedAt: time,
+  };
+  const second = {
+    ...day,
+    id: "day-2",
+    date: "2099-05-22",
+    guestCount: 35,
+    startsAt: "2099-05-22T03:00:00Z",
+    endsAt: "2099-05-22T05:00:00Z",
+  };
   const booking = {
     ...submittedBooking,
     id: "booking-1",
+    organizerId: "org",
     eventType: "Workshop",
     status: "under_review",
     timeZone: "Asia/Manila",
-    requestedDayCount: days.length,
-    requestedDays: days,
-    eventDays: days,
+    requestedDayCount: 2,
+    requestedDays: [day, second],
+    eventDays: [day, second],
     submittedAt: time,
     createdAt: time,
     updatedAt: time,
   };
-
+  let stale = true;
   scenario = {
     intercept(path, method) {
       if (path === "/v1/booking-requests/mine")
@@ -805,55 +841,83 @@ test("refreshing one day cannot submit a second day's draft on the new revision"
           json({ bookingRequests: [booking], nextCursor: null }),
         );
 
-      if (path.endsWith("/times") && method === "PATCH") {
-        booking.updatedAt = laterRevision;
-        booking.eventDays = [
-          { ...days[0], startsAt: `${dates[0]}T02:00:00Z` },
-          days[1],
-        ];
-
-        return Promise.resolve(json({ error: "Booking changed" }, 409));
-      }
-
       if (path.endsWith("/booking-requests/booking-1"))
         return Promise.resolve(json({ bookingRequest: booking }));
+
+      if (path.endsWith("/requested-change") && method === "POST") {
+        if (stale) {
+          booking.eventDays = [{ ...day, updatedAt: laterRevision }, second];
+
+          return Promise.resolve(json({ error: "Booking changed" }, 409));
+        }
+
+        return Promise.resolve(json({ bookingRequest: booking }));
+      }
     },
   };
-
   await render(BookingList, { requestedId: booking.id });
+  await click("Edit");
 
-  for (const day of document.querySelectorAll(".requested-day"))
-    await act(async () =>
-      day.querySelector(".requested-day-editor button").click(),
-    );
-
-  const [first, second] = document.querySelectorAll(".requested-day-form");
-
-  const submit = (form) =>
-    act(async () => {
-      form.dispatchEvent(
-        new window.Event("submit", { bubbles: true, cancelable: true }),
-      );
+  const setStart = async (value) => {
+    const input =
+      document.querySelector('input[name="startTime"]') ??
+      document.querySelector('input[type="time"]');
+    assert.ok(input);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set.call(input, value);
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
+  };
 
-  const start = first.querySelector('input[type="time"]');
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set.call(start, "12:00");
-    start.dispatchEvent(new window.Event("input", { bubbles: true }));
-    start.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
-  await submit(second);
-  assert.match(second.textContent, /Booking changed/);
-  await act(async () => second.querySelector('button[type="button"]').click());
-  assert.match(first.textContent, /Refresh saved times before saving/);
-  assert.equal(start.value, "12:00");
-  assert.equal(first.querySelector('button[type="submit"]').disabled, true);
-  await submit(first);
+  await setStart("14:00");
+  let form = document.querySelector("form.planning-day-editor");
+  assert.ok(form);
+  await act(async () =>
+    form.dispatchEvent(
+      new window.Event("submit", { bubbles: true, cancelable: true }),
+    ),
+  );
+  await flush();
+  assert.match(document.body.textContent, /End must follow start/);
+  assert.ok(!button("Save changes"));
+  assert.equal(writes().length, 0);
+  await setStart("12:00");
+  form = document.querySelector("form.planning-day-editor");
+  assert.ok(form);
+  await act(async () =>
+    form.dispatchEvent(
+      new window.Event("submit", { bubbles: true, cancelable: true }),
+    ),
+  );
+  await flush();
+  assert.ok(button("Save changes"));
+  assert.equal(writes().length, 0);
+  await click("Save changes");
+  assert.match(document.body.textContent, /This day changed/);
+  assert.ok(!button("Save changes"));
   assert.equal(writes().length, 1);
   assert.equal(JSON.parse(writes()[0].body).expectedUpdatedAt, time);
+  assert.match(writes()[0].path, /\/days\/day-1\/requested-change$/);
+  assert.equal(JSON.parse(writes()[0].body).payload.day.guestCount, 20);
+  assert.doesNotMatch(writes()[0].body, /day-2/);
+  assert.equal(booking.eventDays[1].guestCount, 35);
+  stale = false;
+  await click("Load latest plan");
+  assert.equal(writes().length, 1);
+  await setStart("12:00");
+  form = document.querySelector("form.planning-day-editor");
+  await act(async () =>
+    form.dispatchEvent(
+      new window.Event("submit", { bubbles: true, cancelable: true }),
+    ),
+  );
+  await flush();
+  await click("Save changes");
+  assert.equal(writes().length, 2);
+  assert.equal(JSON.parse(writes()[1].body).expectedUpdatedAt, laterRevision);
 });
 
 // Composer behavior is covered in the quotation composer suite.
@@ -1237,4 +1301,105 @@ test("quotation editing reports its active stage and clears it when returning", 
   assert.equal(stages.at(-1), true);
   await click("Back to sent quotation");
   assert.equal(stages.at(-1), false);
+});
+
+test("admin host venue draft", async () => {
+  const day = quotedDay("2099-07-08", { status: "requested", guestCount: 20 });
+  const booking = {
+    ...submittedBooking,
+    eventDays: [day],
+    id: "booking-1",
+    organizerId: "org",
+    status: "under_review",
+    timeZone: "Asia/Manila",
+    createdAt: time,
+    updatedAt: time,
+  };
+  const workflow = {
+    days: [day],
+    dayDecisions: [
+      { eventDayId: day.id, confirmedAt: null, blockedReason: null },
+    ],
+    canManageDays: true,
+    bookingTimeZone: booking.timeZone,
+    revision: 1,
+    bookingRevision: time,
+  };
+  scenario = {
+    intercept(path, method) {
+      if (path === "/v1/admin/booking-requests/booking-1")
+        return Promise.resolve(json({ bookingRequest: booking }));
+
+      if (path.endsWith("/quotations/prepare"))
+        return Promise.resolve(
+          json({
+            preparation: {
+              bookingRequestId: booking.id,
+              eventDayId: day.id,
+              items: [],
+              blockers: [],
+              agreedAmountMinor: null,
+              draft: null,
+            },
+          }),
+        );
+
+      if (path.endsWith("/quotations/comparison"))
+        return Promise.resolve(json(null));
+
+      if (path.endsWith("/workflow")) return Promise.resolve(json(workflow));
+
+      if (path.endsWith("/catalog"))
+        return Promise.resolve(json({ items: [], nextCursor: null }));
+
+      return null;
+    },
+  };
+  await render(BookingRequestPage, { bookingRequestId: booking.id });
+  await click("Quotation");
+  await click("Prepare quotation");
+  await click("Open Planning");
+  await click("Edit day selections");
+  await click("Change venue");
+  assert.ok(button("No venue"));
+  assert.ok(button("External venue"));
+  await click("External venue");
+  await click("Save venue");
+  assert.ok(document.querySelector('[aria-invalid="true"]'));
+  await click("Cancel");
+  await click("Change venue");
+  await click("External venue");
+
+  for (const [label, value] of [
+    ["Venue name", "Draft venue"],
+    ["Venue address", "Draft address"],
+  ]) {
+    let field = [...document.querySelectorAll("input")].find(
+      (x) =>
+        x.id &&
+        document
+          .querySelector(`label[for="${x.id}"]`)
+          ?.textContent.includes(label),
+    );
+
+    assert.ok(field, label);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set.call(field, value);
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+      field.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+  }
+
+  await click("Save venue");
+  assert.match(container.textContent, /Draft venue/);
+  await click("Change venue");
+  await click("No venue");
+  assert.match(container.textContent, /No venue/);
+  await click("Cancel");
+  await click("Discard changes");
+  assert.ok(button("Edit day selections"));
+  assert.deepEqual(writes(), []);
 });

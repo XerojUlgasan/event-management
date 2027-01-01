@@ -56,7 +56,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     const { createElement } = react;
     const { createRoot } = await import("react-dom/client");
     const { InquiryDayEditor } = await server.ssrLoadModule(
-      "/src/components/workspaces/organizer/operations/InquiryDayEditor.tsx",
+      "/src/components/booking-requests/InquiryDayEditor.tsx",
     );
     const { inquiryWorkflowActionSchema } = await server.ssrLoadModule(
       "@event-management/contracts/inquiry-workflow",
@@ -131,9 +131,13 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           id,
           name: id,
           maxGuests: freshVenueCapacities
-            ? id === "small-hall" ? 100 : 120
-            : id === "small-hall" || id === "a2cdd394-c206-447d-a49d-1ef340e906fc"
-              ? 40 : 100,
+            ? id === "small-hall"
+              ? 100
+              : 120
+            : id === "small-hall" ||
+                id === "a2cdd394-c206-447d-a49d-1ef340e906fc"
+              ? 40
+              : 100,
           includedMinutes: 120,
         });
       }
@@ -507,43 +511,69 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         ),
       );
 
+    const openVenue = async () => {
+      const trigger =
+        host.querySelector('[aria-label="Change venue"]') ??
+        host.querySelector('button[aria-label^="Replace venue "]');
+      assert.ok(trigger);
+      await act(async () => trigger.click());
+    };
+
+    const closeVenue = async () =>
+      act(async () =>
+        host.querySelector('dialog button[aria-label="Close dialog"]').click(),
+      );
+
+    const chooseVenue = async (name) => {
+      await openVenue();
+      await act(async () => button(name).click());
+    };
+
+    const enterVenue = async (name, address) => {
+      await setInput(".choice-venue-details input:first-of-type", name);
+      const input = host.querySelectorAll(".choice-venue-details input")[1];
+      await setInput(`[id="${input.id}"]`, address);
+    };
+
     freshVenueCapacities = true;
     await renderSecond("fresh-default", undefined);
     await setInput('input[name="guestCount"]', "120");
     await act(async () => button("Add package").click());
     await act(async () => button("Garden package").click());
+    await openVenue();
     assert.ok(button("small-hall").disabled);
     assert.equal(button("large-hall").getAttribute("aria-pressed"), "true");
+    await closeVenue();
 
-    for (const choice of [
-      "No venue",
-      "Help requested",
-      "Customer-provided venue",
-    ]) {
+    for (const choice of ["No venue", "Help requested", "External venue"]) {
       await renderSecond(`fresh-${choice}`, undefined);
-      await act(async () => button(choice).click());
+      await chooseVenue(choice);
 
-      if (choice === "Customer-provided venue") {
-        await setInput(".choice-venue-details input:first-of-type", "Hotel");
+      if (choice === "External venue") {
+        await enterVenue("Hotel", "Main Street");
+        await act(async () => button("Save venue").click());
       }
 
       await setInput('input[name="guestCount"]', "120");
       await act(async () => button("Add package").click());
       await act(async () => button("Garden package").click());
+      await openVenue();
       assert.equal(button(choice).getAttribute("aria-pressed"), "true");
       assert.equal(button("large-hall").getAttribute("aria-pressed"), "false");
 
-      if (choice === "Customer-provided venue") {
+      if (choice === "External venue") {
+        await act(async () => button(choice).click());
         assert.equal(
           host.querySelector(".choice-venue-details input").value,
           "Hotel",
         );
-      }
+        await act(async () => button("Cancel").click());
+      } else await closeVenue();
     }
 
     await renderSecond("fresh-catalog-choice", undefined);
     await setInput('input[name="guestCount"]', "120");
-    await act(async () => button("Add venue").click());
+    await openVenue();
     await act(async () => button("Garden package").click());
     await act(async () => button("Add package").click());
     await act(async () => button("Garden package").click());
@@ -552,7 +582,9 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         '[aria-label="Replace venue a2cdd394-c206-447d-a49d-1ef340e906fc"]',
       ),
     );
+    await openVenue();
     assert.equal(button("large-hall").getAttribute("aria-pressed"), "false");
+    await closeVenue();
 
     await renderSecond("fresh-delayed-choice", undefined);
     await setInput('input[name="guestCount"]', "120");
@@ -562,14 +594,16 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     });
     await act(async () => button("Add package").click());
     await act(async () => button("Garden package").click());
-    await act(async () => button("No venue").click());
+    await chooseVenue("No venue");
     await act(async () => {
       releaseVenues();
       await venueResponseGate;
     });
     venueResponseGate = null;
+    await openVenue();
     assert.equal(button("No venue").getAttribute("aria-pressed"), "true");
     assert.equal(button("large-hall").getAttribute("aria-pressed"), "false");
+    await closeVenue();
     freshVenueCapacities = false;
 
     for (const [mode, guestRate, hourRate] of [
@@ -676,9 +710,10 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     );
     await act(async () => button("Garden package").click());
     assert.equal(host.querySelector('[name="end"]').value, "18:00");
+    assert.match(host.textContent, /Garden/);
+    await openVenue();
     assert.ok(button("small-hall").disabled);
     assert.equal(button("large-hall").getAttribute("aria-pressed"), "false");
-    assert.match(host.textContent, /Garden/);
     await act(async () => button("No venue").click());
     await submit();
     assert.equal(saved.day.venueKind, "none");
@@ -695,12 +730,12 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     await submit();
     assert.equal(saved.day.venueKind, "help_requested");
     assert.equal(saved.day.venueId, null);
-    await act(async () => button("Customer-provided venue").click());
-    await submit();
+    await chooseVenue("External venue");
+    await act(async () => button("Save venue").click());
     const firstVenueInput = host.querySelector(".choice-venue-details input");
     assert.ok(document.activeElement === firstVenueInput);
     await setInput(".choice-venue-details input:first-of-type", "  Hotel  ");
-    await submit();
+    await act(async () => button("Save venue").click());
     assert.ok(
       document.activeElement ===
         host.querySelectorAll(".choice-venue-details input")[1],
@@ -715,6 +750,7 @@ test("Planning saves only the edited day and preserves its booking choices", asy
         new browser.Event("input", { bubbles: true }),
       );
     });
+    await act(async () => button("Save venue").click());
     await submit();
     assert.deepEqual(saved.day.customerVenue, {
       name: "Hotel",
@@ -723,8 +759,12 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     });
     assert.equal(saved.day.venueKind, "customer_provided");
 
-    await act(async () => button("Help requested").click());
-    await act(async () => button("Customer-provided venue").click());
+    await chooseVenue("External venue");
+    await setInput(".choice-venue-details input:first-of-type", "Changed");
+    await act(async () => button("Cancel").click());
+    assert.match(host.textContent, /Hotel/);
+    await chooseVenue("Help requested");
+    await chooseVenue("External venue");
     assert.equal(
       host.querySelectorAll(".choice-venue-details input")[0].value,
       "",
@@ -733,7 +773,8 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       host.querySelectorAll(".choice-venue-details input")[1].value,
       "",
     );
-    await act(async () => button("No venue").click());
+    await act(async () => button("Cancel").click());
+    await chooseVenue("No venue");
     await submit();
     assert.equal(saved.day.venueKind, "none");
     assert.equal(saved.day.customerVenue, undefined);
@@ -765,6 +806,162 @@ test("Planning saves only the edited day and preserves its booking choices", asy
     assert.equal(saved.day.guestCount, 50);
 
     {
+      const sharedId = day.services[0].serviceId;
+      const original = {
+        ...second,
+        services: [
+          {
+            ...second.services[0],
+            included: true,
+            includedPax: 10,
+            includedMinutes: 120,
+            allowExtraGuests: false,
+            allowExtraHours: false,
+          },
+        ],
+      };
+      const packageB = {
+        id: "package-b",
+        name: "Package B",
+        collection: "packages",
+        maxGuests: 50,
+        durationMinutes: 360,
+        packageVenueIds: [],
+        packageAddons: [],
+        packageServices: [
+          {
+            serviceId: sharedId,
+            name: "DJ",
+            useStandaloneConfig: false,
+            pricingMode: "base_excess",
+            rateUnit: null,
+            basePriceMinor: 0,
+            includedPax: 20,
+            includedMinutes: 180,
+            allowExtraGuests: true,
+            allowExtraHours: true,
+            extraPaxRateMinor: 100,
+            extraHourRateMinor: 200,
+            standalone: {},
+          },
+        ],
+      };
+      const plan = {
+        date: second.date,
+        startsAt: second.startsAt,
+        endsAt: second.endsAt,
+        guestCount: 45,
+        packageId: packageB.id,
+        venueId: null,
+        venueKind: "none",
+        packageAddons: [],
+        services: [
+          {
+            serviceId: sharedId,
+            requestedPax: 25,
+            requestedHours: 4,
+            notes: null,
+            addonQuantities: [],
+          },
+        ],
+      };
+
+      const renderDraft = async (key, draft) =>
+        act(async () =>
+          root.render(
+            createElement(InquiryDayEditor, {
+              key,
+              organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+              organizerSlug: "test-organizer",
+              inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
+              day: original,
+              initialPlan: draft,
+              customerCatalog: { items: [packageB] },
+              move: false,
+              state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
+              pending: false,
+              feedback: null,
+              onSave() {},
+              onReview() {},
+              onCancel() {},
+            }),
+          ),
+        );
+
+      await renderDraft("changed-package-back-to-edit", plan);
+      let row = host.querySelector(".planning-service-row");
+      assert.match(row.textContent, /20 included \+ 5 additional/);
+      assert.match(row.textContent, /3 included \+ 1 additional/);
+      assert.equal(
+        row.querySelectorAll(".planning-service-quantity input")[0].disabled,
+        false,
+      );
+      assert.equal(
+        row.querySelectorAll(".planning-service-quantity input")[1].disabled,
+        false,
+      );
+      await renderDraft("unchanged-package-back-to-edit", {
+        ...plan,
+        packageId: original.packageId,
+      });
+      row = host.querySelector(".planning-service-row");
+      assert.match(row.textContent, /10 included \+ 15 additional/);
+      assert.equal(
+        row.querySelectorAll(".planning-service-quantity input")[1].disabled,
+        true,
+      );
+    }
+
+    {
+      const { PlanningPreviewContext } = await server.ssrLoadModule(
+        "/src/components/booking-requests/planning-preview.ts",
+      );
+      const previews = [];
+      await act(async () =>
+        root.render(
+          createElement(
+            PlanningPreviewContext.Provider,
+            { value: (item) => previews.push(item) },
+            createElement(InquiryDayEditor, {
+              key: "preview-editor",
+              organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
+              organizerSlug: "test-organizer",
+              inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",
+              day,
+              move: false,
+              state: { bookingTimeZone: "Asia/Manila", dayDecisions: [] },
+              pending: false,
+              feedback: null,
+              onSave() {},
+              onCancel() {},
+            }),
+          ),
+        ),
+      );
+      await setInput('input[name="guestCount"]', "47");
+
+      for (const [entity, id, name] of [
+        ["package", day.packageId, day.packageName],
+        ["venue", day.venueId, day.venueName],
+        ["service", day.services[0].serviceId, day.services[0].name],
+      ]) {
+        const trigger = host.querySelector(
+          `[aria-label="Preview ${entity} ${name}"]`,
+        );
+        assert.ok(trigger);
+        assert.equal(trigger.type, "button");
+        await act(async () => trigger.click());
+        assert.deepEqual(previews.at(-1), { entity, id });
+        assert.equal(
+          host.querySelector('input[name="guestCount"]').value,
+          "47",
+        );
+      }
+
+      assert.ok(!host.querySelector("button button"));
+    }
+
+    {
       const access = await subscriptionHarness(server, { createElement, act });
       let saves = 0;
       let updates = 0;
@@ -773,8 +970,9 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       root = createRoot(host);
       await act(async () =>
         root.render(
-          access.wrap(
+          access.gate(({ manageBlocked }) =>
             createElement(InquiryDayEditor, {
+              manageBlocked,
               organizerId: "3e7746a7-79bd-4475-a160-db1a002c088a",
               organizerSlug: "test-organizer",
               inquiryId: "ce6122b5-faa6-4dce-9c9a-0c0f0911199d",

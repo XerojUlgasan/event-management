@@ -206,7 +206,7 @@ test("stale conversations hide composer and drafts follow their selected convers
 
 test("Planning shows the selected day's package, venue and service extras", async () => {
   const { InquiryDayDetails } = await server.ssrLoadModule(
-    "/src/components/workspaces/organizer/operations/InquiryDayDetails.tsx",
+    "/src/components/booking-requests/InquiryDayDetails.tsx",
   );
 
   if (root) await act(async () => root.unmount());
@@ -261,7 +261,7 @@ test("Planning shows the selected day's package, venue and service extras", asyn
   };
 
   const { PlanningPreviewContext } = await server.ssrLoadModule(
-    "/src/components/workspaces/organizer/operations/planning-preview.tsx",
+    "/src/components/booking-requests/planning-preview.ts",
   );
   let preview;
 

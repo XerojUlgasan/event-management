@@ -1,3 +1,15 @@
+import { editDaySnapshotSchema } from "./edit-day.js";
+
+export {
+  editDayInputSchema,
+  editDaySnapshotSchema,
+  getEditDayChanges,
+} from "./edit-day.js";
+export type {
+  EditDayInput,
+  EditDaySnapshot,
+  EditDayChange,
+} from "./edit-day.js";
 import { z } from "zod";
 import { packageAddonSchema } from "./catalog-service-terms.js";
 import {
@@ -257,7 +269,11 @@ export const dayChangeDecisionSchema = z.discriminatedUnion("decision", [
 ]);
 
 export const existingDayChangeInputSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("cancel"), proposedDate: z.null() }),
+  z.strictObject({
+    kind: z.literal("cancel"),
+    proposedDate: z.null(),
+    expectedUpdatedAt: instant.optional(),
+  }),
   z.strictObject({
     kind: z.literal("reschedule"),
     proposedDate: z.iso.date().refine((value) => !value.startsWith("0000-")),
@@ -288,9 +304,15 @@ export const dayChangeSummarySchema = z.strictObject({
   startsAt: instant.nullable(),
   endsAt: instant.nullable(),
   timeZone: z.string(),
-  kind: z.enum(["cancel", "reschedule", "venue_change", "service_change"]),
+  kind: z.enum([
+    "cancel",
+    "reschedule",
+    "venue_change",
+    "service_change",
+    "edit_day",
+  ]),
   proposedDate: date.nullable(),
-  status: z.enum(["pending", "approved", "declined", "closed"]),
+  status: z.enum(["pending", "approved", "declined", "closed", "outdated"]),
   declineReason: z.string().nullable(),
   replacementDayId: id.nullable(),
   createdAt: instant,
@@ -351,6 +373,13 @@ const venueDetailPayload = z.discriminatedUnion("venueKind", [
 ]);
 
 export const dayChangeDetailSchema = z.discriminatedUnion("kind", [
+  dayChangeSummarySchema.extend({
+    kind: z.literal("edit_day"),
+    payload: z.strictObject({
+      before: editDaySnapshotSchema,
+      after: editDaySnapshotSchema,
+    }),
+  }),
   dayChangeSummarySchema.extend({
     kind: z.literal("cancel"),
     payload: z.strictObject({}),

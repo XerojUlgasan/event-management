@@ -51,6 +51,7 @@ const eventDayUpdated = z.strictObject({
       "cancelled",
       "venue_change",
       "service_change",
+      "edit_day",
     ]),
     date: z.iso.date(),
     previousDate: z.iso.date().nullable(),
@@ -93,7 +94,13 @@ const consultationUpdated = z.strictObject({
 });
 
 const dayChange = {
-  kind: z.enum(["cancel", "reschedule", "venue_change", "service_change"]),
+  kind: z.enum([
+    "cancel",
+    "reschedule",
+    "venue_change",
+    "service_change",
+    "edit_day",
+  ]),
   date: z.iso.date(),
   proposedDate: z.iso.date().nullable(),
 };

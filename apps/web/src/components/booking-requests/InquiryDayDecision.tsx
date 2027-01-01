@@ -2,9 +2,10 @@ import type { BookingEventDay } from "@event-management/contracts/booking-reques
 import type { EventDayDecision } from "@event-management/contracts/inquiry-workflow";
 import { Button } from "@event-management/ui";
 import type { ReactNode } from "react";
-import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 
 export function InquiryDayDecision({
+  lineId,
+  manageBlocked,
   day,
   decision,
   blockedReason,
@@ -16,6 +17,8 @@ export function InquiryDayDecision({
   onConfirm,
   onDecline,
 }: {
+  lineId: string | undefined;
+  manageBlocked: string | undefined;
   day: BookingEventDay;
   decision?: EventDayDecision;
   blockedReason?: string;
@@ -27,9 +30,6 @@ export function InquiryDayDecision({
   onConfirm: () => void;
   onDecline: (trigger: HTMLButtonElement) => void;
 }) {
-  const lineId = useBlockedLineId();
-  const { manageBlocked } = useWriteAccess();
-
   if (day.status === "declined")
     return (
       <section className="planning-decision planning-decision-danger">

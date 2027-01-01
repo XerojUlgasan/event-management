@@ -23,12 +23,12 @@ import { firstName } from "../../../../lib/utils/formatting/name";
 import type { QuotationDraftNavigation } from "../../../quotations/QuotationComposer";
 import {
   PlanningPreviewContext,
-  PlanningPreviewPanel,
   type PlanningPreview,
-} from "./planning-preview";
+} from "../../../booking-requests/planning-preview";
+import { PlanningPreviewPanel } from "./PlanningPreviewPanel";
 import { BookingProgress } from "./BookingProgress";
 import InquiryConfirmationPanel from "./InquiryConfirmationPanel";
-import type { DayEditorNavigation } from "./InquiryDayEditor";
+import type { DayEditorNavigation } from "../../../booking-requests/InquiryDayEditor";
 import { InquiryQuotations } from "./InquiryQuotations";
 import InquiryWorkflowPanel from "./InquiryWorkflowPanel";
 import { InquiryRecord, InquirySummary } from "./OrganizerInquiryViews";

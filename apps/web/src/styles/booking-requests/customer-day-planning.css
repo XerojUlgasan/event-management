@@ -1,0 +1,62 @@
+.customer-day-planning {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.customer-day-review {
+  display: grid;
+  gap: 1.25rem;
+}
+.customer-day-review header {
+  display: grid;
+  gap: 0.25rem;
+}
+.customer-day-review header h3,
+.customer-day-review header p {
+  margin: 0;
+}
+.customer-day-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@container (max-width: 760px) {
+  .customer-day-planning .planning-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .customer-day-planning .planning-layout > .planning-day-details {
+    grid-area: auto;
+  }
+
+  .customer-day-planning .planning-day-list {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: inline mandatory;
+    padding: 4px;
+  }
+
+  .customer-day-planning .planning-day-list li {
+    flex: 0 0 min(100%, 244px);
+    scroll-snap-align: start;
+  }
+
+  .customer-day-planning .planning-service-cards,
+  .customer-day-planning .planning-catalog-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.customer-day-planning {
+  margin-block-start: 20px;
+}
+
+.customer-day-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

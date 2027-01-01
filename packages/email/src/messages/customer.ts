@@ -210,10 +210,14 @@ export function eventDayCancelled(
 
 export function dayChangeApproved(
   i: CustomerFields<"date" | "eventType"> & {
-    kind: "venue_change" | "service_change";
+    kind: "venue_change" | "service_change" | "edit_day";
   },
 ) {
-  const label = i.kind === "venue_change" ? "venue" : "service";
+  const label = {
+    venue_change: "venue",
+    service_change: "service",
+    edit_day: "event day",
+  }[i.kind];
 
   return customer(i, {
     subject: `Your ${label} change request was approved`,
@@ -231,7 +235,7 @@ export function dayChangeDeclined(
   i: CustomerFields<
     "date" | "eventType" | "newDate" | "shortDate" | "reason"
   > & {
-    kind: "move" | "cancel" | "venue_change" | "service_change";
+    kind: "move" | "cancel" | "venue_change" | "service_change" | "edit_day";
   },
 ) {
   const label = {
@@ -239,6 +243,7 @@ export function dayChangeDeclined(
     cancel: "cancellation",
     venue_change: "venue change",
     service_change: "service change",
+    edit_day: "event day change",
   }[i.kind];
 
   return customer(i, {
@@ -254,7 +259,9 @@ export function dayChangeDeclined(
     details: [
       row("Event", i.eventType),
       row("Current date", i.date),
-      ...(i.kind === "move" ? [row("Date you asked for", i.newDate)] : []),
+      ...(i.kind === "move" || i.kind === "edit_day"
+        ? [row("Date you asked for", i.newDate)]
+        : []),
     ],
     quote: { label: "Reason", text: i.reason },
     button: booking,

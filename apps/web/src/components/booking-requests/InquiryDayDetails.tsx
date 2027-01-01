@@ -1,20 +1,45 @@
-import { VenueArrangementSummary } from "../../../booking-requests/VenueArrangementFields";
+import { VenueArrangementSummary } from "./VenueArrangementFields";
 import { additionalPackageHours } from "@event-management/contracts/booking-day-choices";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
 import { Button, Icon } from "@event-management/ui";
 import { useContext, type ReactNode } from "react";
 import { PlanningPreviewContext } from "./planning-preview";
-import { formatEnPh } from "../../../../lib/utils/formatting/dates";
-import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
+import { formatEnPh } from "../../lib/utils/formatting/dates";
+import { InquiryCatalogThumbnail } from "./InquiryCatalogThumbnail";
 import { InquiryDayDecision } from "./InquiryDayDecision";
 import { InquiryDaySchedule } from "./InquiryDaySchedule";
-import { serviceChoiceSummary } from "./InquiryServiceRow";
-import type { DayCommand } from "./InquiryPlanning";
+import {
+  serviceChoiceSummary,
+  serviceChoiceSummaryParts,
+} from "./InquiryServiceRow";
+import type { DayCommand } from "./planning-command";
 import { canPlanDays } from "./planning-access";
-import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
+
+function PreviewCard({
+  onPreview,
+  children,
+}: {
+  onPreview?: () => void;
+  children: ReactNode;
+}) {
+  return onPreview ? (
+    <Button
+      variant="plain"
+      className="planning-catalog-card planning-preview-card"
+      onClick={onPreview}
+    >
+      {children}
+      <Icon name="chevron" size={18} className="planning-preview-indicator" />
+    </Button>
+  ) : (
+    <div className="planning-catalog-card">{children}</div>
+  );
+}
 
 export function InquiryDayDetails({
+  lineId,
+  manageBlocked,
   day,
   state,
   position,
@@ -27,9 +52,22 @@ export function InquiryDayDetails({
   onCommand,
   onConfirm,
   onSelectDay,
+  customer = false,
+  actions,
 }: {
+  lineId: string | undefined;
+  manageBlocked: string | undefined;
   day: BookingEventDay;
-  state: InquiryWorkflow;
+  state: Pick<
+    InquiryWorkflow,
+    | "days"
+    | "dayDecisions"
+    | "bookingTimeZone"
+    | "canManageDays"
+    | "terminalState"
+  >;
+  customer?: boolean;
+  actions?: ReactNode;
   position: number;
   total: number;
   organizerId: string;
@@ -42,8 +80,6 @@ export function InquiryDayDetails({
   onSelectDay: (id: string) => void;
 }) {
   const showPreview = useContext(PlanningPreviewContext);
-  const lineId = useBlockedLineId();
-  const { manageBlocked } = useWriteAccess();
   const requested = day.status === "requested";
   const scheduled = day.status === "scheduled";
   const missingEnd = day.endsAt
@@ -51,9 +87,11 @@ export function InquiryDayDetails({
     : day.startsAt
       ? "End time is missing. Set an end time before confirming this day."
       : "Enter the start time and end time before confirming this day.";
-  const editable = requested && canPlanDays(state);
+  const editable = !customer && requested && canPlanDays(state);
   const movable =
-    (scheduled || day.status === "postponed") && canPlanDays(state);
+    !customer &&
+    (scheduled || day.status === "postponed") &&
+    canPlanDays(state);
 
   const command = (
     kind: "edit" | "remove" | "move" | "postpone" | "cancel" | "decline",
@@ -98,6 +136,7 @@ export function InquiryDayDetails({
               : state.bookingTimeZone}
           </p>
         </div>
+        {customer && actions}
         {editable && (
           <div className="planning-detail-actions">
             <Button
@@ -190,38 +229,46 @@ export function InquiryDayDetails({
           </Button>
         </p>
       )}
-      <InquiryDayDecision
-        day={day}
-        blockedReason={missingEnd}
-        decision={state.dayDecisions.find(
-          ({ eventDayId }) => eventDayId === day.id,
-        )}
-        pending={pending}
-        confirming={confirming}
-        canDecide={editable}
-        feedback={feedback}
-        onEdit={(trigger) =>
-          onCommand({ kind: "edit", dayId: day.id }, trigger)
-        }
-        onConfirm={onConfirm}
-        onDecline={(trigger) => command("decline", trigger)}
-      />
+      {customer && day.status === "declined" && day.declineReason && (
+        <p className="planning-decision planning-decision-danger">
+          {day.declineReason}
+        </p>
+      )}
+      {!customer && (
+        <InquiryDayDecision
+          lineId={lineId}
+          manageBlocked={manageBlocked}
+          day={day}
+          blockedReason={missingEnd}
+          decision={state.dayDecisions.find(
+            ({ eventDayId }) => eventDayId === day.id,
+          )}
+          pending={pending}
+          confirming={confirming}
+          canDecide={editable}
+          feedback={feedback}
+          onEdit={(trigger) =>
+            onCommand({ kind: "edit", dayId: day.id }, trigger)
+          }
+          onConfirm={onConfirm}
+          onDecline={(trigger) => command("decline", trigger)}
+        />
+      )}
       <InquiryDaySchedule day={day} zone={state.bookingTimeZone} />
       <div className="planning-catalog-pair">
         <section>
           <h3>Package</h3>
           {day.packageName ? (
-            <button
-              type="button"
-              className="planning-catalog-card planning-preview-card"
-              disabled={!day.packageId || !showPreview}
-              onClick={() =>
-                day.packageId &&
-                showPreview?.({ entity: "package", id: day.packageId })
+            <PreviewCard
+              onPreview={
+                day.packageId && showPreview
+                  ? () => showPreview({ entity: "package", id: day.packageId! })
+                  : undefined
               }
             >
               <InquiryCatalogThumbnail
                 {...thumbnail}
+                customer={customer}
                 kind="package"
                 eventDayId={day.id}
                 id={day.packageId}
@@ -234,19 +281,19 @@ export function InquiryDayDetails({
                 )}
                 {day.packageIncludedMinutes != null && (
                   <small>
-                    {day.packageIncludedMinutes / 60} hr included + {extraHours}{" "}
-                    hr additional
+                    {day.packageIncludedMinutes / 60} hr included
+                    {extraHours > 0 && ` + ${extraHours} hr additional`}
                   </small>
                 )}
                 {addons
-                  .filter(({ unit }) => unit !== "guest")
+                  .filter(({ unit }) => customer || unit !== "guest")
                   .map(({ id, label, quantity }) => (
                     <small key={id}>
                       {label} × {quantity}
                     </small>
                   ))}
               </div>
-            </button>
+            </PreviewCard>
           ) : (
             <p className="planning-muted">No package</p>
           )}
@@ -261,16 +308,16 @@ export function InquiryDayDetails({
         <section>
           <h3>Venue</h3>
           {venueName ? (
-            <button
-              type="button"
-              className="planning-catalog-card planning-preview-card"
-              disabled={!venueId || !showPreview}
-              onClick={() =>
-                venueId && showPreview?.({ entity: "venue", id: venueId })
+            <PreviewCard
+              onPreview={
+                venueId && showPreview
+                  ? () => showPreview({ entity: "venue", id: venueId })
+                  : undefined
               }
             >
               <InquiryCatalogThumbnail
                 {...thumbnail}
+                customer={customer}
                 kind="venue"
                 id={venueId}
                 name={venueName}
@@ -293,7 +340,7 @@ export function InquiryDayDetails({
                 )}
                 {day.setup && <small>{day.setup}</small>}
               </div>
-            </button>
+            </PreviewCard>
           ) : day.venueKind === "customer_provided" ||
             day.venueKind === "help_requested" ? (
             <VenueArrangementSummary
@@ -301,7 +348,9 @@ export function InquiryDayDetails({
               customerVenue={day.customerVenue}
             />
           ) : (
-            <p className="planning-muted">No venue</p>
+            <div className="planning-empty-venue planning-muted">
+              No venue
+            </div>
           )}
         </section>
       </div>
@@ -316,23 +365,35 @@ export function InquiryDayDetails({
           <ul className="planning-service-cards">
             {day.services.map((service) => (
               <li key={service.serviceId}>
-                <button
-                  type="button"
-                  className="planning-catalog-card planning-preview-card"
-                  disabled={!showPreview}
-                  onClick={() =>
-                    showPreview?.({ entity: "service", id: service.serviceId })
+                <PreviewCard
+                  onPreview={
+                    showPreview
+                      ? () =>
+                          showPreview({
+                            entity: "service",
+                            id: service.serviceId,
+                          })
+                      : undefined
                   }
                 >
                   <InquiryCatalogThumbnail
                     {...thumbnail}
+                    customer={customer}
                     kind="service"
                     id={service.serviceId}
                     name={service.name}
                   />
                   <div>
                     <strong>{service.name}</strong>
-                    <small>{serviceChoiceSummary(service)}</small>
+                    {customer && showPreview ? (
+                      <span className="planning-service-summary">
+                        <small>
+                          {serviceChoiceSummaryParts(service, true).join(" · ")}
+                        </small>
+                      </span>
+                    ) : (
+                      <small>{serviceChoiceSummary(service)}</small>
+                    )}
                     {service.addonQuantities?.map(({ addonId, quantity }) => {
                       const addon = service.addons?.find(
                         ({ id }) => id === addonId,
@@ -346,11 +407,11 @@ export function InquiryDayDetails({
                         )
                       );
                     })}
-                    {service.notes && (
+                    {!customer && service.notes && (
                       <small className="planning-note">{service.notes}</small>
                     )}
                   </div>
-                </button>
+                </PreviewCard>
               </li>
             ))}
           </ul>
@@ -358,7 +419,7 @@ export function InquiryDayDetails({
           <p className="planning-muted">No services</p>
         )}
       </section>
-      {day.notes && (
+      {!customer && day.notes && (
         <section>
           <h3>Note</h3>
           <p className="planning-note">{day.notes}</p>

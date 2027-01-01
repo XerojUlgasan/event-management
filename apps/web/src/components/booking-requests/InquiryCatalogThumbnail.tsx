@@ -17,7 +17,9 @@ export function InquiryCatalogThumbnail({
   name,
   item,
   eventDayId,
+  customer = false,
 }: {
+  customer?: boolean;
   organizerId: string;
   inquiryId: string;
   id: string | null;
@@ -37,8 +39,8 @@ export function InquiryCatalogThumbnail({
         const result = await getBookingPackage(
           inquiryId,
           eventDayId,
-          true,
-          organizerId,
+          !customer,
+          customer ? undefined : organizerId,
         ).catch(() => null);
 
         const match = [result?.package, result?.customPackage].find(
@@ -47,6 +49,8 @@ export function InquiryCatalogThumbnail({
 
         if (match) return { id: match.id, photoUrl: match.imageUrl };
       }
+
+      if (customer) return undefined;
 
       const { items } = await getInquiryCatalog(
         organizerId,
@@ -69,7 +73,7 @@ export function InquiryCatalogThumbnail({
     return () => {
       active = false;
     };
-  }, [eventDayId, id, inquiryId, item, kind, name, organizerId]);
+  }, [eventDayId, id, inquiryId, item, kind, name, organizerId, customer]);
 
   const selection = item ?? resolved;
   const photo = selection?.id === id ? selection?.photoUrl : null;

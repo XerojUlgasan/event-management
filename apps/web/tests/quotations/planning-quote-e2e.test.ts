@@ -852,6 +852,10 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
       eventDayId: firstId,
       day: plan(firstId, newVenue.id),
     });
+    // The six-hour package determines the end time, despite the submitted 18:00.
+    expect(workflow.days.find(({ id }) => id === firstId)?.endsAt).toBe(
+      "2099-07-08T20:00:00.000Z",
+    );
 
     expect(
       workflow.dayDecisions.find(({ eventDayId }) => eventDayId === firstId)
@@ -1103,7 +1107,7 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
         ),
       );
       expect(timeline.day).toBe("2099-07-08");
-      expect(timeline.endsAt).toBe("2099-07-08T18:00:00.000Z");
+      expect(timeline.endsAt).toBe("2099-07-08T20:00:00.000Z");
       expect(
         timeline.activities.some(({ activity }) => activity === activityName),
       ).toBe(true);

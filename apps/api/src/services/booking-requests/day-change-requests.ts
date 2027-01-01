@@ -4,9 +4,13 @@ import type {
   DayChangeProposal,
 } from "@event-management/contracts/booking-requests";
 import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
 import {
   dayChangeDetailSchema,
   dayChangeProposalSchema,
+  editDayInputSchema,
+  editDaySnapshotSchema,
+  getEditDayChanges,
 } from "@event-management/contracts/booking-requests";
 import type { Kysely, Transaction } from "kysely";
 import { sql } from "kysely";
@@ -24,10 +28,13 @@ import { normalizeProposal, proposalPlan } from "./day-change-proposals.js";
 import { outdateBookingQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
 import { applyInquiryDayAction, savePlan } from "./inquiry-day-actions.js";
 import { recordApprovedChange } from "./inquiry-workflow.js";
+import { editDaySnapshot } from "./edit-day-snapshot.js";
+import { endEventDayData } from "../../data/event-days/end-event-day.js";
 import { localClockInstant, localParts } from "./requested-day-times.js";
 
 type SubmitChange =
-  | { kind: "cancel"; proposedDate: null }
+  | z.output<typeof editDayInputSchema>
+  | { kind: "cancel"; proposedDate: null; expectedUpdatedAt?: string }
   | { kind: "reschedule"; proposedDate: string }
   | Extract<DayChangeProposal, { kind: "venue_change" | "service_change" }>;
 
@@ -61,6 +68,54 @@ const conflict = (error: string) => ({ error, status: 409 as const });
 
 const notFound = (error: string) => ({ error, status: 404 as const });
 
+const storedEditSchema = z.object({
+  plan: editDayInputSchema.shape.payload.shape.day,
+  before: editDaySnapshotSchema,
+  after: editDaySnapshotSchema,
+});
+
+function publicEditPayload(value: unknown) {
+  const { before, after } = storedEditSchema.parse(value);
+
+  const redact = (snapshot: typeof before) => ({
+    ...snapshot,
+    notes: null,
+    services: snapshot.services.map((service) => ({ ...service, notes: null })),
+  });
+
+  return { before: redact(before), after: redact(after) };
+}
+
+function sameStoredPlan(
+  value: unknown,
+  plan: z.output<typeof editDayInputSchema>["payload"]["day"],
+) {
+  const parsed = storedEditSchema.safeParse(value);
+
+  if (!parsed.success) return false;
+
+  const ordered = (day: typeof plan) => ({
+    ...day,
+    packageAddons:
+      day.packageAddons &&
+      [...day.packageAddons].sort((a, b) => a.addonId.localeCompare(b.addonId)),
+    services:
+      day.services &&
+      day.services
+        .map((service) => ({
+          ...service,
+          addonQuantities:
+            service.addonQuantities &&
+            [...service.addonQuantities].sort((a, b) =>
+              a.addonId.localeCompare(b.addonId),
+            ),
+        }))
+        .sort((a, b) => a.serviceId.localeCompare(b.serviceId)),
+  });
+
+  return isDeepStrictEqual(ordered(parsed.data.plan), ordered(plan));
+}
+
 export async function listDayChangeRequests(
   db: Kysely<DB>,
   scope: { customerId: string } | { organizerId: string },
@@ -82,7 +137,10 @@ export async function listDayChangeRequests(
       ? [
           dayChangeDetailSchema.parse({
             ...dayChangeResponse(row),
-            payload: row.payload,
+            payload:
+              row.kind === "edit_day"
+                ? publicEditPayload(row.payload)
+                : row.payload,
           }),
         ]
       : [];
@@ -136,6 +194,13 @@ export async function submitDayChangeRequest(
 
     if (!day) return notFound("Event day not found");
 
+    if (
+      (input.kind === "edit_day" ||
+        (input.kind === "cancel" && input.expectedUpdatedAt !== undefined)) &&
+      day.revision !== input.expectedUpdatedAt
+    )
+      return conflict("Event day changed. Refresh and try again");
+
     if (day.status !== "scheduled")
       return conflict("Only scheduled event days can be changed");
 
@@ -147,7 +212,7 @@ export async function submitDayChangeRequest(
         ? normalizeProposal(input)
         : null;
 
-    if (proposal) {
+    if (proposal || input.kind === "edit_day") {
       const workflow = await trx
         .selectFrom("inquiry_workflows")
         .select("closed_at")
@@ -160,7 +225,6 @@ export async function submitDayChangeRequest(
         workflow?.closed_at
       )
         return conflict("This booking is read-only");
-
     }
 
     const pending = await selectDayChangeRequests(trx)
@@ -172,13 +236,15 @@ export async function submitDayChangeRequest(
     if (pending) {
       if (
         pending.kind === input.kind &&
-        (proposal
-          ? isDeepStrictEqual(
-              readStoredProposal(proposal.kind, pending.payload),
-              proposal,
-            )
-          : pending.proposedDate ===
-            ("proposedDate" in input ? input.proposedDate : null))
+        (input.kind === "edit_day"
+          ? sameStoredPlan(pending.payload, input.payload.day)
+          : proposal
+            ? isDeepStrictEqual(
+                readStoredProposal(proposal.kind, pending.payload),
+                proposal,
+              )
+            : pending.proposedDate ===
+              ("proposedDate" in input ? input.proposedDate : null))
       )
         return { request: dayChangeResponse(pending), status: 200 as const };
 
@@ -190,7 +256,9 @@ export async function submitDayChangeRequest(
         ? {}
         : input.kind === "reschedule"
           ? { proposedDate: input.proposedDate }
-          : proposal!.payload;
+          : input.kind === "edit_day"
+            ? {}
+            : proposal!.payload;
 
     if (proposal) {
       if (!booking.time_zone)
@@ -234,6 +302,38 @@ export async function submitDayChangeRequest(
       payload = { ...proposal.payload, display: resolved.display };
     }
 
+    if (input.kind === "edit_day") {
+      if (!booking.time_zone) return conflict("Booking time zone is missing");
+
+      const days =
+        (await listBookingEventDaysData(trx, [booking.id])).get(booking.id) ??
+        [];
+
+      const previous = days.find((item) => item.id === dayId);
+
+      if (!previous) return notFound("Event day not found");
+
+      const preview = await previewEdit(
+        trx,
+        booking,
+        days,
+        previous,
+        customerId,
+        input.payload.day,
+      );
+
+      if ("error" in preview) return preview;
+
+      if (!getEditDayChanges(preview.before, preview.after).length)
+        return conflict("Choose an effective change");
+
+      payload = {
+        plan: input.payload.day,
+        before: preview.before,
+        after: preview.after,
+      };
+    }
+
     const { id } = await trx
       .insertInto("event_day_change_requests")
       .values({
@@ -269,6 +369,81 @@ export async function submitDayChangeRequest(
 
     return { request: dayChangeResponse(request), status: 201 as const };
   });
+}
+
+async function previewEdit(
+  trx: Transaction<DB>,
+  booking: Parameters<typeof savePlan>[1],
+  days: BookingEventDay[],
+  previous: BookingEventDay,
+  actorId: string,
+  day: Parameters<typeof savePlan>[4],
+) {
+  if (!booking.time_zone || !day.startsAt || !day.endsAt)
+    return { error: "Enter a date, start and end times", status: 400 as const };
+
+  const validation = await savePlan(
+    trx,
+    booking,
+    { days, dayDecisions: [], bookingTimeZone: booking.time_zone },
+    actorId,
+    day,
+    previous,
+    false,
+    "scheduled",
+    "customer",
+    true,
+    true,
+  );
+
+  if ("error" in validation) return validation;
+
+  let before: ReturnType<typeof editDaySnapshot>;
+
+  try {
+    before = editDaySnapshot(previous);
+  } catch {
+    return conflict("The saved selections can no longer be displayed");
+  }
+
+  if ("unchanged" in validation) return { before, after: before };
+
+  await sql`SAVEPOINT edit_day_preview`.execute(trx);
+
+  try {
+    const result = await savePlan(
+      trx,
+      booking,
+      { days, dayDecisions: [], bookingTimeZone: booking.time_zone },
+      actorId,
+      day,
+      previous,
+      true,
+      "scheduled",
+      "customer",
+      false,
+      true,
+    );
+
+    if ("error" in result) return result;
+
+    if ("unchanged" in result) return { before, after: before };
+
+    const updated = (
+      (await listBookingEventDaysData(trx, [booking.id])).get(booking.id) ?? []
+    ).find((item) => item.id === result.id);
+
+    if (!updated) throw new Error("Projected day missing");
+
+    try {
+      return { before, after: editDaySnapshot(updated) };
+    } catch {
+      return conflict("The selected items can no longer be displayed");
+    }
+  } finally {
+    await sql`ROLLBACK TO SAVEPOINT edit_day_preview`.execute(trx);
+    await sql`RELEASE SAVEPOINT edit_day_preview`.execute(trx);
+  }
 }
 
 function moveSchedule(day: BookingEventDay, date: string, zone: string) {
@@ -398,7 +573,123 @@ export async function decideDayChangeRequest(
           >
         | undefined;
 
-      if (
+      if (request.kind === "edit_day") {
+        const workflow = await trx
+          .selectFrom("inquiry_workflows")
+          .select("closed_at")
+          .where("booking_request_id", "=", booking.id)
+          .executeTakeFirst();
+
+        if (
+          booking.status === "cancelled" ||
+          booking.status === "declined" ||
+          workflow?.closed_at
+        )
+          return conflict("This booking is read-only");
+
+        const original = days.find(({ id }) => id === request.eventDayId);
+
+        if (!original) return conflict("The event day no longer exists");
+
+        const stored = storedEditSchema.safeParse(request.payload);
+
+        if (!stored.success) return conflict("The stored change is invalid");
+
+        const plan = stored.data.plan;
+        const preview = await previewEdit(
+          trx,
+          booking,
+          days,
+          original,
+          actorId,
+          plan,
+        );
+
+        if ("error" in preview) return preview;
+
+        if (
+          getEditDayChanges(preview.before, stored.data.before).length ||
+          getEditDayChanges(preview.after, stored.data.after).length
+        )
+          return conflict(
+            "The selections changed after this request was submitted",
+          );
+
+        if (!getEditDayChanges(preview.before, preview.after).length)
+          return conflict("The event day already has this selection");
+
+        const scheduleChanged =
+          preview.before.date !== preview.after.date ||
+          preview.before.startsAt !== preview.after.startsAt ||
+          preview.before.endsAt !== preview.after.endsAt;
+
+        if (scheduleChanged && input.availabilityConfirmed !== true)
+          return {
+            error: "Confirm availability for the updated schedule",
+            status: 400 as const,
+          };
+
+        const dateChanged = preview.before.date !== preview.after.date;
+        const moved = scheduleChanged;
+        const result = await savePlan(
+          trx,
+          booking,
+          state,
+          actorId,
+          plan,
+          original,
+          moved,
+          "scheduled",
+          "customer",
+          false,
+          true,
+        );
+
+        // Validation completed immediately above. Throw if it unexpectedly fails so no write can commit.
+        if ("error" in result || "unchanged" in result)
+          throw new Error("Validated day change failed to apply");
+
+        if (moved) {
+          replacementDayId = result.id;
+          await endEventDayData(trx, original.id, "moved", result.id);
+        }
+
+        await outdateBookingQuotationData(trx, booking.id);
+        await touchBookingRevisionData(trx, booking.id);
+        await recordApprovedChange(
+          trx,
+          booking.id,
+          actorId,
+          request.id,
+          moved
+            ? { kind: "move_day", eventDayId: original.id, day: plan }
+            : { kind: "save_day", eventDayId: original.id, day: plan },
+          {
+            summary: dateChanged
+              ? "Event day moved"
+              : "Event day change approved",
+            scope: dateChanged
+              ? [
+                  { label: "Previous date", value: original.date },
+                  { label: "Replacement date", value: preview.after.date },
+                ]
+              : [{ label: "Date", value: original.date }],
+            notification: {
+              sourceEventId: request.id,
+              content: {
+                type: "event_day_updated",
+                payload: {
+                  bookingRequestId: booking.id,
+                  eventDayId: result.id,
+                  change: dateChanged ? "moved" : "edit_day",
+                  date: preview.after.date,
+                  previousDate: dateChanged ? original.date : null,
+                },
+              },
+            },
+          },
+        );
+      } else if (
         request.kind === "venue_change" ||
         request.kind === "service_change"
       ) {

@@ -13,6 +13,10 @@ import {
   saveRequestedDayTimesRoute,
   saveRequestedDayTimesRouteHandler,
 } from "./save-requested-day-times.js";
+import {
+  getPlanningCatalogRoute,
+  getPlanningCatalogRouteHandler,
+} from "./get-planning-catalog.js";
 import quotationRoutes from "../quotations/index.js";
 import { jsonError } from "../../utils/service-result.js";
 import {
@@ -103,6 +107,7 @@ routes.openapi(
 routes.openapi(getBookingCalendarRoute, getBookingCalendarRouteHandler);
 routes.openapi(getMyStatusHistoryRoute, getMyStatusHistoryRouteHandler);
 routes.openapi(getAdminStatusHistoryRoute, getAdminStatusHistoryRouteHandler);
+routes.openapi(getPlanningCatalogRoute, getPlanningCatalogRouteHandler);
 routes.openapi(getMyBookingRequestRoute, getMyBookingRequestRouteHandler);
 routes.openapi(getAdminBookingRequestRoute, getAdminBookingRequestRouteHandler);
 routes.openapi(updateBookingStatusRoute, updateBookingStatusRouteHandler);

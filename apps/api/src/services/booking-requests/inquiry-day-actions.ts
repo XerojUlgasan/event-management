@@ -97,7 +97,21 @@ export async function savePlan(
   editableStatus: "requested" | "scheduled" = "requested",
   addedBy: "customer" | "organizer" = "organizer",
   validateOnly = false,
+  strictCustomerPlan = false,
 ) {
+  if (strictCustomerPlan && addedBy === "customer") {
+    if (
+      day.notes != null ||
+      day.services?.some((service) => service.notes != null)
+    )
+      return dayError("Private notes cannot be edited", 400);
+
+    if (previous && day.setup !== previous.setup)
+      return dayError("Setup cannot be edited", 400);
+
+    day = { ...day, notes: previous?.notes ?? null };
+  }
+
   day = {
     ...day,
     startsAt: day.startsAt ? new Date(day.startsAt).toISOString() : null,
@@ -147,7 +161,11 @@ export async function savePlan(
     ),
     requestedHours: service.requestedHours ?? null,
     requestedPax: service.requestedPax ?? null,
-    notes: service.notes ?? null,
+    notes:
+      strictCustomerPlan && addedBy === "customer"
+        ? (oldServices.find((old) => old.serviceId === service.serviceId)
+            ?.notes ?? null)
+        : (service.notes ?? null),
   }));
 
   const previousServices = oldServices.map(
@@ -296,6 +314,14 @@ export async function savePlan(
 
   const pkg = packages.find(({ id }) => id === day.packageId);
 
+  if (
+    strictCustomerPlan &&
+    addedBy === "customer" &&
+    pkg?.package_type === "custom" &&
+    day.packageId !== previous?.packageId
+  )
+    return dayError("Choose an available package from this organizer", 404);
+
   const packageServices = await loadPackageServices(
     trx,
     pkg ? [pkg.version_id] : [],
@@ -304,6 +330,19 @@ export async function savePlan(
   const packageServiceById = new Map(
     packageServices.map((item) => [item.service_id, item]),
   );
+
+  if (
+    strictCustomerPlan &&
+    addedBy === "customer" &&
+    packageServices.some(
+      (item) =>
+        Number(item.add_price_minor) === 0 &&
+        !selectedServices.some(
+          (service) => service.serviceId === item.service_id,
+        ),
+    )
+  )
+    return dayError("Included services cannot be removed", 409);
 
   if (
     day.packageId &&
@@ -366,7 +405,7 @@ export async function savePlan(
 
   if (
     venueId &&
-    !includedVenue &&
+    (!includedVenue || (strictCustomerPlan && addedBy === "customer")) &&
     (!venue ||
       (venueId !== previous?.venueId &&
         (venue.archived_at || !venue.published_at)))
@@ -661,7 +700,7 @@ export async function savePlan(
         added_by:
           day.packageId === oldPackage?.package_id
             ? oldPackage.added_by
-            : "organizer",
+            : addedBy,
         notes:
           day.packageId === oldPackage?.package_id ? oldPackage.notes : null,
       })

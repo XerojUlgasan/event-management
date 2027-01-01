@@ -2,31 +2,41 @@ import { useLayoutEffect, useRef } from "react";
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
 import { Badge, Button } from "@event-management/ui";
-import { bookingEventDayStatusLabels } from "../../../booking-requests/BookingRequestDisplay";
-import { formatEnPh } from "../../../../lib/utils/formatting/dates";
+import { bookingEventDayStatusLabels } from "./BookingRequestDisplay";
+import { formatEnPh } from "../../lib/utils/formatting/dates";
 import { planningDayTimes } from "./InquiryDaySchedule";
 import { canPlanDays } from "./planning-access";
-import type { DayCommand } from "./InquiryPlanning";
-import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
+import type { DayCommand } from "./planning-command";
 
 export const isPastPlanningDay = ({ status }: BookingEventDay) =>
   status === "moved" || status === "cancelled" || status === "declined";
 
 export function InquiryDayRail({
+  lineId,
+  manageBlocked,
   state,
   selectedId,
   pending,
   onSelect,
   onCommand,
+  customer = false,
 }: {
-  state: InquiryWorkflow;
+  lineId: string | undefined;
+  manageBlocked: string | undefined;
+  state: Pick<
+    InquiryWorkflow,
+    | "days"
+    | "dayDecisions"
+    | "bookingTimeZone"
+    | "canManageDays"
+    | "terminalState"
+  >;
+  customer?: boolean;
   selectedId?: string;
   pending: boolean;
   onSelect: (id: string) => void;
   onCommand: (command: DayCommand, trigger: HTMLElement) => void;
 }) {
-  const lineId = useBlockedLineId();
-  const { manageBlocked } = useWriteAccess();
   const rail = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
@@ -76,11 +86,13 @@ export function InquiryDayRail({
         const civil = new Date(day.date);
         const requested = day.status === "requested";
 
-        const label = requested
-          ? ready
-            ? "Confirmed"
-            : "Needs decision"
-          : bookingEventDayStatusLabels[day.status];
+        const label = customer
+          ? bookingEventDayStatusLabels[day.status]
+          : requested
+            ? ready
+              ? "Confirmed"
+              : "Needs decision"
+            : bookingEventDayStatusLabels[day.status];
         const fullDate = formatEnPh(civil, {
           timeZone: "UTC",
           dateStyle: "full",
@@ -93,6 +105,7 @@ export function InquiryDayRail({
               className="planning-day-choice"
               aria-label={`${fullDate} · ${label}`}
               aria-pressed={selected}
+              onFocus={(event) => revealDay(event.currentTarget)}
               onClick={(event) => {
                 revealDay(event.currentTarget);
                 onSelect(day.id);
@@ -155,7 +168,7 @@ export function InquiryDayRail({
     <aside ref={rail} className="planning-day-rail" aria-label="Event days">
       <div className="planning-day-rail-header">
         <h2 tabIndex={-1}>Event days</h2>
-        {canPlanDays(state) && (
+        {!customer && canPlanDays(state) && (
           <Button
             aria-describedby={manageBlocked ? lineId : undefined}
             size="small"
@@ -170,7 +183,7 @@ export function InquiryDayRail({
         )}
       </div>
       {list(active)}
-      {requested.length > 0 && (
+      {!customer && requested.length > 0 && (
         <p className="planning-muted">
           {scheduled + requested.filter(({ id }) => confirmed.has(id)).length}{" "}
           of {total} {total === 1 ? "day" : "days"} confirmed

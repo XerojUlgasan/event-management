@@ -1346,7 +1346,7 @@ test("included services respect package extras and coverage", async () => {
 
 test("Planning and booking details show package service terms and unknown rates", async () => {
   const { InquiryServiceRow } = await server.ssrLoadModule(
-    "/src/components/workspaces/organizer/operations/InquiryServiceRow.tsx",
+    "/src/components/booking-requests/InquiryServiceRow.tsx",
   );
   const { BookingOverview } = await server.ssrLoadModule(
     "/src/components/booking-requests/BookingOverview.tsx",
@@ -1724,28 +1724,41 @@ test("package defaults clear on removal and recompute after draft restore", asyn
   assert.equal(first.selections.venue.id, venue.id);
   assert.equal(first.selections.venueDefaulted, true);
 
-  const restored = service.readStoredInquiryDay(JSON.parse(JSON.stringify(first)));
+  const restored = service.readStoredInquiryDay(
+    JSON.parse(JSON.stringify(first)),
+  );
   assert.equal(restored.selections.venueDefaulted, true);
   const removed = choose(restored, null);
   assert.equal(removed.selections.venue, undefined);
   assert.equal(removed.selections.venueKind, undefined);
-  assert.ok(!bookingWizardDay(removed, catalog).estimate.lines.some(
-    (line) => line.source === "venue",
-  ));
+  assert.ok(
+    !bookingWizardDay(removed, catalog).estimate.lines.some(
+      (line) => line.source === "venue",
+    ),
+  );
   const switched = choose(restored, secondPackage);
   assert.equal(switched.selections.venue.id, otherVenue.id);
   assert.equal(switched.selections.venueKind, "included");
   assert.equal(switched.selections.venueDefaulted, true);
 
-  const explicit = { ...first, selections: { ...first.selections, venueDefaulted: undefined } };
+  const explicit = {
+    ...first,
+    selections: { ...first.selections, venueDefaulted: undefined },
+  };
   const kept = choose(explicit, secondPackage);
   assert.equal(kept.selections.venue.id, venue.id);
   assert.equal(kept.selections.venueKind, "separate");
   assert.equal(choose(explicit, null).selections.venue.id, venue.id);
 
-  const withoutVenue = choose(service.newInquiryDay(), { ...replacement, packageVenueIds: [] });
+  const withoutVenue = choose(service.newInquiryDay(), {
+    ...replacement,
+    packageVenueIds: [],
+  });
   assert.equal(withoutVenue.selections.venueDefaulted, true);
-  assert.equal(choose(withoutVenue, firstPackage).selections.venue.id, venue.id);
+  assert.equal(
+    choose(withoutVenue, firstPackage).selections.venue.id,
+    venue.id,
+  );
 });
 
 test("catalog estimator carries automatic and explicit venue choices into drafts", async () => {
@@ -1767,14 +1780,18 @@ test("catalog estimator carries automatic and explicit venue choices into drafts
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root.render(createElement(PackageDetail, {
-    item,
-    bookingAction: (choices, render) => {
-      estimate = choices;
+  await act(async () =>
+    root.render(
+      createElement(PackageDetail, {
+        item,
+        bookingAction: (choices, render) => {
+          estimate = choices;
 
-      return render(null);
-    },
-  })));
+          return render(null);
+        },
+      }),
+    ),
+  );
   assert.equal(estimate.venueKind, "included");
   assert.equal(estimate.venueDefaulted, true);
 
@@ -1784,19 +1801,35 @@ test("catalog estimator carries automatic and explicit venue choices into drafts
 
   await act(async () => defaultRadio.click());
   assert.equal(estimate.venueDefaulted, false);
-  await act(async () => root.render(createElement(PackageDetail, {
-    key: "fresh-default",
-    item,
-    bookingAction: (choices, render) => {
-      estimate = choices;
+  await act(async () =>
+    root.render(
+      createElement(PackageDetail, {
+        key: "fresh-default",
+        item,
+        bookingAction: (choices, render) => {
+          estimate = choices;
 
-      return render(null);
-    },
-  })));
-  const initial = service.applyStorefrontEstimate(service.newInquiryDay(), pkg, estimate);
-  const frozen = service.readStoredInquiryDay(JSON.parse(JSON.stringify(initial)), true);
+          return render(null);
+        },
+      }),
+    ),
+  );
+  const initial = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    pkg,
+    estimate,
+  );
+  const frozen = service.readStoredInquiryDay(
+    JSON.parse(JSON.stringify(initial)),
+    true,
+  );
   assert.equal(frozen.selections.venueDefaulted, true);
-  const removed = chooseInquiryPackage(frozen, null, bookingWizardDay(frozen, catalog), catalog);
+  const removed = chooseInquiryPackage(
+    frozen,
+    null,
+    bookingWizardDay(frozen, catalog),
+    catalog,
+  );
   assert.equal(removed.selections.venue, undefined);
   assert.equal(removed.selections.venueKind, undefined);
 
@@ -1807,9 +1840,24 @@ test("catalog estimator carries automatic and explicit venue choices into drafts
   await act(async () => noVenue.click());
   assert.equal(estimate.venueKind, "none");
   assert.equal(estimate.venueDefaulted, false);
-  const explicit = service.applyStorefrontEstimate(service.newInquiryDay(), pkg, estimate);
-  const restored = service.readStoredInquiryDay(JSON.parse(JSON.stringify(explicit)), true);
-  assert.equal(chooseInquiryPackage(restored, null, bookingWizardDay(restored, catalog), catalog).selections.venueKind, "none");
+  const explicit = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    pkg,
+    estimate,
+  );
+  const restored = service.readStoredInquiryDay(
+    JSON.parse(JSON.stringify(explicit)),
+    true,
+  );
+  assert.equal(
+    chooseInquiryPackage(
+      restored,
+      null,
+      bookingWizardDay(restored, catalog),
+      catalog,
+    ).selections.venueKind,
+    "none",
+  );
 
   const includedRadio = [...container.querySelectorAll("label")]
     .find((node) => node.textContent.includes(venue.name))
@@ -1817,19 +1865,38 @@ test("catalog estimator carries automatic and explicit venue choices into drafts
 
   await act(async () => includedRadio.click());
   assert.equal(estimate.venueDefaulted, false);
-  const chosen = service.applyStorefrontEstimate(service.newInquiryDay(), pkg, estimate);
-  const chosenRestored = service.readStoredInquiryDay(JSON.parse(JSON.stringify(chosen)), true);
-  assert.equal(chooseInquiryPackage(chosenRestored, null, bookingWizardDay(chosenRestored, catalog), catalog).selections.venue.id, venue.id);
-  await act(async () => root.render(createElement(PackageDetail, {
-    key: "no-fit",
-    item,
-    initialGuests: 100,
-    bookingAction: (choices, render) => {
-      estimate = choices;
+  const chosen = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    pkg,
+    estimate,
+  );
+  const chosenRestored = service.readStoredInquiryDay(
+    JSON.parse(JSON.stringify(chosen)),
+    true,
+  );
+  assert.equal(
+    chooseInquiryPackage(
+      chosenRestored,
+      null,
+      bookingWizardDay(chosenRestored, catalog),
+      catalog,
+    ).selections.venue.id,
+    venue.id,
+  );
+  await act(async () =>
+    root.render(
+      createElement(PackageDetail, {
+        key: "no-fit",
+        item,
+        initialGuests: 100,
+        bookingAction: (choices, render) => {
+          estimate = choices;
 
-      return render(null);
-    },
-  })));
+          return render(null);
+        },
+      }),
+    ),
+  );
   assert.equal(estimate.venueKind, "none");
   assert.equal(estimate.venueDefaulted, true);
 
@@ -1846,12 +1913,26 @@ test("automatic no venue from an estimate is replaced when choosing a package", 
     "/src/components/booking-requests/booking-wizard-day.ts",
   );
   const pkg = { ...listing, packageVenueIds: [venue.id] };
-  const automatic = service.applyStorefrontEstimate(service.newInquiryDay(), replacement, {
-    collection: "packages", venueKind: "none", venueDefaulted: true,
-  });
-  const restored = service.readStoredInquiryDay(JSON.parse(JSON.stringify(automatic)), true);
+  const automatic = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    replacement,
+    {
+      collection: "packages",
+      venueKind: "none",
+      venueDefaulted: true,
+    },
+  );
+  const restored = service.readStoredInquiryDay(
+    JSON.parse(JSON.stringify(automatic)),
+    true,
+  );
   const catalog = [pkg, replacement, venue];
-  const changed = chooseInquiryPackage(restored, pkg, bookingWizardDay(restored, catalog), catalog);
+  const changed = chooseInquiryPackage(
+    restored,
+    pkg,
+    bookingWizardDay(restored, catalog),
+    catalog,
+  );
 
   assert.equal(changed.selections.venue.id, venue.id);
   assert.equal(changed.selections.venueDefaulted, true);
@@ -1867,23 +1948,35 @@ test("wizard confirms an already selected automatic venue", async () => {
   const pkg = { ...listing, packageVenueIds: [venue.id] };
   const catalog = [pkg, venue];
   const empty = service.newInquiryDay();
-  let day = chooseInquiryPackage(empty, pkg, bookingWizardDay(empty, catalog), catalog);
+  let day = chooseInquiryPackage(
+    empty,
+    pkg,
+    bookingWizardDay(empty, catalog),
+    catalog,
+  );
 
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
 
-  const render = () => root.render(createElement(BookingWizardChoices, {
-    items: catalog,
-    day,
-    model: bookingWizardDay(day, catalog),
-    onChange: (next) => { day = next; render(); },
-  }));
+  const render = () =>
+    root.render(
+      createElement(BookingWizardChoices, {
+        items: catalog,
+        day,
+        model: bookingWizardDay(day, catalog),
+        onChange: (next) => {
+          day = next;
+          render();
+        },
+      }),
+    );
 
   await act(async () => render());
 
-  const change = [...container.querySelectorAll("button")]
-    .find((node) => node.getAttribute("aria-label") === "Change venue");
+  const change = [...container.querySelectorAll("button")].find(
+    (node) => node.getAttribute("aria-label") === "Change venue",
+  );
 
   await act(async () => change.click());
 
@@ -1893,15 +1986,29 @@ test("wizard confirms an already selected automatic venue", async () => {
 
   await act(async () => radio.click());
   assert.equal(day.selections.venueDefaulted, undefined);
-  assert.equal(chooseInquiryPackage(day, null, bookingWizardDay(day, catalog), catalog).selections.venue.id, venue.id);
+  assert.equal(
+    chooseInquiryPackage(day, null, bookingWizardDay(day, catalog), catalog)
+      .selections.venue.id,
+    venue.id,
+  );
 });
 
 test("Space confirms checked catalog and wizard defaults without changing other keys", async () => {
-  const { PackageDetail } = await server.ssrLoadModule("/src/components/catalog/CatalogContent.tsx");
-  const { BookingWizardChoices } = await server.ssrLoadModule("/src/components/booking-requests/BookingWizardChoices.tsx");
-  const { chooseInquiryPackage, bookingWizardDay } = await server.ssrLoadModule("/src/components/booking-requests/booking-wizard-day.ts");
+  const { PackageDetail } = await server.ssrLoadModule(
+    "/src/components/catalog/CatalogContent.tsx",
+  );
+  const { BookingWizardChoices } = await server.ssrLoadModule(
+    "/src/components/booking-requests/BookingWizardChoices.tsx",
+  );
+  const { chooseInquiryPackage, bookingWizardDay } = await server.ssrLoadModule(
+    "/src/components/booking-requests/booking-wizard-day.ts",
+  );
   const pkg = { ...listing, packageVenueIds: [venue.id] };
-  const item = { ...pkg, price: { amountMinor: 3000000 }, details: { venue, venues: [venue], inclusions: [] } };
+  const item = {
+    ...pkg,
+    price: { amountMinor: 3000000 },
+    details: { venue, venues: [venue], inclusions: [] },
+  };
   const catalog = [pkg, venue];
   let estimate;
 
@@ -1910,29 +2017,45 @@ test("Space confirms checked catalog and wizard defaults without changing other 
   root = createRoot(container);
 
   const press = async (radio, key) => {
-    const down = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    const down = new window.KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+    });
 
     await act(async () => {
       radio.focus();
       radio.dispatchEvent(down);
-      radio.dispatchEvent(new window.KeyboardEvent("keyup", { key, bubbles: true, cancelable: true }));
+      radio.dispatchEvent(
+        new window.KeyboardEvent("keyup", {
+          key,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     });
 
     return down.defaultPrevented;
   };
 
-  const catalogRender = (key, initialGuests) => root.render(createElement(PackageDetail, {
-    key, item, initialGuests,
-    bookingAction: (choices, render) => {
-      estimate = choices;
+  const catalogRender = (key, initialGuests) =>
+    root.render(
+      createElement(PackageDetail, {
+        key,
+        item,
+        initialGuests,
+        bookingAction: (choices, render) => {
+          estimate = choices;
 
-      return render(null);
-    },
-  }));
+          return render(null);
+        },
+      }),
+    );
 
-  const findRadio = (label) => [...container.querySelectorAll("label")]
-    .find((node) => node.textContent.includes(label))
-    .querySelector('input[type="radio"]');
+  const findRadio = (label) =>
+    [...container.querySelectorAll("label")]
+      .find((node) => node.textContent.includes(label))
+      .querySelector('input[type="radio"]');
 
   await act(async () => catalogRender("included", 50));
   let radio = findRadio(venue.name);
@@ -1941,8 +2064,20 @@ test("Space confirms checked catalog and wizard defaults without changing other 
   assert.equal(estimate.venueDefaulted, true);
   assert.equal(await press(radio, " "), true);
   assert.equal(estimate.venueDefaulted, false);
-  const selected = service.applyStorefrontEstimate(service.newInquiryDay(), pkg, estimate);
-  assert.equal(chooseInquiryPackage(selected, null, bookingWizardDay(selected, catalog), catalog).selections.venue.id, venue.id);
+  const selected = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    pkg,
+    estimate,
+  );
+  assert.equal(
+    chooseInquiryPackage(
+      selected,
+      null,
+      bookingWizardDay(selected, catalog),
+      catalog,
+    ).selections.venue.id,
+    venue.id,
+  );
   await act(async () => catalogRender("none", 100));
   radio = findRadio("No venue");
   assert.equal(await press(radio, " "), true);
@@ -1951,20 +2086,45 @@ test("Space confirms checked catalog and wizard defaults without changing other 
 
   for (const kind of ["included", "none"]) {
     const empty = service.newInquiryDay();
-    let day = kind === "included"
-      ? chooseInquiryPackage(empty, pkg, bookingWizardDay(empty, catalog), catalog)
-      : { ...empty, selections: { services: [], venueKind: "none", venueDefaulted: true } };
+    let day =
+      kind === "included"
+        ? chooseInquiryPackage(
+            empty,
+            pkg,
+            bookingWizardDay(empty, catalog),
+            catalog,
+          )
+        : {
+            ...empty,
+            selections: {
+              services: [],
+              venueKind: "none",
+              venueDefaulted: true,
+            },
+          };
     let changes = 0;
 
-    const render = () => root.render(createElement(BookingWizardChoices, {
-      key: kind, items: catalog, day, model: bookingWizardDay(day, catalog),
-      onChange: (next) => { changes++; day = next; render(); },
-    }));
+    const render = () =>
+      root.render(
+        createElement(BookingWizardChoices, {
+          key: kind,
+          items: catalog,
+          day,
+          model: bookingWizardDay(day, catalog),
+          onChange: (next) => {
+            changes++;
+            day = next;
+            render();
+          },
+        }),
+      );
 
     await act(async () => render());
 
     const opener = [...container.querySelectorAll("button")].find((button) =>
-      kind === "included" ? button.getAttribute("aria-label") === "Change venue" : button.textContent.includes("Choose a venue"),
+      kind === "included"
+        ? button.getAttribute("aria-label") === "Change venue"
+        : button.textContent.includes("Choose a venue"),
     );
 
     await act(async () => opener.click());
@@ -1983,15 +2143,26 @@ test("package estimates replace automatic venue defaults and retain explicit cho
   const pkg = { ...listing, packageVenueIds: [venue.id] };
   const catalog = [pkg, replacement, venue];
   const automatic = chooseInquiryPackage(
-    service.newInquiryDay(), pkg, bookingWizardDay(service.newInquiryDay(), catalog), catalog,
+    service.newInquiryDay(),
+    pkg,
+    bookingWizardDay(service.newInquiryDay(), catalog),
+    catalog,
   );
   const estimate = { collection: "packages", venueKind: "none" };
-  const changed = service.applyStorefrontEstimate(automatic, replacement, estimate);
+  const changed = service.applyStorefrontEstimate(
+    automatic,
+    replacement,
+    estimate,
+  );
   assert.equal(changed.selections.venue, undefined);
   assert.equal(changed.selections.venueKind, "none");
   const explicit = service.selectInquiryListing(automatic.selections, venue);
   assert.equal(explicit.venueDefaulted, undefined);
-  const kept = service.applyStorefrontEstimate({ ...automatic, selections: explicit }, replacement, estimate);
+  const kept = service.applyStorefrontEstimate(
+    { ...automatic, selections: explicit },
+    replacement,
+    estimate,
+  );
   assert.equal(kept.selections.venue.id, venue.id);
   assert.equal(kept.selections.venueKind, "separate");
 });

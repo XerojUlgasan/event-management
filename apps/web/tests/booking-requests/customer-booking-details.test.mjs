@@ -224,7 +224,13 @@ test("My events shows public day arrangements and restores focus after viewing d
       checks: [{ note: "PRIVATE_CHECK" }],
       notes: "PRIVATE_DAY_NOTE",
       services: [
-        service("photography", "Photography", 4, false, "PRIVATE_SERVICE_NOTE"),
+        service(
+          "33333333-3333-4333-8333-333333333333",
+          "Photography",
+          4,
+          false,
+          "PRIVATE_SERVICE_NOTE",
+        ),
       ],
     });
     confirmed.eventDays.push({
@@ -268,6 +274,9 @@ test("My events shows public day arrangements and restores focus after viewing d
     const offer = Promise.withResolvers();
     globalThis.fetch = async (input, options) => {
       const url = new URL(input);
+
+      if (url.pathname === "/v1/services/33333333-3333-4333-8333-333333333333")
+        return Response.json({ imageUrl: null });
 
       if (url.pathname === "/v1/services/photography")
         return Response.json({ imageUrl: null });
@@ -326,6 +335,21 @@ test("My events shows public day arrangements and restores focus after viewing d
             });
 
           return Response.json({ requests: [] });
+        case "/v1/booking-requests/inquiry/planning-catalog":
+          if (failCatalog) {
+            failCatalog = false;
+
+            return new Response(null, { status: 503 });
+          }
+
+          return Response.json({
+            organizer: {
+              id: "organizer",
+              slug: "organizer",
+              name: "Test Events",
+            },
+            items: [],
+          });
         case "/v1/organizer-directory":
           if (failCatalog) {
             failCatalog = false;
@@ -446,7 +470,7 @@ test("My events shows public day arrangements and restores focus after viewing d
           assert.fail(`Unexpected request to ${input}`);
       }
     };
-    const { act, createElement } = await import("react");
+    const { act, createElement, useState } = await import("react");
     const { createRoot } = await import("react-dom/client");
     const { BookingList } = await server.ssrLoadModule(
       "/src/components/booking-requests/BookingList.tsx",
@@ -496,48 +520,30 @@ test("My events shows public day arrangements and restores focus after viewing d
     assert.match(popup.textContent, /Quote sent/);
     // A delayed quote must not swap the action under a focused chat button.
     assert.match(popup.textContent, /Checking for a quotation/);
-    assert.ok(!popup.querySelector(".booking-details-next button"));
-    await act(async () => offer.resolve());
-    assert.match(dialog.textContent, /8:00 PM to Jan 17, 2027, 1:00 AM/);
-    assert.match(dialog.textContent, /Planned schedule/);
     assert.equal(
-      dialog.querySelector(".booking-details-next .button-primary").textContent,
-      "View quotation",
+      popup.querySelector(".booking-details-next button").textContent,
+      "Open chat",
     );
-    assert.match(dialog.textContent, /₱68,500\.00/);
+    await act(async () => offer.resolve());
+    assert.match(dialog.textContent, /8:00 PM.*1:00 AM/);
+    assert.match(dialog.textContent, /Ends Jan 17/);
+    assert.equal(dialog.querySelectorAll(".planning-day-choice").length, 1);
+    assert.match(dialog.textContent, /65 guests/);
+    assert.match(dialog.textContent, /Garden celebration/);
+    assert.match(dialog.textContent, /Reception hall/);
+    assert.match(dialog.textContent, /Table florals/);
+    assert.match(dialog.textContent, /String lights/);
+    assert.match(dialog.textContent, /Photo booth/);
+    assert.doesNotMatch(dialog.textContent, /Renamed/);
     const rows = popup.querySelectorAll(".booking-details-more summary");
-    assert.match(popup.textContent, /Saturday, January 16, 2027/);
-    const facts = popup.querySelector(".booking-overview-facts");
-    assert.deepEqual(
-      [...facts.querySelectorAll("dd")].map((row) => row.textContent),
-      [
-        "Reception hall · 5 hr included + 2 hr overtime",
-        "65 (50 included + 15 additional)",
-      ],
-    );
-    assert.doesNotMatch(popup.textContent, /exceeds.*capacity/);
-    const catalog = popup.querySelector(".booking-overview-services");
-    assert.match(catalog.textContent, /Garden celebrationExtra hour × 2/);
-    assert.match(catalog.textContent, /Included servicesTable florals/);
-    assert.match(
-      catalog.textContent,
-      /Requested servicesString lightsPhoto booth/,
-    );
-    assert.doesNotMatch(catalog.textContent, /Renamed/);
-    assert.equal(catalog.querySelectorAll('img[src="/photo.jpg"]').length, 2);
-    assert.match(
-      popup.querySelector(".booking-overview-note").textContent,
-      /guest book/,
-    );
     assert.equal(rows.length, 1);
     assert.match(rows[0].textContent, /Request details/);
-    assert.doesNotMatch(popup.textContent, /Request history/);
-    assert.ok([...rows].every((row) => row.querySelector("svg")));
     assert.equal(rows[0].parentElement.open, false);
     await act(async () => rows[0].click());
     assert.equal(rows[0].parentElement.open, true);
     assert.match(rows[0].parentElement.textContent, /Contact information/);
     assert.match(rows[0].parentElement.textContent, /Intake answers/);
+    assert.match(rows[0].parentElement.textContent, /guest book/);
     await act(async () =>
       popup.querySelector(".booking-details-next button").click(),
     );
@@ -563,14 +569,6 @@ test("My events shows public day arrangements and restores focus after viewing d
     await previousTab();
     assert.equal(document.activeElement.textContent, "Overview");
     assert.equal(dialog.querySelectorAll('input[type="time"]').length, 0);
-    const edits = dialog.querySelectorAll('button[aria-label^="Edit times"]');
-    assert.equal(edits.length, 1);
-    await act(async () => edits[0].click());
-    const endDate = dialog.querySelector('input[type="date"]');
-    assert.ok(endDate);
-    assert.equal(endDate.min, eventDay.date);
-    assert.equal(endDate.value, eventDay.endDate);
-    assert.equal(dialog.querySelectorAll('input[type="time"]').length, 2);
     await act(async () =>
       dialog.dispatchEvent(new Event("cancel", { cancelable: true })),
     );
@@ -589,15 +587,10 @@ test("My events shows public day arrangements and restores focus after viewing d
     await act(async () => earlierButton.click());
     const reunion = document.querySelector("dialog[open]");
     assert.match(reunion.textContent, /February 1, 2027/);
-    assert.match(reunion.textContent, /Garden hall · included in package/);
+    assert.match(reunion.textContent, /Garden hallIncluded in package/);
     assert.match(reunion.textContent, /Negotiable/);
     assert.match(reunion.textContent, /exceeds the venue’s capacity of 60/);
-    const more = reunion.querySelector(".booking-overview-services details");
-    assert.equal(more.open, false);
-    assert.equal(previewRequests.length, 4);
-    await act(async () => more.querySelector("summary").click());
-    assert.equal(more.open, true);
-    assert.match(more.textContent, /Extra 5/);
+    assert.match(reunion.textContent, /Extra 5/);
     const close = 'button[aria-label="Close request details"]';
     await act(async () => document.querySelector(close).click());
     assert.ok(document.activeElement === earlierButton);
@@ -612,25 +605,21 @@ test("My events shows public day arrangements and restores focus after viewing d
     assert.ok(older);
     assert.match(older.textContent, /Birthday/);
     assert.match(older.textContent, /January 16, 2027/);
-    assert.match(older.textContent, /8:00 PM · End time to be arranged/);
+    assert.match(older.textContent, /8:00 PM/);
     assert.match(older.textContent, /No quotation yet/);
     assert.equal(
-      older
-        .querySelector(".booking-overview-date time")
-        ?.getAttribute("datetime"),
+      older.querySelector(".planning-day-choice time").dateTime,
       linked.eventDays[0].date,
-    );
-    assert.ok(!older.querySelector(".booking-overview-services"));
-    assert.ok(!older.querySelector(".booking-overview-note"));
-    assert.equal(
-      older.querySelectorAll(".booking-overview-facts dd").length,
-      2,
     );
     assert.ok(!older.querySelector(".booking-details-next .button-primary"));
     const chat = older.querySelector(".booking-details-next .button-secondary");
     await act(async () => chat.click());
     assert.deepEqual(chats, [linked.id]);
-    assert.ok(older.querySelector('button[aria-label^="Edit times"]'));
+    assert.ok(
+      [...older.querySelectorAll("button")].some(
+        (button) => button.getAttribute("aria-label") === "Edit",
+      ),
+    );
     await act(async () => older.querySelector(close).click());
     assert.ok(!document.querySelector("dialog[open]"));
     assert.ok(document.activeElement === document.querySelector("h1"));
@@ -645,29 +634,9 @@ test("My events shows public day arrangements and restores focus after viewing d
       navigateWorkspace(customerBookingRequestPath(confirmed.id)),
     );
     const current = document.querySelector("dialog[open]");
-    assert.match(current.textContent, /Some days scheduled/);
-    const schedule = current.querySelector('[aria-label="Current schedule"]');
-    const days = [...schedule.querySelectorAll("article")];
-    assert.deepEqual(
-      days.map((day) => day.querySelector(".badge").textContent),
-      ["Scheduled", "Moved", "Postponed", "Cancelled", "Declined"],
-    );
-    assert.match(days[0].textContent, /Bay Pavilion/);
-    assert.match(days[0].textContent, /Banquet setup/);
-    assert.match(days[0].textContent, /Photography · 4 h/);
-    assert.match(days[1].textContent, /Replacement date · Jan 21, 2027/);
-    assert.match(days[2].textContent, /Tuesday, January 19, 2027/);
-    assert.match(days[3].textContent, /Wednesday, January 20, 2027/);
-    assert.match(
-      days[4].textContent,
-      /The venue is already booked that Friday/,
-    );
+    assert.match(current.textContent, /Event days/);
+    assert.ok(current.querySelectorAll(".planning-day-choice").length >= 5);
     assert.doesNotMatch(current.textContent, /PRIVATE_/);
-    assert.doesNotMatch(
-      current.querySelector(".booking-details-more details").textContent,
-      /January (18|19|20|21)|Jan (18|19|20|21)/,
-    );
-    assert.ok(!current.querySelector('button[aria-label^="Edit times"]'));
 
     // In Manila it is already December 31. Keep one card across the year boundary.
     const { CustomerEventTimeline } = await server.ssrLoadModule(
@@ -735,451 +704,215 @@ test("My events shows public day arrangements and restores focus after viewing d
       "Time to be arranged",
     );
 
-    await act(async () =>
-      root.render(
-        createElement(
-          NotificationProvider,
-          null,
-          createElement(CustomerEventTimeline, {
-            items: [item],
-            now: new Date("2026-12-30T16:05:00Z"),
-            onDetails: () => {},
-            onSaved: () => {},
-          }),
-        ),
-      ),
+    const { CustomerDayPlanning } = await server.ssrLoadModule(
+      "/src/components/booking-requests/CustomerDayPlanning.tsx",
     );
-    const editDay = document.querySelector(
-      'button[aria-label^="Edit event day"]',
-    );
-    assert.ok(editDay);
-    failCatalog = true;
-    await act(async () => editDay.click());
-    const changeVenue = [
-      ...document.querySelectorAll('input[name="change-kind"]'),
-    ][2];
-    await act(async () => changeVenue.click());
-
-    const retryCatalog = [...document.querySelectorAll("button")].find(
-      (button) => button.textContent === "Retry catalog",
-    );
-
-    assert.ok(retryCatalog);
-    await act(async () => retryCatalog.click());
-    assert.ok(
-      ![...document.querySelectorAll("button")].some(
-        (button) => button.textContent === "Retry catalog",
-      ),
-    );
-
-    const arrangement = [...document.querySelectorAll("select")].find(
-      (select) => select.value === "catalog",
-    );
-
-    await act(async () => {
-      arrangement.value = "customer_provided";
-      arrangement.dispatchEvent(new browser.Event("change", { bubbles: true }));
-    });
-    await act(async () => {
-      const input = document.querySelector("[data-venue-fields] input");
-      Object.getOwnPropertyDescriptor(
-        browser.HTMLInputElement.prototype,
-        "value",
-      ).set.call(input, "Private venue");
-      input.dispatchEvent(new browser.Event("input", { bubbles: true }));
-    });
-    await act(async () => {
-      arrangement.value = "help_requested";
-      arrangement.dispatchEvent(new browser.Event("change", { bubbles: true }));
-    });
-    await act(async () => {
-      arrangement.value = "customer_provided";
-      arrangement.dispatchEvent(new browser.Event("change", { bubbles: true }));
-    });
-    assert.equal(document.querySelector("[data-venue-fields] input").value, "");
-
-    const name = [...document.querySelectorAll("input")].find(
-      (input) =>
-        input.id &&
-        document.querySelector(`label[for="${input.id}"]`)?.textContent ===
-          "Venue name",
-    );
-
-    const address = [...document.querySelectorAll("input")].find(
-      (input) =>
-        input.id &&
-        document.querySelector(`label[for="${input.id}"]`)?.textContent ===
-          "Venue address",
-    );
-
-    assert.ok(name && address);
-    await act(async () => {
-      document
-        .querySelector("form.day-change-form")
-        .dispatchEvent(
-          new browser.Event("submit", { bubbles: true, cancelable: true }),
-        );
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
-    assert.ok(document.activeElement === name);
-    assert.match(
-      document.querySelector("form.day-change-form").textContent,
-      /Enter a valid venue name/,
-    );
-    await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(
-        browser.HTMLInputElement.prototype,
-        "value",
-      ).set;
-      setValue.call(name, "  Hotel  ");
-      name.dispatchEvent(new browser.Event("input", { bubbles: true }));
-      setValue.call(address, "  Main Street  ");
-      address.dispatchEvent(new browser.Event("input", { bubbles: true }));
-    });
-    await act(async () =>
-      document
-        .querySelector("form.day-change-form")
-        .dispatchEvent(
-          new browser.Event("submit", { bubbles: true, cancelable: true }),
-        ),
-    );
-    assert.deepEqual(venueWrites[0], {
-      kind: "venue_change",
-      expectedUpdatedAt: item.updatedAt,
-      payload: {
-        venueKind: "customer_provided",
-        customerVenue: {
-          name: "Hotel",
-          address: "Main Street",
-          instructions: null,
-        },
-      },
-    });
-    await act(async () =>
-      root.render(
-        createElement(
-          NotificationProvider,
-          null,
-          createElement(CustomerEventTimeline, {
-            items: [scheduled],
-            now: new Date("2026-12-30T16:05:00Z"),
-            onDetails: () => {},
-            onSaved: () => {},
-          }),
-        ),
-      ),
-    );
-    await act(async () =>
-      document.querySelector('button[aria-label^="Request a change"]').click(),
-    );
-    await act(async () =>
-      [...document.querySelectorAll('input[name="change-kind"]')][3].click(),
-    );
-
-    const groups = () =>
-      [...document.querySelectorAll("fieldset")].filter((field) =>
-        field.querySelector("legend")?.textContent.startsWith("Service change"),
-      );
-
-    const choose = async (element, value) =>
-      act(async () => {
-        element.value = value;
-        element.dispatchEvent(new browser.Event("change", { bubbles: true }));
-      });
-
-    const addChange = () =>
-      [...document.querySelectorAll("button")].find(
-        (button) => button.textContent === "Add another change",
-      );
-
-    await choose(
-      groups()[0].querySelectorAll("select")[1],
-      "33333333-3333-4333-8333-333333333333",
-    );
-    await act(async () =>
-      groups()[0].querySelector('input[type="checkbox"]').click(),
-    );
-    assert.match(groups()[0].textContent, /Lamp quantity/);
-    assert.doesNotMatch(groups()[0].textContent, /Extra hour quantity/);
-    await act(async () =>
-      groups()[0].querySelector('input[type="checkbox"]').click(),
-    );
-    await act(async () => addChange().click());
-    await choose(groups()[1].querySelectorAll("select")[0], "update");
-    await choose(
-      groups()[1].querySelectorAll("select")[1],
-      "11111111-1111-4111-8111-111111111111",
-    );
-    await act(async () => {
-      const field = groups()[1].querySelector('input[type="number"]');
-      Object.getOwnPropertyDescriptor(
-        browser.HTMLInputElement.prototype,
-        "value",
-      ).set.call(field, "6");
-      field.dispatchEvent(new browser.Event("input", { bubbles: true }));
-    });
-    await act(async () => addChange().click());
-    await choose(groups()[2].querySelectorAll("select")[0], "remove");
-    await choose(
-      groups()[2].querySelectorAll("select")[1],
-      "22222222-2222-4222-8222-222222222222",
-    );
-    await act(async () =>
-      document
-        .querySelector("form.day-change-form")
-        .dispatchEvent(
-          new browser.Event("submit", { bubbles: true, cancelable: true }),
-        ),
-    );
-    assert.deepEqual(serviceWrites[0], {
-      kind: "service_change",
-      payload: {
-        changes: [
-          {
-            op: "add",
-            catalogServiceId: "33333333-3333-4333-8333-333333333333",
-            values: {},
-          },
-          {
-            op: "update",
-            serviceLineId: "11111111-1111-4111-8111-111111111111",
-            values: { requestedHours: 6 },
-          },
-          {
-            op: "remove",
-            serviceLineId: "22222222-2222-4222-8222-222222222222",
-          },
-        ],
-      },
-    });
-    // Two actors: an organizer saves a newer name while the customer edits address.
     const originalDay = {
-      ...item.eventDays[0],
-      venueKind: "customer_provided",
-      venueId: null,
-      customerVenue: {
-        name: "Original",
-        address: "Old address",
-        instructions: "Private note",
-      },
+      ...eventDay,
+      venueKind: "none",
+      venueExcessMinutes: 0,
+      packageAddons: [],
+      guestCount: 25,
+      notes: "PRIVATE_DAY_NOTE",
+      services: [
+        service(
+          "33333333-3333-4333-8333-333333333333",
+          "Photography",
+          4,
+          false,
+          "PRIVATE_SERVICE_NOTE",
+        ),
+      ],
     };
-    currentInquiry = { ...item, eventDays: [originalDay] };
+    currentInquiry = {
+      ...common,
+      eventDays: [
+        originalDay,
+        {
+          ...eventDay,
+          id: "day-two",
+          date: "2027-01-18",
+          startsAt: null,
+          endsAt: null,
+        },
+      ],
+    };
+    let saved;
+
+    const button = (name) =>
+      [...document.querySelectorAll("button")].find(
+        (entry) =>
+          entry.textContent === name ||
+          entry.getAttribute("aria-label") === name,
+      );
+
+    function PlanningHarness() {
+      const [booking, setBooking] = useState(currentInquiry);
+
+      return createElement(CustomerDayPlanning, {
+        booking,
+        onSaved: (value) => {
+          saved = value;
+          setBooking(value);
+        },
+      });
+    }
     await act(async () =>
       root.render(
         createElement(
           NotificationProvider,
           null,
-          createElement(CustomerEventTimeline, {
-            items: [currentInquiry],
-            now: new Date("2026-12-30T16:05:00Z"),
-            onDetails() {},
-            onSaved() {},
-          }),
+          createElement(PlanningHarness),
         ),
       ),
     );
-    await act(async () =>
-      document.querySelector('button[aria-label^="Edit event day"]').click(),
+    assert.equal(document.querySelectorAll(".planning-day-choice").length, 2);
+    assert.doesNotMatch(
+      document.body.textContent,
+      /PRIVATE_DAY_NOTE|PRIVATE_SERVICE_NOTE/,
     );
     await act(async () =>
-      document.querySelectorAll('input[name="change-kind"]')[2].click(),
+      document.querySelectorAll(".planning-day-choice")[1].click(),
     );
-
-    const setInput = async (index, value) =>
-      act(async () => {
-        const input = document.querySelectorAll("[data-venue-fields] input")[
-          index
-        ];
-        Object.getOwnPropertyDescriptor(
-          browser.HTMLInputElement.prototype,
-          "value",
-        ).set.call(input, value);
-        input.dispatchEvent(new browser.Event("input", { bubbles: true }));
-      });
-
-    const submitDay = async () =>
-      act(async () =>
-        document
-          .querySelector("form.day-change-form")
-          .dispatchEvent(
-            new browser.Event("submit", { bubbles: true, cancelable: true }),
-          ),
-      );
-
-    await setInput(1, "New address");
-    currentInquiry = {
-      ...currentInquiry,
-      updatedAt: "2026-12-12T00:00:00Z",
-      eventDays: [
-        {
-          ...originalDay,
-          customerVenue: {
-            ...originalDay.customerVenue,
-            name: "Organizer name",
-          },
-        },
-      ],
-    };
-    staleWrite = true;
-    await submitDay();
+    assert.match(document.body.textContent, /Monday, January 18, 2027/);
     await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((button) => button.textContent === "Refresh saved day")
+      document.querySelectorAll(".planning-day-choice")[0].click(),
+    );
+    failCatalog = true;
+    await act(async () => button("Edit").click());
+    assert.ok(button("Retry editing"));
+    await act(async () => button("Retry editing").click());
+    assert.ok(document.querySelector("form.planning-day-editor"));
+    assert.ok(
+      ![...document.querySelectorAll("input, textarea")].some((field) =>
+        /PRIVATE_/.test(field.value),
+      ),
+    );
+    assert.ok(
+      document.activeElement ===
+        document.querySelector(".planning-day-editor h2"),
+    );
+    const venueCard = document.querySelector(".planning-venue-card");
+    const beforeVenue = venueCard.textContent;
+    await act(async () =>
+      venueCard.querySelector(".planning-selection-change").click(),
+    );
+    assert.ok(button("No venue"));
+    await act(async () => button("External venue").click());
+    await act(async () => button("Save venue").click());
+    assert.match(document.body.textContent, /Enter valid venue name/);
+    await act(async () =>
+      [...document.querySelectorAll(".planning-external-venue-dialog button")]
+        .find((item) => item.textContent === "Cancel")
         .click(),
     );
     assert.equal(
-      document.querySelectorAll("[data-venue-fields] input")[0].value,
-      "Organizer name",
+      document.querySelector(".planning-venue-card").textContent,
+      beforeVenue,
     );
-    assert.equal(
-      document.querySelectorAll("[data-venue-fields] input")[1].value,
-      "New address",
-    );
-    assert.equal(
-      document.querySelector("[data-venue-fields] textarea").value,
-      "Private note",
-    );
-    staleWrite = false;
-    await submitDay();
-    assert.equal(
-      venueWrites.at(-1).payload.customerVenue.name,
-      "Organizer name",
-    );
-    assert.equal(
-      venueWrites.at(-1).expectedUpdatedAt,
-      currentInquiry.updatedAt,
-    );
-
-    // Concurrent changes to the same field require explicit review before retry.
-    currentInquiry = { ...item, eventDays: [originalDay] };
-    await act(async () =>
-      document.querySelector('button[aria-label^="Edit event day"]').click(),
-    );
-    await act(async () =>
-      document.querySelectorAll('input[name="change-kind"]')[2].click(),
-    );
-    await setInput(0, "Customer name");
-    currentInquiry = {
-      ...currentInquiry,
-      updatedAt: "2026-12-13T00:00:00Z",
-      eventDays: [
-        {
-          ...originalDay,
-          customerVenue: {
-            ...originalDay.customerVenue,
-            name: "Organizer name",
-          },
-        },
-      ],
-    };
-    staleWrite = true;
-    await submitDay();
-    await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((button) => button.textContent === "Refresh saved day")
-        .click(),
-    );
-    assert.match(
-      document.querySelector("form.day-change-form").textContent,
-      /Organizer name/,
-    );
-    assert.equal(
-      document.querySelectorAll("[data-venue-fields] input")[0].value,
-      "Customer name",
-    );
-    const writesBeforeReview = venueWrites.length;
-    await submitDay();
-    assert.equal(venueWrites.length, writesBeforeReview);
-    await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((button) => button.textContent === "Refresh saved day")
-        .click(),
-    );
-    await submitDay();
-    assert.equal(venueWrites.length, writesBeforeReview);
-    await act(async () =>
-      document.querySelector("[data-review-conflict]").click(),
-    );
-    staleWrite = false;
-    await submitDay();
-    assert.equal(
-      venueWrites.at(-1).payload.customerVenue.name,
-      "Customer name",
-    );
-
-    // Changing arrangement cannot silently discard a concurrent private-venue edit.
-    currentInquiry = { ...item, eventDays: [originalDay] };
-    await act(async () =>
-      document.querySelector('button[aria-label^="Edit event day"]').click(),
-    );
-    await act(async () =>
-      document.querySelectorAll('input[name="change-kind"]')[2].click(),
-    );
+    assert.equal(venueWrites.length, 0);
+    const guestInput = document.querySelector('input[name="guestCount"]');
     await act(async () => {
-      const select = [...document.querySelectorAll("select")].find(
-        (entry) => entry.value === "customer_provided",
-      );
-
-      select.value = "help_requested";
-      select.dispatchEvent(new browser.Event("change", { bubbles: true }));
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLInputElement.prototype,
+        "value",
+      ).set.call(guestInput, "30");
+      guestInput.dispatchEvent(new browser.Event("input", { bubbles: true }));
     });
+    await act(async () =>
+      document
+        .querySelector("form.planning-day-editor")
+        .dispatchEvent(
+          new browser.Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    assert.ok(button("Save changes"), document.body.textContent);
+    assert.doesNotMatch(
+      document.body.textContent,
+      /PRIVATE_DAY_NOTE|PRIVATE_SERVICE_NOTE/,
+    );
+    assert.equal(venueWrites.length, 0);
+    await act(async () => button("Save changes").click());
+    assert.equal(venueWrites.at(-1).kind, "edit_day");
+    assert.doesNotMatch(
+      JSON.stringify(venueWrites.at(-1)),
+      /PRIVATE_DAY_NOTE|PRIVATE_SERVICE_NOTE/,
+    );
+    assert.equal(venueWrites.at(-1).payload.day.guestCount, 30);
+    assert.equal(venueWrites.at(-1).expectedUpdatedAt, originalDay.updatedAt);
+    assert.ok(saved);
+    await act(async () => button("Edit").click());
+    const nextGuestInput = document.querySelector('input[name="guestCount"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLInputElement.prototype,
+        "value",
+      ).set.call(nextGuestInput, "31");
+      nextGuestInput.dispatchEvent(
+        new browser.Event("input", { bubbles: true }),
+      );
+    });
+    await act(async () =>
+      document
+        .querySelector("form.planning-day-editor")
+        .dispatchEvent(
+          new browser.Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    assert.match(document.body.textContent, /31/);
     currentInquiry = {
       ...currentInquiry,
-      updatedAt: "2026-12-14T00:00:00Z",
       eventDays: [
-        {
-          ...originalDay,
-          customerVenue: {
-            ...originalDay.customerVenue,
-            name: "New saved venue",
-          },
-        },
+        { ...originalDay, updatedAt: "2026-12-12T00:00:00Z" },
+        currentInquiry.eventDays[1],
       ],
     };
     staleWrite = true;
-    await submitDay();
+    await act(async () => button("Save changes").click());
+    assert.match(document.body.textContent, /This day changed/);
+    const writesAtConflict = venueWrites.length;
+    assert.ok(!button("Save changes"));
+    staleWrite = false;
+    await act(async () => button("Load latest plan").click());
+    const latestGuestInput = document.querySelector('input[name="guestCount"]');
+    assert.equal(latestGuestInput.value, "25");
+    assert.equal(venueWrites.length, writesAtConflict);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        browser.HTMLInputElement.prototype,
+        "value",
+      ).set.call(latestGuestInput, "31");
+      latestGuestInput.dispatchEvent(
+        new browser.Event("input", { bubbles: true }),
+      );
+    });
     await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((button) => button.textContent === "Refresh saved day")
-        .click(),
+      document
+        .querySelector("form.planning-day-editor")
+        .dispatchEvent(
+          new browser.Event("submit", { bubbles: true, cancelable: true }),
+        ),
     );
+    await act(async () => button("Save changes").click());
+    assert.equal(venueWrites.length, writesAtConflict + 1);
+    assert.equal(venueWrites.at(-1).expectedUpdatedAt, "2026-12-12T00:00:00Z");
+    assert.equal(venueWrites.at(-1).payload.day.guestCount, 31);
+    const writesBeforeCancel = venueWrites.length;
+    await act(async () => button("Cancel day").click());
     assert.match(
-      document.querySelector("form.day-change-form").textContent,
-      /New saved venue/,
+      document.querySelector("dialog[open]").textContent,
+      /will be cancelled/,
     );
-    const beforeArrangementReview = venueWrites.length;
-    await submitDay();
-    assert.equal(venueWrites.length, beforeArrangementReview);
+    await act(async () => button("Go back").click());
+    assert.ok(!document.querySelector("dialog[open]"));
+    assert.equal(venueWrites.length, writesBeforeCancel);
+    await act(async () => button("Cancel day").click());
     await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((button) => button.textContent === "Back")
+      [...document.querySelector("dialog[open]").querySelectorAll("button")]
+        .find((entry) => entry.textContent === "Cancel day")
         .click(),
     );
-    assert.ok(!document.body.textContent.includes("New saved venue"));
-    staleWrite = false;
-
-    // A day that becomes ineligible closes the editor and clears private details.
-    currentInquiry = { ...item, eventDays: [originalDay] };
-    await act(async () =>
-      document.querySelector('button[aria-label^="Edit event day"]').click(),
-    );
-    await act(async () =>
-      document.querySelectorAll('input[name="change-kind"]')[2].click(),
-    );
-    currentInquiry = {
-      ...currentInquiry,
-      eventDays: [{ ...originalDay, status: "cancelled" }],
-    };
-    staleWrite = true;
-    await submitDay();
-    await act(async () =>
-      [...document.querySelectorAll("button")]
-        .find((button) => button.textContent === "Refresh saved day")
-        .click(),
-    );
-    assert.ok(!document.querySelector("form.day-change-form"));
-    assert.ok(!document.body.textContent.includes("Private note"));
-    staleWrite = false;
+    assert.equal(venueWrites.at(-1).kind, "cancel");
 
     const { CustomerEventDetails } = await server.ssrLoadModule(
       "/src/components/messages/CustomerEventDetails.tsx",
@@ -1201,15 +934,31 @@ test("My events shows public day arrangements and restores focus after viewing d
         ),
       ),
     );
-    assert.match(document.body.textContent, /Unable to load change requests/);
+    assert.match(
+      document.querySelector("[role=alert]").textContent,
+      /Unable to complete the request/,
+    );
+    assert.ok(button("Try again"));
     assert.ok(
       [...document.querySelectorAll("button")].some(
-        (button) => button.textContent === "Edit event day",
+        (button) => button.getAttribute("aria-label") === "Edit",
       ),
     );
     assert.ok(
       ![...document.querySelectorAll("button")].some(
         (button) => button.textContent === "Request a change",
+      ),
+    );
+    assert.doesNotMatch(
+      document.body.textContent,
+      /PRIVATE_DAY_NOTE|PRIVATE_SERVICE_NOTE/,
+    );
+    await act(async () =>
+      document.querySelectorAll(".planning-day-choice")[1].click(),
+    );
+    assert.ok(
+      ![...document.querySelectorAll("button")].some(
+        (button) => button.getAttribute("aria-label") === "Edit",
       ),
     );
     failRequests = false;

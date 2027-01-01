@@ -1,20 +1,15 @@
+import type { DayCommand } from "../../../booking-requests/planning-command";
+import { useBlockedLineId, useWriteAccess } from "../subscription/write-access";
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
 import { Button } from "@event-management/ui";
 import type { ReactNode } from "react";
-import { InquiryDayDetails } from "./InquiryDayDetails";
-import { InquiryDayRail, isPastPlanningDay } from "./InquiryDayRail";
-import { canPlanDays } from "./planning-access";
+import { InquiryDayDetails } from "../../../booking-requests/InquiryDayDetails";
+import {
+  InquiryDayRail,
+  isPastPlanningDay,
+} from "../../../booking-requests/InquiryDayRail";
+import { canPlanDays } from "../../../booking-requests/planning-access";
 import "../../../../styles/workspaces/organizer/inquiry-planning.css";
-
-export type DayCommand =
-  | { kind: "add" }
-  | { kind: "cancel-booking" }
-  | { kind: "edit"; dayId: string }
-  | { kind: "move"; dayId: string }
-  | { kind: "remove"; dayId: string }
-  | { kind: "postpone"; dayId: string }
-  | { kind: "cancel"; dayId: string }
-  | { kind: "decline"; dayId: string };
 
 export function InquiryPlanning({
   state,
@@ -39,6 +34,9 @@ export function InquiryPlanning({
   onDayCommand: (command: DayCommand, trigger: HTMLElement) => void;
   onConfirm: (id: string) => void;
 }) {
+  const lineId = useBlockedLineId();
+  const { manageBlocked } = useWriteAccess();
+
   const day =
     state.days.find(({ id }) => id === selectedDayId) ??
     state.days.find((item) => !isPastPlanningDay(item)) ??
@@ -58,6 +56,8 @@ export function InquiryPlanning({
   return (
     <div className="planning-layout">
       <InquiryDayRail
+        lineId={lineId}
+        manageBlocked={manageBlocked}
         state={state}
         selectedId={day?.id}
         pending={pending}
@@ -66,6 +66,8 @@ export function InquiryPlanning({
       />
       {day ? (
         <InquiryDayDetails
+          lineId={lineId}
+          manageBlocked={manageBlocked}
           day={day}
           state={state}
           position={visible.indexOf(day) + 1}

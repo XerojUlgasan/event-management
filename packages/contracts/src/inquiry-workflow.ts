@@ -1,14 +1,21 @@
 import { z } from "zod";
-import {
-  bookingDraftFieldsSchema,
-  requestedDaySchema,
-} from "./booking-draft.js";
+import { bookingDraftFieldsSchema } from "./booking-draft.js";
 import {
   bookingEventDaySchema,
   dayChangeDeclineReasonSchema,
   inquiryTerminalStateSchema,
-  venueChoiceSchema,
 } from "./booking-requests.js";
+import { eventDayPlanSchema } from "./event-day-plan.js";
+
+export {
+  eventDayPlanSchema,
+  eventDayVenuePlanSchema,
+} from "./event-day-plan.js";
+export type {
+  EventDayPlan,
+  EventDayVenuePlan,
+  EventDayVenuePlanInput,
+} from "./event-day-plan.js";
 import { MAX_BOOKING_REASON_LENGTH } from "./limits/booking-requests.js";
 
 export const INQUIRY_WORKFLOW_LIMITS = {
@@ -54,71 +61,7 @@ export function inquiryPlanningScope(day: PlanningDay) {
   };
 }
 
-const dayFields = requestedDaySchema.shape;
-
 const eventDayId = z.uuid().toLowerCase();
-
-const eventDayPlanFields = z.strictObject({
-  date: dayFields.date,
-  startsAt: dayFields.startsAt.unwrap(),
-  endsAt: dayFields.endsAt.unwrap(),
-  guestCount: dayFields.guestCount.unwrap(),
-  venueId: dayFields.venueId.unwrap(),
-  venueKind: dayFields.venueKind,
-  /** Omit to keep the saved venue time or add-ons for the same listing. */
-  venueMinutes: dayFields.venueMinutes,
-  packageId: dayFields.packageId.unwrap(),
-  packageAddons: dayFields.packageAddons,
-  setup: dayFields.setup.unwrap(),
-  notes: dayFields.notes.unwrap(),
-  services: dayFields.services,
-});
-
-const validPlanTimes = ({
-  startsAt,
-  endsAt,
-}: {
-  startsAt: string | null;
-  endsAt: string | null;
-}) => !startsAt || !endsAt || Date.parse(endsAt) > Date.parse(startsAt);
-
-const planTimeError = { message: "End must be after start", path: ["endsAt"] };
-
-const neutralEventDayPlanSchema = eventDayPlanFields.refine(
-  validPlanTimes,
-  planTimeError,
-);
-
-// The route switches to this schema when its writer supports venue arrangements.
-const venuePlanFields = eventDayPlanFields.omit({
-  venueId: true,
-  venueKind: true,
-});
-
-export const eventDayVenuePlanSchema = z
-  .discriminatedUnion("venueKind", [
-    venuePlanFields.extend(venueChoiceSchema.options[0].shape),
-    venuePlanFields.extend(venueChoiceSchema.options[1].shape),
-    venuePlanFields.extend(venueChoiceSchema.options[2].shape),
-    venuePlanFields.extend(venueChoiceSchema.options[3].shape),
-  ])
-  .refine(validPlanTimes, planTimeError)
-  .refine(
-    (day) =>
-      (day.venueKind !== "customer_provided" &&
-        day.venueKind !== "help_requested") ||
-      day.venueMinutes == null,
-    { message: "Venue time requires a catalog venue", path: ["venueMinutes"] },
-  );
-
-export const eventDayPlanSchema = z.union([
-  eventDayVenuePlanSchema,
-  neutralEventDayPlanSchema,
-]);
-
-export type EventDayVenuePlan = z.infer<typeof eventDayVenuePlanSchema>;
-
-export type EventDayVenuePlanInput = z.input<typeof eventDayVenuePlanSchema>;
 
 export const useLatestDaySelectionVersionSchema = z.strictObject({
   eventDayId,
@@ -344,8 +287,6 @@ export const saveInquiryWorkflowSchema = z.strictObject({
 });
 
 export type InquiryWorkflow = z.infer<typeof inquiryWorkflowSchema>;
-
-export type EventDayPlan = z.infer<typeof eventDayPlanSchema>;
 
 export type EventDayDecision = z.infer<typeof eventDayDecisionSchema>;
 

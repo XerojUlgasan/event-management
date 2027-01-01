@@ -12,12 +12,16 @@ import {
   type InquiryWorkflowAction,
   type UseLatestDaySelectionVersionInput,
 } from "@event-management/contracts/inquiry-workflow";
-import { InquiryDayEditor, type DayEditorNavigation } from "./InquiryDayEditor";
+import {
+  InquiryDayEditor,
+  type DayEditorNavigation,
+} from "../../../booking-requests/InquiryDayEditor";
 import { InquiryDayActionDialog } from "./InquiryDayActionDialog";
-import { InquiryPlanning, type DayCommand } from "./InquiryPlanning";
+import { InquiryPlanning } from "./InquiryPlanning";
+import type { DayCommand } from "../../../booking-requests/planning-command";
 import { InquiryOverviewWorkflow } from "./InquiryOverviewWorkflow";
-import { canPlanDays } from "./planning-access";
-import { focusPlanningControl } from "./planning-focus";
+import { canPlanDays } from "../../../booking-requests/planning-access";
+import { focusPlanningControl } from "../../../booking-requests/planning-focus";
 import {
   getInquiryWorkflow,
   updateInquiryWorkflow,
@@ -513,6 +517,7 @@ function WorkflowContent({
         )}
         {editor ? (
           <InquiryDayEditor
+            manageBlocked={manageBlocked}
             organizerSlug={organizerSlug}
             organizerId={organizerId}
             inquiryId={inquiryId}

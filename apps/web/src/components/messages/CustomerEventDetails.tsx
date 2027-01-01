@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { Button, Badge, Icon, ActionLink, Select } from "@event-management/ui";
+import { Button, Badge, Icon, ActionLink } from "@event-management/ui";
 import { type BookingRequest } from "../../lib/data/booking-requests/requests";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
 import type { BookingQuotation } from "@event-management/contracts/quotations";
@@ -12,27 +12,11 @@ import type { ConversationPreparationState } from "./use-conversation-preparatio
 import {
   bookingDate,
   BookingStatusBadge,
-  BookingEventDate,
-  bookingEventDayTime,
-  bookingEventDayStatusLabels,
-  eventDayTones,
 } from "../booking-requests/BookingRequestDisplay";
-import {
-  BookingDayServices,
-  CatalogPhoto,
-  bookingDayGuestSummary,
-  bookingDayVenueSummary,
-} from "../booking-requests/BookingOverview";
-import { BookingPackage } from "../booking-requests/BookingPackage";
+import { CatalogPhoto } from "../booking-requests/BookingOverview";
 import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
 import { ConversationEventPreparation } from "./ConversationEventPreparation";
-import { VenueArrangementSummary } from "../booking-requests/VenueArrangementFields";
-import { useCustomerDayChangeEditor } from "../booking-requests/CustomerDayChangeEditor";
-import { ChangeRequestDetails } from "../booking-requests/CustomerEventTimeline";
-import {
-  listMyChangeRequests,
-  type DayChangeRequest,
-} from "../../lib/data/booking-requests/change-requests";
+import { CustomerDayPlanning } from "../booking-requests/CustomerDayPlanning";
 
 import { localInput } from "../../lib/utils/event-days/event-day-time";
 import {
@@ -84,65 +68,29 @@ function nextStep(
 }
 
 export function CustomerEventDetails({
-  packageDayId,
-  onViewPackage,
+  initialDayId,
+  onSelectedDayChange,
   booking,
   preparation,
   onViewQuotation,
   onSaved,
+  onBusyChange,
+  onEditingChange,
 }: {
   booking: BookingRequest;
+  initialDayId?: string;
   preparation: { state: ConversationPreparationState; onRetry: () => void };
-  packageDayId?: string;
-  onViewPackage: (id: string) => void;
+  onSelectedDayChange?: (id: string) => void;
   onViewQuotation: () => void;
   onSaved: (booking: BookingRequest) => void;
+  onBusyChange?: (busy: boolean) => void;
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const [quote, setQuote] = useState<
     | { status: "loading" | "failed"; offer: null }
     | { status: "loaded"; offer: BookingQuotation | null }
   >({ status: "loading", offer: null });
   const [attempt, setAttempt] = useState(0);
-  const [requests, setRequests] = useState<DayChangeRequest[]>([]);
-  const [requestsLoaded, setRequestsLoaded] = useState(false);
-  const [requestAttempt, setRequestAttempt] = useState(0);
-  const [requestError, setRequestError] = useState(false);
-  const [selectedRequest, setSelectedRequest] =
-    useState<DayChangeRequest | null>(null);
-
-  const { openEditor, dialog: dayChangeDialog } = useCustomerDayChangeEditor({
-    onSaved: (updated) => {
-      onSaved(updated);
-      setAttempt((value) => value + 1);
-    },
-    onRequest: (request) =>
-      setRequests((rows) => [
-        ...rows.filter((row) => row.id !== request.id),
-        request,
-      ]),
-    onRefresh: () => setRequestAttempt((value) => value + 1),
-  });
-
-  useEffect(() => {
-    let active = true;
-    setRequestsLoaded(false);
-    listMyChangeRequests().then(
-      (rows) => {
-        if (active) {
-          setRequests(rows);
-          setRequestsLoaded(true);
-          setRequestError(false);
-        }
-      },
-      () => {
-        if (active) setRequestError(true);
-      },
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [booking.id, requestAttempt]);
   const [now, setNow] = useState(Date.now);
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -233,8 +181,6 @@ export function CustomerEventDetails({
 
   const first = days[0];
 
-  const packageDay = days.find((day) => day.id === packageDayId);
-
   return (
     <div className="customer-event-details" ref={panelRef} tabIndex={-1}>
       <div className="event-scroll">
@@ -254,330 +200,120 @@ export function CustomerEventDetails({
             </div>
           )}
 
-          {packageDay ? (
-            <>
-              {days.length > 1 ? (
-                <Select
-                  aria-label="Event day"
-                  value={packageDay.id}
-                  onChange={(event) => onViewPackage(event.target.value)}
-                >
-                  {days.map(({ id, date }, index) => (
-                    <option key={id} value={id}>
-                      Day {index + 1} · {bookingDate(date)}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                <BookingEventDate date={packageDay.date}>
-                  <p>
-                    {bookingEventDayTime(packageDay, booking.timeZone)}
-                    {packageDay.guestCount != null &&
-                      " · " + bookingDayGuestSummary(packageDay) + " guests"}
-                  </p>
-                </BookingEventDate>
-              )}
-              <BookingPackage
-                key={packageDay.id}
-                id={booking.id}
-                eventDayId={packageDay.id}
-                admin={false}
-                editable={false}
-                presentation="conversation"
-                afterOverview={
-                  packageDay.services.length > 0 && (
-                    <BookingDayServices
-                      day={packageDay}
-                      showPackage={false}
-                      quotedServices={
-                        offer?.status === "sent"
-                          ? offer.days.find(
-                              (d) => d.eventDayId === packageDay.id,
-                            )?.items
-                          : undefined
-                      }
-                    />
-                  )
-                }
+          <figure className="customer-event-cover">
+            {first?.packageId && (
+              <CatalogPhoto
+                key={first.packageId}
+                id={first.packageId}
+                kind="package"
+                cover
               />
-            </>
-          ) : (
-            <>
-              <figure className="customer-event-cover">
-                {first?.packageId && (
-                  <CatalogPhoto
-                    key={first.packageId}
-                    id={first.packageId}
-                    kind="package"
-                    cover
-                  />
-                )}
-                {accepted && !inquiryTerminalState(booking) ? (
-                  <Badge tone="success">Quotation accepted</Badge>
-                ) : (
-                  <BookingStatusBadge
-                    status={booking.status}
-                    milestone={booking.salesMilestone}
-                    eventDays={days}
-                  />
-                )}
-                <figcaption>
-                  <h3>{booking.eventType}</h3>
-                  {first && (
-                    <div>
-                      <span>
-                        <Icon name="calendar" size={16} />
-                        {bookingDate(first.date)}
-                      </span>
-                      {days.length > 1 ? (
-                        <span>{days.length} days</span>
-                      ) : (
-                        <>
-                          {first.startsAt && (
-                            <span>
-                              <Icon name="clock" size={16} />
-                              {formatClockTime(
-                                localInput(
-                                  first.startsAt,
-                                  booking.timeZone,
-                                ).slice(11),
-                              )}
-                            </span>
+            )}
+            {accepted && !inquiryTerminalState(booking) ? (
+              <Badge tone="success">Quotation accepted</Badge>
+            ) : (
+              <BookingStatusBadge
+                status={booking.status}
+                milestone={booking.salesMilestone}
+                eventDays={days}
+              />
+            )}
+            <figcaption>
+              <h3>{booking.eventType}</h3>
+              {first && (
+                <div>
+                  <span>
+                    <Icon name="calendar" size={16} />
+                    {bookingDate(first.date)}
+                  </span>
+                  {days.length > 1 ? (
+                    <span>{days.length} days</span>
+                  ) : (
+                    <>
+                      {first.startsAt && (
+                        <span>
+                          <Icon name="clock" size={16} />
+                          {formatClockTime(
+                            localInput(first.startsAt, booking.timeZone).slice(
+                              11,
+                            ),
                           )}
-                          {first.guestCount != null && (
-                            <span>
-                              <Icon name="users" size={16} />
-                              {first.guestCount.toLocaleString("en-PH")} guests
-                            </span>
-                          )}
-                        </>
+                        </span>
                       )}
-                    </div>
-                  )}
-                </figcaption>
-              </figure>
-              {step && (
-                <div className="customer-event-next">
-                  <small>Your next step</small>
-                  <strong>{step.title}</strong>
-                  <p>{step.text}</p>
-                  {step.quote && (
-                    <Button variant="secondary" onClick={onViewQuotation}>
-                      {awaitingDeposit
-                        ? "Continue to payment"
-                        : reviewableOffer
-                          ? "Review quotation"
-                          : "View quotation"}
-                    </Button>
+                      {first.guestCount != null && (
+                        <span>
+                          <Icon name="users" size={16} />
+                          {first.guestCount.toLocaleString("en-PH")} guests
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
               )}
-              {showWaiting && (
-                <p className="customer-event-wait">
-                  Waiting for the organizer to confirm your booking.
-                </p>
+            </figcaption>
+          </figure>
+          {step && (
+            <div className="customer-event-next">
+              <small>Your next step</small>
+              <strong>{step.title}</strong>
+              <p>{step.text}</p>
+              {step.quote && (
+                <Button variant="secondary" onClick={onViewQuotation}>
+                  {awaitingDeposit
+                    ? "Continue to payment"
+                    : reviewableOffer
+                      ? "Review quotation"
+                      : "View quotation"}
+                </Button>
               )}
-
-              {days.length > 0 && (
-                <h3 className="event-section-title">
-                  {days.length === 1 ? "Event day" : "Event days"}
-                </h3>
-              )}
-              {requestError && (
-                <p role="alert">
-                  Unable to load change requests.{" "}
-                  <Button
-                    variant="link"
-                    onClick={() => setRequestAttempt((value) => value + 1)}
-                  >
-                    Try again
-                  </Button>
-                </p>
-              )}
-              {days.map((day) => {
-                const replacement = days.find(
-                  (d) => d.id === day.replacementEventDayId,
-                );
-
-                const pending = requests.find(
-                  (request) =>
-                    request.eventDayId === day.id &&
-                    request.status === "pending",
-                );
-
-                const terminal = inquiryTerminalState(booking);
-                const canEdit =
-                  day.status === "requested"
-                    ? !terminal
-                    : day.status === "scheduled" &&
-                      (!terminal || terminal === "confirmed");
-
-                return (
-                  <section className="customer-event-day" key={day.id}>
-                    <div className="customer-event-day-heading">
-                      <BookingEventDate date={day.date}>
-                        {day.startsAt && day.endsAt && (
-                          <p>{bookingEventDayTime(day, booking.timeZone)}</p>
-                        )}
-                      </BookingEventDate>
-                      <Badge tone={eventDayTones[day.status]}>
-                        {bookingEventDayStatusLabels[day.status]}
-                      </Badge>
-                    </div>
-                    {day.status === "declined" && day.declineReason && (
-                      <p>{day.declineReason}</p>
-                    )}
-                    {replacement && (
-                      <p>Replacement date · {bookingDate(replacement.date)}</p>
-                    )}
-                    {requestsLoaded && pending ? (
-                      <Button
-                        variant="link"
-                        onClick={() => setSelectedRequest(pending)}
-                      >
-                        View pending request
-                      </Button>
-                    ) : (
-                      (day.status === "requested" || requestsLoaded) &&
-                      canEdit && (
-                        <Button
-                          variant="link"
-                          onClick={() => void openEditor(booking, day)}
-                        >
-                          {day.status === "requested"
-                            ? "Edit event day"
-                            : "Request a change"}
-                        </Button>
-                      )
-                    )}
-                    <dl className="event-plan">
-                      <dt>Venue</dt>
-                      <dd>
-                        {day.venueKind === "customer_provided" ||
-                        day.venueKind === "help_requested" ? (
-                          <VenueArrangementSummary
-                            kind={day.venueKind}
-                            customerVenue={day.customerVenue}
-                          />
-                        ) : (
-                          <>
-                            {bookingDayVenueSummary(
-                              day,
-                              "Venue to be arranged",
-                            )}
-                            {day.venueKind === "separate"
-                              ? " · separate venue"
-                              : ""}
-                          </>
-                        )}
-                      </dd>
-                      {day.guestCount != null &&
-                        (days.length > 1 ||
-                          (day.packageMaxGuests != null &&
-                            day.guestCount > day.packageMaxGuests)) && (
-                          <>
-                            <dt>Guests</dt>
-                            <dd>{bookingDayGuestSummary(day)}</dd>
-                          </>
-                        )}
-                      {day.setup && (
-                        <>
-                          <dt>Setup</dt>
-                          <dd>{day.setup}</dd>
-                        </>
-                      )}
-                      {day.packageName && (
-                        <>
-                          <dt>Package</dt>
-                          <dd>
-                            <Button
-                              className="event-item"
-                              variant="plain"
-                              onClick={() => onViewPackage(day.id)}
-                            >
-                              {day.packageId && (
-                                <CatalogPhoto
-                                  id={day.packageId}
-                                  kind="package"
-                                />
-                              )}
-                              <span>{day.packageName}</span>
-                              <Icon name="chevron" size={16} />
-                            </Button>
-                            {day.packageAddons
-                              ?.filter((a) => a.unit !== "guest")
-                              .map((a) => (
-                                <p key={a.id}>
-                                  {a.label} × {a.quantity}
-                                </p>
-                              ))}
-                          </dd>
-                        </>
-                      )}
-                      {day.services.length > 0 && (
-                        <>
-                          <dt>Services</dt>
-                          <dd>
-                            {day.services.map((service, index) => (
-                              <div key={index} className="event-item">
-                                {service.serviceId && index < 4 && (
-                                  <CatalogPhoto
-                                    kind="service"
-                                    id={service.serviceId}
-                                  />
-                                )}
-                                <span>
-                                  {service.name}
-                                  {service.requestedHours != null &&
-                                    " · " + service.requestedHours + " h"}
-                                  {service.requestedPax != null &&
-                                    " · " + service.requestedPax + " pax"}
-                                  {service.addPriceMinor
-                                    ? ` · Package option +${formatQuotationMoney(service.addPriceMinor)}`
-                                    : service.included && " · Included"}
-                                </span>
-                              </div>
-                            ))}
-                          </dd>
-                        </>
-                      )}
-                    </dl>
-                  </section>
-                );
-              })}
-              {note && (
-                <section className="customer-event-note">
-                  <h3>Your note</h3>
-                  <p>{note}</p>
-                </section>
-              )}
-              <details className="customer-event-budget">
-                <summary>
-                  <Icon name="chevron" size={16} />
-                  Request information
-                  {booking.submittedAt && (
-                    <span>
-                      {formatEnPhDate(
-                        new Date(booking.submittedAt),
-                        booking.timeZone,
-                      )}
-                    </span>
-                  )}
-                </summary>
-                {booking.inquiryDetails.contact?.name && (
-                  <p>Submitted by: {booking.inquiryDetails.contact.name}</p>
-                )}
-                {booking.organizerName && (
-                  <p>Organizer: {booking.organizerName}</p>
-                )}
-                {budget && <p>Your budget: {formatBudget(budget)}</p>}
-                <ActionLink href={customerBookingRequestPath(booking.id)}>
-                  View full details in My Events
-                </ActionLink>
-              </details>
-              <ConversationEventPreparation {...preparation} />
-            </>
+            </div>
           )}
+          {showWaiting && (
+            <p className="customer-event-wait">
+              Waiting for the organizer to confirm your booking.
+            </p>
+          )}
+
+          <CustomerDayPlanning
+            booking={booking}
+            initialDayId={initialDayId}
+            onSelectedDayChange={onSelectedDayChange}
+            onBusyChange={onBusyChange}
+            onEditingChange={onEditingChange}
+            onSaved={(updated) => {
+              onSaved(updated);
+              setAttempt((value) => value + 1);
+            }}
+          />
+          {note && (
+            <section className="customer-event-note">
+              <h3>Your note</h3>
+              <p>{note}</p>
+            </section>
+          )}
+          <details className="customer-event-budget">
+            <summary>
+              <Icon name="chevron" size={16} />
+              Request information
+              {booking.submittedAt && (
+                <span>
+                  {formatEnPhDate(
+                    new Date(booking.submittedAt),
+                    booking.timeZone,
+                  )}
+                </span>
+              )}
+            </summary>
+            {booking.inquiryDetails.contact?.name && (
+              <p>Submitted by: {booking.inquiryDetails.contact.name}</p>
+            )}
+            {booking.organizerName && <p>Organizer: {booking.organizerName}</p>}
+            {budget && <p>Your budget: {formatBudget(budget)}</p>}
+            <ActionLink href={customerBookingRequestPath(booking.id)}>
+              View full details in My Events
+            </ActionLink>
+          </details>
+          <ConversationEventPreparation {...preparation} />
         </div>
       </div>
       {offer && (
@@ -601,13 +337,6 @@ export function CustomerEventDetails({
             <Icon name="arrow" size={16} />
           </Button>
         </footer>
-      )}
-      {dayChangeDialog}
-      {selectedRequest && (
-        <ChangeRequestDetails
-          request={selectedRequest}
-          onClose={() => setSelectedRequest(null)}
-        />
       )}
     </div>
   );
