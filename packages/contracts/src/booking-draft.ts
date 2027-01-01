@@ -6,6 +6,7 @@ import {
   MAX_EVENT_TYPE_LENGTH,
   MAX_PACKAGE_ADDON_QUANTITY,
   MAX_PHONE_NUMBER_LENGTH,
+  MAX_PREFERRED_VENUE_LOCATION_LENGTH,
   MAX_SPECIAL_REQUESTS_LENGTH,
   MAX_TIME_ZONE_LENGTH,
   MAX_VENUE_MINUTES,
@@ -141,13 +142,59 @@ export function hasAtLeastOneSelection(day: {
   );
 }
 
+export const draftCustomerVenueSchema = z.strictObject({
+  name: z.string().max(MAX_CONTACT_NAME_LENGTH).optional(),
+  address: z.string().max(MAX_PREFERRED_VENUE_LOCATION_LENGTH).optional(),
+  instructions: z
+    .string()
+    .max(MAX_SPECIAL_REQUESTS_LENGTH)
+    .nullable()
+    .optional(),
+});
+
+export const draftVenueChoiceSchema = z.strictObject({
+  venueKind: z
+    .enum(["included", "separate", "customer_provided", "help_requested"])
+    .optional(),
+  venueId: id.nullable().optional(),
+  customerVenue: draftCustomerVenueSchema.optional(),
+});
+
 export const bookingDraftDaySchema = requestedDaySchema.extend({
   eventDayId: id,
+  venueKind: z
+    .enum([
+      "included",
+      "separate",
+      "none",
+      "customer_provided",
+      "help_requested",
+    ])
+    .optional(),
+  customerVenue: draftCustomerVenueSchema.optional(),
 });
+
+function hasCompatibleDraftVenue(day: z.infer<typeof bookingDraftDaySchema>) {
+  if (day.venueKind === "help_requested")
+    return !day.venueId && !day.customerVenue && day.venueMinutes == null;
+  if (day.venueKind === "customer_provided")
+    return !day.venueId && day.venueMinutes == null;
+  if (
+    day.venueKind === "included" ||
+    day.venueKind === "separate" ||
+    day.venueKind === "none"
+  )
+    return !day.customerVenue;
+  return true;
+}
 
 const draftDays = z
   .array(bookingDraftDaySchema)
   .max(366)
+  .refine(
+    (days) => days.every(hasCompatibleDraftVenue),
+    "Venue details do not match the selected arrangement",
+  )
   .refine(uniqueDays, "Choose distinct dates and day IDs");
 
 const scalarFields = {
@@ -168,12 +215,23 @@ export const bookingDraftFieldsSchema = z
 
 export type BookingDraftFields = z.infer<typeof bookingDraftFieldsSchema>;
 
-const dayPatchSchema = requestedDaySchema
+const dayPatchSchema = bookingDraftDaySchema
   .partial()
   .refine(({ eventDayId, date }) => Boolean(eventDayId || date), {
     message: "A new day needs a specific date",
     path: ["date"],
-  });
+  })
+  .refine(({ venueKind, venueId, customerVenue }) => {
+    if (venueKind === "help_requested") return !venueId && !customerVenue;
+    if (venueKind === "customer_provided") return !venueId;
+    if (
+      venueKind === "included" ||
+      venueKind === "separate" ||
+      venueKind === "none"
+    )
+      return !customerVenue;
+    return true;
+  }, "Venue details do not match the selected arrangement");
 
 export const bookingDraftPatchSchema = z
   .strictObject({
@@ -250,21 +308,38 @@ export function applyBookingDraftPatch(
     if (change.eventDayId && !previous)
       throw new Error("Choose a day on the current draft");
 
-    days.set(
-      eventDayId,
-      bookingDraftDaySchema.parse({
-        ...previous,
-        // Add-ons and venue time belong to the listing they were chosen for.
-        ...(change.packageId !== undefined &&
-          change.packageId !== previous?.packageId && {
-            packageAddons: undefined,
+    const mergedDay = bookingDraftDaySchema.parse({
+      ...previous,
+      // Add-ons and venue time belong to the listing they were chosen for.
+      ...(change.packageId !== undefined &&
+        change.packageId !== previous?.packageId && {
+          packageAddons: undefined,
+        }),
+      ...(change.venueId !== undefined &&
+        change.venueId !== previous?.venueId && { venueMinutes: undefined }),
+      ...change,
+      ...(change.venueKind !== undefined &&
+        change.venueKind !== previous?.venueKind && {
+          ...(change.venueKind === "customer_provided" ||
+          change.venueKind === "help_requested"
+            ? { venueId: null, venueMinutes: undefined }
+            : { customerVenue: undefined }),
+          ...(change.venueKind === "help_requested" && {
+            customerVenue: undefined,
           }),
-        ...(change.venueId !== undefined &&
-          change.venueId !== previous?.venueId && { venueMinutes: undefined }),
-        ...change,
-        eventDayId,
-      }),
-    );
+        }),
+      ...(change.customerVenue !== undefined &&
+        change.venueKind !== "help_requested" && {
+          customerVenue: {
+            ...previous?.customerVenue,
+            ...change.customerVenue,
+          },
+        }),
+      eventDayId,
+    });
+    if (!hasCompatibleDraftVenue(mergedDay))
+      throw new Error("Venue details do not match the selected arrangement");
+    days.set(eventDayId, mergedDay);
   }
 
   if (current.requestedDays || upsertDays.length || removeDayIds.length)
