@@ -25,8 +25,12 @@ import { CatalogPhotosField } from "../../../catalog/CatalogPhotosField";
 import { CatalogStudioEditor } from "../../../catalog/CatalogStudioEditor";
 import { RowTools } from "../../../catalog/PackageContentsFields";
 import { useWriteAccess } from "../subscription/write-access";
+import { VenuePinPicker } from "./VenuePinPicker";
 
-type VenueDraft = Omit<VenueInput, "maxGuests"> & { maxGuests: number | null };
+type VenueDraft = Omit<VenueInput, "maxGuests"> & {
+  maxGuests: number | null;
+  picking?: boolean;
+};
 
 const positive = (value: number | null | undefined) =>
   value == null ||
@@ -183,10 +187,12 @@ function VenueFields({
   draft,
   change,
   photos,
+  organizerSlug,
 }: {
   draft: VenueDraft;
   change: (draft: VenueDraft) => void;
   photos: ReactNode;
+  organizerSlug: string;
 }) {
   const set = (patch: Partial<VenueDraft>) => change({ ...draft, ...patch });
 
@@ -212,18 +218,60 @@ function VenueFields({
             value={draft.maxGuests ?? ""}
             onChange={(maxGuests) => set({ maxGuests })}
           />
-          <FormField className="full" label="Address">
-            {(field) => (
-              <Input
-                {...field}
-                maxLength={MAX_CATALOG_TEXT_LENGTH}
-                value={draft.location ?? ""}
-                onChange={(event) =>
-                  set({ location: event.target.value || null })
-                }
-              />
+          <div className="full venue-address">
+            <FormField label="Address">
+              {(field) => (
+                <Input
+                  {...field}
+                  maxLength={MAX_CATALOG_TEXT_LENGTH}
+                  value={draft.location ?? ""}
+                  onChange={(event) =>
+                    set({
+                      location: event.target.value || null,
+                      locationPin: null,
+                      locationConfirmed: undefined,
+                      picking: undefined,
+                    })
+                  }
+                />
+              )}
+            </FormField>
+            {draft.picking ? (
+              <Button
+                variant="secondary"
+                onClick={() => set({ picking: undefined })}
+              >
+                Cancel pin
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                icon={draft.locationPin ? "location" : "search"}
+                disabled={!draft.location?.trim()}
+                onClick={() => set({ picking: true })}
+              >
+                {draft.locationPin ? "Edit pin" : "Find on map"}
+              </Button>
             )}
-          </FormField>
+          </div>
+          {draft.picking && draft.location ? (
+            <VenuePinPicker
+              organizerSlug={organizerSlug}
+              address={draft.location.trim()}
+              initialPin={draft.locationPin ?? null}
+              onConfirm={(locationPin) =>
+                set({
+                  locationPin,
+                  locationConfirmed: true,
+                  picking: undefined,
+                })
+              }
+            />
+          ) : draft.locationPin ? (
+            <div className="full" role="status">
+              <Badge tone="success">Location confirmed</Badge>
+            </div>
+          ) : null}
           <FormField className="full" label="Description">
             {(field) => (
               <Textarea
@@ -334,6 +382,7 @@ export function VenueEditor({
     name: venue?.name ?? "",
     description: venue?.description ?? "",
     location: venue?.location ?? null,
+    locationPin: venue?.locationPin ?? null,
     maxGuests: venue?.maxGuests ?? null,
     fixedPricePesos: venue?.fixedPricePesos ?? null,
     includedMinutes: venue?.includedMinutes ?? undefined,
@@ -361,13 +410,27 @@ export function VenueEditor({
       }
       onClose={onClose}
       onSaved={onSaved}
-      validate={(draft) =>
-        validateVenue(draft) ??
-        (!venue && !gallery.coverId ? "Add at least one photo." : undefined)
-      }
-      onSave={async (draft) => {
-        if (draft.maxGuests == null) throw new Error("Enter a venue capacity.");
+      savePending={(draft) => !!draft.picking}
+      validate={(draft) => {
+        const problem = validateVenue(draft);
 
+        if (problem) return problem;
+
+        const unchangedPublished =
+          initial.published &&
+          (draft.location?.trim() || null) ===
+            (initial.location?.trim() || null);
+
+        if (
+          !draft.locationPin &&
+          (initial.locationPin || (draft.published && !unchangedPublished))
+        )
+          return "Enter the venue address and confirm the location on the map.";
+
+        if (!venue && !gallery.coverId) return "Add at least one photo.";
+      }}
+      onSave={async ({ picking: _picking, ...draft }) => {
+        if (draft.maxGuests == null) throw new Error("Enter a venue capacity.");
         await saveAdminVenue(
           organizerSlug,
           {
@@ -386,13 +449,18 @@ export function VenueEditor({
       }}
       renderFields={(draft, setDraft) => (
         <VenueFields
+          organizerSlug={organizerSlug}
           draft={draft}
           change={setDraft}
           photos={<CatalogPhotosField gallery={gallery} name={draft.name} />}
         />
       )}
       renderPreview={(draft) => (
-        <VenueDetail preview item={{ ...draft, ...gallery.preview }} />
+        <VenueDetail
+          preview
+          showMapRecenter={false}
+          item={{ ...draft, ...gallery.preview }}
+        />
       )}
     />
   );

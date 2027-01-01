@@ -148,6 +148,8 @@ async function createCatalog(
     name: `Terrace ${suffix}`,
     description: "Separate venue for the full booking flow.",
     location: "San Juan",
+    locationPin: { latitude: 14.6019, longitude: 121.0355 },
+    locationConfirmed: true,
     maxGuests: 120,
     fixedPricePesos: 40_000,
     includedMinutes: 300,

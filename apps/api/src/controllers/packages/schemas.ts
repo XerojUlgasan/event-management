@@ -1,5 +1,6 @@
 export { mediaSchema } from "@event-management/contracts/catalog-media";
 import { z } from "@hono/zod-openapi";
+import { venuePinSchema } from "@event-management/contracts/organizer-catalog";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
 import { EVENT_TYPES } from "@event-management/contracts/catalog-filters";
 
@@ -155,6 +156,7 @@ export const publicSchema = z.object({
           name: z.string(),
           slug: z.string(),
           location: z.string().nullable(),
+          locationPin: venuePinSchema.nullable().optional(),
           imageUrl: z.string().nullable(),
           fixedPricePesos: z.number().int().nullable(),
           maxGuests: z.number().int().nullable().optional(),

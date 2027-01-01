@@ -593,6 +593,7 @@ export async function getPublicCatalogListing(
 
       return detail(row, venueCard(row), {
         venueDetails: {
+          locationPin: row.location_pin,
           includedMinutes: row.included_minutes,
           overtimeRateMinor: minor(row.overtime_rate_minor),
           setupMinutes: row.setup_minutes,

@@ -53,6 +53,7 @@ test("the booking overview keeps selections and attendance on their own days", a
           date: "2027-02-02",
           guestCount: 80,
           venueName: "Hall B",
+          venueLocation: { address: "Old street", pin: null },
           packageName: null,
           packageId: null,
           services: [service("Music", 3)],
@@ -62,6 +63,10 @@ test("the booking overview keeps selections and attendance on their own days", a
           date: "2027-02-01",
           guestCount: 40,
           venueName: "Hall A",
+          venueLocation: {
+            address: "New entrance",
+            pin: { latitude: 14, longitude: 121 },
+          },
           packageName: null,
           packageId: null,
           services: [service("Food", 6)],
@@ -76,6 +81,11 @@ test("the booking overview keeps selections and attendance on their own days", a
       /Feb 1, 2027[\s\S]*Hall A[\s\S]*40[\s\S]*Food · 6 h[\s\S]*Feb 2, 2027[\s\S]*Hall B[\s\S]*80[\s\S]*Music · 3 h/,
     );
     assert.match(markup, /Welcome guests/);
+    assert.match(
+      markup,
+      /Hall A[\s\S]*New entrance[\s\S]*Show map[\s\S]*Hall B[\s\S]*Old street/,
+    );
+    assert.equal(markup.match(/Show map/g)?.length, 1);
     assert.equal(requestedSummary(item), "Feb 1, 2027 + 1 more");
 
     const capacityMarkup = renderToStaticMarkup(

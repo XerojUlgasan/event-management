@@ -53,7 +53,8 @@ export async function resolvePackageDetails(
       id: venue.id,
       name: venue.name,
       slug: venue.slug,
-      location: venue.location,
+      location: venue.directions?.address ?? null,
+      locationPin: venue.directions?.pin ?? null,
       imageUrl: venue.thumbnail_media_id
         ? `/v1/catalog-media/${venue.thumbnail_media_id}`
         : null,

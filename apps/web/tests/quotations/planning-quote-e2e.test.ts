@@ -322,6 +322,8 @@ test("booking quotes preserve daily selections, revisions and the confirmed vers
             name: `${name} ${suffix}`,
             description: "Daily quotation fixture",
             location: "Davao",
+            locationPin: { latitude: 7.0707, longitude: 125.6087 },
+            locationConfirmed: true,
             maxGuests: 100,
             fixedPricePesos: price,
             thumbnailMediaId: media.id,

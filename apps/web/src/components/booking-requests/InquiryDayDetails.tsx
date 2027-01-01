@@ -7,6 +7,7 @@ import { useContext, type ReactNode } from "react";
 import { PlanningPreviewContext } from "./planning-preview";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
 import { InquiryCatalogThumbnail } from "./InquiryCatalogThumbnail";
+import { VenueLocationSummary } from "../catalog/VenueLocationSummary";
 import { InquiryDayDecision } from "./InquiryDayDecision";
 import { InquiryDaySchedule } from "./InquiryDaySchedule";
 import {
@@ -308,39 +309,42 @@ export function InquiryDayDetails({
         <section>
           <h3>Venue</h3>
           {venueName ? (
-            <PreviewCard
-              onPreview={
-                venueId && showPreview
-                  ? () => showPreview({ entity: "venue", id: venueId })
-                  : undefined
-              }
-            >
-              <InquiryCatalogThumbnail
-                {...thumbnail}
-                customer={customer}
-                kind="venue"
-                id={venueId}
-                name={venueName}
-              />
-              <div>
-                <strong>{venueName}</strong>
-                <small>
-                  {day.venueIsSeparate
-                    ? "Chosen separately"
-                    : "Included in package"}
-                </small>
-                {day.venueIsSeparate && day.venueIncludedMinutes != null && (
+            <>
+              <PreviewCard
+                onPreview={
+                  venueId && showPreview
+                    ? () => showPreview({ entity: "venue", id: venueId })
+                    : undefined
+                }
+              >
+                <InquiryCatalogThumbnail
+                  {...thumbnail}
+                  customer={customer}
+                  kind="venue"
+                  id={venueId}
+                  name={venueName}
+                />
+                <div>
+                  <strong>{venueName}</strong>
                   <small>
-                    {(day.venueIncludedMinutes + day.venueExcessMinutes) / 60}{" "}
-                    hr total ({day.venueIncludedMinutes / 60} hr included
-                    {day.venueExcessMinutes > 0 &&
-                      ` + ${day.venueExcessMinutes / 60} hr overtime`}
-                    )
+                    {day.venueIsSeparate
+                      ? "Chosen separately"
+                      : "Included in package"}
                   </small>
-                )}
-                {day.setup && <small>{day.setup}</small>}
-              </div>
-            </PreviewCard>
+                  {day.venueIsSeparate && day.venueIncludedMinutes != null && (
+                    <small>
+                      {(day.venueIncludedMinutes + day.venueExcessMinutes) / 60}{" "}
+                      hr total ({day.venueIncludedMinutes / 60} hr included
+                      {day.venueExcessMinutes > 0 &&
+                        ` + ${day.venueExcessMinutes / 60} hr overtime`}
+                      )
+                    </small>
+                  )}
+                  {day.setup && <small>{day.setup}</small>}
+                </div>
+              </PreviewCard>
+              <VenueLocationSummary location={day.venueLocation} />
+            </>
           ) : day.venueKind === "customer_provided" ||
             day.venueKind === "help_requested" ? (
             <VenueArrangementSummary

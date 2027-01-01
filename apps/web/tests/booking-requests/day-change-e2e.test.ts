@@ -116,6 +116,8 @@ async function prepareChangeBooking(
           name,
           description: "Day change fixture",
           location: "Davao",
+          locationPin: { latitude: 7.0707, longitude: 125.6087 },
+          locationConfirmed: true,
           maxGuests: 100,
           fixedPricePesos: 15000,
           thumbnailMediaId: media.id,
