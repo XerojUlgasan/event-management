@@ -36,6 +36,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
         expires_at: new Date(Date.now() + 3_600_000),
       })
       .execute();
+
     return { id: user.id, cookie: `em_session=${token}` };
   }
 
@@ -47,6 +48,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
       .returning("id")
       .executeTakeFirstOrThrow();
     await activateOrganizerSubscription(pool, organizer.id);
+
     return { ...organizer, slug };
   }
 
@@ -100,6 +102,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
     published_at: new Date(),
   });
   const services = [];
+
   for (const name of ["Catering", "Sound", "Lighting"]) {
     services.push(
       await insertServiceFixture(db, {
@@ -115,7 +118,9 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
       }),
     );
   }
+
   const [catering, sound, lighting] = services;
+
   if (!catering || !sound || !lighting)
     throw new Error("Missing fixture services");
 
@@ -165,13 +170,16 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
       .execute();
     const first = days[0];
     const second = days[1];
+
     if (!first || !second) throw new Error("Missing fixture days");
+
     for (const day of [first, second]) {
       await insertDayPackageFixture(db, {
         event_day_id: day.id,
         package_id: pkg.id,
         added_by: "customer",
       });
+
       for (const service of [catering, sound]) {
         await insertDayServiceFixture(db, {
           event_day_id: day.id,
@@ -182,6 +190,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
         });
       }
     }
+
     if (arrangements === "catalog") {
       await insertDayVenueFixture(db, {
         event_day_id: first.id,
@@ -213,11 +222,13 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
         [second.id],
       );
     }
+
     const lines = await db
       .selectFrom("event_days_services")
       .select(["id", "event_day_id", "service_id"])
       .where("event_day_id", "in", [first.id, second.id])
       .execute();
+
     return { id: row.id, first, second, lines, arrangements };
   }
 
@@ -253,6 +264,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
       service_id: catering.id,
       added_by: "customer",
     });
+
     return {
       id: draft.id,
       day,
@@ -268,10 +280,13 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
   async function acceptedQuote(plan: Awaited<ReturnType<typeof booking>>) {
     const { dailyBasis } =
       await import("../../src/services/quotations/daily-quotation.js");
+
     const bases = await Promise.all(
       [plan.first, plan.second].map((day) => dailyBasis(db, plan.id, day.id)),
     );
+
     if (!bases[0] || !bases[1]) throw new Error("Missing quotation basis");
+
     const quote = await db
       .insertInto("booking_quotations")
       .values({
@@ -281,6 +296,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+
     for (const [index, day] of [plan.first, plan.second].entries()) {
       const basis = bases[index]!;
       await pool.query(
@@ -340,6 +356,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
         unit_price_minor: 200000,
         sort_order: 0,
       });
+
       for (const [position, service] of [catering, sound].entries()) {
         await insertQuoteItemFixture(db, {
           quotation_id: section.id,
@@ -352,6 +369,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
           sort_order: position + 1,
         });
       }
+
       if (plan.arrangements === "catalog" && index === 1) {
         await insertQuoteItemFixture(db, {
           quotation_id: section.id,
@@ -376,6 +394,7 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
         });
       }
     }
+
     await db
       .updateTable("booking_quotations")
       .set({ status: "sent", sent_at: new Date() })
@@ -390,8 +409,10 @@ export async function createIssue261Fixtures(db: Kysely<DB>, pool: Pool) {
       })
       .where("id", "=", quote.id)
       .execute();
+
     return quote;
   }
+
   return {
     organizer,
     otherBusiness,

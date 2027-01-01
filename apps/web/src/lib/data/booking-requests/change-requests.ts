@@ -28,9 +28,12 @@ function readRequestedDetail(
 ) {
   if (result.requests.length !== 1)
     throw new Error("Change request detail unavailable");
+
   const detail = dayChangeDetailSchema.parse(result.requests[0]);
+
   if (detail.id !== requestId)
     throw new Error("Change request detail unavailable");
+
   return detail;
 }
 
@@ -39,6 +42,7 @@ export async function getMyChangeRequest(requestId: string) {
   const result = await request<{ requests: unknown[] }>(
     `/booking-requests/mine/change-requests?${query}`,
   );
+
   return readRequestedDetail(result, requestId);
 }
 
@@ -86,6 +90,7 @@ export async function getOrganizerChangeRequest(
   const result = await request<{ requests: unknown[] }>(
     `${organizerRequests(slug)}?${query}`,
   );
+
   return readRequestedDetail(result, requestId);
 }
 
