@@ -91,6 +91,8 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       updatedAt: "2026-12-06T02:00:00Z",
     };
     const secondId = "71f54b82-038a-4377-a749-c5fae45cb8cd";
+    let freshVenueCapacities = false;
+    let venueResponseGate = null;
     globalThis.fetch = async (url) => {
       const request = new URL(url);
 
@@ -123,13 +125,15 @@ test("Planning saves only the edited day and preserves its booking choices", asy
       if (request.pathname.includes("/admin/venues/")) {
         const id = request.pathname.split("/").at(-1);
 
+        if (venueResponseGate) await venueResponseGate;
+
         return Response.json({
           id,
           name: id,
-          maxGuests:
-            id === "small-hall" || id === "a2cdd394-c206-447d-a49d-1ef340e906fc"
-              ? 40
-              : 100,
+          maxGuests: freshVenueCapacities
+            ? id === "small-hall" ? 100 : 120
+            : id === "small-hall" || id === "a2cdd394-c206-447d-a49d-1ef340e906fc"
+              ? 40 : 100,
           includedMinutes: 120,
         });
       }
@@ -502,6 +506,71 @@ test("Planning saves only the edited day and preserves its booking choices", asy
           }),
         ),
       );
+
+    freshVenueCapacities = true;
+    await renderSecond("fresh-default", undefined);
+    await setInput('input[name="guestCount"]', "120");
+    await act(async () => button("Add package").click());
+    await act(async () => button("Garden package").click());
+    assert.ok(button("small-hall").disabled);
+    assert.equal(button("large-hall").getAttribute("aria-pressed"), "true");
+
+    for (const choice of [
+      "No venue",
+      "Help requested",
+      "Customer-provided venue",
+    ]) {
+      await renderSecond(`fresh-${choice}`, undefined);
+      await act(async () => button(choice).click());
+
+      if (choice === "Customer-provided venue") {
+        await setInput(".choice-venue-details input:first-of-type", "Hotel");
+      }
+
+      await setInput('input[name="guestCount"]', "120");
+      await act(async () => button("Add package").click());
+      await act(async () => button("Garden package").click());
+      assert.equal(button(choice).getAttribute("aria-pressed"), "true");
+      assert.equal(button("large-hall").getAttribute("aria-pressed"), "false");
+
+      if (choice === "Customer-provided venue") {
+        assert.equal(
+          host.querySelector(".choice-venue-details input").value,
+          "Hotel",
+        );
+      }
+    }
+
+    await renderSecond("fresh-catalog-choice", undefined);
+    await setInput('input[name="guestCount"]', "120");
+    await act(async () => button("Add venue").click());
+    await act(async () => button("Garden package").click());
+    await act(async () => button("Add package").click());
+    await act(async () => button("Garden package").click());
+    assert.ok(
+      host.querySelector(
+        '[aria-label="Replace venue a2cdd394-c206-447d-a49d-1ef340e906fc"]',
+      ),
+    );
+    assert.equal(button("large-hall").getAttribute("aria-pressed"), "false");
+
+    await renderSecond("fresh-delayed-choice", undefined);
+    await setInput('input[name="guestCount"]', "120");
+    let releaseVenues;
+    venueResponseGate = new Promise((resolve) => {
+      releaseVenues = resolve;
+    });
+    await act(async () => button("Add package").click());
+    await act(async () => button("Garden package").click());
+    await act(async () => button("No venue").click());
+    await act(async () => {
+      releaseVenues();
+      await venueResponseGate;
+    });
+    venueResponseGate = null;
+    assert.equal(button("No venue").getAttribute("aria-pressed"), "true");
+    assert.equal(button("large-hall").getAttribute("aria-pressed"), "false");
+    freshVenueCapacities = false;
 
     for (const [mode, guestRate, hourRate] of [
       ["checked", 10000, 1000000],

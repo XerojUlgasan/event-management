@@ -196,6 +196,7 @@ export function InquiryDayEditor({
   const [pendingChoice, setPendingChoice] = useState(false);
   const [venueNotice, setVenueNotice] = useState("");
   const prefillVenue = useRef(false);
+  const allowInitialVenuePrefill = useRef(!day);
 
   const [addonQuantities, setAddonQuantities] = useState(() =>
     savedAddonQuantities(day),
@@ -316,6 +317,8 @@ export function InquiryDayEditor({
   const separateVenue = !!venue.id && !packageVenueIds.includes(venue.id);
   const venueCapacity = venue.maxGuests;
   const requiredCapacity = Math.max(Number(guests) || 0, includedGuests ?? 0);
+  const requiredCapacityRef = useRef(requiredCapacity);
+  requiredCapacityRef.current = requiredCapacity;
 
   useEffect(() => {
     if (!organizerSlug || !selectedPackage.id || !pkg) {
@@ -325,6 +328,7 @@ export function InquiryDayEditor({
     }
 
     let active = true;
+    const prefilling = prefillVenue.current;
     Promise.all(packageVenueIds.map((id) => getAdminVenue(organizerSlug, id)))
       .then((options) => {
         if (!active) return;
@@ -336,13 +340,15 @@ export function InquiryDayEditor({
 
           const fitting = options.filter(
             (option) =>
-              option.maxGuests != null && option.maxGuests >= requiredCapacity,
+              option.maxGuests != null &&
+              option.maxGuests >= requiredCapacityRef.current,
           );
 
           setPendingChoice(fitting.length > 1);
 
           if (fitting.length === 1) {
             const option = fitting[0];
+            setArrangement("catalog");
             setVenue({
               id: option.id,
               name: option.name,
@@ -369,6 +375,9 @@ export function InquiryDayEditor({
       .catch(() => {
         if (active) {
           setVenueOptions([]);
+
+          if (prefilling && !prefillVenue.current) return;
+
           prefillVenue.current = false;
           setPendingChoice(true);
           setVenueNotice(
@@ -703,7 +712,11 @@ export function InquiryDayEditor({
 
   function choosePackage(next: CatalogPackage) {
     if (next.id !== selectedPackage.id) {
-      prefillVenue.current = false;
+      prefillVenue.current =
+        allowInitialVenuePrefill.current &&
+        !!organizerSlug &&
+        (next.venueIds?.length ?? (next.venueId ? 1 : 0)) > 0;
+      allowInitialVenuePrefill.current = false;
       setVenueHoursInput(undefined);
       setVenueNotice("");
       setPendingChoice(false);
@@ -874,6 +887,8 @@ export function InquiryDayEditor({
                     ),
                   );
                 } else {
+                  allowInitialVenuePrefill.current = false;
+                  prefillVenue.current = false;
                   setArrangement("none");
                   setCustomerVenue({ name: "", address: "", instructions: "" });
                   setVenue({
@@ -949,6 +964,8 @@ export function InquiryDayEditor({
               variant="secondary"
               aria-pressed={arrangement === "customer_provided"}
               onClick={() => {
+                allowInitialVenuePrefill.current = false;
+                prefillVenue.current = false;
                 setArrangement("customer_provided");
                 setVenue({
                   id: null,
@@ -967,6 +984,8 @@ export function InquiryDayEditor({
               variant="secondary"
               aria-pressed={arrangement === "help_requested"}
               onClick={() => {
+                allowInitialVenuePrefill.current = false;
+                prefillVenue.current = false;
                 setArrangement("help_requested");
                 setCustomerVenue({ name: "", address: "", instructions: "" });
                 setVenue({
@@ -1005,6 +1024,7 @@ export function InquiryDayEditor({
                   maxGuests: null,
                 });
                 prefillVenue.current = false;
+                allowInitialVenuePrefill.current = false;
                 setArrangement("none");
                 setCustomerVenue({ name: "", address: "", instructions: "" });
                 setVenueHoursInput(undefined);
@@ -1027,6 +1047,8 @@ export function InquiryDayEditor({
                     disabled={tooSmall}
                     aria-pressed={venue.id === option.id}
                     onClick={() => {
+                      allowInitialVenuePrefill.current = false;
+                      prefillVenue.current = false;
                       setArrangement("catalog");
                       setCustomerVenue({
                         name: "",
@@ -1646,6 +1668,13 @@ export function InquiryDayEditor({
                       }
                     : {}),
                   select: (item) => {
+                    if (item.kind === "venue") {
+                      allowInitialVenuePrefill.current = false;
+                      prefillVenue.current = false;
+                    } else if (!organizerSlug) {
+                      allowInitialVenuePrefill.current = false;
+                    }
+
                     void loadSelection([item], async () => {
                       if (!organizerSlug) {
                         if (item.kind === "package") {
