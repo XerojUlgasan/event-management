@@ -634,6 +634,10 @@ export async function dailyBasis(
       setup: day.setup,
       startsAt: day.starts_at,
       endsAt: day.ends_at,
+      venueKind: day.venue_kind ?? "none",
+      customerVenueName: day.customer_venue_name?.trim() || null,
+      customerVenueAddress: day.customer_venue_address?.trim() || null,
+      customerVenueInstructions: day.customer_venue_instructions?.trim() || null,
     },
     package: pkg && [
       pkg.id,
@@ -934,6 +938,7 @@ export async function dailyBasis(
 
   return {
     day,
+    venue,
     versionIds,
     items: legacyDraftItems ?? quoteItems,
     carriedKeys: legacyDraftItems
@@ -1216,6 +1221,20 @@ export async function writeDraft(
     eventDate: basis.day.event_date_text,
     guestCount: basis.day.guest_count,
     setup: basis.day.setup,
+    venue:
+      basis.day.venue_kind === "customer_provided"
+        ? {
+            venueKind: "customer_provided",
+            venueName: basis.day.customer_venue_name?.trim() ?? "",
+            address: basis.day.customer_venue_address?.trim() ?? "",
+          }
+        : basis.day.venue_kind === "help_requested"
+          ? { venueKind: "help_requested" }
+          : basis.venue &&
+              (basis.day.venue_kind === "included" ||
+                basis.day.venue_kind === "separate")
+            ? { venueKind: basis.day.venue_kind, venueName: basis.venue.name }
+            : { venueKind: "none" },
     startsAt: basis.day.starts_at?.toISOString() ?? null,
     endsAt: basis.day.ends_at?.toISOString() ?? null,
     linePricingVersion: 1,
