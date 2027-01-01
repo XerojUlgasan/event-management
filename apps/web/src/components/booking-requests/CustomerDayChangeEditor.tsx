@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   customerVenueSchema,
+  inquiryTerminalState,
   dayChangeProposalSchema,
 } from "@event-management/contracts/booking-requests";
 import {
@@ -69,6 +70,9 @@ export function useCustomerDayChangeEditor({
   ]);
   const [catalogError, setCatalogError] = useState("");
   const [validateVenue, setValidateVenue] = useState(false);
+  const [reviewSaved, setReviewSaved] = useState<Day | null>(null);
+  const [reviewRequired, setReviewRequired] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { notify, notifyError } = useNotifications();
@@ -92,6 +96,11 @@ export function useCustomerDayChangeEditor({
   function closeEditor() {
     generation.current += 1;
     setEditing(null);
+    setVenue({ name: "", address: "", instructions: "" });
+    setVenueId("");
+    setReviewSaved(null);
+    setReviewRequired(false);
+    setReviewed(false);
   }
 
   async function loadCatalog(organizerId: string, currentGeneration: number) {
@@ -127,6 +136,7 @@ export function useCustomerDayChangeEditor({
   }
 
   async function openEditor(item: BookingRequest, day: Day) {
+    closeEditor();
     const currentGeneration = ++generation.current;
     setError("");
     let detailLoaded = false;
@@ -140,7 +150,22 @@ export function useCustomerDayChangeEditor({
         (entry) => entry.id === day.id,
       );
 
-      if (!current) throw new Error("This event day is no longer available.");
+      const terminal = inquiryTerminalState(bookingRequest);
+
+      if (
+        !current ||
+        current.status !== day.status ||
+        (current.status === "requested"
+          ? !!terminal
+          : current.status !== "scheduled" ||
+            (!!terminal && terminal !== "confirmed"))
+      ) {
+        onSaved(bookingRequest);
+        onRefresh();
+        throw new Error(
+          "This event day is no longer available for this change.",
+        );
+      }
 
       setKind("reschedule");
       setDate("");
@@ -181,17 +206,97 @@ export function useCustomerDayChangeEditor({
     if (!editing || busy) return;
 
     setBusy(true);
+    const currentGeneration = generation.current;
 
     try {
       const { bookingRequest } = await getMyBookingRequest(editing.item.id);
+
+      if (currentGeneration !== generation.current) return;
 
       const day = bookingRequest.eventDays.find(
         (entry) => entry.id === editing.day.id,
       );
 
-      if (!day || day.status !== editing.day.status)
-        throw new Error("This day is no longer available for this change.");
+      const terminal = inquiryTerminalState(bookingRequest);
 
+      if (
+        !day ||
+        day.status !== editing.day.status ||
+        (day.status === "requested"
+          ? !!terminal
+          : !!terminal && terminal !== "confirmed")
+      ) {
+        closeEditor();
+        onSaved(bookingRequest);
+        notifyError(
+          new Error("This day is no longer available for this change."),
+        );
+
+        return;
+      }
+
+      {
+        const base = editing.day;
+
+        const arrangement = (value: Day) =>
+          value.venueKind === "customer_provided"
+            ? "customer_provided"
+            : value.venueKind === "help_requested" &&
+                value.status === "requested"
+              ? "help_requested"
+              : "catalog";
+
+        const baseKind = arrangement(base);
+        const savedKind = arrangement(day);
+        const arrangementChanged =
+          baseKind !== savedKind ||
+          (baseKind === "catalog" && base.venueId !== day.venueId);
+
+        const savedDetailsChanged = (
+          ["name", "address", "instructions"] as const
+        ).some(
+          (field) =>
+            (base.customerVenue?.[field] ?? "") !==
+            (day.customerVenue?.[field] ?? ""),
+        );
+
+        let conflict =
+          reviewRequired ||
+          arrangementChanged ||
+          (venueKind !== baseKind && savedDetailsChanged);
+
+        if (
+          !arrangementChanged &&
+          baseKind === "customer_provided" &&
+          venueKind === baseKind
+        ) {
+          const merged = { ...venue };
+
+          for (const field of ["name", "address", "instructions"] as const) {
+            const before = base.customerVenue?.[field] ?? "";
+            const saved = day.customerVenue?.[field] ?? "";
+
+            if (venue[field] === before) merged[field] = saved;
+            else if (saved !== before && saved !== venue[field])
+              conflict = true;
+          }
+
+          setVenue(merged);
+        } else if (
+          !arrangementChanged &&
+          baseKind === "catalog" &&
+          venueKind === "catalog" &&
+          venueId === (base.venueId ?? "")
+        ) {
+          setVenueId(day.venueId ?? "");
+        }
+
+        setReviewSaved(day);
+        setReviewRequired(conflict);
+        setReviewed(false);
+
+        if (conflict) focusField("[data-review-conflict]");
+      }
       setEditing({ item: bookingRequest, day });
       setError("");
       onRefresh();
@@ -208,6 +313,15 @@ export function useCustomerDayChangeEditor({
     event.preventDefault();
 
     if (!editing || busy) return;
+
+    if (kind === "venue_change" && reviewRequired && !reviewed) {
+      setError(
+        "Review the saved venue and your pending edits before continuing.",
+      );
+      focusField("[data-review-conflict]");
+
+      return;
+    }
 
     setBusy(true);
     setError("");
@@ -486,6 +600,42 @@ export function useCustomerDayChangeEditor({
               )}
               {kind === "venue_change" && (
                 <>
+                  {reviewSaved && (
+                    <div>
+                      <strong>Refreshed saved venue</strong>
+                      <p>
+                        {reviewSaved.venueKind === "customer_provided"
+                          ? "Customer-provided venue"
+                          : reviewSaved.venueKind === "help_requested"
+                            ? "Help finding a venue requested"
+                            : (reviewSaved.venueName ?? "Organizer venue")}
+                      </p>
+                      {reviewSaved.customerVenue && (
+                        <p>
+                          {reviewSaved.customerVenue.name} ·{" "}
+                          {reviewSaved.customerVenue.address}
+                          {reviewSaved.customerVenue.instructions
+                            ? ` · ${reviewSaved.customerVenue.instructions}`
+                            : ""}
+                        </p>
+                      )}
+                      <p>Your pending edits are shown below.</p>
+                      {reviewRequired && (
+                        <label>
+                          <Input
+                            variant="plain"
+                            type="checkbox"
+                            data-review-conflict
+                            checked={reviewed}
+                            onChange={(event) =>
+                              setReviewed(event.target.checked)
+                            }
+                          />{" "}
+                          I reviewed the saved venue and my pending edits.
+                        </label>
+                      )}
+                    </div>
+                  )}
                   <FormField label="Venue arrangement">
                     {(props) => (
                       <Select

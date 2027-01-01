@@ -240,6 +240,9 @@ test("My events shows public day arrangements and restores focus after viewing d
     const pages = [];
     const venueWrites = [];
     let failCatalog = false;
+    let failRequests = false;
+    let staleWrite = false;
+    let currentInquiry = item;
     const serviceWrites = [];
     const scheduled = {
       ...common,
@@ -277,6 +280,8 @@ test("My events shows public day arrangements and restores focus after viewing d
 
       switch (url.pathname) {
         case "/v1/booking-requests/mine/change-requests":
+          if (failRequests) return new Response(null, { status: 503 });
+
           if (url.searchParams.has("requestId"))
             return Response.json({
               requests: [
@@ -374,7 +379,10 @@ test("My events shows public day arrangements and restores focus after viewing d
         case "/v1/booking-requests/inquiry/days/requested-day/requested-change":
           venueWrites.push(JSON.parse(options.body));
 
-          return Response.json({ bookingRequest: item });
+          if (staleWrite)
+            return Response.json({ error: "Stale booking" }, { status: 409 });
+
+          return Response.json({ bookingRequest: currentInquiry });
         case "/v1/packages/garden":
         case "/v1/services/lights":
           return Response.json({ name: "Renamed", imageUrl: "/photo.jpg" });
@@ -394,7 +402,7 @@ test("My events shows public day arrangements and restores focus after viewing d
         case "/v1/booking-requests/linked":
           return Response.json({ bookingRequest: linked });
         case "/v1/booking-requests/inquiry":
-          return Response.json({ bookingRequest: item });
+          return Response.json({ bookingRequest: currentInquiry });
         case "/v1/booking-requests/earlier":
           return Response.json({ bookingRequest: earlier });
         case "/v1/booking-requests/confirmed":
@@ -944,6 +952,267 @@ test("My events shows public day arrangements and restores focus after viewing d
         ],
       },
     });
+    // Two actors: an organizer saves a newer name while the customer edits address.
+    const originalDay = {
+      ...item.eventDays[0],
+      venueKind: "customer_provided",
+      venueId: null,
+      customerVenue: {
+        name: "Original",
+        address: "Old address",
+        instructions: "Private note",
+      },
+    };
+    currentInquiry = { ...item, eventDays: [originalDay] };
+    await act(async () =>
+      root.render(
+        createElement(
+          NotificationProvider,
+          null,
+          createElement(CustomerEventTimeline, {
+            items: [currentInquiry],
+            now: new Date("2026-12-30T16:05:00Z"),
+            onDetails() {},
+            onSaved() {},
+          }),
+        ),
+      ),
+    );
+    await act(async () =>
+      document.querySelector('button[aria-label^="Edit event day"]').click(),
+    );
+    await act(async () =>
+      document.querySelectorAll('input[name="change-kind"]')[2].click(),
+    );
+
+    const setInput = async (index, value) =>
+      act(async () => {
+        const input = document.querySelectorAll("[data-venue-fields] input")[
+          index
+        ];
+        Object.getOwnPropertyDescriptor(
+          browser.HTMLInputElement.prototype,
+          "value",
+        ).set.call(input, value);
+        input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+      });
+
+    const submitDay = async () =>
+      act(async () =>
+        document
+          .querySelector("form.day-change-form")
+          .dispatchEvent(
+            new browser.Event("submit", { bubbles: true, cancelable: true }),
+          ),
+      );
+
+    await setInput(1, "New address");
+    currentInquiry = {
+      ...currentInquiry,
+      updatedAt: "2026-12-12T00:00:00Z",
+      eventDays: [
+        {
+          ...originalDay,
+          customerVenue: {
+            ...originalDay.customerVenue,
+            name: "Organizer name",
+          },
+        },
+      ],
+    };
+    staleWrite = true;
+    await submitDay();
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Refresh saved day")
+        .click(),
+    );
+    assert.equal(
+      document.querySelectorAll("[data-venue-fields] input")[0].value,
+      "Organizer name",
+    );
+    assert.equal(
+      document.querySelectorAll("[data-venue-fields] input")[1].value,
+      "New address",
+    );
+    assert.equal(
+      document.querySelector("[data-venue-fields] textarea").value,
+      "Private note",
+    );
+    staleWrite = false;
+    await submitDay();
+    assert.equal(
+      venueWrites.at(-1).payload.customerVenue.name,
+      "Organizer name",
+    );
+    assert.equal(
+      venueWrites.at(-1).expectedUpdatedAt,
+      currentInquiry.updatedAt,
+    );
+
+    // Concurrent changes to the same field require explicit review before retry.
+    currentInquiry = { ...item, eventDays: [originalDay] };
+    await act(async () =>
+      document.querySelector('button[aria-label^="Edit event day"]').click(),
+    );
+    await act(async () =>
+      document.querySelectorAll('input[name="change-kind"]')[2].click(),
+    );
+    await setInput(0, "Customer name");
+    currentInquiry = {
+      ...currentInquiry,
+      updatedAt: "2026-12-13T00:00:00Z",
+      eventDays: [
+        {
+          ...originalDay,
+          customerVenue: {
+            ...originalDay.customerVenue,
+            name: "Organizer name",
+          },
+        },
+      ],
+    };
+    staleWrite = true;
+    await submitDay();
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Refresh saved day")
+        .click(),
+    );
+    assert.match(
+      document.querySelector("form.day-change-form").textContent,
+      /Organizer name/,
+    );
+    assert.equal(
+      document.querySelectorAll("[data-venue-fields] input")[0].value,
+      "Customer name",
+    );
+    const writesBeforeReview = venueWrites.length;
+    await submitDay();
+    assert.equal(venueWrites.length, writesBeforeReview);
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Refresh saved day")
+        .click(),
+    );
+    await submitDay();
+    assert.equal(venueWrites.length, writesBeforeReview);
+    await act(async () =>
+      document.querySelector("[data-review-conflict]").click(),
+    );
+    staleWrite = false;
+    await submitDay();
+    assert.equal(
+      venueWrites.at(-1).payload.customerVenue.name,
+      "Customer name",
+    );
+
+    // Changing arrangement cannot silently discard a concurrent private-venue edit.
+    currentInquiry = { ...item, eventDays: [originalDay] };
+    await act(async () =>
+      document.querySelector('button[aria-label^="Edit event day"]').click(),
+    );
+    await act(async () =>
+      document.querySelectorAll('input[name="change-kind"]')[2].click(),
+    );
+    await act(async () => {
+      const select = [...document.querySelectorAll("select")].find(
+        (entry) => entry.value === "customer_provided",
+      );
+
+      select.value = "help_requested";
+      select.dispatchEvent(new browser.Event("change", { bubbles: true }));
+    });
+    currentInquiry = {
+      ...currentInquiry,
+      updatedAt: "2026-12-14T00:00:00Z",
+      eventDays: [
+        {
+          ...originalDay,
+          customerVenue: {
+            ...originalDay.customerVenue,
+            name: "New saved venue",
+          },
+        },
+      ],
+    };
+    staleWrite = true;
+    await submitDay();
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Refresh saved day")
+        .click(),
+    );
+    assert.match(
+      document.querySelector("form.day-change-form").textContent,
+      /New saved venue/,
+    );
+    const beforeArrangementReview = venueWrites.length;
+    await submitDay();
+    assert.equal(venueWrites.length, beforeArrangementReview);
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Back")
+        .click(),
+    );
+    assert.ok(!document.body.textContent.includes("New saved venue"));
+    staleWrite = false;
+
+    // A day that becomes ineligible closes the editor and clears private details.
+    currentInquiry = { ...item, eventDays: [originalDay] };
+    await act(async () =>
+      document.querySelector('button[aria-label^="Edit event day"]').click(),
+    );
+    await act(async () =>
+      document.querySelectorAll('input[name="change-kind"]')[2].click(),
+    );
+    currentInquiry = {
+      ...currentInquiry,
+      eventDays: [{ ...originalDay, status: "cancelled" }],
+    };
+    staleWrite = true;
+    await submitDay();
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Refresh saved day")
+        .click(),
+    );
+    assert.ok(!document.querySelector("form.day-change-form"));
+    assert.ok(!document.body.textContent.includes("Private note"));
+    staleWrite = false;
+
+    const { CustomerEventDetails } = await server.ssrLoadModule(
+      "/src/components/messages/CustomerEventDetails.tsx",
+    );
+    failRequests = true;
+    const mixed = { ...item, eventDays: [originalDay, scheduled.eventDays[0]] };
+    await act(async () =>
+      root.render(
+        createElement(
+          NotificationProvider,
+          null,
+          createElement(CustomerEventDetails, {
+            booking: mixed,
+            preparation: { state: { status: "loading" }, onRetry() {} },
+            onViewPackage() {},
+            onViewQuotation() {},
+            onSaved() {},
+          }),
+        ),
+      ),
+    );
+    assert.match(document.body.textContent, /Unable to load change requests/);
+    assert.ok(
+      [...document.querySelectorAll("button")].some(
+        (button) => button.textContent === "Edit event day",
+      ),
+    );
+    assert.ok(
+      ![...document.querySelectorAll("button")].some(
+        (button) => button.textContent === "Request a change",
+      ),
+    );
+    failRequests = false;
     const { ChangeRequestDetails } = await server.ssrLoadModule(
       "/src/components/booking-requests/CustomerEventTimeline.tsx",
     );
