@@ -17,6 +17,7 @@ import type {
   BookingRequest,
   BookingStatus,
 } from "../../lib/data/booking-requests/requests";
+import { VenueArrangementSummary } from "./VenueArrangementFields";
 
 export const bookingStatusLabels: Record<BookingStatus, string> = {
   under_review: "Under review",
@@ -209,12 +210,35 @@ export function BookingEventDays({
             Replacement date · {bookingDate(replacement.date)}
           </p>
         )}
-        {(day.venueName || day.setup || day.services.length > 0) && (
+        {(day.venueName ||
+          day.venueKind === "customer_provided" ||
+          day.venueKind === "help_requested" ||
+          day.setup ||
+          day.services.length > 0) && (
           <dl className="booking-day-arrangements">
-            {day.venueName && (
+            {(day.venueName ||
+              day.venueKind === "customer_provided" ||
+              day.venueKind === "help_requested") && (
               <div>
                 <dt>Venue</dt>
-                <dd>{day.venueName}</dd>
+                <dd>
+                  {day.venueKind === "customer_provided" ||
+                  day.venueKind === "help_requested" ? (
+                    <VenueArrangementSummary
+                      kind={day.venueKind}
+                      customerVenue={day.customerVenue}
+                    />
+                  ) : (
+                    <>
+                      {day.venueName}
+                      {day.venueKind === "included"
+                        ? " · included in package"
+                        : day.venueKind === "separate"
+                          ? " · separate venue"
+                          : ""}
+                    </>
+                  )}
+                </dd>
               </div>
             )}
             {day.setup && (

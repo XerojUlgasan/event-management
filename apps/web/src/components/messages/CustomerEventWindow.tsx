@@ -26,6 +26,7 @@ export function CustomerEventWindow({
   organizerName,
   conversationId,
   renderChat,
+  onBookingSaved,
   onClose,
   children,
 }: {
@@ -37,6 +38,7 @@ export function CustomerEventWindow({
   organizerName?: string | null;
   conversationId: string;
   renderChat?: (open: (id: string) => void) => ReactNode;
+  onBookingSaved: (booking: BookingRequest) => void;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -138,6 +140,7 @@ export function CustomerEventWindow({
                   ) : (
                     <CustomerEventDetails
                       booking={booking}
+                      onSaved={onBookingSaved}
                       preparation={preparation}
                       packageDayId={view === "package" ? day?.id : undefined}
                       onViewPackage={

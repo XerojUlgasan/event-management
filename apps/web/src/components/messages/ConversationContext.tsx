@@ -157,6 +157,7 @@ export function ConversationContext({
         panelId={panelId}
         organizerName={organizerName}
         renderChat={renderChat}
+        onBookingSaved={setBooking}
         onClose={onClose}
       >
         {status}
