@@ -1073,6 +1073,16 @@ export function BookingWizardChoices({
                       choice.venueKind === "included" &&
                       choice.venue?.id === item.id
                     }
+                    onKeyDown={(event) => {
+                      if (event.key === " " && choice.venueDefaulted && choice.venueKind === "included" && choice.venue?.id === item.id) {
+                        event.preventDefault();
+
+                        if (!event.repeat) {
+                          update({ venueKind: "included" });
+                          setChangeVenue(false);
+                        }
+                      }
+                    }}
                     onClick={() => {
                       if (choice.venueDefaulted && choice.venueKind === "included" && choice.venue?.id === item.id) {
                         update({ venueKind: "included" });
@@ -1106,6 +1116,16 @@ export function BookingWizardChoices({
                   variant="plain"
                   name={venueMode}
                   checked={choice.venueKind === "none"}
+                  onKeyDown={(event) => {
+                    if (event.key === " " && choice.venueDefaulted && choice.venueKind === "none") {
+                      event.preventDefault();
+
+                      if (!event.repeat) {
+                        update({ venueKind: "none" });
+                        setChangeVenue(false);
+                      }
+                    }
+                  }}
                   onClick={() => {
                     if (choice.venueDefaulted && choice.venueKind === "none") {
                       update({ venueKind: "none" });

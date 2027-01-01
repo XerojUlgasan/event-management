@@ -770,6 +770,13 @@ export function PackageDetail({
                             name={`${id}-venue`}
                             checked={selectedVenue === option.id}
                             disabled={!fits(option)}
+                            onKeyDown={(event) => {
+                              if (event.key === " " && venueDefaulted && selectedVenue === option.id) {
+                                event.preventDefault();
+
+                                if (!event.repeat) setVenueDefaulted(false);
+                              }
+                            }}
                             onClick={() => {
                               if (venueDefaulted && selectedVenue === option.id)
                                 setVenueDefaulted(false);
@@ -791,6 +798,13 @@ export function PackageDetail({
                           type="radio"
                           name={`${id}-venue`}
                           checked={selectedVenue === "none"}
+                          onKeyDown={(event) => {
+                            if (event.key === " " && venueDefaulted && selectedVenue === "none") {
+                              event.preventDefault();
+
+                              if (!event.repeat) setVenueDefaulted(false);
+                            }
+                          }}
                           onClick={() => {
                             if (venueDefaulted && selectedVenue === "none")
                               setVenueDefaulted(false);

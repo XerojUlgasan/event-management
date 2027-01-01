@@ -1896,6 +1896,86 @@ test("wizard confirms an already selected automatic venue", async () => {
   assert.equal(chooseInquiryPackage(day, null, bookingWizardDay(day, catalog), catalog).selections.venue.id, venue.id);
 });
 
+test("Space confirms checked catalog and wizard defaults without changing other keys", async () => {
+  const { PackageDetail } = await server.ssrLoadModule("/src/components/catalog/CatalogContent.tsx");
+  const { BookingWizardChoices } = await server.ssrLoadModule("/src/components/booking-requests/BookingWizardChoices.tsx");
+  const { chooseInquiryPackage, bookingWizardDay } = await server.ssrLoadModule("/src/components/booking-requests/booking-wizard-day.ts");
+  const pkg = { ...listing, packageVenueIds: [venue.id] };
+  const item = { ...pkg, price: { amountMinor: 3000000 }, details: { venue, venues: [venue], inclusions: [] } };
+  const catalog = [pkg, venue];
+  let estimate;
+
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  const press = async (radio, key) => {
+    const down = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+
+    await act(async () => {
+      radio.focus();
+      radio.dispatchEvent(down);
+      radio.dispatchEvent(new window.KeyboardEvent("keyup", { key, bubbles: true, cancelable: true }));
+    });
+
+    return down.defaultPrevented;
+  };
+
+  const catalogRender = (key, initialGuests) => root.render(createElement(PackageDetail, {
+    key, item, initialGuests,
+    bookingAction: (choices, render) => {
+      estimate = choices;
+
+      return render(null);
+    },
+  }));
+
+  const findRadio = (label) => [...container.querySelectorAll("label")]
+    .find((node) => node.textContent.includes(label))
+    .querySelector('input[type="radio"]');
+
+  await act(async () => catalogRender("included", 50));
+  let radio = findRadio(venue.name);
+
+  assert.equal(await press(radio, "ArrowRight"), false);
+  assert.equal(estimate.venueDefaulted, true);
+  assert.equal(await press(radio, " "), true);
+  assert.equal(estimate.venueDefaulted, false);
+  const selected = service.applyStorefrontEstimate(service.newInquiryDay(), pkg, estimate);
+  assert.equal(chooseInquiryPackage(selected, null, bookingWizardDay(selected, catalog), catalog).selections.venue.id, venue.id);
+  await act(async () => catalogRender("none", 100));
+  radio = findRadio("No venue");
+  assert.equal(await press(radio, " "), true);
+  assert.equal(estimate.venueDefaulted, false);
+  assert.equal(estimate.venueKind, "none");
+
+  for (const kind of ["included", "none"]) {
+    const empty = service.newInquiryDay();
+    let day = kind === "included"
+      ? chooseInquiryPackage(empty, pkg, bookingWizardDay(empty, catalog), catalog)
+      : { ...empty, selections: { services: [], venueKind: "none", venueDefaulted: true } };
+    let changes = 0;
+
+    const render = () => root.render(createElement(BookingWizardChoices, {
+      key: kind, items: catalog, day, model: bookingWizardDay(day, catalog),
+      onChange: (next) => { changes++; day = next; render(); },
+    }));
+
+    await act(async () => render());
+
+    const opener = [...container.querySelectorAll("button")].find((button) =>
+      kind === "included" ? button.getAttribute("aria-label") === "Change venue" : button.textContent.includes("Choose a venue"),
+    );
+
+    await act(async () => opener.click());
+    radio = findRadio(kind === "included" ? venue.name : "No venue");
+    assert.equal(await press(radio, " "), true);
+    assert.equal(changes, 1);
+    assert.equal(day.selections.venueDefaulted, undefined);
+    assert.equal(day.selections.venueKind, kind);
+  }
+});
+
 test("package estimates replace automatic venue defaults and retain explicit choices", async () => {
   const { chooseInquiryPackage, bookingWizardDay } = await server.ssrLoadModule(
     "/src/components/booking-requests/booking-wizard-day.ts",
