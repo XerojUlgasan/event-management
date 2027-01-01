@@ -66,6 +66,7 @@ export async function bookingQuotationDto(db: Database, id: string) {
         startsAt: snapshot.startsAt,
         endsAt: snapshot.endsAt,
         setup: snapshot.setup,
+        ...(snapshot.venue && { venue: snapshot.venue }),
       };
     }),
   );
