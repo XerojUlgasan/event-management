@@ -84,7 +84,7 @@ const validPlanTimes = ({
 
 const planTimeError = { message: "End must be after start", path: ["endsAt"] };
 
-export const eventDayPlanSchema = eventDayPlanFields.refine(
+const neutralEventDayPlanSchema = eventDayPlanFields.refine(
   validPlanTimes,
   planTimeError,
 );
@@ -110,6 +110,11 @@ export const eventDayVenuePlanSchema = z
       day.venueMinutes == null,
     { message: "Venue time requires a catalog venue", path: ["venueMinutes"] },
   );
+
+export const eventDayPlanSchema = z.union([
+  eventDayVenuePlanSchema,
+  neutralEventDayPlanSchema,
+]);
 
 export type EventDayVenuePlan = z.infer<typeof eventDayVenuePlanSchema>;
 

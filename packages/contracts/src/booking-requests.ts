@@ -2,13 +2,19 @@ import { z } from "zod";
 import { venueLocationSchema } from "./organizer-catalog.js";
 import { packageAddonSchema } from "./catalog-service-terms.js";
 import {
-  hasAtLeastOneSelection,
   packageAddonChoicesSchema,
-  requestedDaySchema,
-  uniqueDays,
+  committedVenueDaySchema,
+  customerVenueSchema,
+  venueChoiceSchema,
+  requestedDaysSchema,
 } from "./booking-draft.js";
 
-export { draftVenueChoiceSchema } from "./booking-draft.js";
+export {
+  draftVenueChoiceSchema,
+  committedVenueDaySchema,
+  customerVenueSchema,
+  venueChoiceSchema,
+} from "./booking-draft.js";
 import {
   MAX_BOOKING_ADDON_HOURS,
   MAX_BOOKING_ADDON_SERVICES,
@@ -170,26 +176,6 @@ export const dayChangeDeclineReasonSchema = z
   .min(1)
   .max(dayChangeDeclineReasonMaxLength);
 
-const venueText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(max)
-    .refine((value) => !value.includes("\0"), "Invalid text");
-
-export const customerVenueSchema = z.strictObject({
-  name: venueText(200),
-  address: venueText(MAX_PREFERRED_VENUE_LOCATION_LENGTH),
-  instructions: z
-    .string()
-    .trim()
-    .max(MAX_SPECIAL_REQUESTS_LENGTH)
-    .refine((value) => !value.includes("\0"), "Invalid text")
-    .nullish()
-    .transform((value) => value || null),
-});
-
 export const proposedVenueSchema = z.discriminatedUnion("venueKind", [
   z.strictObject({ venueKind: z.literal("catalog"), venueId: id }),
   z.strictObject({
@@ -197,51 +183,6 @@ export const proposedVenueSchema = z.discriminatedUnion("venueKind", [
     customerVenue: customerVenueSchema,
   }),
 ]);
-
-export const venueChoiceSchema = z.discriminatedUnion("venueKind", [
-  z.strictObject({ venueKind: z.literal("included"), venueId: id }),
-  z.strictObject({ venueKind: z.literal("separate"), venueId: id }),
-  z.strictObject({
-    venueKind: z.literal("customer_provided"),
-    venueId: z.null(),
-    customerVenue: customerVenueSchema,
-  }),
-  z.strictObject({ venueKind: z.literal("help_requested"), venueId: z.null() }),
-]);
-
-const committedDayFields = requestedDaySchema.omit({
-  venueKind: true,
-  venueId: true,
-});
-
-export const committedVenueDaySchema = z
-  .discriminatedUnion("venueKind", [
-    committedDayFields.extend({
-      venueKind: z.literal("included"),
-      venueId: id,
-    }),
-    committedDayFields.extend({
-      venueKind: z.literal("separate"),
-      venueId: id,
-    }),
-    committedDayFields.extend({
-      venueKind: z.literal("customer_provided"),
-      venueId: z.null(),
-      customerVenue: customerVenueSchema,
-    }),
-    committedDayFields.extend({
-      venueKind: z.literal("help_requested"),
-      venueId: z.null(),
-    }),
-  ])
-  .refine(
-    (day) =>
-      (day.venueKind !== "customer_provided" &&
-        day.venueKind !== "help_requested") ||
-      day.venueMinutes == null,
-    { message: "Venue time requires a catalog venue", path: ["venueMinutes"] },
-  )
-  .refine(hasAtLeastOneSelection, "Choose a package, catalog venue or service");
 
 export const requestedVenueChangeSchema = z.strictObject({
   kind: z.literal("venue_change"),
@@ -524,11 +465,7 @@ export type CreateBookingRequestInput = z.infer<
 >;
 
 // Activate these intake schemas with the Wave 2 writers, not before them.
-export const committedVenueDaysSchema = z
-  .array(committedVenueDaySchema)
-  .min(1)
-  .max(366)
-  .refine(uniqueDays, "Choose distinct dates and day IDs");
+export const committedVenueDaysSchema = requestedDaysSchema;
 
 export const createVenueBookingRequestSchema =
   createBookingRequestSchema.extend({

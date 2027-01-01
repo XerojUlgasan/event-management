@@ -526,6 +526,28 @@ test("venue intake preserves normalized choices and rejects duplicate days", () 
       false,
     );
   }
+
+  assert.equal(
+    createBookingRequestSchema.safeParse({
+      ...venueInquiry,
+      requestedDays: [venueInquiry.requestedDays[0], days[1]],
+    }).success,
+    true,
+  );
+  assert.equal(
+    createBookingRequestSchema.safeParse({
+      ...venueInquiry,
+      requestedDays: [{ ...venueInquiry.requestedDays[0], venueId: ids.venue }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    createBookingRequestSchema.safeParse({
+      ...venueInquiry,
+      requestedDays: [{ ...venueInquiry.requestedDays[0], packageId: null }],
+    }).success,
+    false,
+  );
 });
 
 test("dated submissions retain each day's selections and allow shared catalog items", () => {
@@ -763,6 +785,19 @@ test("planning is available with a package, venue, or service", () => {
     customerVenue: { name: " Hotel ", address: " Road " },
   };
   const parsed = eventDayVenuePlanSchema.parse(plan);
+
+  assert.equal(
+    workflow({ kind: "save_day", eventDayId: ids.first, day: plan }).success,
+    true,
+  );
+  assert.equal(
+    workflow({
+      kind: "save_day",
+      eventDayId: ids.first,
+      day: { ...plan, venueId: ids.venue },
+    }).success,
+    false,
+  );
   assert.equal(parsed.venueKind, "customer_provided");
 
   if (parsed.venueKind !== "customer_provided")
