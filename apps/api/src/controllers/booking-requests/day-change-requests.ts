@@ -4,6 +4,7 @@ import {
   dayChangeSummarySchema,
   dayChangeDetailSchema,
   existingDayChangeInputSchema,
+  dayChangeProposalSchema,
 } from "@event-management/contracts/booking-requests";
 import { body, errors, json } from "./http.js";
 import {
@@ -12,6 +13,14 @@ import {
 } from "../../services/booking-requests/day-change-requests.js";
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
+
+const scheduledChangeInputSchema = z.union([
+  existingDayChangeInputSchema,
+  z.discriminatedUnion("kind", [
+    dayChangeProposalSchema.options[2],
+    dayChangeProposalSchema.options[3],
+  ]),
+]);
 
 export const dayChangesResponse = {
   description: "Event day change requests",
@@ -61,7 +70,7 @@ export function registerBookingDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
       tags: ["Booking requests"],
       request: {
         params: z.object({ bookingId: z.uuid(), dayId: z.uuid() }),
-        body: body(existingDayChangeInputSchema),
+        body: body(scheduledChangeInputSchema),
       },
       responses: { ...errors, 200: dayChangeResponse, 201: dayChangeResponse },
     }),

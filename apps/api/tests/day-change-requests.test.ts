@@ -1280,6 +1280,220 @@ test("service proposal builds one mixed change without changing the day", async 
   assert.ok("error" in rejected);
 });
 
+test("scheduled venue routes enforce privacy, retries, and stale decisions", async () => {
+  const f = await fixture();
+  const stranger = await account();
+  const proposal = {
+    kind: "venue_change",
+    payload: {
+      venueKind: "customer_provided",
+      customerVenue: {
+        name: "Hotel",
+        address: "Private Road",
+        instructions: null,
+      },
+    },
+  };
+  await json(
+    await call(f.submit, f.customer, { ...proposal, proposedDate: null }),
+    400,
+  );
+  await json(
+    await call(f.submit, f.customer, {
+      ...proposal,
+      payload: { ...proposal.payload, display: {} },
+    }),
+    400,
+  );
+  const created = await request(
+    await call(f.submit, f.customer, proposal),
+    201,
+  );
+  assert.equal(
+    (await request(await call(f.submit, f.customer, proposal), 200)).id,
+    created.id,
+  );
+  await json(
+    await call(f.submit, f.customer, { kind: "cancel", proposedDate: null }),
+    409,
+  );
+  const query = `?requestId=${encodeURIComponent(created.id)}`;
+  assert.equal(
+    JSON.stringify(await list(await call(mine, f.customer))).includes(
+      "Private Road",
+    ),
+    false,
+  );
+  const detail = await json<{ requests: Array<{ payload: unknown }> }>(
+    await call(`${mine}${query}`, f.customer),
+    200,
+  );
+  assert.ok(JSON.stringify(detail).includes("Private Road"));
+  assert.deepEqual(
+    await list(await call(`${mine}${query}`, stranger.cookie)),
+    [],
+  );
+  await db
+    .updateTable("event_days")
+    .set({ updated_at: sql<Date>`updated_at + interval '1 second'` })
+    .where("id", "=", f.day)
+    .execute();
+  await json(await call(f.decision(created.id), f.manager, approve), 409);
+  assert.equal(
+    (
+      await request(
+        await call(f.decision(created.id), f.manager, {
+          decision: "decline",
+          declineReason: "Unavailable",
+        }),
+        200,
+      )
+    ).status,
+    "declined",
+  );
+});
+
+test("new change routes deny other customers and unauthorized organizers", async () => {
+  for (const kind of ["venue_change", "service_change"] as const) {
+    const f = await fixture();
+    const stranger = await account();
+    const other = await organizer();
+    const readOnly = await account();
+    await db
+      .insertInto("organizer_memberships")
+      .values({ organizer_id: f.id, user_id: readOnly.id, role: "customer" })
+      .execute();
+    const line = await db
+      .selectFrom("event_days_services")
+      .select("id")
+      .where("event_day_id", "=", f.day)
+      .executeTakeFirstOrThrow();
+    const proposal =
+      kind === "venue_change"
+        ? {
+            kind,
+            payload: {
+              venueKind: "customer_provided",
+              customerVenue: {
+                name: "Hotel",
+                address: "Private Road",
+                instructions: null,
+              },
+            },
+          }
+        : {
+            kind,
+            payload: {
+              changes: [
+                {
+                  op: "update",
+                  serviceLineId: line.id,
+                  values: { requestedHours: 4 },
+                },
+              ],
+            },
+          };
+    const before = await persistedDay(f.day);
+    await json(await call(f.submit, stranger.cookie, proposal), 404);
+    assert.deepEqual(await persistedDay(f.day), before);
+    assert.deepEqual(await notified(f.booking), []);
+    const created = await request(
+      await call(f.submit, f.customer, proposal),
+      201,
+    );
+    const saved = await db
+      .selectFrom("event_day_change_requests")
+      .selectAll()
+      .where("id", "=", created.id)
+      .executeTakeFirstOrThrow();
+    const notices = await notified(f.booking);
+    const query = `?requestId=${created.id}`;
+    assert.deepEqual(
+      await list(await call(`${mine}${query}`, stranger.cookie)),
+      [],
+    );
+    assert.deepEqual(
+      await list(await call(`${other.queue}${query}`, other.manager)),
+      [],
+    );
+    await json(
+      await call(
+        `${other.queue}/${created.id}/decision`,
+        other.manager,
+        approve,
+      ),
+      404,
+    );
+    await json(
+      await call(f.decision(created.id), readOnly.cookie, approve),
+      403,
+    );
+    assert.deepEqual(await persistedDay(f.day), before);
+    assert.deepEqual(
+      await db
+        .selectFrom("event_day_change_requests")
+        .selectAll()
+        .where("id", "=", created.id)
+        .executeTakeFirstOrThrow(),
+      saved,
+    );
+    assert.deepEqual(await notified(f.booking), notices);
+    assert.equal(JSON.stringify(notices).includes("Private Road"), false);
+  }
+});
+
+test("competing scheduled route submissions create only one request", async () => {
+  const f = await fixture();
+  const proposal = {
+    kind: "venue_change",
+    payload: {
+      venueKind: "customer_provided",
+      customerVenue: { name: "Hotel", address: "Road", instructions: null },
+    },
+  };
+  const responses = await Promise.all([
+    call(f.submit, f.customer, proposal),
+    call(f.submit, f.customer, { kind: "cancel", proposedDate: null }),
+  ]);
+  assert.deepEqual(
+    responses.map((response) => response.status).sort(),
+    [201, 409],
+  );
+});
+
+test("scheduled venue route approves a private proposal", async () => {
+  const f = await fixture();
+  const proposal = {
+    kind: "venue_change",
+    payload: {
+      venueKind: "customer_provided",
+      customerVenue: {
+        name: "Hotel",
+        address: "Private Road",
+        instructions: null,
+      },
+    },
+  };
+  const created = await request(
+    await call(f.submit, f.customer, proposal),
+    201,
+  );
+  const detail = await json<{ requests: unknown[] }>(
+    await call(`${f.queue}?requestId=${created.id}`, f.manager),
+    200,
+  );
+  assert.equal(detail.requests.length, 1);
+  assert.equal(
+    (await request(await call(f.decision(created.id), f.manager, approve), 200))
+      .status,
+    "approved",
+  );
+  assert.equal(
+    (await persistedDay(f.day)).customer_venue_address,
+    "Private Road",
+  );
+});
+
 test("venue request retry, privacy, approval, and competing decisions", async () => {
   const f = await fixture();
   const {
@@ -1441,7 +1655,7 @@ test("mixed service approval applies once, and a failed decision rolls back", as
     .set({ venue_kind: "separate" })
     .where("id", "=", f.day)
     .execute();
-  const { submitDayChangeRequest, decideDayChangeRequest } =
+  const { decideDayChangeRequest } =
     await import("../src/services/booking-requests/day-change-requests.js");
   const { listBookingEventDaysData } =
     await import("../src/data/booking-requests/list-booking-event-days.js");
@@ -1478,29 +1692,44 @@ test("mixed service approval applies once, and a failed decision rolls back", as
     (item) => item.serviceId === remove.id,
   )!;
 
-  const created = await submitDayChangeRequest(
-    db,
-    f.customerId,
-    f.booking,
-    f.day,
-    {
-      kind: "service_change",
-      payload: {
-        changes: [
-          { op: "add", catalogServiceId: add.id, values: {} },
-          {
-            op: "update",
-            serviceLineId: first.serviceLineId!,
-            values: { requestedHours: 4 },
-          },
-          { op: "remove", serviceLineId: second.serviceLineId! },
-        ],
-      },
+  const proposal = {
+    kind: "service_change",
+    payload: {
+      changes: [
+        { op: "add", catalogServiceId: add.id, values: {} },
+        {
+          op: "update",
+          serviceLineId: first.serviceLineId!,
+          values: { requestedHours: 4 },
+        },
+        { op: "remove", serviceLineId: second.serviceLineId! },
+      ],
     },
+  };
+  const invalid = {
+    kind: "service_change",
+    payload: {
+      changes: [
+        ...proposal.payload.changes,
+        { op: "remove", serviceLineId: randomUUID() },
+      ],
+    },
+  };
+  await json(await call(f.submit, f.customer, invalid), 409);
+  const createdRequest = await request(
+    await call(f.submit, f.customer, proposal),
+    201,
   );
-  assert.ok("request" in created);
-
-  if (!("request" in created)) return;
+  const created = { request: createdRequest };
+  assert.equal(
+    (await request(await call(f.submit, f.customer, proposal), 200)).id,
+    createdRequest.id,
+  );
+  const detail = await json<{ requests: unknown[] }>(
+    await call(`${f.queue}?requestId=${createdRequest.id}`, f.manager),
+    200,
+  );
+  assert.equal(detail.requests.length, 1);
 
   const before = await persistedBooking(f.booking);
   await pool.query(
@@ -1524,22 +1753,16 @@ test("mixed service approval applies once, and a failed decision rolls back", as
   }
 
   assert.deepEqual(await persistedBooking(f.booking), before);
-  const decided = await decideDayChangeRequest(
-    db,
-    f.id,
-    manager.user_id,
-    created.request.id,
-    approve,
+  const decided = await request(
+    await call(f.decision(createdRequest.id), f.manager, approve),
+    200,
   );
-  assert.ok("request" in decided && decided.request.status === "approved");
-  const repeated = await decideDayChangeRequest(
-    db,
-    f.id,
-    manager.user_id,
-    created.request.id,
-    approve,
+  assert.equal(decided.status, "approved");
+  const repeated = await request(
+    await call(f.decision(createdRequest.id), f.manager, approve),
+    200,
   );
-  assert.ok("request" in repeated && repeated.request.status === "approved");
+  assert.equal(repeated.status, "approved");
 
   const current = (await listBookingEventDaysData(db, [f.booking]))
     .get(f.booking)!
