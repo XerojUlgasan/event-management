@@ -115,7 +115,7 @@ export const requestedDaySchema = z.strictObject({
   services: dayServices.optional(),
 });
 
-function uniqueDays(days: { date: string; eventDayId?: string }[]) {
+export function uniqueDays(days: { date: string; eventDayId?: string }[]) {
   const ids = days.flatMap((day) => (day.eventDayId ? [day.eventDayId] : []));
 
   return (

@@ -4,6 +4,7 @@ import {
   hasAtLeastOneSelection,
   packageAddonChoicesSchema,
   requestedDaySchema,
+  uniqueDays,
 } from "./booking-draft.js";
 
 export { draftVenueChoiceSchema } from "./booking-draft.js";
@@ -50,7 +51,15 @@ export const selectionAddedBySchema = z.enum(["customer", "organizer"]);
 
 const count = z.int().positive();
 
+const customerVenueReadSchema = z.strictObject({
+  name: z.string(),
+  address: z.string(),
+  instructions: z.string().nullable(),
+});
+
 export const bookingDayServiceSchema = z.object({
+  // Supplied by the day reader once the Wave 2 producer is integrated.
+  serviceLineId: id.optional(),
   serviceId: id,
   serviceVersionId: id,
   latestServiceVersionId: id,
@@ -86,7 +95,17 @@ export const bookingEventDaySchema = z.object({
   endDate: date.nullable(),
   guestCount: z.int().positive().nullable(),
   venueId: id.nullable(),
-  venueKind: z.enum(["included", "separate", "none"]).nullable().optional(),
+  venueKind: z
+    .enum([
+      "included",
+      "separate",
+      "none",
+      "customer_provided",
+      "help_requested",
+    ])
+    .nullable()
+    .optional(),
+  customerVenue: customerVenueReadSchema.nullable().optional(),
   packageVenueIds: z.array(id).optional(),
   venueVersionId: id.nullable(),
   latestVenueVersionId: id.nullable(),
@@ -132,13 +151,7 @@ export const authorizedBookingEventDaySchema = bookingEventDaySchema.extend({
       "help_requested",
     ])
     .nullable(),
-  customerVenue: z
-    .strictObject({
-      name: z.string(),
-      address: z.string(),
-      instructions: z.string().nullable(),
-    })
-    .nullable(),
+  customerVenue: customerVenueReadSchema.nullable(),
   services: z.array(bookingDayServiceSchema.extend({ serviceLineId: id })),
 });
 
@@ -312,9 +325,13 @@ export const existingDayChangeInputSchema = z.discriminatedUnion("kind", [
 
 export type VenueChoice = z.infer<typeof venueChoiceSchema>;
 
+export type VenueChoiceInput = z.input<typeof venueChoiceSchema>;
+
 export type DayChangeProposal = z.infer<typeof dayChangeProposalSchema>;
 
 export type DayChangeDecision = z.infer<typeof dayChangeDecisionSchema>;
+
+export type RequestedVenueChange = z.input<typeof requestedVenueChangeSchema>;
 
 export const dayChangeRequestQuerySchema = z.strictObject({
   requestId: id.optional(),
@@ -501,6 +518,30 @@ export const createBookingRequestSchema = organizerInquirySchema
 
 export type CreateBookingRequestInput = z.infer<
   typeof createBookingRequestSchema
+>;
+
+// Activate these intake schemas with the Wave 2 writers, not before them.
+export const committedVenueDaysSchema = z
+  .array(committedVenueDaySchema)
+  .min(1)
+  .max(366)
+  .refine(uniqueDays, "Choose distinct dates and day IDs");
+
+export const createVenueBookingRequestSchema =
+  createBookingRequestSchema.extend({
+    requestedDays: committedVenueDaysSchema,
+  });
+
+export const organizerVenueInquirySchema = organizerInquirySchema.extend({
+  requestedDays: committedVenueDaysSchema,
+});
+
+export type CreateVenueBookingRequestInput = z.input<
+  typeof createVenueBookingRequestSchema
+>;
+
+export type OrganizerVenueInquiryInput = z.input<
+  typeof organizerVenueInquirySchema
 >;
 
 export const saveRequestedDayTimesSchema = z
