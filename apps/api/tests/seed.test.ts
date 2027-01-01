@@ -624,6 +624,15 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       Object.fromEntries(changes.rows.map((r) => [r.status, r.n])),
       { approved: 3, declined: 9, pending: 6 },
     );
+    const invalidRequests = await rolloutPool.query(`
+      SELECT r.id FROM event_day_change_requests r
+      JOIN booking_requests b ON b.id = r.booking_request_id
+      JOIN event_days d ON d.id = r.event_day_id
+      WHERE r.requested_by IS DISTINCT FROM b.customer_id
+        OR (r.status = 'pending' AND r.source_day_updated_at IS DISTINCT FROM d.updated_at)
+        OR (r.kind = 'reschedule' AND r.payload->>'proposedDate' <> (d.event_date + 2)::text)
+    `);
+    assert.deepEqual(invalidRequests.rows, []);
     const coverage = await rolloutPool.query(
       `SELECT count(distinct event_type)::int AS n FROM booking_requests`,
     );
@@ -1266,6 +1275,9 @@ test("standard seed provisions and preserves the three-organizer rollout", async
       UNION ALL SELECT 'quote' FROM event_days_quotations q JOIN event_days d ON d.id=q.event_day_id
         WHERE q.day_snapshot->>'eventDate'<>d.event_date::text
           OR (q.day_snapshot->>'startsAt')::timestamptz<>d.starts_at OR (q.day_snapshot->>'endsAt')::timestamptz<>d.ends_at
+      UNION ALL SELECT 'request' FROM event_day_change_requests r JOIN event_days d ON d.id=r.event_day_id
+        WHERE (r.kind='reschedule' AND r.payload->>'proposedDate'<>(d.event_date+2)::text)
+          OR (r.status='pending' AND r.source_day_updated_at IS DISTINCT FROM d.updated_at)
       UNION ALL SELECT 'payment' FROM booking_payments p JOIN booking_quotations q ON q.id=p.booking_quotation_id
         WHERE p.created_at<q.responded_at OR p.created_at<'2028-02-01T00:00:00+08:00' OR p.paid_at<p.created_at
       UNION ALL SELECT 'timeline' FROM event_timeline_items i JOIN event_days d ON i.event_day_id=d.id

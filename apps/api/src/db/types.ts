@@ -15,7 +15,7 @@ export type CatalogEventType = "Birthday" | "Christening" | "Corporate" | "Debut
 
 export type CurrencyCode = "PHP";
 
-export type EventDayChangeKind = "cancel" | "reschedule";
+export type EventDayChangeKind = "cancel" | "reschedule" | "service_change" | "venue_change";
 
 export type EventDayChangeStatus = "approved" | "declined" | "pending";
 
@@ -236,8 +236,9 @@ export interface EventDayChangeRequests {
   event_day_id: string;
   id: Generated<string>;
   kind: EventDayChangeKind;
-  proposed_date: Timestamp | null;
+  payload: Json;
   replacement_day_id: string | null;
+  requested_by: string;
   source_day_updated_at: Timestamp;
   status: Generated<EventDayChangeStatus>;
 }
@@ -245,6 +246,9 @@ export interface EventDayChangeRequests {
 export interface EventDays {
   booking_request_id: string;
   created_at: Generated<Timestamp>;
+  customer_venue_address: string | null;
+  customer_venue_instructions: string | null;
+  customer_venue_name: string | null;
   decision_at: Timestamp | null;
   decision_by: string | null;
   decision_snapshot: Json | null;

@@ -1,4 +1,5 @@
 import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
+import { dayChangeDetailSchema } from "@event-management/contracts/booking-requests";
 import type { BookingRequest } from "./requests";
 import { request } from "../../http/request";
 
@@ -8,6 +9,11 @@ type RequestList = { requests: DayChangeRequest[] };
 
 type RequestResult = { request: DayChangeRequest };
 
+type ExistingDayChange = {
+  kind: "cancel" | "reschedule";
+  proposedDate: string | null;
+};
+
 export async function listMyChangeRequests() {
   const result = await request<RequestList>(
     "/booking-requests/mine/change-requests",
@@ -16,10 +22,34 @@ export async function listMyChangeRequests() {
   return result.requests;
 }
 
+function readRequestedDetail(
+  result: { requests: unknown[] },
+  requestId: string,
+) {
+  if (result.requests.length !== 1)
+    throw new Error("Change request detail unavailable");
+
+  const detail = dayChangeDetailSchema.parse(result.requests[0]);
+
+  if (detail.id !== requestId)
+    throw new Error("Change request detail unavailable");
+
+  return detail;
+}
+
+export async function getMyChangeRequest(requestId: string) {
+  const query = new URLSearchParams({ requestId });
+  const result = await request<{ requests: unknown[] }>(
+    `/booking-requests/mine/change-requests?${query}`,
+  );
+
+  return readRequestedDetail(result, requestId);
+}
+
 export async function requestDayChange(
   bookingId: string,
   dayId: string,
-  input: Pick<DayChangeRequest, "kind" | "proposedDate">,
+  input: ExistingDayChange,
 ) {
   const result = await request<RequestResult>(
     `/booking-requests/${encodeURIComponent(bookingId)}/days/${encodeURIComponent(dayId)}/change-requests`,
@@ -32,7 +62,7 @@ export async function requestDayChange(
 export async function changeRequestedDay(
   booking: BookingRequest,
   dayId: string,
-  input: Pick<DayChangeRequest, "kind" | "proposedDate">,
+  input: ExistingDayChange,
 ) {
   const result = await request<{ bookingRequest: BookingRequest }>(
     `/booking-requests/${encodeURIComponent(booking.id)}/days/${encodeURIComponent(dayId)}/requested-change`,
@@ -50,6 +80,18 @@ export async function listOrganizerChangeRequests(slug: string) {
   const result = await request<RequestList>(organizerRequests(slug));
 
   return result.requests;
+}
+
+export async function getOrganizerChangeRequest(
+  slug: string,
+  requestId: string,
+) {
+  const query = new URLSearchParams({ requestId });
+  const result = await request<{ requests: unknown[] }>(
+    `${organizerRequests(slug)}?${query}`,
+  );
+
+  return readRequestedDetail(result, requestId);
 }
 
 export async function decideDayChange(

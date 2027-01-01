@@ -8,8 +8,20 @@ import {
 } from "@event-management/contracts/booking-draft";
 import {
   createBookingRequestSchema,
+  committedVenueDaySchema,
+  authorizedBookingEventDaySchema,
+  customerVenueSchema,
+  dayChangeDetailSchema,
+  dayChangeDecisionSchema,
+  dayChangeProposalSchema,
+  dayChangeRequestQuerySchema,
+  dayChangeSummarySchema,
+  draftVenueChoiceSchema,
+  existingDayChangeInputSchema,
   inquiryTerminalState,
+  requestedVenueChangeSchema,
   saveRequestedDayTimesSchema,
+  venueChoiceSchema,
 } from "@event-management/contracts/booking-requests";
 import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
 import {
@@ -27,6 +39,7 @@ import {
   quotationItemInputSchema,
   quotationItemSchema,
   quotationSchema,
+  quotationVenueSnapshotSchema,
   saveQuotationDraftSchema,
   sendQuotationSchema,
 } from "@event-management/contracts/quotations";
@@ -44,6 +57,354 @@ const ids = {
   review: "77777777-7777-4777-8777-777777777777",
   request: "88888888-8888-4888-8888-888888888888",
 };
+
+test("venue and scheduled proposal contracts reject contradictory and server-owned fields", () => {
+  assert.equal(
+    existingDayChangeInputSchema.safeParse({
+      kind: "cancel",
+      proposedDate: null,
+    }).success,
+    true,
+  );
+  assert.equal(
+    existingDayChangeInputSchema.safeParse({
+      kind: "reschedule",
+      proposedDate: "2027-01-16",
+    }).success,
+    true,
+  );
+  assert.equal(
+    existingDayChangeInputSchema.safeParse({
+      kind: "venue_change",
+      payload: { venueKind: "help_requested" },
+    }).success,
+    false,
+  );
+  assert.equal(
+    draftVenueChoiceSchema.safeParse({
+      venueKind: "customer_provided",
+      customerVenue: { name: "" },
+    }).success,
+    true,
+  );
+  assert.equal(
+    requestedVenueChangeSchema.safeParse({
+      kind: "venue_change",
+      expectedUpdatedAt: "2027-01-01T00:00:00Z",
+      payload: { venueKind: "help_requested" },
+    }).success,
+    true,
+  );
+  assert.deepEqual(
+    customerVenueSchema.parse({
+      name: " Hotel ",
+      address: " Road ",
+      instructions: "  ",
+    }),
+    { name: "Hotel", address: "Road", instructions: null },
+  );
+  assert.equal(
+    customerVenueSchema.safeParse({ name: " ", address: "Road" }).success,
+    false,
+  );
+  assert.equal(
+    venueChoiceSchema.safeParse({
+      venueKind: "help_requested",
+      venueId: null,
+      customerVenue: { name: "Hotel", address: "Road" },
+    }).success,
+    false,
+  );
+  assert.equal(
+    dayChangeProposalSchema.safeParse({
+      kind: "venue_change",
+      payload: {
+        venueKind: "catalog",
+        venueId: ids.venue,
+        display: { name: "Hall" },
+      },
+    }).success,
+    false,
+  );
+  assert.equal(
+    dayChangeProposalSchema.safeParse({
+      kind: "venue_change",
+      payload: { venueKind: "help_requested" },
+    }).success,
+    false,
+  );
+  assert.equal(
+    dayChangeProposalSchema.safeParse({ kind: "cancel", payload: {} }).success,
+    true,
+  );
+  assert.equal(
+    dayChangeProposalSchema.safeParse({
+      kind: "reschedule",
+      payload: { proposedDate: "2027-01-16" },
+    }).success,
+    true,
+  );
+});
+
+test("drafts preserve incomplete venue data; committed days require valid choices", () => {
+  const fields = bookingDraftFieldsSchema.parse({
+    requestedDays: [
+      {
+        eventDayId: ids.first,
+        date: "2027-01-16",
+        venueKind: "customer_provided",
+        customerVenue: { name: "Hotel" },
+      },
+    ],
+  });
+  const result = applyBookingDraftPatch(fields, {
+    upsertDays: [
+      {
+        eventDayId: ids.first,
+        customerVenue: { name: "Hotel", address: "Road" },
+      },
+    ],
+  });
+  assert.equal(result.requestedDays?.[0].customerVenue?.address, "Road");
+  const help = bookingDraftFieldsSchema.parse({
+    requestedDays: [
+      {
+        eventDayId: ids.first,
+        date: "2027-01-16",
+        venueKind: "help_requested",
+      },
+    ],
+  });
+  assert.throws(
+    () =>
+      applyBookingDraftPatch(help, {
+        upsertDays: [
+          { eventDayId: ids.first, customerVenue: { name: "Hotel" } },
+        ],
+      }),
+    /Venue details/,
+  );
+  assert.throws(
+    () =>
+      applyBookingDraftPatch(result, {
+        upsertDays: [{ eventDayId: ids.first, venueId: ids.venue }],
+      }),
+    /Venue details/,
+  );
+  const partial = applyBookingDraftPatch(result, {
+    upsertDays: [
+      { eventDayId: ids.first, customerVenue: { address: "New Road" } },
+    ],
+  });
+  assert.deepEqual(partial.requestedDays?.[0].customerVenue, {
+    name: "Hotel",
+    address: "New Road",
+  });
+  const catalog = bookingDraftFieldsSchema.parse({
+    requestedDays: [
+      {
+        eventDayId: ids.first,
+        date: "2027-01-16",
+        venueKind: "separate",
+        venueId: ids.venue,
+        venueMinutes: 120,
+      },
+    ],
+  });
+  const switched = applyBookingDraftPatch(catalog, {
+    upsertDays: [{ eventDayId: ids.first, venueKind: "help_requested" }],
+  });
+  assert.equal(switched.requestedDays?.[0].venueId, null);
+  assert.equal(switched.requestedDays?.[0].venueMinutes, undefined);
+  assert.equal(
+    committedVenueDaySchema.safeParse({
+      date: "2027-01-16",
+      venueKind: "customer_provided",
+      venueId: null,
+      customerVenue: { name: "Hotel" },
+    }).success,
+    false,
+  );
+  assert.equal(
+    committedVenueDaySchema.safeParse({
+      date: "2027-01-16",
+      venueKind: "help_requested",
+      venueId: null,
+      packageId: ids.package,
+      venueMinutes: 10,
+    }).success,
+    false,
+  );
+  assert.equal(
+    committedVenueDaySchema.safeParse({
+      date: "2027-01-16",
+      venueKind: "customer_provided",
+      venueId: null,
+      packageId: ids.package,
+      customerVenue: { name: " Hotel ", address: " Road " },
+    }).success,
+    true,
+  );
+});
+
+test("request detail contract separates private payload from summary and quote snapshots", () => {
+  assert.equal(
+    authorizedBookingEventDaySchema.shape.services.element.shape.serviceLineId.safeParse(
+      ids.first,
+    ).success,
+    true,
+  );
+  assert.equal(
+    authorizedBookingEventDaySchema.shape.services.element.shape.serviceLineId.safeParse(
+      undefined,
+    ).success,
+    false,
+  );
+  const summary = {
+    id: ids.request,
+    bookingId: ids.first,
+    eventDayId: ids.second,
+    customerName: "Customer",
+    eventType: null,
+    date: "2027-01-16",
+    startsAt: null,
+    endsAt: null,
+    timeZone: "Asia/Manila",
+    kind: "venue_change",
+    proposedDate: null,
+    status: "pending",
+    declineReason: null,
+    replacementDayId: null,
+    createdAt: "2027-01-01T00:00:00Z",
+    decidedAt: null,
+  };
+  const payload = {
+    venueKind: "customer_provided",
+    customerVenue: { name: "Hotel", address: "Road" },
+    display: {
+      before: {
+        venueKind: "help_requested",
+        venueId: null,
+        name: null,
+        customerVenue: null,
+      },
+      after: {
+        venueKind: "customer_provided",
+        venueId: null,
+        name: "Hotel",
+        customerVenue: { name: "Hotel", address: "Road" },
+      },
+    },
+  };
+  assert.equal(dayChangeSummarySchema.safeParse(summary).success, true);
+  assert.equal(
+    dayChangeSummarySchema.safeParse({ ...summary, payload }).success,
+    false,
+  );
+  assert.equal(
+    dayChangeDetailSchema.safeParse({ ...summary, payload }).success,
+    true,
+  );
+  assert.equal(
+    dayChangeDetailSchema.safeParse({
+      ...summary,
+      payload: { ...payload, display: { name: "Hotel" } },
+    }).success,
+    false,
+  );
+  assert.equal(
+    dayChangeDetailSchema.safeParse({
+      ...summary,
+      kind: "service_change",
+      payload: {
+        changes: [{ op: "remove", serviceLineId: ids.service }],
+        display: {
+          changes: [{ name: "DJ", before: { requestedHours: 2 }, after: null }],
+        },
+      },
+    }).success,
+    true,
+  );
+  assert.equal(
+    dayChangeRequestQuerySchema.safeParse({ requestId: ids.request }).success,
+    true,
+  );
+  assert.equal(
+    dayChangeRequestQuerySchema.safeParse({ requestId: "invalid" }).success,
+    false,
+  );
+  assert.equal(
+    quotationVenueSnapshotSchema.safeParse({
+      venueKind: "customer_provided",
+      venueName: "Hotel",
+      address: "Road",
+      instructions: "private",
+    }).success,
+    false,
+  );
+});
+
+test("service proposals reject empty changes and duplicate targets", () => {
+  const proposal = (changes: unknown[]) =>
+    dayChangeProposalSchema.safeParse({
+      kind: "service_change",
+      payload: { changes },
+    }).success;
+
+  assert.equal(proposal([]), false);
+  assert.equal(
+    proposal([
+      {
+        op: "update",
+        serviceLineId: ids.first,
+        values: { requestedHours: undefined },
+      },
+    ]),
+    false,
+  );
+  assert.equal(
+    proposal([
+      {
+        op: "update",
+        serviceLineId: ids.first,
+        values: { addonQuantities: [] },
+      },
+    ]),
+    true,
+  );
+  assert.equal(
+    proposal([
+      { op: "remove", serviceLineId: ids.first },
+      { op: "update", serviceLineId: ids.first, values: { requestedPax: 10 } },
+    ]),
+    false,
+  );
+  assert.equal(
+    proposal([
+      { op: "add", catalogServiceId: ids.service, values: {} },
+      { op: "add", catalogServiceId: ids.service, values: {} },
+    ]),
+    false,
+  );
+  assert.equal(
+    proposal([{ op: "remove", serviceLineId: ids.first, display: {} }]),
+    false,
+  );
+  assert.equal(
+    dayChangeDecisionSchema.safeParse({
+      decision: "decline",
+      declineReason: "  ",
+    }).success,
+    false,
+  );
+  assert.deepEqual(
+    dayChangeDecisionSchema.parse({
+      decision: "decline",
+      declineReason: "  No availability  ",
+    }),
+    { decision: "decline", declineReason: "No availability" },
+  );
+});
 
 const days = [
   {
@@ -363,7 +724,6 @@ const quoteDraft = {
   expectedDayUpdatedAt: "2027-01-01T00:00:00.000Z",
   currentOffer: null,
   expectedDraftRevision: null,
-  terms: null,
   revisionReason: null,
   items: [item],
   reviewed: true,
@@ -403,7 +763,6 @@ test("send and keep require distinct pending review IDs; confirmation targets th
         expectedPendingReviewIds: [ids.review],
       },
     ],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   };
@@ -472,7 +831,6 @@ test("public quotation excludes private review snapshots and organizer compariso
     version: 1,
     currency: "PHP",
     status: "sent",
-    terms: null,
     previousQuotationId: null,
     revisionReason: null,
     createdAt: at,
@@ -553,6 +911,17 @@ test("public quotation excludes private review snapshots and organizer compariso
       },
     ],
     downPaymentMinor: null,
+    payment: {
+      required: false,
+      autoConfirm: false,
+      appliedCreditMinor: 0,
+      paidMinor: 0,
+      dueMinor: 0,
+      balanceMinor: 600000,
+      excessMinor: 0,
+      unappliedMinor: 0,
+      canPay: false,
+    },
     expiryDays: null,
     expiresAt: null,
     customerResponse: null,

@@ -275,12 +275,90 @@ async function fixture(
     ...tenant,
     booking: booking.id,
     customer: owner.cookie,
+    customerId: owner.id,
     day: day.id,
     other: other.id,
     submit: `/booking-requests/${booking.id}/days/${day.id}/change-requests`,
     decision: (id: string) => `${tenant.queue}/${id}/decision`,
   };
 }
+
+test("scoped detail reads retain private venue history while lists stay brief", async () => {
+  const f = await fixture();
+  const stranger = await account();
+  const otherTenant = await organizer();
+  const privateVenue = {
+    name: "Private hotel",
+    address: "123 Private Road",
+    instructions: "Side entrance",
+  };
+  const payload = {
+    venueKind: "customer_provided",
+    customerVenue: privateVenue,
+    display: {
+      before: {
+        venueKind: "help_requested",
+        venueId: null,
+        name: null,
+        customerVenue: null,
+      },
+      after: {
+        venueKind: "customer_provided",
+        venueId: null,
+        name: privateVenue.name,
+        customerVenue: privateVenue,
+      },
+    },
+  };
+  const { id } = await db
+    .insertInto("event_day_change_requests")
+    .values({
+      booking_request_id: f.booking,
+      event_day_id: f.day,
+      source_day_updated_at: (await persistedDay(f.day)).updated_at,
+      requested_by: f.customerId,
+      kind: "venue_change",
+      payload: JSON.stringify(payload),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const detailPath = `?requestId=${encodeURIComponent(id)}`;
+
+  for (const [path, cookie] of [
+    [mine, f.customer],
+    [f.queue, f.manager],
+  ] as const) {
+    const summary = await list(await call(path, cookie));
+    assert.equal(summary.length, 1);
+    assert.equal(JSON.stringify(summary).includes(privateVenue.address), false);
+    assert.equal(
+      JSON.stringify(summary).includes(privateVenue.instructions),
+      false,
+    );
+    const result = await json<{
+      requests: Array<{ id: string; payload: unknown }>;
+    }>(await call(`${path}${detailPath}`, cookie), 200);
+    assert.equal(result.requests.length, 1);
+    assert.equal(result.requests[0]?.id, id);
+    assert.deepEqual(result.requests[0]?.payload, payload);
+  }
+
+  assert.deepEqual(
+    await list(await call(`${mine}${detailPath}`, stranger.cookie)),
+    [],
+  );
+  assert.deepEqual(
+    await list(
+      await call(`${otherTenant.queue}${detailPath}`, otherTenant.manager),
+    ),
+    [],
+  );
+  await json(await call(f.decision(id), f.manager, approve), 409);
+  await json(
+    await call(f.submit, f.customer, { kind: "venue_change", payload }),
+    400,
+  );
+});
 
 function persistedDay(id: string) {
   return db
@@ -491,6 +569,25 @@ test("only the booking customer submits and only the scoped manager decides; can
   const pending = await request(submitted[0]!, 201);
   assert.equal(pending.status, "pending");
   assert.equal(pending.decidedAt, null);
+  const stored = await db
+    .selectFrom("event_day_change_requests")
+    .select(["payload", "requested_by"])
+    .where("id", "=", pending.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(stored.payload, {});
+  assert.equal(stored.requested_by, f.customerId);
+
+  for (const [path, cookie] of [
+    [mine, f.customer],
+    [f.queue, f.manager],
+  ] as const) {
+    const filtered = await json<{ requests: unknown[] }>(
+      await call(`${path}?requestId=${pending.id}`, cookie),
+      200,
+    );
+    assert.deepEqual(filtered.requests, [{ ...pending, payload: {} }]);
+  }
+
   assert.deepEqual(await request(submitted[1]!, 200), pending);
   await json(
     await call(f.submit, f.customer, {
@@ -756,6 +853,13 @@ test("move rolls back fully, then concurrent approvals create one replacement wi
   const otherDay = await persistedDay(f.other);
   const beforeSelections = await selections(f.booking);
   const pending = await request(await call(f.submit, f.customer, input), 201);
+  const stored = await db
+    .selectFrom("event_day_change_requests")
+    .select(["payload", "requested_by"])
+    .where("id", "=", pending.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(stored.payload, { proposedDate: input.proposedDate });
+  assert.equal(stored.requested_by, f.customerId);
   assert.deepEqual(await selections(f.booking), beforeSelections);
   assert.deepEqual(await persistedDay(f.day), original);
   await json(await call(f.decision(pending.id), f.manager, approve), 400);

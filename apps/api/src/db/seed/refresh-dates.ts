@@ -82,11 +82,9 @@ const dates: CalendarColumns = {
   },
   event_day_change_requests: {
     key: [...booking, "event_day_id", "status"],
-    dates: [
-      "created_at",
-      "source_day_updated_at",
-      "decided_at",
-      "proposed_date",
+    dates: ["created_at", "source_day_updated_at", "decided_at"],
+    extra: [
+      sql`payload=case when t.kind='reschedule' and s.kind='reschedule' then jsonb_set(t.payload, '{proposedDate}', s.payload->'proposedDate') else t.payload end`,
     ],
   },
   booking_quotations: {
@@ -297,6 +295,11 @@ export async function refreshSeedDates(
     if (table === "messages")
       changed.push(
         sql`s.body ~ '[0-9]{4}-[0-9]{2}-[0-9]{2}' and t.body<>s.body`,
+      );
+
+    if (table === "event_day_change_requests")
+      changed.push(
+        sql`t.kind='reschedule' and s.kind='reschedule' and t.payload->'proposedDate' is distinct from s.payload->'proposedDate'`,
       );
 
     if (table === "notifications")

@@ -1,4 +1,7 @@
-import { dayChangeDeclineReasonSchema } from "@event-management/contracts/booking-requests";
+import {
+  dayChangeDecisionSchema,
+  dayChangeRequestQuerySchema,
+} from "@event-management/contracts/booking-requests";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { SMALL_JSON_BODY_LIMIT_BYTES } from "../../constants/http.js";
@@ -26,18 +29,23 @@ export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
       path: "/organizers/{slug}/change-requests",
       tags: ["Organizers"],
       middleware: [requireSession, requireOrganizerAdmin],
-      request: { params: slugParams },
+      request: { params: slugParams, query: dayChangeRequestQuerySchema },
       responses: { ...errors, 200: dayChangesResponse },
     }),
-    async (c) =>
-      c.json(
+    async (c) => {
+      return c.json(
         {
-          requests: await listDayChangeRequests(c.get("db"), {
-            organizerId: c.get("organizer").id,
-          }),
+          requests: await listDayChangeRequests(
+            c.get("db"),
+            {
+              organizerId: c.get("organizer").id,
+            },
+            c.req.valid("query").requestId,
+          ),
         },
         200,
-      ),
+      );
+    },
   );
 
   routes.openapi(
@@ -52,18 +60,7 @@ export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
       ],
       request: {
         params: slugParams.extend({ requestId: z.uuid() }),
-        body: body(
-          z.discriminatedUnion("decision", [
-            z.strictObject({
-              decision: z.literal("approve"),
-              availabilityConfirmed: z.boolean().optional(),
-            }),
-            z.strictObject({
-              decision: z.literal("decline"),
-              declineReason: dayChangeDeclineReasonSchema,
-            }),
-          ]),
-        ),
+        body: body(dayChangeDecisionSchema),
       },
       responses: { ...errors, 200: dayChangeResponse },
     }),

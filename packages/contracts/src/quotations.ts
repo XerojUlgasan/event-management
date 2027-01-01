@@ -394,6 +394,23 @@ export const bookingCheckoutSchema = z.strictObject({
 });
 
 // Public quotation contains no organizer review snapshots or actor identities.
+// Quote snapshots never include operational instructions.
+export const quotationVenueSnapshotSchema = z.discriminatedUnion("venueKind", [
+  z.strictObject({ venueKind: z.literal("included"), venueName: z.string() }),
+  z.strictObject({ venueKind: z.literal("separate"), venueName: z.string() }),
+  z.strictObject({
+    venueKind: z.literal("customer_provided"),
+    venueName: z.string(),
+    address: z.string(),
+  }),
+  z.strictObject({ venueKind: z.literal("help_requested") }),
+  z.strictObject({ venueKind: z.literal("none") }),
+]);
+
+export type QuotationVenueSnapshot = z.infer<
+  typeof quotationVenueSnapshotSchema
+>;
+
 export const quotationSchema = z.strictObject({
   id,
   eventDayId: id,
