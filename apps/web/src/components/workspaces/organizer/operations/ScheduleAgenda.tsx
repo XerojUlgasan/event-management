@@ -215,6 +215,7 @@ export function ScheduleAgenda({
         collapse,
         week,
         workspaceHref,
+        organizerSlug,
         events,
         periodStart: period[0],
       }}

@@ -17,8 +17,9 @@ import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalo
 
 export type DayEditorService = Omit<
   BookingEventDay["services"][number],
-  "serviceVersionId" | "latestServiceVersionId"
+  "serviceVersionId" | "latestServiceVersionId" | "serviceLineId"
 > & {
+  serviceLineId?: string;
   addons?: PackageAddon[];
   addonQuantities?: { addonId: string; quantity: number }[];
   allowExtraGuests?: boolean;

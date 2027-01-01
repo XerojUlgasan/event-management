@@ -18,6 +18,7 @@ import {
 import "../../../../styles/booking-requests/booking-flow-dialog.css";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
+import { VenueArrangementFields } from "../../../booking-requests/VenueArrangementFields";
 import { InquiryDatePicker } from "../../../booking-requests/InquiryDatePicker";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 import { InquiryServiceRow, type DayEditorService } from "./InquiryServiceRow";
@@ -165,6 +166,23 @@ export function InquiryDayEditor({
     includedMinutes: day?.venueIncludedMinutes ?? null,
     maxGuests: day?.venueMaxGuests ?? null,
   });
+  const [arrangement, setArrangement] = useState<
+    "catalog" | "customer_provided" | "help_requested" | "none"
+  >(
+    day?.venueKind === "customer_provided" ||
+      day?.venueKind === "help_requested"
+      ? day.venueKind
+      : day?.venueId
+        ? "catalog"
+        : "none",
+  );
+  const [customerVenue, setCustomerVenue] = useState({
+    name: day?.customerVenue?.name ?? "",
+    address: day?.customerVenue?.address ?? "",
+    instructions: day?.customerVenue?.instructions ?? "",
+  });
+  const [validateVenue, setValidateVenue] = useState(false);
+  const venueFields = useRef<HTMLDivElement>(null);
   const [selectedPackage, setSelectedPackage] = useState({
     id: day?.packageId ?? null,
     name: day?.packageName ?? "",
@@ -575,12 +593,46 @@ export function InquiryDayEditor({
       return;
     }
 
+    if (
+      arrangement === "customer_provided" &&
+      (!customerVenue.name.trim() || !customerVenue.address.trim())
+    ) {
+      setValidateVenue(true);
+      setError("Enter a venue name and address.");
+      const inputs =
+        venueFields.current?.querySelectorAll<HTMLInputElement>("input");
+      const missing = inputs?.[customerVenue.name.trim() ? 1 : 0];
+      missing?.focus();
+      missing?.scrollIntoView?.({ block: "nearest" });
+
+      return;
+    }
+
     const parsed = eventDayPlanSchema.safeParse({
       date,
       startsAt,
       endsAt,
       guestCount: guests ? Number(guests) : null,
-      venueId: venue.id,
+      ...(arrangement === "customer_provided"
+        ? {
+            venueKind: "customer_provided",
+            venueId: null,
+            customerVenue: {
+              name: customerVenue.name.trim(),
+              address: customerVenue.address.trim(),
+              instructions: customerVenue.instructions.trim() || null,
+            },
+          }
+        : arrangement === "help_requested"
+          ? { venueKind: "help_requested", venueId: null }
+          : {
+              venueId: venue.id,
+              venueKind: venue.id
+                ? separateVenue
+                  ? "separate"
+                  : "included"
+                : "none",
+            }),
       ...((addonsEdited ||
         !originalPackage ||
         !(day?.unavailablePackageAddonCount ?? 0)) && { packageAddons }),
@@ -602,6 +654,7 @@ export function InquiryDayEditor({
     });
 
     if (!parsed.success) {
+      setValidateVenue(true);
       setError(parsed.error.issues[0]?.message ?? "Check the day details.");
 
       return;
@@ -609,11 +662,6 @@ export function InquiryDayEditor({
 
     const savedDay = {
       ...parsed.data,
-      venueKind: venue.id
-        ? separateVenue
-          ? ("separate" as const)
-          : ("included" as const)
-        : ("none" as const),
       services: (parsed.data.services ?? []).map((entry) => ({
         ...entry,
         addonQuantities:
@@ -655,13 +703,10 @@ export function InquiryDayEditor({
 
   function choosePackage(next: CatalogPackage) {
     if (next.id !== selectedPackage.id) {
-      prefillVenue.current =
-        !!organizerSlug &&
-        (next.venueIds?.length ?? (next.venueId ? 1 : 0)) > 0;
+      prefillVenue.current = false;
       setVenueHoursInput(undefined);
       setVenueNotice("");
       setPendingChoice(false);
-      setVenue({ id: null, name: "", includedMinutes: null, maxGuests: null });
       const quantities =
         next.id === day?.packageId ? savedAddonQuantities(day) : {};
 
@@ -814,14 +859,6 @@ export function InquiryDayEditor({
                   setPendingChoice(false);
                   setVenueNotice("");
 
-                  if (!separateVenue)
-                    setVenue({
-                      id: null,
-                      name: "",
-                      includedMinutes: null,
-                      maxGuests: null,
-                    });
-
                   setServices((current) =>
                     current.filter((item) => !item.included),
                   );
@@ -837,6 +874,8 @@ export function InquiryDayEditor({
                     ),
                   );
                 } else {
+                  setArrangement("none");
+                  setCustomerVenue({ name: "", address: "", instructions: "" });
                   setVenue({
                     id: null,
                     name: "",
@@ -899,12 +938,65 @@ export function InquiryDayEditor({
                 ? separateVenue
                   ? "Chosen separately"
                   : "Included in package"
-                : "No venue"}
+                : arrangement === "customer_provided"
+                  ? "Customer-provided venue"
+                  : arrangement === "help_requested"
+                    ? "Help finding a venue requested"
+                    : "No venue"}
             </p>
             <Button
               type="button"
               variant="secondary"
-              aria-pressed={!venue.id && !pendingChoice}
+              aria-pressed={arrangement === "customer_provided"}
+              onClick={() => {
+                setArrangement("customer_provided");
+                setVenue({
+                  id: null,
+                  name: "",
+                  includedMinutes: null,
+                  maxGuests: null,
+                });
+                setPendingChoice(false);
+                setDirty(true);
+              }}
+            >
+              Customer-provided venue
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              aria-pressed={arrangement === "help_requested"}
+              onClick={() => {
+                setArrangement("help_requested");
+                setCustomerVenue({ name: "", address: "", instructions: "" });
+                setVenue({
+                  id: null,
+                  name: "",
+                  includedMinutes: null,
+                  maxGuests: null,
+                });
+                setPendingChoice(false);
+                setDirty(true);
+              }}
+            >
+              Help requested
+            </Button>
+            {arrangement === "customer_provided" && (
+              <div ref={venueFields}>
+                <VenueArrangementFields
+                  value={customerVenue}
+                  validate={validateVenue}
+                  onChange={(value) => {
+                    setCustomerVenue(value);
+                    setDirty(true);
+                  }}
+                />
+              </div>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              aria-pressed={arrangement === "none" && !pendingChoice}
               onClick={() => {
                 setVenue({
                   id: null,
@@ -913,6 +1005,8 @@ export function InquiryDayEditor({
                   maxGuests: null,
                 });
                 prefillVenue.current = false;
+                setArrangement("none");
+                setCustomerVenue({ name: "", address: "", instructions: "" });
                 setVenueHoursInput(undefined);
                 setPendingChoice(false);
                 setVenueNotice("");
@@ -933,6 +1027,12 @@ export function InquiryDayEditor({
                     disabled={tooSmall}
                     aria-pressed={venue.id === option.id}
                     onClick={() => {
+                      setArrangement("catalog");
+                      setCustomerVenue({
+                        name: "",
+                        address: "",
+                        instructions: "",
+                      });
                       setVenue({
                         id: option.id,
                         name: option.name,
@@ -1553,6 +1653,12 @@ export function InquiryDayEditor({
                           setAddonQuantities({});
                           setAddonsEdited(false);
                         } else {
+                          setArrangement("catalog");
+                          setCustomerVenue({
+                            name: "",
+                            address: "",
+                            instructions: "",
+                          });
                           setVenue({
                             id: item.id,
                             name: item.name,
@@ -1590,6 +1696,12 @@ export function InquiryDayEditor({
 
                         setPendingChoice(false);
                         setVenueNotice("");
+                        setArrangement("catalog");
+                        setCustomerVenue({
+                          name: "",
+                          address: "",
+                          instructions: "",
+                        });
                         setVenue({
                           ...next,
                           includedMinutes: next.includedMinutes ?? null,

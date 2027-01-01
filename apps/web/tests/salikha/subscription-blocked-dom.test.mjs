@@ -435,9 +435,30 @@ test("change requests stay readable when decisions are blocked during confirmati
   const originalFetch = globalThis.fetch;
   const writes = [];
   let status = "active";
+  const entry = {
+    id: "11111111-1111-4111-8111-111111111111",
+    bookingId: "22222222-2222-4222-8222-222222222222",
+    eventDayId: "33333333-3333-4333-8333-333333333333",
+    customerName: "Ana",
+    eventType: "Wedding",
+    kind: "cancel",
+    status: "pending",
+    date: "2099-01-02",
+    startsAt: null,
+    endsAt: null,
+    timeZone: "Asia/Manila",
+    proposedDate: null,
+    declineReason: null,
+    replacementDayId: null,
+    createdAt: "2026-12-01T00:00:00Z",
+    decidedAt: null,
+  };
 
   globalThis.fetch = async (input, init) => {
     if (String(input).endsWith("/me")) return profileOf(member(status));
+
+    if (String(input).includes("requestId="))
+      return Response.json({ requests: [{ ...entry, payload: {} }] });
 
     writes.push(`${init?.method} ${String(input)}`);
 
@@ -453,30 +474,16 @@ test("change requests stay readable when decisions are blocked during confirmati
         error: "",
         loading: false,
         setRequests: () => {},
-        requests: [
-          {
-            id: "request-1",
-            bookingId: "booking-1",
-            eventDayId: "day-1",
-            customerName: "Ana",
-            eventType: "Wedding",
-            kind: "cancel",
-            status: "pending",
-            date: "2099-01-02",
-            currentDate: "2099-01-02",
-            eventDate: "2099-01-02",
-            proposedDate: null,
-            reason: "Plans changed",
-            declineReason: null,
-            createdAt: "2026-12-01T00:00:00Z",
-            decidedAt: null,
-          },
-        ],
+        requests: [entry],
       }),
     ),
   );
 
-  const opener = view.container.querySelector('li button[aria-pressed="true"]');
+  const opener = view.container.querySelector(
+    'li button[aria-pressed="false"]',
+  );
+  await React.act(async () => opener.click());
+  await settle();
   const panel = document.getElementById(opener.getAttribute("aria-controls"));
   assert.equal(panel.getAttribute("aria-label"), "Request details");
   assert.match(panel.textContent, /Ana/);
@@ -513,10 +520,347 @@ test("change requests stay readable when decisions are blocked during confirmati
     submit.getAttribute("aria-describedby"),
   );
   assert.equal(opener.disabled, false);
-  assert.ok(document.querySelector(".change-review a[href*='booking-1']"));
+  assert.ok(
+    document.querySelector(
+      ".change-review a[href*='22222222-2222-4222-8222-222222222222']",
+    ),
+  );
   assert.deepEqual(writes, []);
   await view.close();
   globalThis.fetch = originalFetch;
+});
+
+test("organizer opens a redacted venue proposal and reviews one decision", async () => {
+  const { OrganizerChangeRequestsPage } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/OrganizerChangeRequestsPage.tsx",
+  );
+  const originalFetch = globalThis.fetch;
+  const entry = {
+    id: "11111111-1111-4111-8111-111111111111",
+    bookingId: "22222222-2222-4222-8222-222222222222",
+    eventDayId: "33333333-3333-4333-8333-333333333333",
+    customerName: "Ana",
+    eventType: "Wedding",
+    kind: "venue_change",
+    status: "pending",
+    date: "2099-01-02",
+    startsAt: null,
+    endsAt: null,
+    timeZone: "Asia/Manila",
+    proposedDate: null,
+    declineReason: null,
+    replacementDayId: null,
+    createdAt: "2026-12-01T00:00:00Z",
+    decidedAt: null,
+  };
+  let reads = 0;
+  globalThis.fetch = async (input) => {
+    if (String(input).endsWith("/me")) return profileOf(member("active"));
+
+    reads++;
+
+    if (String(input).includes("/organizer-operations/inquiries/")) return Response.json({ bookingRequest: { eventDays: [{ id: entry.eventDayId, venueKind: "customer_provided", customerVenue: { name: "Changed hotel", address: "New street", instructions: null }, services: [] }] } });
+
+    return Response.json({
+      requests: [
+        {
+          ...entry,
+          payload: {
+            venueKind: "customer_provided",
+            customerVenue: {
+              name: "Hotel",
+              address: "Private street",
+              instructions: null,
+            },
+            display: {
+              before: {
+                venueKind: "included",
+                venueId: "44444444-4444-4444-8444-444444444444",
+                name: "Original hall",
+                customerVenue: null,
+              },
+              after: {
+                venueKind: "customer_provided",
+                venueId: null,
+                name: "Hotel",
+                customerVenue: {
+                  name: "Hotel",
+                  address: "Private street",
+                  instructions: null,
+                },
+              },
+            },
+          },
+        },
+      ],
+    });
+  };
+
+  const view = await render(
+    provide(
+      active,
+      React.createElement(OrganizerChangeRequestsPage, {
+        slug: "org-1",
+        workspaceHref: "/app/organizers/org-1",
+        error: "",
+        loading: false,
+        setRequests: () => {},
+        requests: [entry],
+      }),
+    ),
+  );
+
+  assert.equal(reads, 0);
+  assert.doesNotMatch(view.container.textContent, /Private street/);
+  await React.act(async () =>
+    view.container.querySelector("li button").click(),
+  );
+  await settle();
+  assert.equal(reads, 2);
+  assert.match(view.container.textContent, /Changed hotel/);
+  assert.match(view.container.textContent, /New street/);
+  assert.match(view.container.textContent, /Original hall/);
+  assert.match(view.container.textContent, /Private street/);
+  assert.equal(
+    [...view.container.querySelectorAll(".change-actions button")].filter(
+      (button) => button.textContent === "Approve venue change",
+    ).length,
+    1,
+  );
+  await view.close();
+  globalThis.fetch = originalFetch;
+});
+
+test("pending plan never crosses requests or organizer changes", async () => {
+  const { OrganizerChangeRequestsPage } = await server.ssrLoadModule("/src/components/workspaces/organizer/operations/OrganizerChangeRequestsPage.tsx");
+  const oldFetch = globalThis.fetch;
+  const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  const days = ["33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"];
+  const bookings = ["55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666"];
+
+  const entries = ids.map((id, i) => ({ id, bookingId: bookings[i], eventDayId: days[i], customerName: `Customer ${i}`, eventType: "Event", kind: "venue_change", status: "pending", date: "2099-01-02", startsAt: null, endsAt: null, timeZone: "Asia/Manila", proposedDate: null, declineReason: null, replacementDayId: null, createdAt: "2026-12-01T00:00:00Z", decidedAt: null }));
+
+  const waiting = [];
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/me")) return profileOf(member("active"));
+
+    const url = new URL(input);
+
+    if (url.pathname.includes("/organizer-operations/inquiries/")) return new Promise((resolve) => waiting.push({ resolve, slug: init.headers["X-Organizer-Slug"], booking: url.pathname.split("/").at(-1) }));
+
+    const entry = entries.find((item) => item.id === url.searchParams.get("requestId"));
+
+    return Response.json({ requests: [{ ...entry, payload: { venueKind: "catalog", venueId: bookings[0], display: { before: { venueKind: "none", venueId: null, name: null, customerVenue: null }, after: { venueKind: "catalog", venueId: bookings[0], name: "Proposal", customerVenue: null } } } }] });
+  };
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+
+  const props = { slug: "org-a", workspaceHref: "/app", requests: entries, setRequests: () => {}, error: "", loading: false };
+
+  let beforeEffects = "";
+  function Probe({ slug }) {
+    React.useLayoutEffect(() => { beforeEffects = host.textContent; }, [slug]);
+
+    return provide(active, React.createElement(OrganizerChangeRequestsPage, { ...props, slug }));
+  }
+
+  const mount = (overrides = {}) => React.createElement(Probe, { slug: overrides.slug ?? props.slug });
+
+  await React.act(async () => root.render(mount()));
+  await React.act(async () => host.querySelectorAll("li button")[0].click());
+  await settle();
+  await React.act(async () => host.querySelectorAll("li button")[1].click());
+  await settle();
+  assert.equal(waiting.length, 2);
+
+  const result = (index, name) => Response.json({ bookingRequest: { eventDays: [{ id: days[index], venueName: name, venueKind: "separate", services: [] }] } });
+
+  await React.act(async () => waiting[0].resolve(result(0, "Old secret")));
+  await settle();
+  assert.doesNotMatch(host.textContent, /Old secret/);
+  assert.equal([...host.querySelectorAll(".change-actions button")].find((button) => button.textContent === "Approve venue change").disabled, true);
+  await React.act(async () => waiting[1].resolve(result(1, "Live B Hall")));
+  await settle();
+  assert.match(host.textContent, /Live B Hall/);
+  await React.act(async () => root.render(mount({ slug: "org-b" })));
+  assert.doesNotMatch(beforeEffects, /Live B Hall/);
+  assert.doesNotMatch(host.textContent, /Live B Hall/);
+  await settle();
+  assert.equal(waiting.at(-1).slug, "org-b");
+  await React.act(async () => root.unmount());
+  host.remove();
+  globalThis.fetch = oldFetch;
+});
+
+test("organizer reviews service operations as one proposal", async () => {
+  const { ChangeRequestReview } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/ChangeRequestReview.tsx",
+  );
+  const entry = {
+    id: "11111111-1111-4111-8111-111111111111",
+    bookingId: "22222222-2222-4222-8222-222222222222",
+    eventDayId: "33333333-3333-4333-8333-333333333333",
+    customerName: "Ana",
+    eventType: "Wedding",
+    kind: "service_change",
+    status: "pending",
+    date: "2099-01-02",
+    startsAt: null,
+    endsAt: null,
+    timeZone: "Asia/Manila",
+    proposedDate: null,
+    declineReason: null,
+    replacementDayId: null,
+    createdAt: "2026-12-01T00:00:00Z",
+    decidedAt: null,
+    payload: {
+      changes: [
+        { op: "remove", serviceLineId: "line" },
+        { op: "update", serviceLineId: "other", values: { requestedPax: 30 } },
+      ],
+      display: {
+        changes: [
+          {
+            name: "Former service",
+            before: {
+              addonQuantities: [
+                { addonId: "private-id", name: "Lights", quantity: 2 },
+              ],
+            },
+            after: null,
+          },
+          {
+            name: "Catering",
+            before: { requestedPax: 20 },
+            after: { requestedPax: 30, addonQuantities: [] },
+          },
+        ],
+      },
+    },
+  };
+
+  const view = await render(
+    provide(
+      active,
+      React.createElement(ChangeRequestReview, {
+        request: entry,
+        workspaceHref: "/app/organizers/org-1",
+        onDecision: () => {},
+      }),
+    ),
+  );
+
+  assert.match(view.container.textContent, /Former service/);
+  assert.match(view.container.textContent, /Lights: 2/);
+  assert.match(view.container.textContent, /20 guests/);
+  assert.match(view.container.textContent, /30 guests/);
+  assert.match(view.container.textContent, /No add-ons/);
+  assert.doesNotMatch(view.container.textContent, /private-id/);
+  assert.equal(
+    view.container.querySelectorAll(".change-actions button").length,
+    2,
+  );
+  await view.close();
+
+  const denied = await render(provide(active, React.createElement(ChangeRequestReview, {
+    request: entry, workspaceHref: "/app/organizers/org-1", onDecision: () => {},
+    liveError: "Could not load the current plan. Retry or decline this request.", onRetryLive: () => {},
+  })));
+
+  const controls = [...denied.container.querySelectorAll(".change-actions button")];
+  assert.equal(controls.find((button) => button.textContent === "Decline").disabled, false);
+  assert.equal(controls.find((button) => button.textContent === "Approve service change").disabled, true);
+  assert.match(denied.container.textContent, /Retry or decline/);
+  await denied.close();
+});
+
+test("schedule loads one booking for two selected days", async () => {
+  const { ScheduleEventDetails } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/ScheduleEventDetails.tsx",
+  );
+  const oldFetch = globalThis.fetch;
+  let reads = 0;
+  globalThis.fetch = async () => {
+    reads++;
+
+    return Response.json({
+      bookingRequest: {
+        eventDays: [
+          { id: "day1", venueKind: "help_requested" },
+          { id: "bday", venueKind: "help_requested" },
+          {
+            id: "day2",
+            venueKind: "customer_provided",
+            customerVenue: {
+              name: "Hotel",
+              address: "Street",
+              instructions: null,
+            },
+          },
+        ],
+      },
+    });
+  };
+  const event = {
+    id: "day1",
+    inquiryId: "booking",
+    contactName: "Ana",
+    eventType: "Event",
+    date: "Jan 1",
+    day: "2099-01-01",
+    lastDay: "2099-01-01",
+    start: 10,
+    endHour: 12,
+    startMs: 0,
+    endMs: 7200000,
+    endDate: "2099-01-01",
+    zone: "Asia/Manila",
+    overnight: false,
+  };
+  const other = { ...event, id: "day2" };
+  const middle = { ...event, id: "bday", inquiryId: "booking-b" };
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+
+  const props = {
+    day: event.day,
+    selected: event,
+    choose: () => {},
+    entries: [event, middle, other],
+    periodStart: event.day,
+    phone: false,
+    collapse: () => {},
+    week: true,
+    viewWeek: () => {},
+    workspaceHref: "/app",
+    organizerSlug: "org",
+    events: [event, middle, other],
+  };
+
+  await React.act(async () =>
+    root.render(React.createElement(ScheduleEventDetails, props)),
+  );
+  await settle();
+  assert.match(host.textContent, /Help finding a venue requested/);
+  await React.act(async () => root.render(React.createElement(ScheduleEventDetails, { ...props, selected: middle })));
+  await settle();
+  await React.act(async () =>
+    root.render(
+      React.createElement(ScheduleEventDetails, { ...props, selected: other }),
+    ),
+  );
+  await settle();
+  assert.equal(reads, 2);
+  assert.match(host.textContent, /Hotel/);
+  await React.act(async () => window.dispatchEvent(new window.Event("clemora:session-check")));
+  assert.doesNotMatch(host.textContent, /Hotel/);
+  await React.act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Retry").click());
+  await settle();
+  assert.equal(reads, 3);
+  assert.match(host.textContent, /Hotel/);
+  await React.act(async () => root.unmount());
+  host.remove();
+  globalThis.fetch = oldFetch;
 });
 
 test("storefront names a closed storefront and a missing listing apart", async () => {

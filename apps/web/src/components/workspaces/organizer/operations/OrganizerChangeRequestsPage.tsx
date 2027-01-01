@@ -1,3 +1,8 @@
+import { request as apiRequest } from "../../../../lib/http/request";
+import type {
+  BookingRequest,
+  BookingEventDay,
+} from "@event-management/contracts/booking-requests";
 import "../../../../styles/workspaces/organizer/change-requests.css";
 import {
   useEffect,
@@ -9,7 +14,11 @@ import {
   type SetStateAction,
 } from "react";
 import { Button, Icon, Select, Tabs } from "@event-management/ui";
-import type { DayChangeRequest } from "../../../../lib/data/booking-requests/change-requests";
+import {
+  getOrganizerChangeRequest,
+  type DayChangeRequest,
+} from "../../../../lib/data/booking-requests/change-requests";
+import type { DayChangeDetail } from "@event-management/contracts/booking-requests";
 import { formatEnPhDate } from "../../../../lib/utils/formatting/dates";
 import {
   bookingDate,
@@ -121,11 +130,23 @@ export function OrganizerChangeRequestsPage({
   const [decision, setDecision] = useState<{
     id: string;
     action: RequestDecision;
+    scope: string;
   } | null>(null);
+  const [detail, setDetail] = useState<DayChangeDetail | null>(null);
+  const [detailScope, setDetailScope] = useState("");
+  const [liveResult, setLiveResult] = useState<{
+    scope: string;
+    day: BookingEventDay | null;
+    error: string;
+  } | null>(null);
+  const [liveAttempt, setLiveAttempt] = useState(0);
+  const [detailError, setDetailError] = useState("");
+  const [detailAttempt, setDetailAttempt] = useState(0);
   const [receipt, setReceipt] = useState<DayChangeRequest | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewId = useId();
   const details = useRef<HTMLElement>(null);
+  const currentScope = useRef("");
 
   const phone = useSyncExternalStore(subscribeToWidth, isPhone, () => false);
 
@@ -139,9 +160,100 @@ export function OrganizerChangeRequestsPage({
       (kind === "all" || request.kind === kind),
   );
 
-  const selected =
-    rows.find((request) => request.id === selectedId) ??
-    (phone ? undefined : rows[0]);
+  const selected = rows.find((request) => request.id === selectedId);
+
+  const requestScope = JSON.stringify([slug, selectedId, detailAttempt]);
+  currentScope.current = requestScope;
+  const selectedDetail =
+    detailScope === requestScope && detail?.id === selectedId ? detail : null;
+  const liveScope = selectedDetail
+    ? JSON.stringify([
+        slug,
+        selectedId,
+        selectedDetail.bookingId,
+        selectedDetail.eventDayId,
+        liveAttempt,
+        detailAttempt,
+      ])
+    : "";
+  const currentLive = liveResult?.scope === liveScope ? liveResult : null;
+
+  useEffect(() => {
+    if (!selectedId) return;
+
+    let active = true;
+    setDetail(null);
+    setDetailScope("");
+    setDetailError("");
+    getOrganizerChangeRequest(slug, selectedId).then(
+      (value) => {
+        if (active) {
+          setDetail(value);
+          setDetailScope(requestScope);
+        }
+      },
+      () => {
+        if (active) {
+          setDetailError("Could not load request details.");
+          setDetailScope(requestScope);
+        }
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [slug, selectedId, detailAttempt, requestScope]);
+
+  useEffect(() => {
+    setLiveResult(null);
+
+    if (
+      !selectedDetail ||
+      selectedDetail.status !== "pending" ||
+      (selectedDetail.kind !== "venue_change" &&
+        selectedDetail.kind !== "service_change")
+    )
+      return;
+
+    let active = true;
+    apiRequest<{ bookingRequest: BookingRequest }>(
+      `/organizer-operations/inquiries/${encodeURIComponent(selectedDetail.bookingId)}`,
+      undefined,
+      undefined,
+      "GET",
+      { "X-Organizer-Slug": slug },
+    ).then(
+      ({ bookingRequest }) => {
+        if (!active) return;
+
+        const day = bookingRequest.eventDays.find(
+          (item) => item.id === selectedDetail.eventDayId,
+        );
+
+        setLiveResult({
+          scope: liveScope,
+          day: day ?? null,
+          error: day
+            ? ""
+            : "Current event day is unavailable. Reload or decline this request.",
+        });
+      },
+      () => {
+        if (active)
+          setLiveResult({
+            scope: liveScope,
+            day: null,
+            error:
+              "Could not load the current plan. Retry or decline this request.",
+          });
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [selectedDetail, slug, liveAttempt, liveScope]);
 
   // The decided row leaves the list, so its button cannot take focus back.
   useEffect(() => {
@@ -196,14 +308,31 @@ export function OrganizerChangeRequestsPage({
           <RequestOutcome request={selected} />
         </div>
       )}
-      <ChangeRequestReview
-        request={selected}
-        workspaceHref={workspaceHref}
-        onDecision={(action) => {
-          setSelectedId(selected.id);
-          setDecision({ id: selected.id, action });
-        }}
-      />
+      {detailScope === requestScope && detailError ? (
+        <div role="alert">
+          {detailError}{" "}
+          <Button
+            variant="secondary"
+            onClick={() => setDetailAttempt((value) => value + 1)}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : !selectedDetail ? (
+        <p role="status">Loading request details…</p>
+      ) : (
+        <ChangeRequestReview
+          request={selectedDetail}
+          liveDay={currentLive?.day}
+          liveError={currentLive?.error}
+          onRetryLive={() => setLiveAttempt((value) => value + 1)}
+          workspaceHref={workspaceHref}
+          onDecision={(action) => {
+            setSelectedId(selected.id);
+            setDecision({ id: selected.id, action, scope: requestScope });
+          }}
+        />
+      )}
     </aside>
   );
 
@@ -239,6 +368,8 @@ export function OrganizerChangeRequestsPage({
           <option value="all">All types</option>
           <option value="reschedule">Reschedule</option>
           <option value="cancel">Cancellation</option>
+          <option value="venue_change">Venue change</option>
+          <option value="service_change">Service change</option>
         </Select>
       </div>
       {receipt && (
@@ -301,10 +432,7 @@ export function OrganizerChangeRequestsPage({
             <>
               <Icon name="check" />
               <h2>No pending requests.</h2>
-              <p>
-                New requests to reschedule or cancel an event day will appear
-                here.
-              </p>
+              <p>New event day change requests will appear here.</p>
             </>
           )}
         </div>
@@ -366,6 +494,8 @@ export function OrganizerChangeRequestsPage({
         </div>
       )}
       {decision &&
+        decision.scope === requestScope &&
+        selectedDetail &&
         selected?.id === decision.id &&
         selected.status === "pending" && (
           <DecisionDialog
@@ -373,7 +503,9 @@ export function OrganizerChangeRequestsPage({
             slug={slug}
             decision={decision.action}
             onClose={() => setDecision(null)}
-            onDecided={onDecided}
+            onDecided={(updated) => {
+              if (currentScope.current === decision.scope) onDecided(updated);
+            }}
           />
         )}
     </section>
