@@ -294,6 +294,26 @@ test("change and consultation variants", () => {
   const requested = mail.dayChangeRequested({ ...common, kind: "cancel" });
   assert.ok(requested.text.includes("Cancel this day"));
   assert.ok(!requested.text.includes("Requested date"));
+
+  for (const kind of ["venue_change", "service_change"] as const) {
+    const label = kind === "venue_change" ? "venue" : "service";
+    assert.match(
+      mail.dayChangeApproved({ ...common, kind }).subject,
+      new RegExp(`${label} change request was approved`),
+    );
+    assert.match(
+      mail.dayChangeDeclined({ ...common, kind }).subject,
+      new RegExp(`${label} change request was declined`),
+    );
+    assert.ok(
+      mail
+        .dayChangeRequested({ ...common, kind })
+        .text.includes(
+          kind === "venue_change" ? "Change venue" : "Change services",
+        ),
+    );
+  }
+
   const call = mail.consultationScheduled({ ...common, type: "call" });
   assert.ok(call.text.includes("Video call"));
   assert.ok(call.text.includes("Meeting link"));

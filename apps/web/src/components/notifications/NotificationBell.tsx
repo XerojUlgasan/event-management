@@ -56,6 +56,8 @@ const statusTitles: Record<BookingStatus, string> = {
 };
 
 const eventDayTitles = {
+  venue_change: "Venue change approved",
+  service_change: "Service change approved",
   confirmed: "Event day confirmed",
   moved: "Event day moved",
   postponed: "Event day postponed",
@@ -239,10 +241,12 @@ export function notificationPresentation(
       };
     case "day_change_declined":
       return {
-        title:
-          content.payload.kind === "cancel"
-            ? "Cancellation request declined"
-            : "Date change request declined",
+        title: {
+          cancel: "Cancellation request declined",
+          reschedule: "Date change request declined",
+          venue_change: "Venue change request declined",
+          service_change: "Service change request declined",
+        }[content.payload.kind],
         details: [
           eventType,
           bookingDate(content.payload.date),
@@ -256,10 +260,12 @@ export function notificationPresentation(
       };
     case "day_change_requested":
       return {
-        title:
-          content.payload.kind === "cancel"
-            ? "Event day cancellation requested"
-            : "Event day move requested",
+        title: {
+          cancel: "Event day cancellation requested",
+          reschedule: "Event day move requested",
+          venue_change: "Venue change requested",
+          service_change: "Service change requested",
+        }[content.payload.kind],
         details: [
           eventType,
           bookingDate(content.payload.date),

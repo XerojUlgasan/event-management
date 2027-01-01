@@ -404,7 +404,10 @@ export async function recordApprovedChange(
   bookingId: string,
   actorId: string,
   requestId: string,
-  action: Extract<InquiryWorkflowAction, { kind: "move_day" | "cancel_day" }>,
+  action: Extract<
+    InquiryWorkflowAction,
+    { kind: "move_day" | "cancel_day" | "save_day" }
+  >,
   update: PrivateUpdate,
 ) {
   const booking = await findBookingRequestData(trx, bookingId);

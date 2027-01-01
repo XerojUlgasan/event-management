@@ -127,22 +127,34 @@ export function quotationAcceptanceWithdrawn(
 
 export function dayChangeRequested(
   i: OrganizerFields<"customerName" | "date" | "eventType" | "newDate"> & {
-    kind: "move" | "cancel";
+    kind: "move" | "cancel" | "venue_change" | "service_change";
   },
 ) {
+  const label = {
+    move: "move",
+    cancel: "cancel",
+    venue_change: "change the venue for",
+    service_change: "change the services for",
+  }[i.kind];
+
   return organizer(i, {
-    subject: `${person(i.customerName)} asked to ${i.kind} their event day`,
+    subject: `${person(i.customerName)} asked to ${label} their event day`,
     previewText: "Your decision is needed.",
     status: { label: "Decision needed", tone: "warning" },
     heading: "A customer asked to change their event day",
     paragraphs: [
-      `${person(i.customerName)} asked to ${i.kind} the event day below. The current schedule stays in place until you decide.`,
+      `${person(i.customerName)} asked to ${label} the event day below. The current plan stays in place until you decide.`,
     ],
     details: [
       row("Event", i.eventType),
       row(
         "Request",
-        i.kind === "move" ? "Move to another date" : "Cancel this day",
+        {
+          move: "Move to another date",
+          cancel: "Cancel this day",
+          venue_change: "Change venue",
+          service_change: "Change services",
+        }[i.kind],
       ),
       row("Current date", i.date),
       ...(i.kind === "move" ? [row("Requested date", i.newDate)] : []),

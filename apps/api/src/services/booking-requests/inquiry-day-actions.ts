@@ -96,6 +96,7 @@ export async function savePlan(
   moving = false,
   editableStatus: "requested" | "scheduled" = "requested",
   addedBy: "customer" | "organizer" = "organizer",
+  validateOnly = false,
 ) {
   day = {
     ...day,
@@ -118,8 +119,12 @@ export async function savePlan(
     addonQuantities?: { addonId: string; quantity: number }[];
   };
 
+  const orderServiceAddons = (
+    items: NonNullable<ServiceExtras["addonQuantities"]>,
+  ) => [...items].sort((a, b) => a.addonId.localeCompare(b.addonId));
+
   const extras = (service: unknown) =>
-    (service as ServiceExtras).addonQuantities ?? [];
+    orderServiceAddons((service as ServiceExtras).addonQuantities ?? []);
 
   const selectedServices = (
     day.services ??
@@ -134,11 +139,12 @@ export async function savePlan(
     )
   ).map((service) => ({
     serviceId: service.serviceId,
-    addonQuantities:
+    addonQuantities: orderServiceAddons(
       (service as ServiceExtras).addonQuantities ??
-      extras(
-        oldServices.find((old) => old.serviceId === service.serviceId) ?? {},
-      ),
+        extras(
+          oldServices.find((old) => old.serviceId === service.serviceId) ?? {},
+        ),
+    ),
     requestedHours: service.requestedHours ?? null,
     requestedPax: service.requestedPax ?? null,
     notes: service.notes ?? null,
@@ -563,6 +569,8 @@ export async function savePlan(
     if (error) return dayError(error, 409);
   }
 
+  if (validateOnly) return { id: previous?.id ?? "" };
+
   const oldRows = previous
     ? await trx
         .selectFrom("event_days_services")
@@ -693,9 +701,11 @@ export async function savePlan(
         (packageServiceById.get(selected.serviceId)?.service_version_id ??
           services.find(({ id }) => id === selected.serviceId)!.version_id) &&
       isDeepStrictEqual(
-        packageAddonChoicesSchema.parse(
-          (old as typeof old & { addon_quantities?: unknown })
-            .addon_quantities ?? [],
+        orderServiceAddons(
+          packageAddonChoicesSchema.parse(
+            (old as typeof old & { addon_quantities?: unknown })
+              .addon_quantities ?? [],
+          ),
         ),
         selected.addonQuantities,
       )
@@ -714,7 +724,7 @@ export async function savePlan(
         requested_hours: selected.requestedHours,
         requested_pax: selected.requestedPax,
         notes: selected.notes,
-        added_by: old?.added_by ?? "organizer",
+        added_by: old?.added_by ?? addedBy,
       })
       .onConflict((oc) =>
         oc.columns(["event_day_id", "service_id"]).doUpdateSet({

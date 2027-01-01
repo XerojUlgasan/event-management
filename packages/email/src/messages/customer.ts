@@ -208,25 +208,48 @@ export function eventDayCancelled(
   });
 }
 
+export function dayChangeApproved(
+  i: CustomerFields<"date" | "eventType"> & {
+    kind: "venue_change" | "service_change";
+  },
+) {
+  const label = i.kind === "venue_change" ? "venue" : "service";
+
+  return customer(i, {
+    subject: `Your ${label} change request was approved`,
+    previewText: "Your booking has been updated.",
+    status: { label: "Change request approved", tone: "success" },
+    heading: `Your ${label} change was approved`,
+    paragraphs: [`${i.organizerName} approved your ${label} change request.`],
+    details: [row("Event", i.eventType), row("Event date", i.date)],
+    button: booking,
+    note: chat,
+  });
+}
+
 export function dayChangeDeclined(
   i: CustomerFields<
     "date" | "eventType" | "newDate" | "shortDate" | "reason"
   > & {
-    kind: "move" | "cancel";
+    kind: "move" | "cancel" | "venue_change" | "service_change";
   },
 ) {
+  const label = {
+    move: "date change",
+    cancel: "cancellation",
+    venue_change: "venue change",
+    service_change: "service change",
+  }[i.kind];
+
   return customer(i, {
-    subject:
-      i.kind === "move"
-        ? "Your date change request was declined"
-        : "Your cancellation request was declined",
+    subject: `Your ${label} request was declined`,
     previewText: i.shortDate?.trim()
       ? `Your event day stays on ${i.shortDate}.`
       : "Your event day stays the same.",
     status: { label: "Change request declined", tone: "danger" },
     heading: "Your event day stays the same",
     paragraphs: [
-      `${i.organizerName} declined your request to ${i.kind} this event day. Your current schedule has not changed.`,
+      `${i.organizerName} declined your ${label} request. Your event day has not changed.`,
     ],
     details: [
       row("Event", i.eventType),
