@@ -14,7 +14,6 @@ import { isDeepStrictEqual } from "node:util";
 import { businessInformationSchema } from "@event-management/contracts/business-information";
 import {
   inquiryWorkflowHistorySchema,
-  eventDayVenuePlanSchema,
   saveInquiryWorkflowSchema,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
@@ -22,7 +21,6 @@ import {
   type UseLatestDaySelectionVersionInput,
 } from "@event-management/contracts/inquiry-workflow";
 import { sql, type Kysely, type Transaction } from "kysely";
-import { z } from "@hono/zod-openapi";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
 import {
@@ -57,22 +55,6 @@ import {
   conflict,
   type PrivateUpdate,
 } from "./inquiry-workflow-consultations.js";
-
-export const saveVenueInquiryWorkflowSchema = saveInquiryWorkflowSchema.extend({
-  action: z.union([
-    z.strictObject({
-      kind: z.literal("save_day"),
-      eventDayId: z.uuid().nullable(),
-      day: eventDayVenuePlanSchema,
-    }),
-    z.strictObject({
-      kind: z.literal("move_day"),
-      eventDayId: z.uuid(),
-      day: eventDayVenuePlanSchema,
-    }),
-    saveInquiryWorkflowSchema.shape.action,
-  ]),
-});
 
 type InquiryTarget = {
   organizerId: string;
@@ -500,7 +482,7 @@ export async function saveInquiryWorkflow(
       .executeTakeFirst();
 
     if (prior) {
-      const priorRequest = saveVenueInquiryWorkflowSchema.parse(prior.request);
+      const priorRequest = saveInquiryWorkflowSchema.parse(prior.request);
 
       return prior.actor_id === actorId &&
         isDeepStrictEqual(priorRequest, input)
