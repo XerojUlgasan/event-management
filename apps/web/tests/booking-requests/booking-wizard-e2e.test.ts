@@ -892,7 +892,10 @@ test("guest retains private and help venues through sign-in", async ({
   await page.keyboard.press("Space");
   await expect(defaultVenue).toHaveCount(0);
   await choices.getByRole("button", { name: "Change venue" }).click();
-  await choices.getByRole("radio", { name: "I have my own venue" }).check();
+  await choices.getByRole("radio", { name: "I have my own venue" }).click();
+  await expect(choices.getByText("Customer-provided venue", { exact: true })).toBeVisible();
+  await expect(choices.getByLabel("Venue name", { exact: true })).toBeVisible();
+  await expect(choices.getByLabel("Venue address", { exact: true })).toBeVisible();
   await choices.getByRole("button", { name: "Next day" }).click();
   await expect(choices.getByLabel("Venue name", { exact: true })).toHaveAttribute(
     "aria-invalid",
@@ -912,15 +915,25 @@ test("guest retains private and help venues through sign-in", async ({
   await choices.getByRole("button", { name: "Change venue" }).click();
   await choices
     .getByRole("radio", { name: "I need help finding a venue" })
-    .check();
+    .click();
+  await expect(choices.getByText("Help finding a venue requested", { exact: true })).toBeVisible();
+  await expect(choices.getByLabel("Venue name", { exact: true })).toHaveCount(0);
   await choices.getByRole("button", { name: "Review request" }).click();
   const review = page.getByRole("dialog", {
     name: "Review your booking request",
   });
-  await expect(review).toContainText("Private hotel");
+  const reviewDays = review.locator(".wizard-review article");
+  await expect(reviewDays).toHaveCount(2);
+  await expect(reviewDays.nth(0)).toContainText("Customer-provided venue");
+  await expect(reviewDays.nth(0)).toContainText("Private hotel");
+  await expect(reviewDays.nth(1)).toContainText("Help finding a venue requested");
   await review.getByRole("button", { name: "Sign in to continue" }).click();
   const api = await login(page, fixtures.customerEmails[0]!);
-  await expect(review).toContainText("Private hotel");
+  const me = await page.request.get(new URL("me", api).href);
+  expect(me.ok()).toBe(true);
+  expect((await me.json()).role).toBe("customer");
+  await expect(reviewDays.nth(0)).toContainText("Private hotel");
+  await expect(reviewDays.nth(1)).toContainText("Help finding a venue requested");
   const { booking } = await submitInquiry(page, api);
   expect(booking.eventDays[0]).toMatchObject({
     venueKind: "customer_provided",
