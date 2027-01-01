@@ -39,6 +39,10 @@ import { CatalogChoiceGrid } from "../catalog/CatalogChoiceGrid";
 import { catalogMediaSrc } from "../../lib/data/catalog/media";
 import { BookingNoteField } from "./BookingNoteField";
 import {
+  VenueArrangementFields,
+  VenueArrangementSummary,
+} from "./VenueArrangementFields";
+import {
   chooseInquiryPackage,
   findListing,
   hoursLabel,
@@ -1043,7 +1047,10 @@ export function BookingWizardChoices({
             icon="location"
             onClick={() => setChangeVenue(true)}
           >
-            Choose a venue
+            {choice.venueKind === "customer_provided" ||
+            choice.venueKind === "help_requested"
+              ? "Change venue arrangement"
+              : "Choose a venue"}
             <Icon name="plus" size={17} />
           </Button>
         )}
@@ -1064,6 +1071,7 @@ export function BookingWizardChoices({
                     onChange={() => {
                       update({
                         venueKind: "included",
+                        customerVenue: undefined,
                         venue: inquiryListingChoice(item),
                         venueHours: undefined,
                         chooseVenue: false,
@@ -1090,6 +1098,7 @@ export function BookingWizardChoices({
                   onChange={() => {
                     update({
                       venueKind: "none",
+                      customerVenue: undefined,
                       venue: undefined,
                       venueHours: undefined,
                       chooseVenue: false,
@@ -1102,6 +1111,38 @@ export function BookingWizardChoices({
                   <small>No venue fee; package price remains unchanged.</small>
                 </span>
               </label>
+              {(
+                [
+                  ["customer_provided", "I have my own venue"],
+                  ["help_requested", "I need help finding a venue"],
+                ] as const
+              ).map(([kind, label]) => (
+                <label key={kind}>
+                  <Input
+                    type="radio"
+                    variant="plain"
+                    name={venueMode}
+                    checked={choice.venueKind === kind}
+                    onChange={() => {
+                      update({
+                        venueKind: kind,
+                        venue: undefined,
+                        venueHours: undefined,
+                        chooseVenue: false,
+                        customerVenue:
+                          kind === "customer_provided"
+                            ? { name: "", address: "", instructions: "" }
+                            : undefined,
+                      });
+                      setChangeVenue(false);
+                    }}
+                  />
+                  <span>
+                    {label}
+                    <small>No catalog venue fee.</small>
+                  </span>
+                </label>
+              ))}
               {available("venues")
                 .filter((item) => !venueIds.includes(item.id))
                 .map((item) => (
@@ -1118,6 +1159,7 @@ export function BookingWizardChoices({
                       onChange={() => {
                         update({
                           venueKind: "separate",
+                          customerVenue: undefined,
                           venue: inquiryListingChoice(item),
                           venueHours: undefined,
                           chooseVenue: true,
@@ -1206,6 +1248,20 @@ export function BookingWizardChoices({
           >
             Remove unavailable venue
           </Button>
+        )}
+        <VenueArrangementSummary kind={choice.venueKind} />
+        {choice.venueKind === "customer_provided" && (
+          <VenueArrangementFields
+            value={
+              choice.customerVenue ?? {
+                name: "",
+                address: "",
+                instructions: "",
+              }
+            }
+            validate={Boolean(issue)}
+            onChange={(customerVenue) => update({ customerVenue })}
+          />
         )}
         {choice.venueKind === "none" && <p role="status">No venue selected.</p>}
         {!choice.venueKind && packageItem && (

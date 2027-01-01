@@ -2,6 +2,7 @@ import type { BookingDayPriceLine } from "@event-management/contracts/booking-da
 import { Button, Icon, type IconName } from "@event-management/ui";
 import type { InquiryDraft } from "../../lib/services/salikha/storefront-intent";
 import { formatEnPh } from "../../lib/utils/formatting/dates";
+import { VenueArrangementSummary } from "./VenueArrangementFields";
 import { Engraving } from "../salikha/Engraving";
 import {
   scheduleLabel,
@@ -271,13 +272,20 @@ export function BookingWizardReview({
                 .map((line) => (
                   <PriceLine key={line.key} line={line} model={model} />
                 ))}
-              {pkg && !normalized.venueId && (
-                <ReceiptLine
-                  icon="location"
-                  name="No venue"
-                  price="Package price unchanged"
-                />
-              )}
+              <VenueArrangementSummary
+                kind={day.selections.venueKind}
+                customerVenue={day.selections.customerVenue}
+              />
+              {pkg &&
+                !normalized.venueId &&
+                (!day.selections.venueKind ||
+                  day.selections.venueKind === "none") && (
+                  <ReceiptLine
+                    icon="location"
+                    name="No venue"
+                    price="Package price unchanged"
+                  />
+                )}
               {day.selections.venueKind === "included" &&
                 normalized.venueId && (
                   <ReceiptLine
