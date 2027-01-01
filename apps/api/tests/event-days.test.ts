@@ -434,3 +434,37 @@ test("moving an event day copies service pax, package add-ons and venue excess",
   );
   assert.equal(source.rows[0].status, "moved");
 });
+
+test("admin move preserves a customer-provided venue on the replacement", async () => {
+  const inquiry = await booking(["2099-09-01"]);
+  await accept(inquiry.id);
+  const source = (
+    await pool.query("select id from event_days where booking_request_id=$1", [
+      inquiry.id,
+    ])
+  ).rows[0];
+  await pool.query(
+    `update event_days set status='scheduled', starts_at='2099-09-01T01:00:00Z', ends_at='2099-09-01T05:00:00Z', venue_kind='customer_provided', customer_venue_name='Hotel', customer_venue_address='Main Street', customer_venue_instructions='Rear entrance' where id=$1`,
+    [source.id],
+  );
+  const moved = await read(
+    await call(`/admin/event-days/${source.id}/move`, "POST", {
+      day: "2099-09-03",
+      startsAt: "2099-09-03T01:00:00Z",
+      endsAt: "2099-09-03T05:00:00Z",
+    }),
+    200,
+  );
+  const rows = await pool.query(
+    `select id, status, replacement_event_day_id, venue_kind, customer_venue_name, customer_venue_address, customer_venue_instructions from event_days where id=any($1::uuid[]) order by event_date`,
+    [[source.id, moved.eventDay.id]],
+  );
+  assert.equal(rows.rows[0].replacement_event_day_id, moved.eventDay.id);
+
+  for (const row of rows.rows) {
+    assert.equal(row.venue_kind, "customer_provided");
+    assert.equal(row.customer_venue_name, "Hotel");
+    assert.equal(row.customer_venue_address, "Main Street");
+    assert.equal(row.customer_venue_instructions, "Rear entrance");
+  }
+});

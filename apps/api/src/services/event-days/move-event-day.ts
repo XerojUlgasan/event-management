@@ -26,7 +26,7 @@ export async function moveEventDayService(
     // Preserve the original day and confirmation evidence. The replacement owns
     // its selections and receives no staff token or confirmation record.
     await sql`update event_days as target
-      set venue_kind = source.venue_kind, guest_count = source.guest_count, setup = source.setup, notes = source.notes
+      set venue_kind = source.venue_kind, customer_venue_name = source.customer_venue_name, customer_venue_address = source.customer_venue_address, customer_venue_instructions = source.customer_venue_instructions, guest_count = source.guest_count, setup = source.setup, notes = source.notes
       from event_days as source
       where target.id = ${replacement}::uuid and source.id = ${id}::uuid
         and target.booking_request_id = source.booking_request_id`.execute(trx);

@@ -1,3 +1,7 @@
+import type { z } from "@hono/zod-openapi";
+import { requestedVenueChangeSchema } from "@event-management/contracts/booking-requests";
+import { listBookingEventDaysData } from "../../data/booking-requests/list-booking-event-days.js";
+import { savePlan } from "./inquiry-day-actions.js";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { lockBookingRequestData } from "../../data/booking-requests/lock-booking-request.js";
@@ -23,11 +27,13 @@ export async function changeRequestedDayService(
   id: string,
   dayId: string,
   customerId: string,
-  input: {
-    kind: "cancel" | "reschedule";
-    proposedDate: string | null;
-    expectedUpdatedAt: string;
-  },
+  input:
+    | {
+        kind: "cancel" | "reschedule";
+        proposedDate: string | null;
+        expectedUpdatedAt: string;
+      }
+    | z.output<typeof requestedVenueChangeSchema>,
 ) {
   return db.transaction().execute(async (trx) => {
     const booking = await lockBookingRequestData(trx, id);
@@ -69,6 +75,66 @@ export async function changeRequestedDayService(
 
     if (day.status !== "requested")
       return error("Only requested event days can be changed", 409);
+
+    if (input.kind === "venue_change") {
+      const days = (await listBookingEventDaysData(trx, [id])).get(id) ?? [];
+
+      const previous = days.find((item) => item.id === dayId)!;
+
+      const payload = input.payload;
+      const plan = {
+        date: previous.date,
+        startsAt: previous.startsAt,
+        endsAt: previous.endsAt,
+        guestCount: previous.guestCount,
+        setup: previous.setup,
+        notes: previous.notes,
+        packageId: previous.packageId,
+        ...(payload.venueKind === "catalog"
+          ? {
+              venueId: payload.venueId,
+              venueKind: (previous.packageVenueIds ?? []).includes(
+                payload.venueId,
+              )
+                ? ("included" as const)
+                : ("separate" as const),
+            }
+          : payload.venueKind === "customer_provided"
+            ? {
+                venueId: null,
+                venueKind: "customer_provided" as const,
+                customerVenue: payload.customerVenue,
+              }
+            : { venueId: null, venueKind: "help_requested" as const }),
+      };
+      const result = await savePlan(
+        trx,
+        booking,
+        { days, dayDecisions: [], bookingTimeZone: booking.time_zone },
+        customerId,
+        plan,
+        previous,
+        false,
+        "requested",
+        "customer",
+      );
+
+      if ("error" in result) return error(result.error, result.status);
+
+      if ("unchanged" in result)
+        return (await bookingRequestDtos(trx, [booking]))[0]!;
+
+      await outdateBookingQuotationData(trx, id);
+      const updated = await trx
+        .updateTable("booking_requests")
+        .set({ updated_at: nextBookingRevision })
+        .where("id", "=", id)
+        .returningAll()
+        .returning(bookingRevision.as("revision"))
+        .executeTakeFirstOrThrow();
+
+      return (await bookingRequestDtos(trx, [updated]))[0]!;
+    }
 
     if (input.kind === "reschedule") {
       if (input.proposedDate === day.date)

@@ -19,6 +19,7 @@ import {
   inquiryPlanningScope,
   noInquiryPlanning,
   type EventDayPlan,
+  type EventDayVenuePlan,
   type InquiryWorkflow,
   type InquiryWorkflowAction,
 } from "@event-management/contracts/inquiry-workflow";
@@ -85,14 +86,16 @@ export function isInquiryDayAction(
   ].includes(action.kind);
 }
 
-async function savePlan(
+export async function savePlan(
   trx: Transaction<DB>,
   booking: Booking,
   state: DayState,
   actorId: string,
-  day: EventDayPlan,
+  day: EventDayPlan | EventDayVenuePlan,
   previous: Day | undefined,
   moving = false,
+  editableStatus: "requested" | "scheduled" = "requested",
+  addedBy: "customer" | "organizer" = "organizer",
 ) {
   day = {
     ...day,
@@ -325,17 +328,31 @@ async function savePlan(
 
   const venue = venues.find(({ id }) => id === venueId);
 
-  const inputKind = (
-    day as typeof day & { venueKind?: "none" | "included" | "separate" }
-  ).venueKind;
+  const inputKind =
+    day.venueKind ??
+    (day.venueId === previous?.venueId ? previous?.venueKind : undefined);
   const venueKind = venueId
     ? includedVenue
       ? "included"
       : "separate"
-    : "none";
+    : inputKind === "customer_provided" || inputKind === "help_requested"
+      ? inputKind
+      : "none";
+  const customerVenue =
+    venueKind === "customer_provided"
+      ? "customerVenue" in day
+        ? day.customerVenue
+        : (previous?.customerVenue ?? null)
+      : null;
+
+  if (venueKind === "customer_provided" && !customerVenue)
+    return dayError("Enter the venue name and address", 400);
 
   if (
-    (inputKind === "none" && venueId) ||
+    ((inputKind === "none" ||
+      inputKind === "customer_provided" ||
+      inputKind === "help_requested") &&
+      !!venueId) ||
     (inputKind === "included" && !includedVenue) ||
     (inputKind === "separate" && (!venueId || includedVenue))
   )
@@ -437,6 +454,7 @@ async function savePlan(
     venueId !== (oldVenue?.venue_id ?? null) ||
     venueExcess !== oldVenueExcess ||
     (venueId !== null && venueVersionId !== oldVenue?.venue_version_id) ||
+    !isDeepStrictEqual(customerVenue, previous?.customerVenue ?? null) ||
     venueKind !==
       (previous?.venueKind ??
         (previous?.venueId
@@ -524,6 +542,15 @@ async function savePlan(
   )
     return { unchanged: true as const };
 
+  if (
+    (venueKind === "customer_provided" ||
+      venueKind === "help_requested" ||
+      editableStatus === "scheduled") &&
+    !inquiryPlanningScope({ ...day, venueId, services: selectedServices })
+      .available
+  )
+    return dayError("Each event day needs a package, venue, or service", 400);
+
   if (moving) {
     const error = !inquiryPlanningScope({
       ...day,
@@ -549,6 +576,12 @@ async function savePlan(
     ends_at: day.endsAt,
     guest_count: day.guestCount,
     venue_kind: venueKind,
+    customer_venue_name: customerVenue?.name ?? null,
+    customer_venue_address: customerVenue?.address ?? null,
+    customer_venue_instructions: customerVenue?.instructions ?? null,
+    ...(!moving && venueChanged
+      ? { decision_at: null, decision_by: null, decision_snapshot: null }
+      : {}),
     setup: day.setup,
     notes: day.notes,
     updated_at: sql<Date>`clock_timestamp()`,
@@ -557,10 +590,13 @@ async function savePlan(
     previous && !moving
       ? await trx
           .updateTable("event_days")
-          .set(values)
+          .set({
+            ...values,
+            updated_at: sql<Date>`greatest(clock_timestamp(), updated_at + interval '1 microsecond')`,
+          })
           .where("booking_request_id", "=", booking.id)
           .where("id", "=", previous.id)
-          .where("status", "=", "requested")
+          .where("status", "=", editableStatus)
           .returning("id")
           .executeTakeFirstOrThrow()
       : await trx
@@ -587,8 +623,7 @@ async function savePlan(
         venue_id: venueId,
         venue_version_id: venueVersionId!,
         excess_minutes: venueExcess,
-        added_by:
-          venueId === oldVenue?.venue_id ? oldVenue.added_by : "organizer",
+        added_by: venueId === oldVenue?.venue_id ? oldVenue.added_by : addedBy,
         notes: venueId === oldVenue?.venue_id ? oldVenue.notes : null,
       })
       .onConflict((oc) =>
@@ -700,17 +735,23 @@ async function savePlan(
     const venueSnapshot = (
       id: string | null,
       excessMinutes: number,
+      kind: string | null | undefined,
+      privateVenue: { name: string; address: string } | null | undefined,
     ): JsonObject => {
       const v = venues.find((item) => item.id === id);
 
-      return v
-        ? {
-            id: v.id,
-            name: v.name,
-            fixedPricePesos: v.fixed_price_pesos,
-            excessMinutes,
-          }
-        : {};
+      if (v)
+        return {
+          id: v.id,
+          name: v.name,
+          fixedPricePesos: v.fixed_price_pesos,
+          excessMinutes,
+        };
+
+      if (kind === "customer_provided" && privateVenue)
+        return { kind, name: privateVenue.name, address: privateVenue.address };
+
+      return { kind: kind ?? "none" };
     };
 
     const packageSnapshot = (
@@ -783,14 +824,16 @@ async function savePlan(
     const changes: Parameters<typeof recordDayQuotationReviews>[1]["changes"] =
       [];
 
-    if (
-      previous.venueId !== venueId ||
-      previous.venueExcessMinutes !== venueExcess
-    )
+    if (venueChanged)
       changes.push({
         type: "venue",
-        previous: venueSnapshot(previous.venueId, previous.venueExcessMinutes),
-        current: venueSnapshot(venueId, venueExcess),
+        previous: venueSnapshot(
+          previous.venueId,
+          previous.venueExcessMinutes,
+          previous.venueKind,
+          previous.customerVenue,
+        ),
+        current: venueSnapshot(venueId, venueExcess, venueKind, customerVenue),
       });
 
     if (packageChanged)

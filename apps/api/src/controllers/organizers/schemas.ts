@@ -17,8 +17,22 @@ export const workspaceSchema = z.object({
 
 export const inquiryParams = z.object({ organizerId: requestId });
 
-export { organizerInquirySchema as inquirySchema } from "@event-management/contracts/organizer-inquiry";
-export type { OrganizerInquiryInput as InquiryInput } from "@event-management/contracts/organizer-inquiry";
+import { organizerInquirySchema } from "@event-management/contracts/organizer-inquiry";
+import { committedVenueDaySchema } from "@event-management/contracts/booking-requests";
+import {
+  requestedDaySchema,
+  uniqueDays,
+} from "@event-management/contracts/booking-draft";
+
+export const inquirySchema = organizerInquirySchema.extend({
+  requestedDays: z
+    .array(z.union([committedVenueDaySchema, requestedDaySchema]))
+    .min(1)
+    .max(366)
+    .refine(uniqueDays, "Choose distinct dates and day IDs"),
+});
+
+export type InquiryInput = z.infer<typeof inquirySchema>;
 
 export const replySchema = z
   .strictObject({
