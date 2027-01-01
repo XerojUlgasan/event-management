@@ -461,3 +461,71 @@ test("admin move preserves a customer-provided venue on the replacement", async 
     assert.equal(row.customer_venue_instructions, "Rear entrance");
   }
 });
+
+test("admin moves retain both catalog modes and customer-selected IDs", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const { moveEventDayService } =
+    await import("../src/services/event-days/move-event-day.js");
+  const f = await createIssue261Fixtures(db, pool);
+  const booking = await f.booking("scheduled", "catalog");
+  const { recordSubmissionAudit } =
+    await import("./helpers/submitted-inquiry.js");
+  await pool.query(
+    "delete from audit_events where entity_type='booking_request' and entity_id=$1 and action='booking_request.submitted_storefront'",
+    [booking.id],
+  );
+  await recordSubmissionAudit(pool, booking.id, "manual");
+
+  const choices = async (id: string) => ({
+    package: (
+      await pool.query(
+        "select package_id, package_version_id, added_by, addon_quantities from event_days_package where event_day_id=$1",
+        [id],
+      )
+    ).rows,
+    venue: (
+      await pool.query(
+        "select venue_id, venue_version_id, added_by, excess_minutes from event_days_venue where event_day_id=$1",
+        [id],
+      )
+    ).rows,
+    services: (
+      await pool.query(
+        "select service_id, service_version_id, added_by, requested_hours, requested_pax from event_days_services where event_day_id=$1 order by service_id",
+        [id],
+      )
+    ).rows,
+  });
+
+  for (const [day, mode, date] of [
+    [booking.first, "included", "2099-01-05"],
+    [booking.second, "separate", "2099-01-06"],
+  ] as const) {
+    const originalChoices = await choices(day.id);
+    assert.equal(originalChoices.services.length, 2);
+    const moved = await moveEventDayService(db, day.id, {
+      day: date,
+      startsAt: `${date}T08:00:00Z`,
+      endsAt: `${date}T12:00:00Z`,
+    });
+    const replacementId = moved.id;
+    assert.notEqual(replacementId, day.id);
+    const rows = await pool.query(
+      "select id, booking_request_id, status, replacement_event_day_id, venue_kind from event_days where id=any($1::uuid[])",
+      [[day.id, replacementId]],
+    );
+
+    const original = rows.rows.find((row) => row.id === day.id);
+
+    const replacement = rows.rows.find((row) => row.id === replacementId);
+
+    assert.equal(original.status, "moved");
+    assert.equal(original.replacement_event_day_id, replacementId);
+    assert.equal(original.venue_kind, mode);
+    assert.equal(replacement.venue_kind, mode);
+    assert.equal(replacement.booking_request_id, booking.id);
+    assert.deepEqual(await choices(day.id), originalChoices);
+    assert.deepEqual(await choices(replacementId), originalChoices);
+  }
+});

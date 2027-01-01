@@ -7,6 +7,7 @@ import {
   insertDayServiceFixture,
   insertPackageServiceFixture,
   reviseServiceFixture,
+  reviseVenueFixture,
 } from "./helpers/catalog-versions.js";
 import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
 import { serve } from "@hono/node-server";
@@ -962,6 +963,68 @@ test("move rolls back fully, then concurrent approvals create one replacement wi
   );
   assert.deepEqual(await list(await call(mine, f.customer)), [approved]);
   assert.deepEqual(await list(await call(f.queue, f.manager)), [approved]);
+});
+
+test("approved reschedules preserve both catalog arrangements and customer selections", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const { submitDayChangeRequest, decideDayChangeRequest } =
+    await import("../src/services/booking-requests/day-change-requests.js");
+  const f = await createIssue261Fixtures(db, pool);
+  const booking = await f.booking("scheduled", "catalog");
+
+  for (const [day, mode, date] of [
+    [booking.first, "included", "2099-01-05"],
+    [booking.second, "separate", "2099-01-06"],
+  ] as const) {
+    const before = (await selections(booking.id)).filter(
+      (row) => row.id === day.id,
+    );
+
+    assert.equal(before.length, 2);
+    const created = await submitDayChangeRequest(
+      db,
+      f.customer.id,
+      booking.id,
+      day.id,
+      { kind: "reschedule", proposedDate: date },
+    );
+    assert.ok("request" in created);
+
+    if (!("request" in created)) return;
+
+    const decision = await decideDayChangeRequest(
+      db,
+      f.organizer.id,
+      f.manager.id,
+      created.request.id,
+      confirmMove,
+    );
+    assert.ok("request" in decision);
+
+    if (!("request" in decision)) return;
+
+    const replacementId = decision.request.replacementDayId;
+    assert.ok(replacementId);
+    assert.notEqual(replacementId, day.id);
+    const original = await persistedDay(day.id);
+    const replacement = await persistedDay(replacementId);
+    assert.equal(original.status, "moved");
+    assert.equal(original.replacement_event_day_id, replacementId);
+    assert.equal(replacement.booking_request_id, booking.id);
+    assert.equal(original.venue_kind, mode);
+    assert.equal(replacement.venue_kind, mode);
+    const after = await selections(booking.id);
+    assert.deepEqual(
+      after.filter((row) => row.id === day.id),
+      before,
+    );
+    assert.deepEqual(
+      after.filter((row) => row.id === replacementId),
+      before.map((row) => ({ ...row, id: replacementId })),
+    );
+    assert.equal(decision.request.status, "approved");
+  }
 });
 
 test("DST gaps reject approval without consuming the original day or pending request", async () => {
@@ -2099,4 +2162,31 @@ test("package service proposal snapshots pinned names and add-on labels", async 
       },
     ],
   });
+});
+
+test("catalog venue proposal retains its original label after rename", async () => {
+  const { createIssue261Fixtures } =
+    await import("./helpers/issue-261-fixtures.js");
+  const f = await createIssue261Fixtures(db, pool);
+  const booking = await f.booking("scheduled", "private-help");
+  const submit = `/booking-requests/${booking.id}/days/${booking.first.id}/change-requests`;
+  const created = await request(
+    await call(submit, f.customer.cookie, {
+      kind: "venue_change",
+      payload: { venueKind: "catalog", venueId: f.separateVenue.id },
+    }),
+    201,
+  );
+  await reviseVenueFixture(db, f.separateVenue.id, { name: "Renamed hall" });
+  const detail = await json<{
+    requests: Array<{
+      payload: { display: { after: { name: string; venueId: string } } };
+    }>;
+  }>(await call(`${mine}?requestId=${created.id}`, f.customer.cookie), 200);
+  assert.equal(detail.requests.length, 1);
+  assert.equal(detail.requests[0]!.payload.display.after.name, "Separate hall");
+  assert.equal(
+    detail.requests[0]!.payload.display.after.venueId,
+    f.separateVenue.id,
+  );
 });
