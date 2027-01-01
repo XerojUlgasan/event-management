@@ -56,6 +56,7 @@ const bookLabels = {
 };
 
 function newDraft(
+  items: readonly StorefrontListing[],
   listing?: StorefrontListing,
   estimate?: StorefrontEstimateChoices,
 ): InquiryDraft {
@@ -63,6 +64,13 @@ function newDraft(
 
   if (listing && estimate?.collection === listing.collection)
     day = applyStorefrontEstimate(day, listing, estimate);
+  else if (listing?.collection === "packages")
+    day = chooseInquiryPackage(
+      day,
+      listing,
+      bookingWizardDay(day, items),
+      items,
+    );
   else if (listing && isInquiryCollection(listing.collection))
     day.selections = selectInquiryListing(day.selections, listing);
 
@@ -165,7 +173,7 @@ export function StorefrontInquiry({
       !listingCta &&
       !saved?.draft.attempt;
     let next =
-      !freshCustom && saved ? saved.draft : newDraft(listing, estimate);
+      !freshCustom && saved ? saved.draft : newDraft(items, listing, estimate);
 
     if (!restore && saved && !next.attempt && listing) {
       const first = next.days[0];
@@ -226,6 +234,7 @@ export function StorefrontInquiry({
           first,
           listing,
           bookingWizardDay(first, items),
+          items,
         );
 
         if (selected !== first) {

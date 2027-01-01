@@ -44,9 +44,14 @@ export const bookingDayServiceSchema = z.object({
   latestServiceVersionId: id,
   name: z.string(),
   requestedHours: z.number().positive().nullable(),
+  addons: z.array(packageAddonSchema).optional(),
+  addonQuantities: z
+    .array(z.object({ addonId: z.string(), quantity: count }))
+    .optional(),
   requestedPax: z.int().positive().nullish(),
   notes: z.string().nullable(),
   included: z.boolean(),
+  addPriceMinor: z.number().int().nonnegative().optional(),
   // The service's own base, from its service page.
   includedPax: count.nullable(),
   includedMinutes: count.nullable(),
@@ -69,6 +74,8 @@ export const bookingEventDaySchema = z.object({
   endDate: date.nullable(),
   guestCount: z.int().positive().nullable(),
   venueId: id.nullable(),
+  venueKind: z.enum(["included", "separate", "none"]).nullable().optional(),
+  packageVenueIds: z.array(id).optional(),
   venueVersionId: id.nullable(),
   latestVenueVersionId: id.nullable(),
   venueName: z.string().nullable(),

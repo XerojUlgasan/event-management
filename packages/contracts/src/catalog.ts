@@ -55,6 +55,7 @@ export type ResolvedPackageInclusion =
   | { type: "note"; text: string };
 
 export type PackageVenueSummary = {
+  maxGuests: number;
   id: string;
   name: string;
   slug: string;
@@ -67,10 +68,13 @@ export type PackageVenueSummary = {
 /** Server-resolved references for structured package rendering. */
 export type PackageDetails = {
   inclusions: ResolvedPackageInclusion[];
+  venues?: PackageVenueSummary[];
   venue: PackageVenueSummary | null;
 };
 
 export type ServiceContent = {
+  contents?: PackageContents;
+  addons?: PackageAddon[];
   name: string;
   description: string;
   eventType?: EventType | null;
@@ -105,6 +109,7 @@ export type PackageContent = {
   eventType?: EventType | null;
   durationMinutes?: number | null;
   defaultDownPaymentMinor?: number | null;
+  venueIds?: string[];
   venueId?: string | null;
   venueIsOptional?: boolean;
   contents?: PackageContents;

@@ -1,7 +1,5 @@
 import type { CatalogItem } from "../../data/catalog/catalog-version.js";
-import { pinnedCatalog } from "../../data/catalog/catalog-version.js";
-import { publishedVenueLocation } from "../../data/venues/published-venue-location.js";
-import { sql } from "kysely";
+import { loadPackageVenues } from "../../data/packages/package-venues.js";
 import {
   packageServiceCard,
   packageServiceVersion,
@@ -50,29 +48,20 @@ export async function resolvePackageDetails(
   row: CatalogItem<"packages">,
   contents: PackageContents = parseContents(row.contents),
 ): Promise<PackageDetails> {
-  const venue = await (row.venue_id
-    ? db
-        .selectFrom(pinnedCatalog("venues", "venues"))
-        .select([
-          "id",
-          "slug",
-          "name",
-          publishedVenueLocation(
-            sql.ref("venues.organizer_id"),
-            sql.ref("venues.id"),
-          ).as("directions"),
-          "thumbnail_media_id",
-          "fixed_price_pesos",
-        ])
-        .where("organizer_id", "=", row.organizer_id)
-        .where("id", "=", row.venue_id)
-        .where("version_id", "=", row.venue_version_id!)
-        .where("archived_at", "is", null)
-        .executeTakeFirst()
-    : Promise.resolve(undefined));
-
-  const thumbnail = (id: string | null) =>
-    id ? `/v1/catalog-media/${id}` : null;
+  const venues = (await loadPackageVenues(db, [row.version_id])).map(
+    (venue) => ({
+      id: venue.id,
+      name: venue.name,
+      slug: venue.slug,
+      location: venue.directions?.address ?? null,
+      locationPin: venue.directions?.pin ?? null,
+      imageUrl: venue.thumbnail_media_id
+        ? `/v1/catalog-media/${venue.thumbnail_media_id}`
+        : null,
+      fixedPricePesos: venue.fixed_price_pesos,
+      maxGuests: venue.max_guests,
+    }),
+  );
 
   const inclusions: ResolvedPackageInclusion[] = contents.inclusions.map(
     (item) => {
@@ -90,17 +79,8 @@ export async function resolvePackageDetails(
 
   return {
     inclusions,
-    venue: venue
-      ? {
-          id: venue.id,
-          name: venue.name,
-          slug: venue.slug,
-          location: venue.directions?.address ?? null,
-          locationPin: venue.directions?.pin ?? null,
-          imageUrl: thumbnail(venue.thumbnail_media_id),
-          fixedPricePesos: venue.fixed_price_pesos,
-        }
-      : null,
+    venue: venues[0] ?? null,
+    venues,
   };
 }
 
@@ -113,7 +93,10 @@ export async function packageDto(
     ? `/v1/catalog-media/${row.thumbnail_media_id}`
     : null;
   const contents = parseContents(row.contents);
-  const serviceRows = await loadPackageServices(db, [row.version_id]);
+  const [serviceRows, venueRows] = await Promise.all([
+    loadPackageServices(db, [row.version_id]),
+    loadPackageVenues(db, [row.version_id]),
+  ]);
 
   const services = serviceRows.map((service) => ({
     ...packageServiceCard(service),
@@ -148,7 +131,8 @@ export async function packageDto(
       row.default_down_payment_minor === null
         ? null
         : Number(row.default_down_payment_minor),
-    venueId: row.venue_id,
+    venueId: venueRows[0]?.id ?? null,
+    venueIds: venueRows.map((venue) => venue.id),
     venueIsOptional: row.venue_is_optional,
     contents,
     services,

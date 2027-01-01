@@ -212,7 +212,6 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
               expectedDayUpdatedAt: prepared.expectedDayUpdatedAt,
               currentOffer: prepared.currentOffer,
               expectedDraftRevision: prepared.draft?.revision ?? null,
-              terms: null,
               revisionReason: null,
               items: prepared.items.map(({ item }, sortOrder) => ({
                 ...item,
@@ -240,7 +239,6 @@ async function prepareChangeBooking(customer: Page, organizer: Page) {
           data: {
             requestId: randomUUID(),
             days: quoteDays,
-            terms: null,
             expiryDays: 7,
             downPayment: null,
           },

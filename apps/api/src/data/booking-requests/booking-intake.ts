@@ -33,6 +33,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       "d.starts_at",
       "d.ends_at",
       "d.guest_count",
+      sql<"none" | "included" | "separate" | null>`d.venue_kind`.as(
+        "venue_kind",
+      ),
       "d.setup",
       "d.notes",
       "v.venue_id",
@@ -57,6 +60,7 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
           "event_day_id",
           "service_id",
           "service_version_id",
+          sql<unknown>`addon_quantities`.as("addon_quantities"),
           "requested_hours",
           "requested_pax",
           "notes",
@@ -81,6 +85,7 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
       setup: day.setup,
       notes: day.notes,
       venueId: day.venue_id,
+      venueKind: day.venue_kind,
       venueVersionId: day.venue_version_id,
       packageId: day.package_id,
       packageVersionId: day.package_version_id,
@@ -88,7 +93,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
         day.addon_quantities ?? [],
       ),
       venueMinutes:
-        !day.venue_id || day.included_minutes === null
+        !day.venue_id ||
+        day.venue_kind === "included" ||
+        day.included_minutes === null
           ? null
           : !day.package_id && day.starts_at && day.ends_at
             ? (day.ends_at.getTime() - day.starts_at.getTime()) / 60_000
@@ -98,6 +105,9 @@ export async function readBookingIntakeData(db: Kysely<DB>, booking: Booking) {
         .map((service) => ({
           serviceId: service.service_id,
           serviceVersionId: service.service_version_id,
+          addonQuantities: packageAddonChoicesSchema.parse(
+            service.addon_quantities ?? [],
+          ),
           ...(service.requested_hours == null
             ? {}
             : { requestedHours: Number(service.requested_hours) }),
@@ -196,6 +206,7 @@ export async function writeBookingIntakeData(
       starts_at: day.startsAt ? new Date(day.startsAt) : null,
       ends_at: day.endsAt ? new Date(day.endsAt) : null,
       guest_count: day.guestCount ?? null,
+      venue_kind: day.venueKind ?? null,
       setup: day.setup ?? null,
       notes: day.notes ?? null,
       status: "requested" as const,
@@ -244,10 +255,13 @@ export async function writeBookingIntakeData(
         .execute();
 
     if (day.venueId) {
-      const excess_minutes = venueExcessMinutes(
-        day.venueMinutes,
-        day.venueIncludedMinutes ?? null,
-      );
+      const excess_minutes =
+        day.venueKind === "included"
+          ? 0
+          : venueExcessMinutes(
+              day.venueMinutes,
+              day.venueIncludedMinutes ?? null,
+            );
 
       await trx
         .insertInto("event_days_venue")
@@ -260,7 +274,10 @@ export async function writeBookingIntakeData(
           excess_minutes,
         })
         .onConflict((oc) =>
-          oc.column("event_day_id").doUpdateSet({ excess_minutes }),
+          oc.column("event_day_id").doUpdateSet({
+            excess_minutes,
+            venue_version_id: day.venueVersionId!,
+          }),
         )
         .execute();
     }
@@ -289,17 +306,22 @@ export async function writeBookingIntakeData(
 
       if (
         !previous ||
-        (service.requestedHours === previous.requestedHours &&
+        (service.serviceVersionId === previous.serviceVersionId &&
+          service.requestedHours === previous.requestedHours &&
           service.requestedPax === (previous.requestedPax ?? undefined) &&
-          service.notes === previous.notes)
+          service.notes === previous.notes &&
+          JSON.stringify(service.addonQuantities ?? []) ===
+            JSON.stringify(previous.addonQuantities))
       )
         continue;
 
       await trx
         .updateTable("event_days_services")
         .set({
+          service_version_id: service.serviceVersionId,
           requested_hours: service.requestedHours?.toString() ?? null,
           requested_pax: service.requestedPax ?? null,
+          addon_quantities: JSON.stringify(service.addonQuantities ?? []),
           notes: service.notes ?? null,
           updated_at: sql<Date>`clock_timestamp()`,
         })
@@ -322,6 +344,7 @@ export async function writeBookingIntakeData(
             service_version_id: service.serviceVersionId,
             requested_hours: service.requestedHours?.toString() ?? null,
             requested_pax: service.requestedPax ?? null,
+            addon_quantities: JSON.stringify(service.addonQuantities ?? []),
             notes: service.notes ?? null,
             added_by: "customer" as const,
           })),

@@ -450,6 +450,7 @@ const serviceOption = (item, standalone = includedTerms, version = V1) => ({
 });
 
 const checkedRow = {
+  addPriceMinor: 0,
   serviceId: service.id,
   serviceVersionId: V1,
   useStandaloneConfig: true,
@@ -469,7 +470,7 @@ const ownRow = {
   ...checkedRow,
   useStandaloneConfig: false,
   pricingMode: "base_excess",
-  basePriceMinor: 2500000,
+  basePriceMinor: 0,
   includedPax: 50,
   includedMinutes: 300,
   allowExtraGuests: true,
@@ -621,7 +622,7 @@ test("package saves contents, add-ons and the chosen cover, sending only structu
     initial: { ...packageItem, gallery: [] },
     references: {
       services: [serviceOption(service)],
-      venues: [{ id: "venue-1", name: "Garden hall" }],
+      venues: [{ id: "venue-1", name: "Garden hall", maxGuests: 120 }],
     },
     onClose: () => {},
     onSaved: () => {},
@@ -642,10 +643,10 @@ test("package saves contents, add-ons and the chosen cover, sending only structu
   await tab("Inclusions");
 
   const venueOptions = () =>
-    document.querySelectorAll('[aria-label="Venues"] input[type="radio"]');
+    document.querySelectorAll('[aria-label="Venues"] input[type="checkbox"]');
 
-  assert.equal(venueOptions()[0].checked, true);
-  await act(async () => venueOptions()[1].click());
+  assert.equal(venueOptions()[0].checked, false);
+  await act(async () => venueOptions()[0].click());
 
   const servicePick = () =>
     document.querySelector('[aria-label="Services"] input[type="checkbox"]');
@@ -678,6 +679,7 @@ test("package saves contents, add-ons and the chosen cover, sending only structu
   assert.equal(id, second.id);
   assert.deepEqual(content.galleryMediaIds, [first.id, second.id]);
   assert.equal(content.durationMinutes, 240);
+  assert.deepEqual(content.venueIds, ["venue-1"]);
   assert.equal(content.venueId, "venue-1");
   assert.equal(content.venueIsOptional, false);
   assert.equal(content.defaultDownPaymentMinor, 200000);
@@ -711,12 +713,14 @@ test("combined pricing requires all fields and survives reopening", async () => 
   assert.ok(!saved);
   assert.match(document.body.textContent, /Enter included guests/);
   assert.match(document.body.textContent, /Enter included time/);
+  await tab("Add-ons");
   assert.match(document.body.textContent, /Enter the extra guest rate/);
   assert.match(document.body.textContent, /Enter the extra hour rate/);
   await change("Included pax", "50");
   await change("Included time", "3");
   await change("Excess rate per guest", "100");
   await change("Excess rate per hour", "1000");
+  await tab("Overview");
   uploadThumbnail = () => json(uploadedImage());
   await choosePhoto(thumbnailFile);
   await click("Save changes");
@@ -736,6 +740,8 @@ test("combined pricing requires all fields and survives reopening", async () => 
     onSave: async () => {},
   });
   assert.equal(input("Pricing type").value, "both");
+  assert.equal(hasField("Included pax"), false);
+  await tab("Add-ons");
   assert.equal(input("Included pax").value, "50");
   assert.equal(input("Included time").value, "3");
 });
@@ -757,7 +763,7 @@ test("service estimate adds guest and hour charges", async () => {
     },
   });
 
-  for (let i = 0; i < 10; i++) await click("Increase Guests");
+  for (let i = 0; i < 10; i++) await click("Increase Service guests");
 
   for (let i = 0; i < 4; i++) await click("Increase Hours");
 
@@ -789,7 +795,7 @@ test("package editor permits rate-only services and rejects duplicate add-ons", 
   assert.doesNotMatch(document.body.textContent, /Needs a base price/);
   await act(async () => choices[1].click());
   assert.ok(input("Let customers add guests").checked);
-  assert.equal(input("Rate per pax").value, "300");
+  assert.equal(input("Excess rate per guest").value, "300");
   await change("Included pax", "50");
   await tab("Add-ons");
   await click("Add add-on");
@@ -821,6 +827,13 @@ test("package editor reorders services and saves their sort order", async () => 
   await act(async () => choices[0].click());
   await act(async () => choices[1].click());
   await click("Move Music up");
+  assert.equal(button("Selected (2)").getAttribute("aria-pressed"), "true");
+  assert.equal(
+    document
+      .querySelector('[aria-label="Services"] input')
+      .getAttribute("aria-label"),
+    "Music",
+  );
   await click("Save changes");
   assert.deepEqual(
     saved.services.map(({ serviceId, sortOrder }) => [serviceId, sortOrder]),
@@ -841,7 +854,7 @@ test("a new service follows its latest version, and own settings start from it",
   assert.deepEqual(saves[0], [checkedRow]);
 
   await toggle(standalone);
-  assert.equal(input("Base price").value, "25000");
+  assert.equal(hasField("Base price"), false);
   assert.equal(input("Excess rate per guest").value, "100");
   await click("Save changes");
   assert.deepEqual(saves[1], [{ ...ownRow, extraPaxRateMinor: 10000 }]);
@@ -918,13 +931,13 @@ test("own pricing by guests and hours saves every value", async () => {
     custom: true,
   });
   await toggle(standalone);
-  await change("Pricing type", "fixed");
-  assert.equal(hasField("Let customers add guests"), false);
+  assert.ok(input("How to charge").disabled);
+  assert.equal(hasField("Base price"), false);
   await change("Pricing type", "pax");
-  await change("How to charge", "base_excess");
+  assert.equal(input("How to charge").value, "base_excess");
   assert.equal(hasField("Let customers add hours"), false);
   await change("Pricing type", "both");
-  await change("Base price", "25000");
+  assert.equal(hasField("Base price"), false);
   await change("Included pax", "50");
   await change("Excess rate per guest", "500");
   await change("Included time", "5");
@@ -943,7 +956,7 @@ test("a Rate only service needs its own settings", async () => {
   assert.equal(input(standalone).checked, false);
   assert.equal(input(standalone).disabled, true);
   assert.match(document.body.textContent, /Rate only, so it needs its own/);
-  assert.equal(input("Rate per pax").value, "300");
+  assert.equal(input("Excess rate per guest").value, "300");
   await click("Save changes");
   assert.equal(saves.length, 0);
   assert.match(fieldError("Included pax"), /Enter the included guests/);
@@ -954,9 +967,9 @@ test("a Rate only service needs its own settings", async () => {
       {
         ...checkedRow,
         useStandaloneConfig: false,
-        pricingMode: "rate",
-        rateUnit: "pax",
-        basePriceMinor: 30000,
+        pricingMode: "base_excess",
+        basePriceMinor: 0,
+        extraPaxRateMinor: 30000,
         includedPax: 50,
         allowExtraGuests: true,
       },
@@ -1004,7 +1017,8 @@ test("updating to a Rate only version asks for own settings first", async () => 
   await change("Included pax", "50");
   await click("Save changes");
   assert.equal(saves[0][0].serviceVersionId, V2);
-  assert.equal(saves[0][0].basePriceMinor, 30000);
+  assert.equal(saves[0][0].basePriceMinor, 0);
+  assert.equal(saves[0][0].extraPaxRateMinor, 30000);
   assert.equal(saves[0][0].includedPax, 50);
 });
 
@@ -1028,7 +1042,7 @@ test("every pricing choice leaves a row the server accepts", async () => {
   const { validatePackageServiceTerms } = await server.ssrLoadModule(
     "@event-management/contracts/catalog-service-terms",
   );
-  const types = ["fixed", "pax", "hour", "both"];
+  const types = ["pax", "hour", "both"];
 
   for (const previous of types)
     for (const next of types)
@@ -1057,6 +1071,7 @@ test("every pricing choice leaves a row the server accepts", async () => {
           draft(next, mode),
         );
         const label = `${previous} -> ${next} ${mode}`;
+        assert.equal(row.pricingMode, "base_excess");
         assert.equal(type, next, label);
         assert.equal(pricingTypeOf(row, type), next, label);
         assert.deepEqual(
@@ -1090,7 +1105,7 @@ test("every pricing choice leaves a row the server accepts", async () => {
   });
 });
 
-test("venue limits warn without preventing a package save", async () => {
+test("venue capacity prevents saving an incompatible package", async () => {
   let saved = false;
   await render(PackageEditor, {
     initial: {
@@ -1112,10 +1127,10 @@ test("venue limits warn without preventing a package save", async () => {
     },
   });
   await tab("Inclusions");
-  assert.match(document.body.textContent, /guests exceed the venue maximum/);
-  assert.match(document.body.textContent, /hours exceed the venue/);
+  assert.match(document.body.textContent, /Capacity 80/);
   await click("Save changes");
-  assert.equal(saved, true);
+  assert.equal(saved, false);
+  assert.match(document.body.textContent, /each must fit/);
 });
 
 test("package server errors appear beside the included guest field", async () => {
@@ -1174,8 +1189,10 @@ test("fixed service saves a maximum below hidden included values", async () => {
   await change("Service name", "Coverage");
   await change("Description", "Full day");
   await change("Base price", "5000");
+  await tab("Add-ons");
   await change("Included pax", "50");
   await change("Excess rate per guest", "100");
+  await tab("Overview");
   await change("Pricing type", "fixed");
   assert.doesNotMatch(
     document.body.textContent,
@@ -1282,6 +1299,7 @@ test("a missing excess rate shows one message beside the field", async () => {
   await change("Service name", "Coverage");
   await change("Description", "Full day");
   await change("Base price", "5000");
+  await tab("Add-ons");
   await change("Included pax", "50");
   const field = input("Excess rate per guest");
   const describedBy = field.getAttribute("aria-describedby") ?? "";
@@ -1309,9 +1327,9 @@ test("service estimate takes any guest count and bills a rate per guest", async 
   });
 
   const enterGuests = async (value) => {
-    await change("Guests", value);
+    await change("Service guests", value);
     await act(async () => {
-      input("Guests").dispatchEvent(
+      input("Service guests").dispatchEvent(
         new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       );
     });
@@ -1422,6 +1440,7 @@ test("venue uploads and saves in organizer scope", async (t) => {
   await change("Description", "Reception space");
   await change("Address", "Cavite");
   await change("Venue rate", "12500");
+  await change("Guest capacity", "100");
   await choosePhoto(thumbnailFile);
   await click("Add rule");
   await change("Title", "Curfew");
@@ -1437,6 +1456,7 @@ test("venue uploads and saves in organizer scope", async (t) => {
 const locationVenue = {
   id: "old-hall",
   name: "Garden",
+  maxGuests: 150,
   description: "Reception space",
   location: "Cavite",
   locationPin: { latitude: 14.11, longitude: 120.96 },
@@ -1702,6 +1722,7 @@ test("Messages keeps the chosen storefront package across searches and submits t
   const venue = {
     id: crypto.randomUUID(),
     name: "Garden Hall",
+    maxGuests: 150,
     slug: "garden-hall",
     collection: "venues",
     location: "Cavite",
@@ -1771,15 +1792,23 @@ test("Messages keeps the chosen storefront package across searches and submits t
   await click("Done");
   await click("Continue");
 
+  await change("Expected guests", "100");
   await click("Choose a venue");
-  await click("Preview Garden Hall");
+  const venueChoice = [...document.querySelectorAll("label")].find((label) =>
+    label.textContent.includes("Garden Hall"),
+  );
+  await act(async () => venueChoice.querySelector("input").click());
+  await act(async () =>
+    document.querySelector('button[title="View Garden Hall"]').click(),
+  );
+  await flush();
   const preview = document.querySelector(".wizard-preview-page");
   assert.match(preview.textContent, /Location.*Cavite.*Access & overtime/);
   assert.equal(
     preview.querySelector("[data-map]").textContent,
     JSON.stringify(locationVenue.locationPin),
   );
-  await click("Close venue choices");
+  await click("Remove venue");
   await click("Choose a package");
 
   const choice = [...document.querySelectorAll("label")].find((label) =>
@@ -1953,4 +1982,51 @@ test("subscription: cancelling a blocked editor keeps the unused upload", async 
   assert.ok(file.closest("fieldset[disabled]") !== null);
   await access.noWrite(document.querySelector('[aria-label="Cancel"]'));
   assert.ok(closed);
+});
+
+test("search and switching service editors keep the unsaved price with the right service", async () => {
+  const saves = await editServices({
+    references: [serviceOption(service), serviceOption(second)],
+  });
+  await pickService();
+  await click("Optional service");
+  await change("Price to add", "3000");
+  await change("Search services", "Music");
+  await pickService();
+  assert.equal(document.querySelectorAll(".pes-service-row").length, 1);
+  assert.match(
+    document.querySelector(".pes-service-context").textContent,
+    /Celebration · Music/,
+  );
+  assert.equal(hasField("Price to add"), false);
+  await change("Search services", "");
+  await click("Edit Photography");
+  assert.equal(input("Price to add").value, "3000");
+  await click("Save changes");
+  assert.deepEqual(
+    saves[0].map((row) => [row.serviceId, row.addPriceMinor]),
+    [
+      [service.id, 300000],
+      [second.id, 0],
+    ],
+  );
+});
+
+test("options open inline, keep their fee when changing terms, and require a positive fee", async () => {
+  const saves = await editServices({});
+  await pickService();
+  await click("Optional service");
+  await click("Save changes");
+  assert.equal(saves.length, 0);
+  assert.match(fieldError("Price to add"), /positive/);
+  await change("Price to add", "3000");
+  await toggle(standalone);
+  assert.ok(input("How to charge").disabled);
+  assert.equal(input("Price to add").value, "3000");
+  await click("Save changes");
+  assert.equal(saves[0][0].addPriceMinor, 300000);
+  assert.equal(saves[0][0].basePriceMinor, 0);
+  await click("Included");
+  await click("Save changes");
+  assert.equal(saves[1][0].addPriceMinor, 0);
 });

@@ -87,7 +87,7 @@ test("legacy published addresses may be retained, but new publications need a pi
     name: "Hall",
     description: "Garden",
     location: "Cebu",
-    maxGuests: null,
+    maxGuests: 100,
     published: true,
   };
   const legacy = { location: "Cebu", location_pin: null };

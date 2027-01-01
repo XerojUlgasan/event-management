@@ -51,7 +51,7 @@ export type MediaSource = "sample" | "upload";
 
 export type MessageSenderRole = "admin" | "customer";
 
-export type NotificationType = "booking_cancelled_by_customer" | "booking_confirmed" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_decided" | "day_change_declined" | "day_change_requested" | "event_day_declined" | "event_day_updated" | "quotation_responded" | "quotation_sent" | "subscription_reminder";
+export type NotificationType = "booking_cancelled_by_customer" | "booking_confirmed" | "booking_request_created" | "booking_status_updated" | "consultation_updated" | "day_change_decided" | "day_change_declined" | "day_change_requested" | "event_day_declined" | "event_day_updated" | "payment_received" | "payment_sent" | "quotation_responded" | "quotation_sent" | "subscription_reminder";
 
 export type Numeric = ColumnType<string, number | string, number | string>;
 
@@ -151,7 +151,6 @@ export interface BookingQuotations {
   sent_at: Timestamp | null;
   status: Generated<QuotationStatus>;
   superseded_at: Timestamp | null;
-  terms: string | null;
   updated_at: Generated<Timestamp>;
   version: number;
   withdrawn_at: Timestamp | null;
@@ -261,6 +260,7 @@ export interface EventDays {
   starts_at: Timestamp | null;
   status: Generated<EventDayStatus>;
   updated_at: Generated<Timestamp>;
+  venue_kind: string | null;
 }
 
 export interface EventDaysPackage {
@@ -323,6 +323,7 @@ export interface EventDaysQuotationsItems {
 
 export interface EventDaysServices {
   added_by: SelectionAddedBy;
+  addon_quantities: Generated<Json>;
   created_at: Generated<Timestamp>;
   event_day_id: string;
   id: Generated<string>;
@@ -533,6 +534,7 @@ export interface PackageVersions {
 }
 
 export interface PackageVersionServices {
+  add_price_minor: Generated<Int8>;
   allow_extra_guests: Generated<boolean>;
   allow_extra_hours: Generated<boolean>;
   base_price_minor: Int8 | null;
@@ -551,6 +553,14 @@ export interface PackageVersionServices {
   use_standalone_config: boolean;
 }
 
+export interface PackageVersionVenues {
+  organizer_id: string;
+  package_version_id: string;
+  sort_order: number;
+  venue_id: string;
+  venue_version_id: string;
+}
+
 export interface Services {
   archived_at: Timestamp | null;
   created_at: Generated<Timestamp>;
@@ -565,10 +575,12 @@ export interface Services {
 }
 
 export interface ServiceVersions {
+  addons: Generated<Json>;
   available_quantity: number | null;
   available_unit: string | null;
   base_price_minor: Generated<Int8>;
   category: string | null;
+  contents: Generated<Json>;
   created_at: Generated<Timestamp>;
   description: string;
   event_type: CatalogEventType | null;
@@ -643,7 +655,7 @@ export interface VenueVersions {
   included_minutes: number | null;
   location: string | null;
   location_point: string | null;
-  max_guests: number | null;
+  max_guests: number;
   name: string;
   organizer_id: string;
   overtime_rate_minor: Int8 | null;
@@ -698,6 +710,7 @@ export interface DB {
   organizer_subscriptions: OrganizerSubscriptions;
   organizers: Organizers;
   package_version_services: PackageVersionServices;
+  package_version_venues: PackageVersionVenues;
   package_versions: PackageVersions;
   packages: Packages;
   service_versions: ServiceVersions;

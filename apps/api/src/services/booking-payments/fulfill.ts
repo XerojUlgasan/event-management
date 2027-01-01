@@ -1,5 +1,6 @@
 import type { Kysely, Selectable, Transaction } from "kysely";
 import type { BookingPayments, DB } from "../../db/types.js";
+import { createNotificationData } from "../../data/notifications/create-notification.js";
 import { autoConfirmBooking } from "../organizers/inquiry-confirmation.js";
 import {
   getXenditPayment,
@@ -65,11 +66,13 @@ export async function applyBookingPaymentUpdate(
   if (!update) return;
 
   const { data, sessionEvent } = update;
+
   const find = () =>
     trx
       .selectFrom("booking_payments")
       .selectAll()
       .where("id", "=", update.referenceId);
+
   const reserved = await find().executeTakeFirst();
 
   // Subscription references belong to the other handler.
@@ -124,7 +127,7 @@ export async function applyBookingPaymentUpdate(
   // Booking first, the same order as sending, answering and confirming.
   const booking = await trx
     .selectFrom("booking_requests")
-    .select(["id", "status"])
+    .select(["id", "status", "customer_id"])
     .where("id", "=", reserved.booking_request_id)
     .forUpdate()
     .executeTakeFirstOrThrow();
@@ -161,6 +164,31 @@ export async function applyBookingPaymentUpdate(
     })
     .where("id", "=", payment.id)
     .execute();
+
+  const payload = {
+    bookingRequestId: booking.id,
+    amountMinor: Number(payment.amount_minor),
+    currency: payment.currency,
+  };
+  await createNotificationData(
+    trx,
+    { role: "admin", organizerId: payment.organizer_id },
+    payment.id,
+    {
+      type: "payment_received",
+      payload: { ...payload, organizerId: payment.organizer_id },
+    },
+    { inAppOnly: true },
+  );
+
+  if (booking.customer_id)
+    await createNotificationData(
+      trx,
+      { userId: booking.customer_id, organizerId: payment.organizer_id },
+      payment.id,
+      { type: "payment_sent", payload },
+      { inAppOnly: true },
+    );
 }
 
 export async function autoConfirmPaidBooking(

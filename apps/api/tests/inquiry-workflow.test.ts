@@ -165,6 +165,7 @@ async function submitInquiry(
       venueId: (await venue(organizerId)).id,
     },
   ];
+
   const result = (await call(
     `/organizers/${organizerId}/inquiries`,
     201,
@@ -175,9 +176,10 @@ async function submitInquiry(
       contactName: "Ana Luna",
       phoneNumber: "+63 917 123 4567",
       timeZone: "Asia/Manila",
-      requestedDays: days,
+      requestedDays: days.map((day) => ({ guestCount: 22, ...day })),
     },
   )) as { inquiryId: string; conversationId: string };
+
   inquiryCustomers.set(result.inquiryId, customer);
 
   return result;
@@ -309,7 +311,6 @@ async function draftInput(
     expectedDayUpdatedAt: basis.expectedDayUpdatedAt,
     currentOffer: basis.currentOffer,
     expectedDraftRevision: basis.draft?.revision ?? null,
-    terms: null,
     revisionReason,
     items: basis.items.map(({ item }) => item),
   };
@@ -372,7 +373,6 @@ async function send(
   const result = await call(`${inquiryPath(id)}/quotations/send`, 200, member, {
     requestId: randomUUID(),
     days,
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -1153,7 +1153,6 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
   const path = inquiryPath(inquiryId);
   const input = {
     ...(await draftInput(inquiryId, dayId, owner, "New delivery terms")),
-    terms: "Delivery access confirmed.",
   };
   const { draft } = await call(`${path}/quotations/draft`, 200, owner, input);
   assert.equal(draft.eventDayId, dayId);
@@ -1190,7 +1189,6 @@ test("cancelling a confirmable quoted inquiry keeps its issued quotation visible
         expectedPendingReviewIds: [],
       },
     ],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -1713,7 +1711,6 @@ test("an organizer can save a day without selections, but cannot confirm or quot
         expectedPendingReviewIds: [],
       },
     ],
-    terms: null,
     expiryDays: null,
     downPayment: null,
   });
@@ -1836,11 +1833,18 @@ test("removing the catalog venue leaves a package-only day ready to quote, confi
   state = samePlan;
   await editPackage(90, samePackage.updatedAt);
   state = await readWorkflow(inquiryId, admin);
-  assert.equal(state.dayDecisions[0]?.confirmedAt, samePlan.dayDecisions[0]?.confirmedAt);
-  state = inquiryWorkflowSchema.parse(await call(`${path}/use-latest-version`, 200, admin, {
-    eventDayId: day.id, kind: "package", itemId: custom.id,
-    expectedDayUpdatedAt: state.days[0]!.updatedAt,
-  }));
+  assert.equal(
+    state.dayDecisions[0]?.confirmedAt,
+    samePlan.dayDecisions[0]?.confirmedAt,
+  );
+  state = inquiryWorkflowSchema.parse(
+    await call(`${path}/use-latest-version`, 200, admin, {
+      eventDayId: day.id,
+      kind: "package",
+      itemId: custom.id,
+      expectedDayUpdatedAt: state.days[0]!.updatedAt,
+    }),
+  );
   assert.equal(state.dayDecisions[0]?.confirmedAt, null);
   assert.equal(state.days[0]?.packageId, custom.id);
   const input = await draftInput(inquiryId, day.id, admin);

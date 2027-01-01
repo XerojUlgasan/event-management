@@ -12,10 +12,7 @@ import {
   type ServiceRateUnit,
 } from "@event-management/contracts/catalog-service-terms";
 import { packageAddonChoicesSchema } from "@event-management/contracts/booking-draft";
-import {
-  countUnavailablePackageAddons,
-  isSeparateVenue,
-} from "@event-management/contracts/booking-day-choices";
+import { countUnavailablePackageAddons } from "@event-management/contracts/booking-day-choices";
 import type { DB } from "../../db/types.js";
 import { loadPackageServices } from "../packages/load-package-services.js";
 import { packageServiceTerms } from "../../services/packages/package-service-card.js";
@@ -50,7 +47,6 @@ export async function listBookingEventDaysData(
       "p.version_id",
       "dp.package_version_id",
     )
-    .leftJoin("venue_versions as pv", "pv.id", "p.venue_version_id")
     .select([
       "d.id",
       "d.booking_request_id",
@@ -58,6 +54,12 @@ export async function listBookingEventDaysData(
       "d.starts_at",
       "d.ends_at",
       "d.guest_count",
+      sql<string | null>`d.venue_kind`.as("venue_kind"),
+      sql<
+        string[]
+      >`coalesce((select array_agg(pvv.venue_id::text order by pvv.sort_order) from package_version_venues pvv where pvv.package_version_id = dp.package_version_id), array[]::text[])`.as(
+        "package_venue_ids",
+      ),
       "d.setup",
       "d.notes",
       "d.status",
@@ -84,9 +86,6 @@ export async function listBookingEventDaysData(
       "p.duration_minutes as package_included_minutes",
       "p.addons",
       "dp.addon_quantities",
-      "p.venue_id as package_venue_id",
-      "pv.name as package_venue_name",
-      "pv.max_guests as package_venue_max_guests",
     ])
     .where("d.booking_request_id", "in", bookingIds)
     .orderBy("d.event_date")
@@ -108,6 +107,10 @@ export async function listBookingEventDaysData(
           "ds.service_version_id",
           "s.current_version_id as latest_service_version_id",
           "ds.requested_hours",
+          sql<unknown>`ds.addon_quantities`.as("service_addon_quantities"),
+          sql<unknown>`(select sv.addons from service_versions sv where sv.id = coalesce((select ps.service_version_id from package_version_services ps join event_days_package dp2 on dp2.package_version_id = ps.package_version_id where dp2.event_day_id = ds.event_day_id and ps.service_id = ds.service_id), ds.service_version_id))`.as(
+            "service_addons",
+          ),
           "ds.requested_pax",
           "ds.notes",
           "s.name",
@@ -171,13 +174,15 @@ export async function listBookingEventDaysData(
       status: row.status,
       declineReason: row.decline_reason,
       venueId,
+      venueKind: row.venue_kind,
+      packageVenueIds: row.package_venue_ids,
       venueVersionId: row.venue_version_id,
       latestVenueVersionId: row.latest_venue_version_id,
       venueName: venueId ? row.venue_name : null,
       venueLocation: row.venue_location,
-      venueIsSeparate: isSeparateVenue(venueId, {
-        venueId: row.package_venue_id,
-      }),
+      venueIsSeparate: Boolean(
+        venueId && !row.package_venue_ids.includes(venueId),
+      ),
       venueMaxGuests: venueId ? row.venue_max_guests : null,
       venueIncludedMinutes: venueId ? row.venue_included_minutes : null,
       venueExcessMinutes: venueId ? row.venue_excess_minutes : 0,
@@ -196,9 +201,16 @@ export async function listBookingEventDaysData(
         choices,
         addons,
       ),
-      packageVenueId: row.package_venue_id,
-      packageVenueName: row.package_venue_name,
-      packageVenueMaxGuests: row.package_venue_max_guests,
+      packageVenueId:
+        venueId && row.package_venue_ids.includes(venueId) ? venueId : null,
+      packageVenueName:
+        venueId && row.package_venue_ids.includes(venueId)
+          ? row.venue_name
+          : null,
+      packageVenueMaxGuests:
+        venueId && row.package_venue_ids.includes(venueId)
+          ? row.venue_max_guests
+          : null,
       replacementEventDayId: row.replacement_event_day_id,
       updatedAt: row.updated_at.toISOString(),
       services: assignments
@@ -245,6 +257,11 @@ export async function listBookingEventDaysData(
 
           return {
             serviceId: service.service_id,
+            addonQuantities: packageAddonChoicesSchema.parse(
+              service.service_addon_quantities ?? [],
+            ),
+            addons:
+              packageAddonsSchema.safeParse(service.service_addons).data ?? [],
             serviceVersionId: service.service_version_id,
             latestServiceVersionId: service.latest_service_version_id,
             name: packageRow?.name ?? service.name,

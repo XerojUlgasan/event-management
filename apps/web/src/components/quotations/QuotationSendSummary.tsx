@@ -13,7 +13,6 @@ export type QuotationSettings = {
   autoConfirm: boolean;
   applyPrevious: boolean;
   expiry: string;
-  terms: string;
 };
 
 export function QuotationSendSummary({

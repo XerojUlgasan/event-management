@@ -2,7 +2,8 @@ import { additionalPackageHours } from "@event-management/contracts/booking-day-
 import type { BookingEventDay } from "@event-management/contracts/booking-requests";
 import type { InquiryWorkflow } from "@event-management/contracts/inquiry-workflow";
 import { Button, Icon } from "@event-management/ui";
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { PlanningPreviewContext } from "./planning-preview";
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { InquiryCatalogThumbnail } from "../../../booking-requests/InquiryCatalogThumbnail";
 import { VenueLocationSummary } from "../../../catalog/VenueLocationSummary";
@@ -40,6 +41,7 @@ export function InquiryDayDetails({
   onConfirm: () => void;
   onSelectDay: (id: string) => void;
 }) {
+  const showPreview = useContext(PlanningPreviewContext);
   const lineId = useBlockedLineId();
   const { manageBlocked } = useWriteAccess();
   const requested = day.status === "requested";
@@ -63,8 +65,8 @@ export function InquiryDayDetails({
   );
 
   const thumbnail = { organizerId, inquiryId };
-  const venueName = day.venueName ?? day.packageVenueName;
-  const venueId = day.venueId ?? day.packageVenueId;
+  const venueName = day.venueName;
+  const venueId = day.venueId;
   const addons = day.packageAddons ?? [];
   const unavailableAddons = day.unavailablePackageAddonCount ?? 0;
 
@@ -209,7 +211,15 @@ export function InquiryDayDetails({
         <section>
           <h3>Package</h3>
           {day.packageName ? (
-            <div className="planning-catalog-card">
+            <button
+              type="button"
+              className="planning-catalog-card planning-preview-card"
+              disabled={!day.packageId || !showPreview}
+              onClick={() =>
+                day.packageId &&
+                showPreview?.({ entity: "package", id: day.packageId })
+              }
+            >
               <InquiryCatalogThumbnail
                 {...thumbnail}
                 kind="package"
@@ -236,7 +246,7 @@ export function InquiryDayDetails({
                     </small>
                   ))}
               </div>
-            </div>
+            </button>
           ) : (
             <p className="planning-muted">No package</p>
           )}
@@ -251,7 +261,14 @@ export function InquiryDayDetails({
         <section>
           <h3>Venue</h3>
           {venueName ? (
-            <div className="planning-catalog-card">
+            <button
+              type="button"
+              className="planning-catalog-card planning-preview-card"
+              disabled={!venueId || !showPreview}
+              onClick={() =>
+                venueId && showPreview?.({ entity: "venue", id: venueId })
+              }
+            >
               <InquiryCatalogThumbnail
                 {...thumbnail}
                 kind="venue"
@@ -262,7 +279,7 @@ export function InquiryDayDetails({
                 <strong>{venueName}</strong>
                 <VenueLocationSummary location={day.venueLocation} />
                 <small>
-                  {day.venueIsSeparate || (!day.packageVenueName && day.venueId)
+                  {day.venueIsSeparate
                     ? "Chosen separately"
                     : "Included in package"}
                 </small>
@@ -277,7 +294,7 @@ export function InquiryDayDetails({
                 )}
                 {day.setup && <small>{day.setup}</small>}
               </div>
-            </div>
+            </button>
           ) : (
             <p className="planning-muted">No venue</p>
           )}
@@ -293,20 +310,42 @@ export function InquiryDayDetails({
         {day.services.length ? (
           <ul className="planning-service-cards">
             {day.services.map((service) => (
-              <li className="planning-catalog-card" key={service.serviceId}>
-                <InquiryCatalogThumbnail
-                  {...thumbnail}
-                  kind="service"
-                  id={service.serviceId}
-                  name={service.name}
-                />
-                <div>
-                  <strong>{service.name}</strong>
-                  <small>{serviceChoiceSummary(service)}</small>
-                  {service.notes && (
-                    <small className="planning-note">{service.notes}</small>
-                  )}
-                </div>
+              <li key={service.serviceId}>
+                <button
+                  type="button"
+                  className="planning-catalog-card planning-preview-card"
+                  disabled={!showPreview}
+                  onClick={() =>
+                    showPreview?.({ entity: "service", id: service.serviceId })
+                  }
+                >
+                  <InquiryCatalogThumbnail
+                    {...thumbnail}
+                    kind="service"
+                    id={service.serviceId}
+                    name={service.name}
+                  />
+                  <div>
+                    <strong>{service.name}</strong>
+                    <small>{serviceChoiceSummary(service)}</small>
+                    {service.addonQuantities?.map(({ addonId, quantity }) => {
+                      const addon = service.addons?.find(
+                        ({ id }) => id === addonId,
+                      );
+
+                      return (
+                        addon && (
+                          <small key={addonId}>
+                            {addon.label} × {quantity}
+                          </small>
+                        )
+                      );
+                    })}
+                    {service.notes && (
+                      <small className="planning-note">{service.notes}</small>
+                    )}
+                  </div>
+                </button>
               </li>
             ))}
           </ul>

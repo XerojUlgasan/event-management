@@ -205,7 +205,13 @@ async function historicalDraft(
         part: "base",
         item_type: "package",
         package_id: pkg.id,
-        package_version_id: (await db.selectFrom("packages").select("current_version_id").where("id", "=", pkg.id).executeTakeFirstOrThrow()).current_version_id,
+        package_version_id: (
+          await db
+            .selectFrom("packages")
+            .select("current_version_id")
+            .where("id", "=", pkg.id)
+            .executeTakeFirstOrThrow()
+        ).current_version_id,
         name: pkg.name,
         fixed_price_minor: pkg.amount,
         unit_price_minor: pkg.amount,
@@ -830,7 +836,9 @@ test("one inbox pages through linked events, standalone chats and events without
       contactName: "Ana Reyes",
       phoneNumber: "09171234567",
       notes: "Can we schedule a garden reception?",
-      requestedDays: [{ date: "2099-04-18", venueId: venue.id }],
+      requestedDays: [
+        { date: "2099-04-18", guestCount: 25, venueId: venue.id },
+      ],
       timeZone: "Asia/Manila",
     },
   );
@@ -1085,7 +1093,7 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
   const { bookingRequest: original } = await call(customerPath, 200, customer);
   const { bookingRequest: internal } = await call(desk, 200, admin);
   const dayId = original.eventDays[0].id;
-  assert.equal(original.eventDays[0].guestCount, 25);
+  assert.equal(original.eventDays[0].guestCount, 22);
   assert.equal(original.inquiryDetails.notes, input.notes);
   assert.equal(original.inquiryDetails.budget, input.budget);
   assert.equal(original.eventDays[0].packageId, pkg.id);
@@ -1143,7 +1151,6 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
       expectedDayUpdatedAt: current.expectedDayUpdatedAt,
       expectedDraftRevision: current.draft?.revision ?? null,
       currentOffer: current.currentOffer,
-      terms: null,
       revisionReason,
       reviewed: true,
       items: current.items.map(({ item }) => item),
@@ -1158,7 +1165,6 @@ test("storefront retries preserve daily requests and delivered quotes freeze pri
           expectedPendingReviewIds,
         },
       ],
-      terms: null,
       expiryDays: 7,
       downPayment: null,
     };
@@ -2514,12 +2520,14 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
     .values([
       {
         booking_request_id: booking.id,
+        venue_kind: "included",
         event_date: new Date("2099-03-06T00:00:00Z"),
         starts_at: new Date("2099-03-06T15:00:00Z"),
         ends_at: new Date("2099-03-06T18:00:00Z"),
       },
       {
         booking_request_id: booking.id,
+        venue_kind: "separate",
         event_date: new Date("2099-03-07T00:00:00Z"),
         starts_at: new Date("2099-03-07T02:00:00Z"),
         ends_at: new Date("2099-03-07T05:00:00Z"),
@@ -2537,6 +2545,12 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
       notes: null,
     });
 
+  await insertDayVenueFixture(db, {
+    event_day_id: days[0]!.id,
+    excess_minutes: 0,
+    venue_id: includedVenue.id,
+    added_by: "customer",
+  });
   await insertDayVenueFixture(db, {
     event_day_id: days[1]!.id,
     excess_minutes: 120,
@@ -2801,7 +2815,7 @@ test("booking confirmation rejects pending and stale offers and preserves retrie
 
   assert.equal(confirmedDay.packageName, "Daily package");
   assert.equal(confirmedDay.packageVenueName, "Daily included venue");
-  assert.equal(confirmedDay.venueId, null);
+  assert.equal(confirmedDay.venueId, includedVenue.id);
   assert.equal(confirmedDay.packageIncludedMinutes, 180);
   assert.equal(confirmedDay.packageAddons[0].quantity, 2);
   assert.equal(

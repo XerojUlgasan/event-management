@@ -82,6 +82,7 @@ test("organizer creates, publishes and updates a venue with photos", async ({
     const field = (label: string) => editor.getByLabel(label, { exact: true });
 
     await field("Venue name").fill(name);
+    await expect(field("Guest capacity")).toHaveValue("");
     await field("Guest capacity").fill("120");
     await field("Address").fill("Davao City");
     const pin = { latitude: 7.0707, longitude: 125.6087 };

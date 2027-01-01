@@ -1,4 +1,3 @@
-import { MAX_BOOKING_ADDON_HOURS } from "@event-management/contracts/limits/booking-requests";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -46,6 +45,95 @@ const replacement = {
   slug: "city-wedding",
   name: "City Wedding",
 };
+
+test("package estimates retain included service quantities and items in the inquiry", () => {
+  const pkg = {
+    ...listing,
+    packageServices: [{ serviceId: "catering", name: "Catering" }],
+  };
+  const choices = {
+    collection: "packages",
+    guestCount: 60,
+    services: [
+      {
+        serviceId: "catering",
+        requestedPax: 80,
+        requestedHours: 4,
+        addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+      },
+    ],
+  };
+  const day = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    pkg,
+    choices,
+  );
+  assert.equal(day.guestCount, "60");
+  assert.deepEqual(day.selections.services, [
+    {
+      id: "catering",
+      name: "Catering",
+      requestedPax: "80",
+      requestedHours: "4",
+      addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+    },
+  ]);
+});
+
+test("service estimate keeps attendance independent of service quantities and items", () => {
+  const choices = {
+    collection: "services",
+    guestCount: 50,
+    requestedPax: 80,
+    addonQuantities: [{ addonId: "fountain", quantity: 1 }],
+  };
+  assert.deepEqual(
+    service.readCatalogEstimate(
+      JSON.stringify({ listingId: serviceItem.id, choices }),
+      serviceItem,
+    ),
+    choices,
+  );
+  const day = service.applyStorefrontEstimate(
+    service.newInquiryDay(),
+    serviceItem,
+    choices,
+  );
+  assert.equal(day.guestCount, "50");
+  assert.equal(day.selections.services[0].requestedPax, "80");
+  assert.deepEqual(day.selections.services[0].addonQuantities, [
+    { addonId: "fountain", quantity: 1 },
+  ]);
+});
+
+test("package estimate transfers included venue or explicit no venue", () => {
+  const pkg = { ...listing, packageVenueIds: ["large", "small"] };
+  const day = service.newInquiryDay();
+  const included = service.applyStorefrontEstimate(day, pkg, {
+    collection: "packages",
+    guestCount: 60,
+    venueKind: "included",
+    venueId: "large",
+  });
+  assert.equal(included.selections.venueKind, "included");
+  assert.equal(included.selections.venue.id, "large");
+  const none = service.applyStorefrontEstimate(day, pkg, {
+    collection: "packages",
+    guestCount: 81,
+    venueKind: "none",
+    venueId: null,
+  });
+  assert.equal(none.guestCount, "81");
+  assert.equal(none.selections.venueKind, "none");
+  assert.equal(none.selections.venue, undefined);
+  const invalid = service.applyStorefrontEstimate(day, pkg, {
+    collection: "packages",
+    venueKind: "included",
+    venueId: "unknown",
+  });
+  assert.equal(invalid.selections.venue, undefined);
+  assert.equal(invalid.selections.venueKind, undefined);
+});
 
 const venue = {
   id: "44444444-4444-4444-8444-444444444444",
@@ -358,6 +446,7 @@ async function scheduleDay(shortcut = "Tomorrow") {
 }
 
 async function chooseRequired() {
+  await field("Expected guests", "50");
   await click("Choose a venue");
   await selectLabel("Hilltop Pavilion");
   await click("Add service");
@@ -564,7 +653,9 @@ test("selections allow any one catalog group and validate service details", asyn
   assert.match(document.body.textContent, /Choose a valid date/);
   await scheduleDay();
   await click("Continue");
-  // The listing preselects a package, so the day is already valid.
+  await click("Review request");
+  assert.match(document.body.textContent, /Enter expected guests/);
+  await field("Expected guests", "50");
   await click("Review request");
   assert.match(document.body.textContent, /Review your booking request/);
   await click("Edit selections for day 1");
@@ -1032,7 +1123,7 @@ test("ordinary package CTA switches the shared days like the wizard picker", asy
   );
 
   for (const day of saved.days) {
-    assert.equal(day.guestCount, "120");
+    assert.equal(day.guestCount, "70");
     assert.equal(day.selections.venue, undefined);
     assert.equal(day.selections.venueHours, undefined);
     assert.equal(day.selections.packageAddons?.length ?? 0, 0);
@@ -1203,10 +1294,7 @@ test("included services respect package extras and coverage", async () => {
   };
 
   assert.equal(field("Additional guests for Catering").max, "2147483647");
-  assert.equal(
-    field("Additional hours for Photo Booth").max,
-    String(MAX_BOOKING_ADDON_HOURS),
-  );
+  assert.equal(field("Additional hours for Photo Booth").max, "2");
   assert.ok(!field("Additional hours for Catering"));
 
   const add = [...container.querySelectorAll("button")].find(

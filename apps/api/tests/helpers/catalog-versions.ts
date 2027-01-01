@@ -74,6 +74,24 @@ export function insertPackageFixture(db: Kysely<DB>, input: PackageFixture) {
       })
       .execute();
 
+    if (details.venue_id) {
+      const { current_version_id } = await trx
+        .selectFrom("venues")
+        .select("current_version_id")
+        .where("id", "=", details.venue_id)
+        .executeTakeFirstOrThrow();
+      await trx
+        .insertInto("package_version_venues")
+        .values({
+          organizer_id: root.organizer_id,
+          package_version_id: versionId,
+          venue_id: details.venue_id,
+          venue_version_id: current_version_id,
+          sort_order: 0,
+        })
+        .execute();
+    }
+
     return trx
       .selectFrom(currentCatalog("packages", "item"))
       .selectAll()
@@ -139,10 +157,9 @@ export function insertServiceFixture(db: Kysely<DB>, input: ServiceFixture) {
   });
 }
 
-type VenueFixture = FixtureIdentity<"venues"> &
-  Omit<
+type VenueFixture = FixtureIdentity<"venues"> & { max_guests?: number } & Omit<
     Insertable<DB["venue_versions"]>,
-    "id" | "organizer_id" | "venue_id" | "version_no"
+    "id" | "organizer_id" | "venue_id" | "version_no" | "max_guests"
   >;
 
 export function insertVenueFixture(db: Kysely<DB>, input: VenueFixture) {
@@ -178,6 +195,7 @@ export function insertVenueFixture(db: Kysely<DB>, input: VenueFixture) {
       .insertInto("venue_versions")
       .values({
         ...details,
+        max_guests: details.max_guests ?? 300,
         id: versionId,
         organizer_id: root.organizer_id,
         venue_id: root.id,
@@ -228,7 +246,8 @@ export async function insertPackageServiceFixture(
     allowed: boolean | undefined,
     own: typeof row.extra_pax_rate_minor,
     inherited: string | null,
-  ) => (allowed && !rate ? (own ?? inherited) : null);
+  ) =>
+    allowed ? (own ?? (rate ? service.base_price_minor : inherited)) : null;
 
   await db
     .insertInto("package_version_services")
@@ -240,15 +259,9 @@ export async function insertPackageServiceFixture(
       ...(follows
         ? {}
         : {
-            // A fixed service has no included amounts, so a row with them
-            // uses the package's own base plus excess settings.
-            pricing_mode:
-              service.pricing_mode === "fixed" &&
-              (row.included_pax != null || row.included_minutes != null)
-                ? ("base_excess" as const)
-                : service.pricing_mode,
-            rate_unit: service.rate_unit,
-            base_price_minor: service.base_price_minor,
+            pricing_mode: "base_excess" as const,
+            rate_unit: null,
+            base_price_minor: 0,
             extra_pax_rate_minor: extra(
               row.allow_extra_guests,
               row.extra_pax_rate_minor,
@@ -322,8 +335,9 @@ export async function revisePackageFixture(
   db: Kysely<DB>,
   id: string,
   input: Partial<PackageFixture>,
-  editTerms: (terms: Selectable<DB["package_version_services"]>[]) =>
-    Selectable<DB["package_version_services"]>[] = (terms) => terms,
+  editTerms: (
+    terms: Selectable<DB["package_version_services"]>[],
+  ) => Selectable<DB["package_version_services"]>[] = (terms) => terms,
 ) {
   return db.transaction().execute(async (trx) => {
     const {
@@ -373,11 +387,27 @@ export async function revisePackageFixture(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    const terms = editTerms(await trx
-      .selectFrom("package_version_services")
-      .selectAll()
-      .where("package_version_id", "=", previousId)
-      .execute());
+
+    if (venueId && venueVersion) {
+      await trx
+        .insertInto("package_version_venues")
+        .values({
+          organizer_id: previous.organizer_id,
+          package_version_id: row.id,
+          venue_id: venueId,
+          venue_version_id: venueVersion.current_version_id,
+          sort_order: 0,
+        })
+        .execute();
+    }
+
+    const terms = editTerms(
+      await trx
+        .selectFrom("package_version_services")
+        .selectAll()
+        .where("package_version_id", "=", previousId)
+        .execute(),
+    );
 
     if (terms.length) {
       const services = await trx
@@ -457,6 +487,8 @@ export async function reviseServiceFixture(
       .insertInto("service_versions")
       .values({
         ...previous,
+        addons: JSON.stringify(previous.addons),
+        contents: JSON.stringify(previous.contents),
         ...changes,
         version_no: previous.version_no + 1,
         created_at: new Date(),

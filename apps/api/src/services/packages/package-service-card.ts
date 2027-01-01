@@ -1,5 +1,6 @@
 import {
   resolvePackageServiceTerms,
+  packageAddonsSchema,
   type PackageServiceCard,
   type PackageServiceInput,
   type PackageServiceVersion,
@@ -40,6 +41,7 @@ export const packageServiceInput = (
 ): PackageServiceInput => ({
   serviceId: row.service_id,
   serviceVersionId: row.service_version_id,
+  addPriceMinor: Number(row.add_price_minor),
   useStandaloneConfig: row.use_standalone_config,
   pricingMode: row.pricing_mode,
   rateUnit: row.rate_unit as PackageServiceInput["rateUnit"],
@@ -71,6 +73,9 @@ export const packageServiceCard = (
       ? `/v1/catalog-media/${row.thumbnail_media_id}`
       : null,
     standalone: pinnedTerms(row),
+    addons: packageAddonsSchema.safeParse(row.service_addons).success
+      ? packageAddonsSchema.parse(row.service_addons)
+      : [],
   };
 };
 
@@ -86,5 +91,6 @@ export const packageServiceVersion = (
           serviceVersionId: row.latest_version_id,
           versionNumber: row.latest_version_no,
           standalone: latestTerms(row),
+          addons: packageAddonsSchema.safeParse(row.latest_addons).data ?? [],
         },
 });

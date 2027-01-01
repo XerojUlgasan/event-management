@@ -261,6 +261,7 @@ export async function refreshSeedDates(
     ...Object.keys(dates),
     "event_days",
     "package_version_services",
+    "package_version_venues",
   ]) {
     await sql`create temporary table ${sql.id(table)} (like public.${sql.id(table)}
     including defaults including indexes) on commit drop`.execute(db);

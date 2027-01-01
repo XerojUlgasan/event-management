@@ -19,7 +19,6 @@ const outdatedQuote = {
   currency: "PHP",
   totalAmountMinor: 150000,
   status: "outdated",
-  terms: "The remaining balance is due a week before the event.",
   previousQuotationId: null,
   createdAt,
   updatedAt: createdAt,
@@ -33,7 +32,6 @@ const outdatedQuote = {
       version: 2,
       currency: "PHP",
       status: "outdated",
-      terms: null,
       previousQuotationId: null,
       revisionReason: null,
       createdAt,
@@ -201,7 +199,7 @@ async function click(label) {
   });
 }
 
-test("outdated quote remains visible and its replacement retains booking terms", async () => {
+test("outdated quote remains visible and can be replaced", async () => {
   await render({ bookingId, admin: false, showHeading: false });
 
   assert.ok(!document.querySelector(".quotation-offer-header h2"));
@@ -247,7 +245,7 @@ test("outdated quote remains visible and its replacement retains booking terms",
   await click("Prepare new version");
 
   assert.match(document.body.textContent, /Prepare new version/);
-  assert.equal(document.querySelector("textarea").value, outdatedQuote.terms);
+  assert.ok(!document.querySelector('[aria-label="Terms"]'));
   const fields = [...document.querySelectorAll(".quotation-send-fields input")];
 
   assert.ok(fields.some((field) => Number(field.value) === 750));

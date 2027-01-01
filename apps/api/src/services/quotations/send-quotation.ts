@@ -152,6 +152,9 @@ export async function sendQuotationService(
             ? JSON.parse(basis.draft.day_snapshot)
             : basis.draft.day_snapshot;
 
+        if (basis.packageServiceTimeBlocker)
+          return serviceError(basis.packageServiceTimeBlocker, 409);
+
         const legacyDraft = matchesLegacyQuotationRevisions(basis, snapshot);
 
         if (
@@ -328,7 +331,6 @@ export async function sendQuotationService(
           status: "sent",
           sent_at: now,
           updated_at: now,
-          terms: input.terms,
           expiry_days: input.expiryDays,
           down_payment_minor: downPayment === null ? null : String(downPayment),
           down_payment_required: downPayment !== null,

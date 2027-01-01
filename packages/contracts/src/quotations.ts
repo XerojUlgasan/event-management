@@ -3,9 +3,11 @@ import { MAX_BOOKING_ADDON_SERVICES } from "./limits/booking-requests.js";
 import { MAX_PACKAGE_ADDONS } from "./limits/catalog.js";
 
 export const MAX_QUOTATION_ITEMS = 100;
-// Two excess charges per service, plus package add-ons, package guests and venue overtime.
+// Each service can have excess charges and item add-ons; package and venue add their own extras.
 const MAX_QUOTATION_EXTRA_LINES =
-  2 * MAX_BOOKING_ADDON_SERVICES + MAX_PACKAGE_ADDONS + 2;
+  (2 + MAX_PACKAGE_ADDONS) * MAX_BOOKING_ADDON_SERVICES +
+  MAX_PACKAGE_ADDONS +
+  2;
 export const MAX_QUOTATION_DESCRIPTION_LENGTH = 4000;
 export const MAX_QUOTATION_REASON_LENGTH = 1000;
 export const MAX_QUOTATION_AMOUNT_MINOR = Number.MAX_SAFE_INTEGER;
@@ -185,7 +187,6 @@ const sourceFields = {
 const draftFields = {
   ...sourceFields,
   expectedDraftRevision: id.nullable(),
-  terms: z.string().trim().max(MAX_QUOTATION_DESCRIPTION_LENGTH).nullable(),
   revisionReason: z
     .string()
     .trim()
@@ -263,7 +264,6 @@ export const sendQuotationSchema = z
         (days) => new Set(days.map((d) => d.eventDayId)).size === days.length,
         "Each day must appear once",
       ),
-    terms: draftFields.terms,
     expiryDays,
     // A down payment on a newly sent quotation must be paid before confirmation.
     downPayment: z
@@ -326,7 +326,6 @@ export const quotationDraftSchema = z.strictObject({
   revision: id,
   reviewedAt: timestamp.nullable(),
   items: quotationInputItemsSchema,
-  terms: z.string().nullable(),
   revisionReason: z.string().nullable(),
 });
 
@@ -401,7 +400,6 @@ export const quotationSchema = z.strictObject({
   version: z.number().int().positive(),
   currency: z.literal("PHP"),
   status: z.enum(["sent", "superseded", "outdated"]),
-  terms: z.string().nullable(),
   previousQuotationId: id.nullable(),
   revisionReason: z.string().nullable(),
   createdAt: timestamp,

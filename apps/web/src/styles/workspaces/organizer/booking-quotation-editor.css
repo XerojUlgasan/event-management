@@ -67,8 +67,7 @@
 .bq-note {
   background: var(--accent-soft);
 }
-.bq-note p,
-.bq-terms p {
+.bq-note p {
   white-space: pre-wrap;
 }
 .bq-bill strong {

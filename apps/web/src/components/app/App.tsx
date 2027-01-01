@@ -316,10 +316,6 @@ function Workspace({
           window.location.assign("/");
         }}
         profileId={profile.id}
-        hasOrganizerWorkspace={Boolean(
-          profile.organizerMemberships.length ||
-          profile.organizerInquiryMemberships?.length,
-        )}
         userName={profile.displayName ?? profile.email}
         userEmail={profile.email}
         onSignOut={handleSignOut}

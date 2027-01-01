@@ -28,6 +28,8 @@ const catalogVersions = {
     versions: "service_versions",
     foreignKey: "service_id",
     columns: [
+      "contents",
+      "addons",
       "available_quantity",
       "available_unit",
       "base_price_minor",
@@ -73,11 +75,17 @@ type CatalogVersions = typeof catalogVersions;
 
 type VersionTable<T extends CatalogTable> = CatalogVersions[T]["versions"];
 
-export type CatalogItem<T extends CatalogTable> =
-  Selectable<DB[T]> &
-  Omit<Selectable<DB[VersionTable<T>]>, "id" | "organizer_id" | "created_at" | "location_point" | CatalogVersions[T]["foreignKey"]> &
-  { version_id: string } &
-  (T extends "venues" ? { location_pin: VenuePin | null } : object);
+export type CatalogItem<T extends CatalogTable> = Selectable<DB[T]> &
+  Omit<
+    Selectable<DB[VersionTable<T>]>,
+    | "id"
+    | "organizer_id"
+    | "created_at"
+    | "location_point"
+    | CatalogVersions[T]["foreignKey"]
+  > & { version_id: string } & (T extends "venues"
+    ? { location_pin: VenuePin | null }
+    : object);
 
 function catalogVersionsSelection<T extends CatalogTable>(
   table: T,
@@ -93,10 +101,12 @@ function catalogVersionsSelection<T extends CatalogTable>(
     join ${sql.table(versions)} as version
       on version.${sql.id(foreignKey)} = item.id
       and version.organizer_id = item.organizer_id
-    ${current
-      ? sql`where version.id = item.current_version_id
+    ${
+      current
+        ? sql`where version.id = item.current_version_id
           ${table === "venues" ? sql`` : sql`and item.deleted_at is null`}`
-      : sql``}
+        : sql``
+    }
   )`;
 }
 

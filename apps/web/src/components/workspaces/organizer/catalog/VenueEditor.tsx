@@ -27,7 +27,10 @@ import { RowTools } from "../../../catalog/PackageContentsFields";
 import { useWriteAccess } from "../subscription/write-access";
 import { VenuePinPicker } from "./VenuePinPicker";
 
-type VenueDraft = VenueInput & { picking?: boolean };
+type VenueDraft = Omit<VenueInput, "maxGuests"> & {
+  maxGuests: number | null;
+  picking?: boolean;
+};
 
 const positive = (value: number | null | undefined) =>
   value == null ||
@@ -36,7 +39,7 @@ const positive = (value: number | null | undefined) =>
 const nonNegative = (value: number | null | undefined) =>
   value == null || (Number.isInteger(value) && value >= 0);
 
-function validateVenue(draft: VenueInput) {
+function validateVenue(draft: VenueDraft) {
   if (!draft.name.trim()) return "Enter a venue name.";
 
   if (!draft.description.trim()) return "Enter a description.";
@@ -44,7 +47,7 @@ function validateVenue(draft: VenueInput) {
   if (!positive(draft.fixedPricePesos))
     return "Price must be a positive whole peso amount within the allowed range.";
 
-  if (!positive(draft.maxGuests))
+  if (draft.maxGuests == null || !positive(draft.maxGuests))
     return "Capacity must be a positive whole number within the allowed range.";
 
   if (!positive(draft.includedMinutes))
@@ -375,7 +378,7 @@ export function VenueEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [initial] = useState<VenueInput>(() => ({
+  const [initial] = useState<VenueDraft>(() => ({
     name: venue?.name ?? "",
     description: venue?.description ?? "",
     location: venue?.location ?? null,
@@ -427,10 +430,12 @@ export function VenueEditor({
         if (!venue && !gallery.coverId) return "Add at least one photo.";
       }}
       onSave={async ({ picking: _picking, ...draft }) => {
+        if (draft.maxGuests == null) throw new Error("Enter a venue capacity.");
         await saveAdminVenue(
           organizerSlug,
           {
             ...draft,
+            maxGuests: draft.maxGuests,
             thumbnailMediaId: gallery.mediaId,
             ...(gallery.galleryMediaIds
               ? { galleryMediaIds: gallery.galleryMediaIds }

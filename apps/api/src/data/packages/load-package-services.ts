@@ -25,6 +25,7 @@ export function loadPackageServices(
       // The row and the service versions share column names, so alias the latter.
       .select([
         "v.name",
+        "v.addons as service_addons",
         "v.description",
         "s.slug",
         "s.thumbnail_media_id",
@@ -45,6 +46,7 @@ export function loadPackageServices(
         "latest.included_minutes as latest_included_minutes",
         "latest.extra_pax_rate_minor as latest_extra_pax_rate_minor",
         "latest.extra_hour_rate_minor as latest_extra_hour_rate_minor",
+        "latest.addons as latest_addons",
       ])
       .where("ps.package_version_id", "in", [...packageVersionIds])
       .orderBy("ps.sort_order")

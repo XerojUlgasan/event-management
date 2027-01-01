@@ -91,6 +91,8 @@ export const organizerCatalogItemSchema = z.object({
   serviceVersionId: z.guid().optional(),
   durationMinutes: z.number().int().positive().nullable().optional(),
   packageAddons: packageAddonsSchema.optional(),
+  serviceAddons: packageAddonsSchema.optional(),
+  packageVenueIds: z.array(z.guid()).optional(),
   packageVenueId: z.guid().nullable().optional(),
   includedMinutes: z.number().int().positive().nullable().optional(),
   overtimeRateMinor: z
@@ -131,6 +133,8 @@ export const venueDetailsSchema = z.object({
 
 /** Service structured fields on public storefront listing details. */
 export const serviceDetailsSchema = z.object({
+  contents: packageContentsSchema.optional(),
+  addons: packageAddonsSchema.optional(),
   category: serviceCategorySchema.nullable(),
   providerType: z.enum(["in_house", "supplier"]),
   availableQuantity: optionalStructuredInt,
@@ -170,6 +174,19 @@ export const packageDetailsSchema = z.object({
       z.object({ type: z.literal("note"), text: z.string() }),
     ]),
   ),
+  venues: z
+    .array(
+      z.object({
+        id: z.guid(),
+        name: z.string(),
+        slug: z.string(),
+        maxGuests: z.number().int().positive(),
+        location: z.string().nullable(),
+        imageUrl: z.string().nullable(),
+        fixedPricePesos: z.number().int().nullable(),
+      }),
+    )
+    .optional(),
   venue: z
     .object({
       id: z.guid(),
@@ -232,7 +249,7 @@ export const venueInputSchema = z
     location: venueAddressSchema.nullable(),
     locationPin: venuePinSchema.nullable().optional(),
     locationConfirmed: z.literal(true).optional(),
-    maxGuests: z.number().int().positive().max(2147483647).nullable(),
+    maxGuests: z.number().int().positive().max(2147483647),
     fixedPricePesos: z
       .number()
       .int()

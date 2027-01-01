@@ -19,7 +19,6 @@ const quotation = (
   sentAt,
   supersededAt: status === "superseded" ? "2090-02-01T00:00:00.000Z" : null,
   expiredAt: status === "outdated" ? "2090-02-02T00:00:00.000Z" : null,
-  terms: null,
   previousQuotationId: version > 1 ? `quotation-${version - 1}` : null,
   days: [],
   expiryDays: null,

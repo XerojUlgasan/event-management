@@ -113,7 +113,12 @@ export async function prepareQuotationService(
           !["requested", "scheduled"].includes(basis.day.status)
             ? ["This event day is closed for quotation"]
             : []),
-          ...items.flatMap((item) => item.blockers),
+          ...new Set([
+            ...(basis.packageServiceTimeBlocker
+              ? [basis.packageServiceTimeBlocker]
+              : []),
+            ...items.flatMap((item) => item.blockers),
+          ]),
         ],
         items,
         draft: basis.draft
@@ -123,7 +128,6 @@ export async function prepareQuotationService(
                 basis.draft.id,
                 basis.draft.revision_timestamp,
               ),
-              terms: basis.draft.terms,
               reviewedAt: (() => {
                 const snapshot =
                   typeof basis.draft.day_snapshot === "string"
