@@ -1,9 +1,16 @@
-import type { DayChangeRequest } from "@event-management/contracts/booking-requests";
+import type {
+  DayChangeProposal,
+  DayChangeRequest,
+  RequestedVenueChange,
+} from "@event-management/contracts/booking-requests";
 import { dayChangeDetailSchema } from "@event-management/contracts/booking-requests";
 import type { BookingRequest } from "./requests";
 import { request } from "../../http/request";
 
-export type { DayChangeRequest };
+export type {
+  DayChangeDetail,
+  DayChangeRequest,
+} from "@event-management/contracts/booking-requests";
 export type { RequestedVenueChange } from "@event-management/contracts/booking-requests";
 
 type RequestList = { requests: DayChangeRequest[] };
@@ -50,7 +57,9 @@ export async function getMyChangeRequest(requestId: string) {
 export async function requestDayChange(
   bookingId: string,
   dayId: string,
-  input: ExistingDayChange,
+  input:
+    | ExistingDayChange
+    | Extract<DayChangeProposal, { kind: "venue_change" | "service_change" }>,
 ) {
   const result = await request<RequestResult>(
     `/booking-requests/${encodeURIComponent(bookingId)}/days/${encodeURIComponent(dayId)}/change-requests`,
@@ -63,7 +72,7 @@ export async function requestDayChange(
 export async function changeRequestedDay(
   booking: BookingRequest,
   dayId: string,
-  input: ExistingDayChange,
+  input: ExistingDayChange | Omit<RequestedVenueChange, "expectedUpdatedAt">,
 ) {
   const result = await request<{ bookingRequest: BookingRequest }>(
     `/booking-requests/${encodeURIComponent(booking.id)}/days/${encodeURIComponent(dayId)}/requested-change`,

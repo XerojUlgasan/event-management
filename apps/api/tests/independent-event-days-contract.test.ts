@@ -366,6 +366,46 @@ test("request detail contract separates private payload from summary and quote s
     }).success,
     true,
   );
+  const serviceDetail = {
+    ...summary,
+    kind: "service_change",
+    payload: {
+      changes: [{ op: "remove", serviceLineId: ids.service }],
+      display: {
+        changes: [
+          {
+            name: "DJ",
+            before: {
+              addonQuantities: [
+                { addonId: "lights", quantity: 2, name: "Lights" },
+              ],
+            },
+            after: { addonQuantities: [] },
+          },
+        ],
+      },
+    },
+  };
+  assert.equal(dayChangeDetailSchema.safeParse(serviceDetail).success, true);
+  assert.equal(dayChangeSummarySchema.safeParse(serviceDetail).success, false);
+  assert.equal(
+    dayChangeDetailSchema.safeParse({
+      ...serviceDetail,
+      payload: {
+        ...serviceDetail.payload,
+        display: {
+          changes: [
+            {
+              name: "DJ",
+              before: { addonQuantities: [{ addonId: "lights", quantity: 2 }] },
+              after: null,
+            },
+          ],
+        },
+      },
+    }).success,
+    false,
+  );
   assert.equal(
     dayChangeRequestQuerySchema.safeParse({ requestId: ids.request }).success,
     true,
@@ -432,6 +472,18 @@ test("service proposals reject empty changes and duplicate targets", () => {
     false,
   );
   assert.equal(
+    proposal([
+      {
+        op: "add",
+        catalogServiceId: ids.service,
+        values: {
+          addonQuantities: [{ addonId: "lights", quantity: 1, name: "Lights" }],
+        },
+      },
+    ]),
+    false,
+  );
+  assert.equal(
     dayChangeDecisionSchema.safeParse({
       decision: "decline",
       declineReason: "  ",
@@ -445,6 +497,53 @@ test("service proposals reject empty changes and duplicate targets", () => {
     }),
     { decision: "decline", declineReason: "No availability" },
   );
+});
+
+test("day change notifications accept new kinds without private venue data", () => {
+  for (const kind of ["venue_change", "service_change"]) {
+    const payload = {
+      bookingRequestId: ids.request,
+      organizerId: ids.first,
+      kind,
+      date: "2027-01-16",
+      proposedDate: null,
+    };
+    assert.equal(
+      notificationContentSchema.safeParse({
+        type: "day_change_requested",
+        payload,
+      }).success,
+      true,
+    );
+    assert.equal(
+      notificationContentSchema.safeParse({
+        type: "day_change_requested",
+        payload: { ...payload, address: "private" },
+      }).success,
+      false,
+    );
+    const { organizerId: _organizerId, ...customerPayload } = payload;
+    assert.equal(
+      notificationContentSchema.safeParse({
+        type: "day_change_declined",
+        payload: { ...customerPayload, reason: "Unavailable" },
+      }).success,
+      true,
+    );
+    assert.equal(
+      notificationContentSchema.safeParse({
+        type: "event_day_updated",
+        payload: {
+          bookingRequestId: ids.request,
+          eventDayId: ids.second,
+          change: kind,
+          date: payload.date,
+          previousDate: null,
+        },
+      }).success,
+      true,
+    );
+  }
 });
 
 const days = [

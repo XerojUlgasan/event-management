@@ -64,8 +64,8 @@ const customerVenueReadSchema = z.strictObject({
 });
 
 export const bookingDayServiceSchema = z.object({
-  // Supplied by the day reader once the Wave 2 producer is integrated.
-  serviceLineId: id.optional(),
+  // Supplied by the authorized day reader for persisted service lines.
+  serviceLineId: id,
   serviceId: id,
   serviceVersionId: id,
   latestServiceVersionId: id,
@@ -146,7 +146,7 @@ export const bookingEventDaySchema = z.object({
 
 export type BookingEventDay = z.infer<typeof bookingEventDaySchema>;
 
-// Staged read shape: the day reader must supply these fields before consumers use it.
+// Staged read shape: authorized day responses supply these fields.
 export const authorizedBookingEventDaySchema = bookingEventDaySchema.extend({
   venueKind: z
     .enum([
@@ -301,7 +301,15 @@ export const dayChangeSummarySchema = z.strictObject({
 const serviceDisplayValuesSchema = z.strictObject({
   requestedPax: z.int().positive().nullable().optional(),
   requestedHours: z.number().positive().nullable().optional(),
-  addonQuantities: packageAddonChoicesSchema.optional(),
+  addonQuantities: z
+    .array(
+      z.strictObject({
+        addonId: z.string(),
+        quantity: count,
+        name: z.string(),
+      }),
+    )
+    .optional(),
 });
 
 const serviceDisplaySchema = z.strictObject({
@@ -378,24 +386,7 @@ export type DayChangeSummary = z.infer<typeof dayChangeSummarySchema>;
 
 export type DayChangeDetail = z.infer<typeof dayChangeDetailSchema>;
 
-export type DayChangeRequest = {
-  id: string;
-  bookingId: string;
-  eventDayId: string;
-  customerName: string;
-  eventType: string | null;
-  date: string;
-  startsAt: string | null;
-  endsAt: string | null;
-  timeZone: string;
-  kind: "cancel" | "reschedule" | "venue_change" | "service_change";
-  proposedDate: string | null;
-  status: "pending" | "approved" | "declined" | "closed";
-  declineReason: string | null;
-  replacementDayId: string | null;
-  createdAt: string;
-  decidedAt: string | null;
-};
+export type DayChangeRequest = DayChangeSummary;
 
 export const salesMilestoneSchema = z.enum([
   "booking_confirmed",
