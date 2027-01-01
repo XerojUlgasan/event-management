@@ -4,7 +4,8 @@ datasource db {
 
 model User {
   eventDayDecisions EventDay[] @relation("EventDayDecision")
-  decidedDayChanges EventDayChangeRequest[]
+  decidedDayChanges EventDayChangeRequest[] @relation("DayChangeDecider")
+  requestedDayChanges EventDayChangeRequest[] @relation("DayChangeRequester")
   confirmedInquiryBriefs InquiryEventBrief[]
   createdConsultations InquiryConsultation[]
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -559,6 +560,9 @@ model BookingRequestStatusHistory {
 // SQL keeps requested dates unique and checks schedules in the booking's time zone.
 model EventDay {
   venueKind String? @map("venue_kind")
+  customerVenueName String? @map("customer_venue_name")
+  customerVenueAddress String? @map("customer_venue_address")
+  customerVenueInstructions String? @map("customer_venue_instructions")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingRequestId String @map("booking_request_id") @db.Uuid
   eventDate DateTime @map("event_date") @db.Date
@@ -602,7 +606,8 @@ model EventDayChangeRequest {
   eventDayId String @map("event_day_id") @db.Uuid
   sourceDayUpdatedAt DateTime @map("source_day_updated_at") @db.Timestamptz(6)
   kind EventDayChangeKind
-  proposedDate DateTime? @map("proposed_date") @db.Date
+  payload Json @db.JsonB
+  requestedBy String @map("requested_by") @db.Uuid
   status EventDayChangeStatus @default(pending)
   replacementDayId String? @map("replacement_day_id") @db.Uuid
   declineReason String? @map("decline_reason")
@@ -611,7 +616,8 @@ model EventDayChangeRequest {
   decidedBy String? @map("decided_by") @db.Uuid
   source EventDay @relation("DayChangeSource", fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "day_change_source_fkey")
   replacement EventDay? @relation("DayChangeReplacement", fields: [replacementDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Restrict, onUpdate: NoAction, map: "day_change_replacement_fkey")
-  decider User? @relation(fields: [decidedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  decider User? @relation("DayChangeDecider", fields: [decidedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  requester User @relation("DayChangeRequester", fields: [requestedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([bookingRequestId, createdAt, id], map: "event_day_change_booking_idx")
   @@map("event_day_change_requests")
@@ -866,6 +872,8 @@ enum EventDayStatus {
 enum EventDayChangeKind {
   cancel
   reschedule
+  venue_change
+  service_change
 
   @@map("event_day_change_kind")
 }
