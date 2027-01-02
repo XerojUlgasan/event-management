@@ -211,10 +211,12 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
         kind: "payment",
         eventDayId: null,
         message:
-          currentQuotation.expiresAt &&
-          Date.parse(currentQuotation.expiresAt) <= Date.now()
-            ? "The down payment was not completed before the quotation expired. Send an updated quotation."
-            : "Wait for the customer to pay the down payment.",
+          (currentQuotation.payment.venueUnavailableMinor ?? 0) > 0
+            ? "The customer payment needs venue review before this booking can be confirmed."
+            : currentQuotation.expiresAt &&
+                Date.parse(currentQuotation.expiresAt) <= Date.now()
+              ? "The down payment was not completed before the quotation expired. Send an updated quotation."
+              : "Wait for the customer to pay the down payment.",
       });
   }
 

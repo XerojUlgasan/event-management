@@ -12,10 +12,14 @@ type ProgressWorkflow = {
 
 type ProgressConfirmation = {
   confirmed: { quotation: { id: string } } | null;
-  currentQuotation: Pick<
-    NonNullable<ConfirmationState["currentQuotation"]>,
-    "id" | "customerResponse" | "expiresAt" | "withdrawnAt"
-  > | null;
+  currentQuotation:
+    | (Pick<
+        NonNullable<ConfirmationState["currentQuotation"]>,
+        "id" | "customerResponse" | "expiresAt" | "withdrawnAt"
+      > & {
+        payment?: { venueUnavailableMinor?: number } | null;
+      })
+    | null;
   blockers: readonly Pick<ConfirmationState["blockers"][number], "kind">[];
 };
 
@@ -69,10 +73,13 @@ export function bookingProgress(
     return 2;
 
   if (offer.customerResponse === "accepted") {
-    if (confirmation?.blockers.some(({ kind }) => kind === "payment"))
+    if (confirmation?.blockers.some(({ kind }) => kind === "payment")) {
+      if (offer.payment?.venueUnavailableMinor) return "Payment needs review";
+
       return offer.expiresAt && Date.parse(offer.expiresAt) <= now
         ? 2
         : "Awaiting down payment";
+    }
 
     return 4;
   }

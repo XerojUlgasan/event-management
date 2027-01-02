@@ -459,6 +459,78 @@ test("booking blockers link to the exact planning day or Quotes", async () => {
   }
 });
 
+test("a late payment asks for venue review instead of waiting for payment", async () => {
+  payload = {
+    bookingRequestId: "inquiry-1",
+    timeZone: "Asia/Manila",
+    currentQuotation: {
+      ...quote,
+      payment: {
+        required: true,
+        autoConfirm: true,
+        appliedCreditMinor: 0,
+        paidMinor: 0,
+        dueMinor: 40_000,
+        balanceMinor: 200_000,
+        excessMinor: 0,
+        unappliedMinor: 40_000,
+        venueUnavailableMinor: 40_000,
+        canPay: false,
+      },
+    },
+    confirmed: null,
+    canConfirm: false,
+    readOnly: false,
+    blockers: [
+      {
+        kind: "payment",
+        eventDayId: null,
+        message:
+          "The customer payment needs venue review before this booking can be confirmed.",
+      },
+    ],
+  };
+  const { host, cleanup } = await render();
+
+  try {
+    assert.equal(
+      host.querySelector(".booking-confirmation-heading h2").textContent,
+      "Payment needs review",
+    );
+    const alert = host.querySelector(".quotation-venue-unavailable-alert");
+
+    assert.ok(alert);
+    assert.equal(alert.getAttribute("role"), "alert");
+    assert.equal(
+      alert.textContent,
+      "The customer paid ₱400 after this venue time was taken, so the booking is not confirmed. Send an updated quotation with another time or venue and apply this payment, or arrange a refund.",
+    );
+    assert.match(host.textContent, /Payment needing venue review/);
+    assert.match(
+      host.textContent,
+      /The customer payment needs venue review before this booking can be confirmed\./,
+    );
+    assert.doesNotMatch(
+      host.textContent,
+      /Awaiting down payment|Down payment still due|confirms automatically|Wait for the customer to pay/,
+    );
+    assert.ok(
+      [...host.querySelectorAll("button")].some(
+        (button) => button.textContent === "Open Quotes",
+      ),
+    );
+
+    const confirm = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Confirm booking",
+    );
+
+    assert.ok(confirm);
+    assert.equal(confirm.disabled, true);
+  } finally {
+    await cleanup();
+  }
+});
+
 after(async () => {
   globalThis.fetch = originalFetch;
   await server.close();
