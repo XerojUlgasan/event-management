@@ -79,9 +79,10 @@ function Expiry({ value }: { value: string }) {
   );
 }
 
-const title = (quote: Version) => quote.eventType || "Event inquiry";
+const title = (quote: Pick<Version, "eventType">) =>
+  quote.eventType || "Event inquiry";
 
-const customer = (quote: Version) =>
+const customer = (quote: Pick<Version, "contactName">) =>
   quote.contactName || "Customer name unavailable";
 
 const labels = {
@@ -141,12 +142,14 @@ function HistoryIcon({ size = 15 }: { size?: number }) {
 
 function VersionButton({
   quote,
+  checkedAt,
   latest,
   selected,
   controls,
   onSelect,
 }: {
   quote: Version;
+  checkedAt: number;
   latest?: boolean;
   selected: boolean;
   controls: string;
@@ -155,12 +158,17 @@ function VersionButton({
   const days = `${quote.dayCount} ${quote.dayCount === 1 ? "day" : "days"}`;
   const action = latest ? "View latest version" : `Version ${quote.version}`;
   const amount = money(quote.amountMinor);
+  const cutoff = quote.displayExpiresAt
+    ? Date.parse(quote.displayExpiresAt)
+    : null;
+  const status =
+    cutoff !== null && cutoff <= checkedAt ? "expired" : quote.status;
 
   return (
     <Button
       variant="plain"
       className={`pick ${latest ? "item" : "prior"}`}
-      aria-label={`${action} for ${title(quote)}, ${customer(quote)}, ${days}, starts ${bookingDate(quote.eventDate)}, ${labels[quote.status]}, ${amount}`}
+      aria-label={`${action} for ${title(quote)}, ${customer(quote)}, ${days}, starts ${bookingDate(quote.eventDate)}, ${labels[status]}, ${amount}`}
       aria-controls={controls}
       aria-pressed={selected}
       onClick={onSelect}
@@ -179,7 +187,7 @@ function VersionButton({
                   : "Sent date unavailable"}
               </small>
             </span>
-            <Status status={quote.status} />
+            <Status status={status} />
           </span>
           <span className="between line2">
             <strong className="money">{amount}</strong>
@@ -194,7 +202,7 @@ function VersionButton({
             <b>{action}</b>
             <small>{quote.sentAt && sentDate(quote.sentAt)}</small>
           </span>
-          <Status status={quote.status} />
+          <Status status={status} />
           <span className="amt">{amount}</span>
           <Icon name="chevron" size={14} className="arrow" />
         </>
@@ -205,12 +213,14 @@ function VersionButton({
 
 export function QuotationBrowser({
   quotations,
+  checkedAt,
   children,
 }: {
   quotations: Version[];
+  checkedAt: number;
   children: (id: string, replacedBy?: number) => ReactNode;
 }) {
-  const [selected, setSelected] = useState(quotations[0]);
+  const [selectedId, setSelectedId] = useState(quotations[0].id);
   const receiptId = useId();
   const receipt = useRef<HTMLElement>(null);
   // The API pages whole bookings, with the newest version first in each group.
@@ -225,14 +235,25 @@ export function QuotationBrowser({
 
   const bookings = [...groups.values()];
 
-  const index = bookings.findIndex(([q]) => q.inquiryId === selected.inquiryId);
+  const index = Math.max(
+    0,
+    bookings.findIndex((group) =>
+      group.some((quote) => quote.id === selectedId),
+    ),
+  );
 
   const versions = bookings[index];
 
-  const newer = versions[versions.findIndex((q) => q.id === selected.id) - 1];
+  const selectedIndex = Math.max(
+    0,
+    versions.findIndex((quote) => quote.id === selectedId),
+  );
+
+  const selected = versions[selectedIndex];
+  const newer = versions[selectedIndex - 1];
 
   function select(quote: Version) {
-    setSelected(quote);
+    setSelectedId(quote.id);
     window.requestAnimationFrame(() => {
       const panel = receipt.current;
 
@@ -246,6 +267,7 @@ export function QuotationBrowser({
       <VersionButton
         key={quote.id}
         quote={quote}
+        checkedAt={checkedAt}
         latest={latest}
         selected={selected.id === quote.id}
         controls={receiptId}
