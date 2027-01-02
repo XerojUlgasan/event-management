@@ -11,6 +11,7 @@ import { quotationPaymentLines } from "../../../quotations/quotation-payment-lin
 import { formatEnPh } from "../../../../lib/utils/formatting/dates";
 import { formatQuotationMoney } from "../../../../lib/utils/formatting/money";
 import type { useBookingConfirmation } from "./use-booking-confirmation";
+import { VenueConflictAlert } from "./VenueConflictAlert";
 import "../../../../styles/workspaces/organizer/inquiry-confirmation.css";
 import "../../../../styles/quotations/booking-summary.css";
 import { useWriteAccess } from "../subscription/write-access";
@@ -32,7 +33,8 @@ export default function InquiryConfirmationPanel({
 }) {
   const lineId = useId();
   const { manageBlocked } = useWriteAccess();
-  const { data, loading, error, pending, retry, confirm } = confirmation;
+  const { data, loading, error, venueConflict, pending, retry, confirm } =
+    confirmation;
   const booked = data?.confirmed && data.readOnly ? data.confirmed : null;
   const closed =
     terminal === "cancelled" ||
@@ -51,13 +53,20 @@ export default function InquiryConfirmationPanel({
   return (
     <section className="inquiry-confirmation" aria-label="Booking confirmation">
       {loading && <p role="status">Loading confirmation…</p>}
-      {error && (
-        <div role="alert">
-          <p>{error}</p>
-          <Button variant="secondary" disabled={loading} onClick={retry}>
-            Retry
-          </Button>
-        </div>
+      {venueConflict ? (
+        <VenueConflictAlert
+          conflict={venueConflict}
+          timeZone={data?.timeZone ?? "Asia/Manila"}
+        />
+      ) : (
+        error && (
+          <div role="alert">
+            <p>{error}</p>
+            <Button variant="secondary" disabled={loading} onClick={retry}>
+              Retry
+            </Button>
+          </div>
+        )
       )}
       {!loading && data && (
         <div className="booking-summary-layout">
@@ -69,14 +78,20 @@ export default function InquiryConfirmationPanel({
                     ? `Booking ${terminal}`
                     : booked
                       ? "Booking confirmed"
-                      : data.canConfirm
-                        ? "Ready to confirm"
-                        : quotation?.payment?.required &&
-                            quotation.payment.dueMinor > 0
-                          ? "Awaiting down payment"
-                          : "Not ready to confirm"}
+                      : venueConflict
+                        ? "Venue full"
+                        : data.canConfirm
+                          ? "Ready to confirm"
+                          : quotation?.payment?.required &&
+                              quotation.payment.dueMinor > 0
+                            ? "Awaiting down payment"
+                            : "Not ready to confirm"}
                 </h2>
-                {accepted && <Badge tone="success">Customer accepted</Badge>}
+                {venueConflict ? (
+                  <Badge tone="danger">Venue full</Badge>
+                ) : (
+                  accepted && <Badge tone="success">Customer accepted</Badge>
+                )}
               </div>
               {booked ? (
                 <p>
