@@ -113,20 +113,26 @@ export async function bookingQuotationDto(
 
   const money = await quotationMoney(db, header, Number(total));
 
-  const pendingCheckout = Boolean(
-    await db
-      .selectFrom("booking_payments")
-      .select("id")
-      .where("booking_quotation_id", "=", id)
-      .where("status", "=", "pending")
-      .where((eb) =>
-        eb.or([
-          eb("checkout_expires_at", ">", new Date(now)),
-          eb("xendit_session_id", "is not", null),
-        ]),
-      )
-      .executeTakeFirst(),
-  );
+  const pendingRow = await db
+    .selectFrom("booking_payments")
+    .select(["id", "checkout_url", "checkout_expires_at"])
+    .where("booking_quotation_id", "=", id)
+    .where("status", "=", "pending")
+    .where((eb) =>
+      eb.or([
+        eb("checkout_expires_at", ">", new Date(now)),
+        eb("xendit_session_id", "is not", null),
+      ]),
+    )
+    .executeTakeFirst();
+
+  const pendingCheckout = Boolean(pendingRow);
+  const checkoutEndsAt =
+    pendingRow?.checkout_url &&
+    pendingRow.checkout_expires_at &&
+    pendingRow.checkout_expires_at.getTime() > now
+      ? pendingRow.checkout_expires_at.toISOString()
+      : null;
 
   const checkoutDeadline =
     money.dueMinor > 0 &&
@@ -137,10 +143,22 @@ export async function bookingQuotationDto(
       ? expiresAt
       : null;
 
+  const windowLeft = checkoutDeadline
+    ? checkoutDeadline.getTime() - now
+    : Number.NEGATIVE_INFINITY;
+  // Resuming an open checkout needs every paying condition except the minimum
+  // window a new checkout requires.
+  const planMatches =
+    checkoutDeadline !== null &&
+    (windowLeft >= minCheckoutWindowMs ||
+      (checkoutEndsAt !== null && windowLeft > 0)) &&
+    (await matchesBookingPlan(db, header.booking_request_id, id, true));
+  const venueHeld = money.venueUnavailableMinor > 0;
   const canPay = Boolean(
-    checkoutDeadline &&
-    checkoutDeadline.getTime() - now >= minCheckoutWindowMs &&
-    (await matchesBookingPlan(db, header.booking_request_id, id, true)),
+    !venueHeld && windowLeft >= minCheckoutWindowMs && planMatches,
+  );
+  const canResume = Boolean(
+    !venueHeld && checkoutEndsAt !== null && windowLeft > 0 && planMatches,
   );
 
   return bookingQuotationSchema.parse({
@@ -166,12 +184,16 @@ export async function bookingQuotationDto(
       autoConfirm: header.auto_confirm_by !== null,
       ...money,
       pendingCheckout,
+      checkoutEndsAt,
+      canResume,
       canPay,
     },
     expiryDays: header.expiry_days,
     expiresAt: expiresAt?.toISOString() ?? null,
     ...(includeCheckoutClock &&
-      checkoutDeadline && { evaluatedAt: new Date(now).toISOString() }),
+      (checkoutDeadline || checkoutEndsAt) && {
+        evaluatedAt: new Date(now).toISOString(),
+      }),
     customerResponse: header.customer_response,
     responseMessage: header.response_message,
     respondedAt: header.responded_at?.toISOString() ?? null,

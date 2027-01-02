@@ -482,3 +482,115 @@ test("a second payment on a booking that already has its slots needs no review",
   assert.deepEqual(await states(made.id), ["secured"]);
   assert.ok(await isConfirmed(made.id));
 });
+
+const customerQuote = async (bookingId: string, quote: string) => {
+  const history = await call(
+    `/booking-requests/${bookingId}/quotations?quotationId=${quote}`,
+    { as: customer },
+  );
+
+  return (
+    history.quotations.find((q: { id: string }) => q.id === quote) ??
+    history.currentOffer
+  );
+};
+
+test("a live checkout reports its end, resumes under the minimum window, and clears after it ends", async (t) => {
+  const venue = await hall(3);
+  const made = await booking([at(venue, "2099-01-01")]);
+  const quote = await acceptedQuote(made.id, { expiryDays: 1 });
+  const { rows } = await pool.query(
+    "SELECT sent_at + expiry_days * interval '1 day' AS ends FROM booking_quotations WHERE id=$1",
+    [quote],
+  );
+  const ends = (rows[0]!.ends as Date).getTime();
+
+  // 25 minutes before the deadline a new checkout still fits; its session
+  // then stays open until the deadline itself.
+  t.mock.timers.enable({ apis: ["Date"], now: ends - 25 * 60_000 });
+  const checkout = await pay(quote);
+  assert.ok("checkoutUrl" in checkout);
+  assert.equal(Date.parse(checkout.expiresAt), ends);
+
+  const live = await customerQuote(made.id, quote);
+  assert.equal(live.payment.checkoutEndsAt, checkout.expiresAt);
+  assert.equal(live.payment.canResume, true);
+  assert.equal(live.payment.canPay, true);
+  assert.ok(live.evaluatedAt);
+
+  // Ten minutes left: too soon for a new checkout, but the open one resumes.
+  t.mock.timers.setTime(ends - 10 * 60_000);
+  const closing = await customerQuote(made.id, quote);
+  assert.equal(closing.payment.checkoutEndsAt, checkout.expiresAt);
+  assert.equal(closing.payment.canResume, true);
+  assert.equal(closing.payment.canPay, false);
+  assert.ok(closing.evaluatedAt);
+
+  t.mock.timers.setTime(ends + 60_000);
+  const ended = await customerQuote(made.id, quote);
+  assert.equal(ended.payment.checkoutEndsAt, null);
+  assert.equal(ended.payment.canResume, false);
+});
+
+test("a venue-unavailable payment blocks paying again until a new quotation credits it", async () => {
+  const venue = await hall(1);
+  const late = await checkoutBooking([at(venue, "2099-01-01")]);
+  await xendit.settle(late.payment, "expired");
+  const next = await checkoutBooking([at(venue, "2099-01-01", 9, 11)]);
+  await xendit.settle(late.payment, "completed");
+  assert.equal(
+    (await payments(late.id))[0]!.review_reason,
+    "venue_unavailable",
+  );
+
+  const held = await customerQuote(late.id, late.quote);
+  assert.equal(held.payment.venueUnavailableMinor, 200_000);
+  assert.equal(held.payment.canPay, false);
+  assert.equal(held.payment.canResume, false);
+
+  assert.deepEqual(await pay(late.quote, 409), {
+    error:
+      "We received your payment, but this venue is no longer available at this time. Contact the organizer before paying again.",
+  });
+  assert.equal((await payments(late.id)).length, 1);
+
+  // Free the slot the unpaid checkout of the other booking still holds.
+  await xendit.settle(next.payment, "expired");
+
+  const revised = await acceptedQuote(late.id, {
+    deposit: 3_000,
+    previousPaymentMinor: 200_000,
+  });
+  const credited = await customerQuote(late.id, revised);
+  assert.equal(credited.payment.appliedCreditMinor, 200_000);
+  assert.equal(credited.payment.dueMinor, 100_000);
+  assert.equal(credited.payment.venueUnavailableMinor, 0);
+
+  await pay(revised);
+  const [, payment] = await payments(late.id);
+  await xendit.settle(payment!.id, "completed");
+  assert.equal((await payments(late.id))[1]!.review_reason, null);
+  assert.deepEqual(await states(late.id), ["released", "secured"]);
+
+  // The credited payment no longer counts as unavailable on the old version.
+  const old = await customerQuote(late.id, late.quote);
+  assert.equal(old.payment.venueUnavailableMinor, 0);
+});
+
+test("venue slot rules are on unless explicitly disabled", async () => {
+  const { config } = await import("../../src/env.js");
+  const { venueSlotRulesEnabled } =
+    await import("../../src/utils/venue-slot-rules.js");
+  const previous = config.VENUE_SLOT_RULES_ENABLED;
+
+  try {
+    config.VENUE_SLOT_RULES_ENABLED = undefined;
+    assert.equal(venueSlotRulesEnabled(), true);
+    config.VENUE_SLOT_RULES_ENABLED = "false";
+    assert.equal(venueSlotRulesEnabled(), false);
+    config.VENUE_SLOT_RULES_ENABLED = "true";
+    assert.equal(venueSlotRulesEnabled(), true);
+  } finally {
+    config.VENUE_SLOT_RULES_ENABLED = previous;
+  }
+});

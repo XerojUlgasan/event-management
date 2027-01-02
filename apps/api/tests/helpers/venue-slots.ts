@@ -75,7 +75,7 @@ export async function createForeignAdmin() {
 }
 
 export async function withRulesOff(run: () => Promise<void>) {
-  setTestConfig({ VENUE_SLOT_RULES_ENABLED: undefined });
+  setTestConfig({ VENUE_SLOT_RULES_ENABLED: "false" });
 
   try {
     await run();
@@ -264,10 +264,12 @@ export async function acceptedQuote(
     deposit = 2_000,
     autoConfirm = Boolean(deposit),
     previousPaymentMinor,
+    expiryDays,
   }: {
     deposit?: number;
     autoConfirm?: boolean;
     previousPaymentMinor?: number;
+    expiryDays?: 1 | 3 | 7 | 14 | 21;
   } = {},
 ): Promise<string> {
   const state = await workflow(bookingId);
@@ -317,7 +319,7 @@ export async function acceptedQuote(
     body: {
       requestId: randomUUID(),
       days,
-      expiryDays: deposit ? 7 : null,
+      expiryDays: expiryDays ?? (deposit ? 7 : null),
       downPayment: deposit ? { type: "fixed", value: deposit } : null,
       ...(autoConfirm && { autoConfirm }),
       ...(previousPaymentMinor && { previousPaymentMinor }),
