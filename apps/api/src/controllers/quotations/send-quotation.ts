@@ -21,7 +21,9 @@ export const sendQuotationRoute = createRoute({
       content: json(
         z.object({
           error: z.string(),
-          code: z.literal("quotation_day_changed").optional(),
+          code: z
+            .enum(["quotation_day_changed", "quotation_days_changed"])
+            .optional(),
           resourceId: z.string().uuid().optional(),
         }),
       ),
@@ -40,6 +42,9 @@ export const sendQuotationRouteHandler: AppRouteHandler<
   );
 
   if (!("message" in r)) return c.json({ quotation: r }, 200);
+
+  if ("code" in r && r.code === "quotation_days_changed")
+    return c.json({ error: r.message, code: r.code }, 409);
 
   if (
     "code" in r &&

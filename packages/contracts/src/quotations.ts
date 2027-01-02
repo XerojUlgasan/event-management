@@ -328,6 +328,8 @@ export const quotationDraftSchema = z.strictObject({
   items: quotationInputItemsSchema,
   // Persisted draft adjustment ID to the issued adjustment it inherited.
   adjustmentOrigins: z.record(id, id).optional(),
+  // Persisted draft adjustment ID to the input ID used when it was created.
+  adjustmentInputIds: z.record(id, id).optional(),
   revisionReason: z.string().nullable(),
 });
 
