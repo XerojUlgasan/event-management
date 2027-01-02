@@ -1593,7 +1593,7 @@ test("revised lines require a reason and allow named fees and discounts", async 
   assert.equal(next.totalAmountMinor, 1105000);
 });
 
-test("draft adjustments retain the origin of an inherited issued fee", async () => {
+test("draft adjustments retain issued origins and distinct submitted IDs", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const path = `${prefix(bookingId)}/draft`;
   const first = draftInput(await prepare(bookingId, friday));
@@ -1632,6 +1632,8 @@ test("draft adjustments retain the origin of an inherited issued fee", async () 
     (day: { eventDayId: string }) => day.eventDayId === friday,
   );
 
+  assert.equal(Object.hasOwn(issuedDay, "adjustmentInputIds"), false);
+
   const issued = issuedDay.items.find(
     (item: QuotationItem) => item.type === "fee",
   ) as QuotationItem;
@@ -1640,6 +1642,7 @@ test("draft adjustments retain the origin of an inherited issued fee", async () 
 
   const next = draftInput(await prepare(bookingId, friday));
   const inheritedOrder = next.items.length;
+  const newFeeId = randomUUID();
   const { draft } = await read(
     await call(path, "POST", {
       ...next,
@@ -1648,7 +1651,7 @@ test("draft adjustments retain the origin of an inherited issued fee", async () 
         { ...inherited, sortOrder: inheritedOrder },
         {
           ...inherited,
-          id: randomUUID(),
+          id: newFeeId,
           sortOrder: inheritedOrder + 1,
         },
       ],
@@ -1660,26 +1663,43 @@ test("draft adjustments retain the origin of an inherited issued fee", async () 
     (item: QuotationItem) => item.sortOrder === inheritedOrder,
   );
 
+  const added = draft.items.find(
+    (item: QuotationItem) => item.sortOrder === inheritedOrder + 1,
+  );
+
   const expectedOrigins = { [carried.id]: issued.id };
+  const expectedInputIds = { [carried.id]: issued.id, [added.id]: newFeeId };
   assert.notEqual(carried.id, issued.id);
+  assert.notEqual(added.id, newFeeId);
+  assert.notEqual(carried.id, added.id);
   assert.deepEqual(draft.adjustmentOrigins, expectedOrigins);
+  assert.deepEqual(draft.adjustmentInputIds, expectedInputIds);
 
   const latest = await prepare(bookingId, friday);
   assert.deepEqual(latest.draft?.adjustmentOrigins, expectedOrigins);
+  assert.deepEqual(latest.draft?.adjustmentInputIds, expectedInputIds);
   const edit = draftInput(latest);
 
   const { draft: saved } = await read(
     await call(path, "POST", {
       ...edit,
       items: edit.items.map((item) =>
-        item.id === carried.id ? { ...item, name: "Late delivery" } : item,
+        item.id === added.id
+          ? { ...item, fixedPriceMinor: 15000, unitPriceMinor: 15000 }
+          : item,
       ),
     }),
     200,
   );
 
   assert.deepEqual(saved.adjustmentOrigins, expectedOrigins);
-  assert.ok(saved.items.some((item: QuotationItem) => item.id === carried.id));
+  assert.deepEqual(saved.adjustmentInputIds, expectedInputIds);
+  const updated = (await prepare(bookingId, friday)).draft;
+  assert.deepEqual(updated?.adjustmentInputIds, expectedInputIds);
+  assert.equal(
+    updated?.items.find(({ id }) => id === added.id)?.fixedPriceMinor,
+    15000,
+  );
 
   const other = draftInput(await prepare(bookingId, saturday));
   const { draft: otherDraft } = await read(

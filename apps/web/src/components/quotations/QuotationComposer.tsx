@@ -613,9 +613,7 @@ export function QuotationComposer({
       initialItems: previous.initialItems,
       currentItems: previous.items,
       latestItems: latest.preparation.draft?.items ?? prefill,
-      savedAttemptItems: draftWorkflow.savedDraftAttemptItems(
-        latest.preparation,
-      ),
+      recoveredAttempt: draftWorkflow.recoverDraftAttempt(latest.preparation),
     });
 
     return {
@@ -838,17 +836,26 @@ export function QuotationComposer({
       if (result?.failedDay) {
         const { id, date, cause } = result.failedDay;
 
-        if (cause instanceof ApiError && cause.status === 409) {
+        if (
+          cause instanceof ApiError &&
+          (cause.status === 404 || cause.status === 409)
+        ) {
           const workflow = await getInquiryWorkflow(
             organizerId,
             bookingId,
           ).catch(() => undefined);
 
-          if (workflow && !sameDayList(days, activeQuotationDays(workflow)))
+          if (workflow && !sameDayList(days, activeQuotationDays(workflow))) {
             offerDayListReload();
-          else offerDayRefresh(id);
 
-          return;
+            return;
+          }
+
+          if (cause.status === 409) {
+            offerDayRefresh(id);
+
+            return;
+          }
         }
 
         const message = cause instanceof Error ? cause.message : "Try again.";

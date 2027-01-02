@@ -154,6 +154,7 @@ export async function prepareQuotationService(
               revisionReason: basis.draft.revision_reason,
               items: draftRows.map(draftItem),
               adjustmentOrigins: basis.draftAdjustmentOrigins,
+              adjustmentInputIds: basis.draftAdjustmentInputIds,
             }
           : null,
       };

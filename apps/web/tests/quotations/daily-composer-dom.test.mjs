@@ -125,6 +125,9 @@ before(async () => {
     if (path.pathname.endsWith("/draft")) {
       const body = JSON.parse(options.body);
 
+      if (scenario.removedDay === body.eventDayId)
+        return response({ error: "Event day not found" }, 404);
+
       if (scenario.closedDay === body.eventDayId)
         return response(
           { error: "This event day is closed for quotation" },
@@ -175,6 +178,17 @@ before(async () => {
           : body.items,
         revisionReason: body.revisionReason,
       };
+
+      if (scenario.modelPersistedIds)
+        draft.adjustmentInputIds = Object.fromEntries(
+          draft.items.flatMap(({ id, type }, index) => {
+            if (type !== "fee" && type !== "discount") return [];
+
+            return [
+              [id, existing?.adjustmentInputIds?.[id] ?? body.items[index].id],
+            ];
+          }),
+        );
 
       scenario.saved.set(body.eventDayId, draft);
 
@@ -583,6 +597,79 @@ test("saving a closed day's draft offers booking-wide recovery and keeps other u
     ["day-1", "day-2"],
   );
   assert.equal(posts("/send").length, 0);
+});
+
+for (const action of ["Save draft", "Send quotation"]) {
+  test(`${action} reloads a removed requested day and keeps surviving edits`, async () => {
+    const requested = { ...days[0], status: "requested" };
+
+    const dayDecisions = [requested, days[1]].map(({ id }) => ({
+      eventDayId: id,
+      confirmedAt: "2026-12-21T00:00:00Z",
+    }));
+
+    const sent = [];
+
+    await render(
+      {
+        removedDay: requested.id,
+        sendChecksDayList: true,
+        preparations: {
+          [requested.id]: {
+            ...preparation(requested.id),
+            agreedAmountMinor: null,
+          },
+        },
+        workflow: { days: [days[1]], dayDecisions: dayDecisions.slice(1) },
+      },
+      {
+        days: [requested, days[1]],
+        dayDecisions,
+        onSent: (quote) => sent.push(quote),
+      },
+    );
+
+    await add("fee", "Removed day fee", "200");
+    await click(dayButtons()[1].textContent.trim());
+    await add("fee", "Surviving day fee", "500");
+    await click(action);
+
+    assert.deepEqual(
+      posts("/draft").map(({ body }) => JSON.parse(body).eventDayId),
+      [requested.id],
+    );
+    assert.ok(document.activeElement === button("Reload event days"));
+    assert.ok(button("Save draft").disabled);
+    assert.ok(button("Send quotation").disabled);
+    assert.equal(posts("/send").length, 0);
+    await click("Reload event days");
+
+    assert.equal(dayButtons().length, 1);
+    assert.match(container.textContent, /Surviving day fee/);
+    assert.doesNotMatch(container.textContent, /Removed day fee/);
+    await click(action);
+
+    assert.deepEqual(
+      posts("/draft").map(({ body }) => JSON.parse(body).eventDayId),
+      [requested.id, days[1].id],
+    );
+    assert.equal(
+      scenario.saved.get(days[1].id).items.at(-1).fixedPriceMinor,
+      50000,
+    );
+    assert.equal(sent.length, action === "Send quotation" ? 1 : 0);
+  });
+}
+
+test("a draft 404 keeps its inline error when the day list is unchanged", async () => {
+  await render({ draftStatus: 404 });
+  await add("fee", "Transport", "500");
+  await click("Save draft");
+
+  assert.match(container.textContent, /Could not save.*Draft changed/);
+  assert.match(container.textContent, /Transport/);
+  assert.doesNotMatch(container.textContent, /Reload event days/);
+  assert.ok(!button("Save draft").disabled);
 });
 
 test("send conflict refresh shows local and saved adjustment choices", async () => {
@@ -1155,6 +1242,87 @@ const lostSaveCases = [
   },
 ];
 
+for (const recovery of ["Reload event days", "Review latest day"]) {
+  test(`${recovery} reconciles a concurrently edited fee after a lost reply`, async () => {
+    const day = days[1];
+    await render(
+      { loseDay: day.id, modelPersistedIds: true },
+      { days: recovery === "Review latest day" ? [day] : days },
+    );
+
+    if (recovery === "Reload event days")
+      await click(dayButtons()[1].textContent.trim());
+
+    await add("fee", "Transport", "500");
+    await add("fee", "Delivery", "500");
+    await add("fee", "Delivery", "500");
+    await click("Save draft");
+    assert.match(container.textContent, /Could not save.*Connection lost/);
+    scenario.loseDay = undefined;
+
+    const saved = scenario.saved.get(day.id);
+
+    const transport = saved.items.find(({ name }) => name === "Transport");
+
+    scenario.saved.set(day.id, {
+      ...saved,
+      revision: "edited-by-another-organizer",
+      items: saved.items.map((line) =>
+        line.id === transport.id
+          ? { ...line, fixedPriceMinor: 75000, unitPriceMinor: 75000 }
+          : line,
+      ),
+    });
+
+    if (recovery === "Reload event days") {
+      scenario.workflow = {
+        days: [{ ...days[0], status: "cancelled" }, day],
+        dayDecisions: [
+          { eventDayId: day.id, confirmedAt: "2026-12-21T00:00:00Z" },
+        ],
+      };
+    } else {
+      await click("Edit Transport");
+      const dialog = document.querySelector("dialog");
+      await change("Amount (₱)", "600", dialog);
+      await click("Save", dialog);
+    }
+
+    await click("Save draft");
+    await click(recovery);
+    assert.equal(
+      container.querySelectorAll('button[aria-label="Edit Transport"]').length,
+      1,
+    );
+    assert.equal(
+      container.querySelectorAll('button[aria-label="Edit Delivery"]').length,
+      2,
+    );
+
+    if (recovery === "Review latest day") {
+      assert.ok(button("Save draft").disabled);
+      await click("Use saved ₱750");
+    }
+
+    await click("Save draft");
+
+    const final = scenario.saved
+      .get(day.id)
+      .items.filter(({ type }) => type === "fee");
+
+    assert.equal(
+      final.find(({ name }) => name === "Transport").fixedPriceMinor,
+      75000,
+    );
+    assert.deepEqual(
+      new Set(final.map(({ id }) => id)),
+      new Set(
+        saved.items.filter(({ type }) => type === "fee").map(({ id }) => id),
+      ),
+    );
+  });
+}
+
 for (const {
   title,
   type,
@@ -1191,14 +1359,20 @@ for (const {
     scenario.loseDay = undefined;
 
     if (separateSave) {
+      const items = saved.items.map((line) => ({
+        ...line,
+        id: crypto.randomUUID(),
+      }));
+
       scenario.saved.set(day.id, {
         ...saved,
         revision: "separately-saved-draft",
-        items: saved.items.map((line) => ({
-          ...line,
-          id: crypto.randomUUID(),
-        })),
-        revisionReason: "Another organizer's draft",
+        items,
+        adjustmentInputIds: Object.fromEntries(
+          items
+            .filter((line) => line.type === type)
+            .map(({ id }) => [id, crypto.randomUUID()]),
+        ),
       });
     }
 
