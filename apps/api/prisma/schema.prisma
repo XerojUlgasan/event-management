@@ -419,6 +419,7 @@ model Venue {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
   slug String
+  maxSimultaneousEvents Int? @map("max_simultaneous_events")
   thumbnailMediaId String? @map("thumbnail_media_id") @db.Uuid
   galleryMediaIds String[] @default([]) @map("gallery_media_ids") @db.Uuid
   // The migration clears only the nullable reference when the parent is deleted.
@@ -443,6 +444,7 @@ model VenueVersion {
   venue Venue @relation("VenueVersions", fields: [organizerId, venueId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "venue_versions_owner_fkey")
   currentFor Venue[] @relation("VenueCurrentVersion")
   daySelections EventDayVenue[]
+  reservations VenueReservation[]
   quotationItems EventDayQuotationItem[]
   publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
   name String
@@ -535,6 +537,7 @@ model BookingRequest {
   eventDays EventDay[]
   quotations BookingQuotation[]
   payments BookingPayment[]
+  venueReservations VenueReservation[]
   checklistItems EventChecklistItem[]
   customerRequirements EventCustomerRequirement[]
 
@@ -589,6 +592,7 @@ model EventDay {
   replacementRequests EventDayChangeRequest[] @relation("DayChangeReplacement")
   timelineItems EventTimelineItem[]
   venue EventDayVenue?
+  venueReservations VenueReservation[]
   package EventDayPackage?
   services EventDayService[]
   quotations EventDayQuotation[]
@@ -742,11 +746,39 @@ model BookingPayment {
   booking BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "booking_payments_booking_fkey")
   quotation BookingQuotation @relation(fields: [bookingRequestId, bookingQuotationId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction, map: "booking_payments_quotation_fkey")
   credits BookingQuotationCredit[]
+  venueReservations VenueReservation[]
 
   @@unique([bookingRequestId, id], map: "booking_payments_booking_id_key")
   @@index([bookingRequestId, bookingQuotationId], map: "booking_payments_quotation_idx")
   @@index([organizerId, bookingRequestId], map: "booking_payments_organizer_booking_idx")
   @@map("booking_payments")
+}
+
+// Partial uniqueness, range indexing and state checks are maintained in SQL.
+model VenueReservation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String @map("organizer_id") @db.Uuid
+  bookingRequestId String @map("booking_request_id") @db.Uuid
+  eventDayId String @map("event_day_id") @db.Uuid
+  venueId String @map("venue_id") @db.Uuid
+  venueVersionId String @map("venue_version_id") @db.Uuid
+  occupiedStart DateTime @map("occupied_start") @db.Timestamptz(6)
+  occupiedEnd DateTime @map("occupied_end") @db.Timestamptz(6)
+  setupMinutes Int @map("setup_minutes")
+  cleanupMinutes Int @map("cleanup_minutes")
+  state String
+  holdDeadline DateTime? @map("hold_deadline") @db.Timestamptz(6)
+  bookingPaymentId String? @map("booking_payment_id") @db.Uuid
+  releaseReason String? @map("release_reason")
+  legacyBackfill Boolean @default(false) @map("legacy_backfill")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  booking BookingRequest @relation(fields: [organizerId, bookingRequestId], references: [organizerId, id], onDelete: Restrict, onUpdate: NoAction, map: "venue_reservations_booking_fkey")
+  eventDay EventDay @relation(fields: [eventDayId, bookingRequestId], references: [id, bookingRequestId], onDelete: Cascade, onUpdate: NoAction, map: "venue_reservations_day_fkey")
+  venueVersion VenueVersion @relation(fields: [organizerId, venueId, venueVersionId], references: [organizerId, venueId, id], onDelete: Restrict, onUpdate: NoAction, map: "venue_reservations_venue_version_fkey")
+  payment BookingPayment? @relation(fields: [bookingRequestId, bookingPaymentId], references: [bookingRequestId, id], onDelete: Restrict, onUpdate: NoAction, map: "venue_reservations_payment_fkey")
+
+  @@map("venue_reservations")
 }
 
 model BookingQuotationCredit {
