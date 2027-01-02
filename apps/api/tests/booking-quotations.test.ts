@@ -1712,6 +1712,7 @@ async function settlementFixture(t: TestContext) {
   const payment = {
     payment_id: session.payment_id,
     payment_request_id: session.payment_request_id,
+    reference_id: randomUUID(),
     business_id: session.business_id,
     type: "PAY",
     status: "SUCCEEDED",
@@ -1724,7 +1725,7 @@ async function settlementFixture(t: TestContext) {
   const provider = {
     lookupSession: () => Response.json(session),
     lookupPayment: async (_signal?: AbortSignal | null) =>
-      Response.json({ ...payment, reference_id: session.reference_id }),
+      Response.json(payment),
     beforeSavingSession: async () => {},
   };
 
@@ -1743,7 +1744,10 @@ async function settlementFixture(t: TestContext) {
     if (url === `https://api.xendit.co/sessions/${session.payment_session_id}`)
       return provider.lookupSession();
 
-    if (url === `https://api.xendit.co/v3/payments/${session.payment_id}`)
+    if (
+      typeof url === "string" &&
+      url.startsWith("https://api.xendit.co/v3/payments/")
+    )
       return provider.lookupPayment(init?.signal);
 
     throw new Error(`Unexpected provider request: ${String(url)}`);
@@ -1808,9 +1812,13 @@ async function settlementFixture(t: TestContext) {
       read(await call(`${path}/payment`, "POST", {}, customerCookie), status),
     quote: async (cookie = customerCookie, status = 200) =>
       read(await call(path, "GET", undefined, cookie), status),
-    completed: async (status = 200, created?: string) =>
+    completed: async (status = 200, created?: string, overrides = {}) =>
       read(
-        await bookingWebhook("payment_session.completed", session, created),
+        await bookingWebhook(
+          "payment_session.completed",
+          { ...session, ...overrides },
+          created,
+        ),
         status,
       ),
   };
@@ -1828,6 +1836,7 @@ for (const order of ["webhook first", "lookup first", "overlap"] as const) {
 
     if (order === "webhook first") {
       assert.deepEqual(await flow.completed(), { received: true });
+      assert.equal((await flow.paymentRow()).status, "paid");
     } else if (order === "lookup first") {
       const { quotation } = await flow.quote();
       assert.equal(quotation.payment.dueMinor, 0);
@@ -1891,6 +1900,10 @@ test("owned quotation lookup ignores missing and mismatched evidence, then recov
     "invalid sessions stop before payment fetch",
   );
 
+  flow.provider.lookupSession = () =>
+    Response.json({ ...flow.session, payment_request_id: null });
+  await pending();
+
   flow.provider.lookupSession = realSession;
   flow.provider.lookupPayment = async () => new Response(null, { status: 404 });
   await pending();
@@ -1922,6 +1935,27 @@ test("owned quotation lookup ignores missing and mismatched evidence, then recov
   await flow.assertSettlement(null, 1);
 });
 
+test("completed webhook cannot settle a payment from a different checkout", async (t) => {
+  const flow = await settlementFixture(t);
+  await flow.start();
+
+  const paymentFromAnotherCheckout = {
+    ...(await (await flow.provider.lookupPayment()).json()),
+    payment_id: randomUUID(),
+    payment_request_id: randomUUID(),
+  };
+  // The unrelated payment is valid in its own right and matches the amount.
+  flow.provider.lookupPayment = async () =>
+    Response.json(paymentFromAnotherCheckout);
+
+  await flow.completed(200, undefined, {
+    payment_id: paymentFromAnotherCheckout.payment_id,
+    payment_request_id: paymentFromAnotherCheckout.payment_request_id,
+  });
+  assert.equal((await flow.paymentRow()).status, "pending");
+  assert.equal(await flow.confirmationCount(), 0);
+});
+
 test("owned quotation lookup records a canceled checkout without a provider payment", async (t) => {
   const flow = await settlementFixture(t);
   await flow.start();
@@ -1950,6 +1984,7 @@ test("owned quotation lookup records a canceled checkout without a provider paym
 
 test("closure before saving the checkout ID still permits recording a late capture for review", async (t) => {
   const flow = await settlementFixture(t);
+  const lookupSession = flow.provider.lookupSession;
 
   const expired = () => ({
     ...flow.session,
@@ -1995,6 +2030,7 @@ test("closure before saving the checkout ID still permits recording a late captu
     closure.created_at.getTime() + 1_000,
   ).toISOString();
 
+  flow.provider.lookupSession = lookupSession;
   await flow.completed();
   await flow.quote();
   await flow.assertSettlement("booking_closed", 0);
