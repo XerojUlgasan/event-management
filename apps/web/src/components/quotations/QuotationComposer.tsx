@@ -15,8 +15,6 @@ import type {
   BookingQuotation,
   QuotationItemInput,
   QuotationPreparation,
-  SaveQuotationDraftInput,
-  SendQuotationInput,
 } from "@event-management/contracts/quotations";
 import {
   MAX_QUOTATION_ITEMS,
@@ -34,7 +32,6 @@ import {
 import {
   getQuotationComparison,
   prepareQuotation,
-  sendQuotation,
 } from "../../lib/data/quotations/quotations";
 import { formatQuotationMoney } from "../../lib/utils/formatting/money";
 import { QuoteLine } from "./QuoteLine";
@@ -46,10 +43,10 @@ import {
   quotationLineKey,
 } from "./quotation-lines";
 import {
+  createQuotationDraftWorkflow,
   quotationLineSignature,
-  saveComposerDay,
-  savedDraftAttemptItems,
-} from "./quotation-draft";
+  selectQuotationDays,
+} from "../../lib/services/quotations/quotation-draft";
 import {
   refreshQuotationDay,
   resolveQuotationDayAdjustmentConflict,
@@ -367,8 +364,7 @@ export function QuotationComposer({
   const { requiredPayment, paymentType, paymentValue, expiry } = settings;
   const [loading, setLoading] = useState(true);
   const flight = useRef(false);
-  const draftAttempts = useRef(new Map<string, SaveQuotationDraftInput>());
-  const attempt = useRef<{ body: string; id: string } | null>(null);
+  const [draftWorkflow] = useState(createQuotationDraftWorkflow);
 
   const [leave, setLeave] = useState<() => void>();
   const [undo, setUndo] = useState<{
@@ -394,7 +390,7 @@ export function QuotationComposer({
     setLoading(true);
     setStates({});
     setRefreshedDays({});
-    draftAttempts.current.clear();
+    draftWorkflow.clearDraftAttempts();
     setError("");
     Promise.all(
       days.map(
@@ -431,7 +427,12 @@ export function QuotationComposer({
     return () => {
       active = false;
     };
-  }, [bookingId, organizerId, JSON.stringify(days.map((day) => day.id))]);
+  }, [
+    bookingId,
+    organizerId,
+    draftWorkflow,
+    JSON.stringify(days.map((day) => day.id)),
+  ]);
 
   const state = states[selected];
 
@@ -583,9 +584,8 @@ export function QuotationComposer({
         initialItems: previous.initialItems,
         currentItems: previous.items,
         latestItems: latest.preparation.draft?.items ?? prefill,
-        savedAttemptItems: savedDraftAttemptItems(
+        savedAttemptItems: draftWorkflow.savedDraftAttemptItems(
           latest.preparation,
-          draftAttempts.current,
         ),
       });
 
@@ -614,7 +614,7 @@ export function QuotationComposer({
           dirty: true,
         },
       }));
-      draftAttempts.current.delete(dayId);
+      draftWorkflow.clearDraftAttempt(dayId);
       setUndo((current) => (current?.day === dayId ? undefined : current));
       setSelected(dayId);
       setIssue({
@@ -657,16 +657,12 @@ export function QuotationComposer({
 
     if (reviewed && !canSend) return;
 
-    const toSave = days.filter(({ id }) => {
-      const day = states[id];
-
-      return day.dirty || !day.preparation.draft || (reviewed && !day.reviewed);
-    });
+    const { toSave, toValidate } = selectQuotationDays(days, states, reviewed);
 
     setError("");
     setIssue(undefined);
 
-    for (const { id } of reviewed ? days : toSave) {
+    for (const { id } of toValidate) {
       const invalid = validate(id, reviewed);
 
       if (invalid) {
@@ -695,101 +691,62 @@ export function QuotationComposer({
       return;
     }
 
-    const next = { ...states };
     flight.current = true;
     setBusy(true);
 
     try {
-      for (const { id, date } of toSave) {
-        const day = next[id];
-        const p = day.preparation;
-
-        try {
-          const draft = await saveComposerDay(
-            bookingId,
-            organizerId,
-            {
-              eventDayId: id,
-              expectedScopeRevision: p.expectedScopeRevision,
-              expectedPricingRevision: p.expectedPricingRevision,
-              expectedDayUpdatedAt: p.expectedDayUpdatedAt,
-              currentOffer: p.currentOffer,
-              expectedDraftRevision: p.draft?.revision ?? null,
-              revisionReason: day.reason.trim() || null,
-              items: day.items.map((item, sortOrder) => ({
-                ...item,
-                sortOrder,
-              })),
-              reviewed,
-            },
-            draftAttempts.current,
-          );
-
-          next[id] = {
-            ...day,
-            preparation: { ...p, draft },
-            items: draft.items,
-            initialItems: draft.items,
-            reviewed: !!draft.reviewedAt,
-            dirty: false,
-          };
-          const savedDay = next[id];
+      const result = await draftWorkflow.persist({
+        bookingId,
+        organizerId,
+        days,
+        toSave,
+        states,
+        sendOptions: reviewed
+          ? {
+              expiryDays:
+                expiry === "" ? null : (Number(expiry) as 1 | 3 | 7 | 14 | 21),
+              downPayment: requiredPayment
+                ? { type: paymentType, value: parsed! / 100 }
+                : null,
+              ...(requiredPayment &&
+                settings.autoConfirm && { autoConfirm: true }),
+              ...(settings.applyPrevious &&
+                received > 0 && { previousPaymentMinor: received }),
+            }
+          : null,
+        onDaySaved: (id, savedDay) => {
           setStates((old) => ({ ...old, [id]: savedDay }));
           setUndo((old) => (old?.day === id ? undefined : old));
-        } catch (cause) {
-          if (cause instanceof ApiError && cause.status === 409) {
-            offerDayRefresh(id);
+        },
+      });
 
-            return;
-          }
+      if (result?.failedDay) {
+        const { id, date, cause } = result.failedDay;
 
-          const message = cause instanceof Error ? cause.message : "Try again.";
-          setSelected(id);
-          setIssue({
-            dayId: id,
-            field: "arrangements",
-            message: `Could not save ${bookingDate(date)}. ${message}`,
-          });
+        if (cause instanceof ApiError && cause.status === 409) {
+          offerDayRefresh(id);
 
           return;
         }
+
+        const message = cause instanceof Error ? cause.message : "Try again.";
+        setSelected(id);
+        setIssue({
+          dayId: id,
+          field: "arrangements",
+          message: `Could not save ${bookingDate(date)}. ${message}`,
+        });
+
+        return;
       }
 
-      if (!reviewed) return;
-
-      const body: Omit<SendQuotationInput, "requestId"> = {
-        days: days.map(({ id }) => ({
-          eventDayId: id,
-          expectedDraftRevision: next[id].preparation.draft!.revision,
-          expectedPendingReviewIds: next[id].pendingIds,
-        })),
-        expiryDays:
-          expiry === "" ? null : (Number(expiry) as 1 | 3 | 7 | 14 | 21),
-        downPayment: requiredPayment
-          ? { type: paymentType, value: parsed! / 100 }
-          : null,
-        ...(requiredPayment && settings.autoConfirm && { autoConfirm: true }),
-        ...(settings.applyPrevious &&
-          received > 0 && { previousPaymentMinor: received }),
-      };
-
-      const serialized = JSON.stringify(body);
-
-      if (attempt.current?.body !== serialized)
-        attempt.current = { body: serialized, id: crypto.randomUUID() };
-
-      const { quotation } = await sendQuotation(
-        bookingId,
-        { ...body, requestId: attempt.current.id },
-        organizerId,
-      );
-      onSent(quotation);
+      if (result?.quotation) onSent(result.quotation);
     } catch (cause) {
       if (
         cause instanceof ApiError &&
         cause.code === "quotation_day_changed" &&
         cause.resourceId &&
-        next[cause.resourceId]
+        states[cause.resourceId]
       ) {
         offerDayRefresh(cause.resourceId);
 
