@@ -20,7 +20,7 @@ import type { BookingRequest } from "./requests";
 
 export type { OrganizerEventDay };
 
-export type OrganizerQuotation = {
+type OrganizerQuotationSummary = {
   dayCount: number;
   id: string;
   inquiryId: string;
@@ -36,7 +36,11 @@ export type OrganizerQuotation = {
   expiredAt: BookingQuotation["expiredAt"];
 };
 
-export type OrganizerQuotationDetail = OrganizerQuotation &
+export type OrganizerQuotation = OrganizerQuotationSummary & {
+  displayExpiresAt: BookingQuotation["expiresAt"];
+};
+
+export type OrganizerQuotationDetail = OrganizerQuotationSummary &
   Pick<
     BookingQuotation,
     | "supersededAt"

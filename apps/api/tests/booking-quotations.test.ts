@@ -1683,6 +1683,8 @@ test("explicit credit covers a lower revised deposit and confirms once after acc
   assert.equal(page.quotations[0].eventDate, revised.days[0].eventDate);
   assert.equal(page.quotations[0].dayCount, revised.days.length);
   assert.equal(page.quotations[0].amountMinor, revised.totalAmountMinor);
+  assert.equal(page.quotations[0].displayExpiresAt, revised.expiresAt);
+  assert.equal(page.quotations[1].displayExpiresAt, null);
   assert.ok(page.nextCursor);
   const nextPath =
     history + "?limit=1&cursor=" + encodeURIComponent(page.nextCursor);
@@ -1711,6 +1713,9 @@ test("explicit credit covers a lower revised deposit and confirms once after acc
   assert.ok(awaiting.days.every(({ status }) => status === "requested"));
 
   await answer(revised.id, "accepted");
+  const acceptedPage = await read(await call(history + "?limit=1"), 200);
+  assert.equal(acceptedPage.quotations[0].id, revised.id);
+  assert.equal(acceptedPage.quotations[0].displayExpiresAt, null);
   const confirmed = await workflow(bookingId);
   assert.ok(confirmed.days.every(({ status }) => status === "scheduled"));
   const { rows } = await pool.query(
@@ -1859,6 +1864,24 @@ test("accepted quote withdrawal pauses for live checkout and resumes after parti
     }),
   );
 
+  const listCutoff = async () => {
+    const { quotations } = await read(
+      await call("/organizer-operations/quotations?limit=1"),
+      200,
+    );
+    assert.equal(quotations[0]?.id, quote.id);
+
+    return quotations[0]?.displayExpiresAt;
+  };
+
+  assert.equal(await listCutoff(), null);
+  assert.equal(fetchCheckout.mock.callCount(), 0);
+  const stored = await pool.query(
+    "select status from booking_payments where id=$1",
+    [rows[0]!.id],
+  );
+  assert.equal(stored.rows[0]?.status, "pending");
+
   const organizerReceipt = await read(
     await call(`/organizer-operations/quotations/${quote.id}`),
     200,
@@ -1875,6 +1898,7 @@ test("accepted quote withdrawal pauses for live checkout and resumes after parti
   );
   assert.equal(closed.payment.pendingCheckout, false);
   assert.equal(closed.canWithdraw, true);
+  assert.equal(await listCutoff(), quote.expiresAt);
 
   await recordPaidDownPayment(bookingId, quote.id, 100_000);
   const covered = bookingQuotationSchema.parse(
@@ -1887,6 +1911,7 @@ test("accepted quote withdrawal pauses for live checkout and resumes after parti
   );
   assert.equal(covered.payment.dueMinor, 0);
   assert.equal(covered.canWithdraw, false);
+  assert.equal(await listCutoff(), null);
   await answer(quote.id, "withdraw", 409);
 });
 
@@ -1925,7 +1950,22 @@ test("required deposit expiry blocks withdrawal while no-deposit acceptance rema
       downPayment: { type: "fixed", value: 2_000 },
     },
   );
-  await answer(depositQuote.id, "accepted");
+
+  const response = await answer(depositQuote.id, "accepted");
+
+  assert.ok(response.quotation.evaluatedAt);
+
+  const history = await read(
+    await call(
+      `/booking-requests/${required.bookingId}/quotations`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+
+  assert.ok(history.currentOffer?.evaluatedAt);
 
   const noDeposit = await fixture();
   const acceptedQuote = await deliver(
@@ -1953,8 +1993,12 @@ test("required deposit expiry blocks withdrawal while no-deposit acceptance rema
   const clock = t.mock.method(Date, "now", () => afterDeadline);
 
   try {
-    const expired = await bookingQuotationDto(db, depositQuote.id);
+    const expired = await bookingQuotationDto(db, depositQuote.id, {
+      includeCheckoutClock: true,
+    });
 
+    assert.equal(expired?.evaluatedAt, new Date(afterDeadline).toISOString());
+    assert.equal(expired?.payment.canPay, false);
     assert.equal(expired?.canWithdraw, false);
     assert.equal(expired?.customerResponse, "accepted");
 

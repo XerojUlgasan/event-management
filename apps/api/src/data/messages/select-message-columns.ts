@@ -10,7 +10,7 @@ export const deliveredQuotationSelection = sql<string | null>`(
   join booking_requests booking on booking.id = quote.booking_request_id
   join conversations conversation on conversation.id = m.conversation_id
   where quote.id = m.quotation_id
-    and quote.status in ('sent', 'superseded') and quote.sent_at is not null
+    and quote.status in ('sent', 'superseded', 'outdated') and quote.sent_at is not null
     and booking.submitted_at is not null
     and conversation.booking_request_id = booking.id
     and conversation.organizer_id = booking.organizer_id

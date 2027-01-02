@@ -41,25 +41,49 @@ function matchesDraft(
   return (
     (draftNeedsRefresh || !!draft.reviewedAt === input.reviewed) &&
     draft.revisionReason === input.revisionReason &&
-    quotationLineSignature(draft.items) === quotationLineSignature(input.items)
+    quotationLineSignature(draft.items) === quotationLineSignature(input.items) &&
+    (!draft.adjustmentInputIds ||
+      draft.items.every((item, index) => {
+        if (item.type !== "fee" && item.type !== "discount") return true;
+
+        const inputId = input.items[index].id;
+
+        return (
+          item.id === inputId || draft.adjustmentInputIds?.[item.id] === inputId
+        );
+      }))
   );
 }
 
-function savedDraftAttemptItems(
+function recoverDraftAttempt(
   { eventDayId, draft, draftNeedsRefresh }: QuotationPreparation,
   attempts: ReadonlyMap<string, SaveQuotationDraftInput>,
 ) {
   const attempt = attempts.get(eventDayId);
 
+  if (!attempt || !draft || draft.revision === attempt.expectedDraftRevision)
+    return;
+
   // Stale preparation hides reviewedAt even if the draft was saved during Send.
-  if (
-    attempt &&
-    draft &&
-    draft.revision !== attempt.expectedDraftRevision &&
-    matchesDraft(draft, attempt, draftNeedsRefresh)
-  )
-    return attempt.items;
+  const exact = matchesDraft(draft, attempt, draftNeedsRefresh);
+
+  const attemptedById = new Map(attempt.items.map((item) => [item.id, item]));
+
+  const adjustments = draft.items.flatMap((saved, index) => {
+    if (saved.type !== "fee" && saved.type !== "discount") return [];
+
+    const inputId = draft.adjustmentInputIds?.[saved.id];
+    const item = exact
+      ? attempt.items[index]
+      : inputId && attemptedById.get(inputId);
+
+    return item && item.type === saved.type ? [{ savedId: saved.id, item }] : [];
+  });
+
+  return { exact, adjustments };
 }
+
+export type RecoveredDraftAttempt = ReturnType<typeof recoverDraftAttempt>;
 
 function matchesPreparation(
   fresh: QuotationPreparation,
@@ -241,8 +265,8 @@ export function createQuotationDraftWorkflow() {
 
   return {
     persist,
-    savedDraftAttemptItems: (preparation: QuotationPreparation) =>
-      savedDraftAttemptItems(preparation, draftAttempts),
+    recoverDraftAttempt: (preparation: QuotationPreparation) =>
+      recoverDraftAttempt(preparation, draftAttempts),
     clearDraftAttempts: () => draftAttempts.clear(),
     clearDraftAttempt: (dayId: string) => draftAttempts.delete(dayId),
   };

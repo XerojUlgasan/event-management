@@ -369,17 +369,18 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
     amountMinor: 100000,
     sentAt: originalSent.toISOString(),
   };
+  const replacement = {
+    ...summary,
+    id: replaced.id,
+    version: 2,
+    status: "superseded",
+    amountMinor: 87450,
+    sentAt: firstSent.toISOString(),
+  };
   assert.deepEqual(list.quotations, [
-    summary,
-    {
-      ...summary,
-      id: replaced.id,
-      version: 2,
-      status: "superseded",
-      amountMinor: 87450,
-      sentAt: firstSent.toISOString(),
-    },
-    earliest,
+    { ...summary, displayExpiresAt: null },
+    { ...replacement, displayExpiresAt: null },
+    { ...earliest, displayExpiresAt: null },
   ]);
   assert.equal(list.totalBookings, 1);
   assert.equal(list.nextCursor, null);
@@ -468,7 +469,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       await call(`${quotePath}/${replaced.id}`, 200, secondAdmin),
     ),
     {
-      ...list.quotations[1],
+      ...replacement,
       ...noDeposit(87450),
       conversationId: null,
       previousVersion: 1,

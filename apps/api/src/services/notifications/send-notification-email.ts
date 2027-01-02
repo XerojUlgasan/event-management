@@ -5,6 +5,7 @@ import {
 } from "../../data/background-jobs/assert-job-lease.js";
 import { canAdminAccessOrganizer } from "../../data/auth/can-admin-access-organizer.js";
 import type { DB } from "../../db/types.js";
+import { quotationDeadline } from "../booking-payments/deadline.js";
 import { buildNotificationEmail } from "./build-notification-email.js";
 import { sendWithResend } from "./resend.js";
 
@@ -66,6 +67,24 @@ export async function sendNotificationEmailService(
       !(await isManager(db, row.organizer_id, row.recipient_user_id))
     )
       return;
+
+    if (row.type === "quotation_sent") {
+      // Rendering reads several tables, so check the source quotation again.
+      const quote = await db
+        .selectFrom("booking_quotations")
+        .select(["sent_at", "expiry_days"])
+        .where("id", "=", row.source_event_id)
+        .where("status", "=", "sent")
+        .where("customer_response", "is", null)
+        .where("withdrawn_at", "is", null)
+        .executeTakeFirst();
+
+      if (!quote?.sent_at) return;
+
+      const deadline = quotationDeadline(quote);
+
+      if (deadline && deadline.getTime() <= Date.now()) return;
+    }
 
     signal.throwIfAborted();
     resendEmailId = await sendWithResend(
