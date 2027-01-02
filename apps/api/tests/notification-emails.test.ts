@@ -208,12 +208,12 @@ const notifyCustomer = (f: Fixture) =>
       ),
     );
 
-async function work() {
+async function work(workerDb = db) {
   await pool.query(
     "update background_jobs set available_at = now() - interval '1 second' where status = 'pending'",
   );
 
-  return runOneBackgroundJob(db, {
+  return runOneBackgroundJob(workerDb, {
     signal: new AbortController().signal,
     jobTypes: edgeJobWorkers.emails.jobTypes,
   });
@@ -347,6 +347,39 @@ for (const state of ["valid", "outdated", "expired"] as const) {
     assert.equal(await work(), false);
   });
 }
+
+test("the worker skips a quotation outdated while rendering a retry", async () => {
+  const f = await fixture();
+  const { quoteId } = await queueQuotationEmail(f);
+  const pending = await email(f);
+  respond = () =>
+    Response.json({ name: "rate_limit_exceeded" }, { status: 429 });
+  assert.equal(await work(), true);
+  assert.deepEqual(await jobs(), [{ status: "pending", attempts: 1 }]);
+  assert.equal(sent.length, 1);
+
+  respond = () => Response.json({ id: "unexpected-delivery" });
+  const workerDb = db.withPlugin({
+    transformQuery: ({ node }) => node,
+    async transformResult({ result }) {
+      // Change storage after the renderer has read the original header.
+      if (
+        result.rows.some((row) => row.id === quoteId && row.status === "sent")
+      ) {
+        await db.transaction().execute((trx) =>
+          outdateBookingQuotationData(trx, f.id),
+        );
+      }
+
+      return result;
+    },
+  });
+
+  assert.equal(await work(workerDb), true);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(await email(f), pending);
+  assert.deepEqual(await jobs(), [{ status: "completed", attempts: 2 }]);
+});
 
 test("the worker sends only the replacement quotation email", async () => {
   const f = await fixture();
