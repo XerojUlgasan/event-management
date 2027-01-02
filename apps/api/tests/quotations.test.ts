@@ -18,7 +18,10 @@ import { after, before, test } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import type { QuotationPreparation } from "@event-management/contracts/quotations";
+import type {
+  QuotationItem,
+  QuotationPreparation,
+} from "@event-management/contracts/quotations";
 import { inquiryWorkflowSchema } from "@event-management/contracts/inquiry-workflow";
 import { hashSessionToken } from "../src/utils/session.js";
 import {
@@ -331,7 +334,13 @@ async function persistedState(bookingId: string) {
   };
 }
 
-async function fridayEdit(bookingId: string, friday: string) {
+async function fridayEdit(
+  bookingId: string,
+  friday: string,
+  patch: { setup?: string | null; notes?: string | null } = {
+    setup: "Friday stage",
+  },
+) {
   const workflowPath = `/organizer-operations/inquiries/${bookingId}/workflow`;
   const workflow = inquiryWorkflowSchema.parse(
     await read(await call(workflowPath), 200),
@@ -356,8 +365,9 @@ async function fridayEdit(bookingId: string, friday: string) {
           guestCount: day.guestCount,
           venueId: day.venueId,
           packageId: day.packageId,
-          setup: "Friday stage",
+          setup: day.setup,
           notes: day.notes,
+          ...patch,
         },
       },
     });
@@ -506,14 +516,20 @@ test("all active days must be reviewed and stale day blocks the whole send", asy
   const saturdayDraft = await saveDay(bookingId, saturday, false);
   const input = await sendInput(bookingId, [friday, saturday]);
   const before = await persistedState(bookingId);
-  await read(await call(`${prefix(bookingId)}/send`, "POST", input), 409);
-  await read(
+  const unreviewed = await read(
+    await call(`${prefix(bookingId)}/send`, "POST", input),
+    409,
+  );
+  assert.equal(unreviewed.code, "quotation_day_changed");
+  assert.equal(unreviewed.resourceId, saturday);
+  const missing = await read(
     await call(`${prefix(bookingId)}/send`, "POST", {
       ...input,
       days: [input.days[0]],
     }),
     409,
   );
+  assert.equal(missing.code, undefined);
   assert.deepEqual(await persistedState(bookingId), before);
   assert.equal(saturdayDraft.reviewedAt, null);
   await saveDay(bookingId, saturday);
@@ -521,10 +537,165 @@ test("all active days must be reviewed and stale day blocks the whole send", asy
   const edit = await fridayEdit(bookingId, friday);
   await read(await edit(), 200);
   const afterEdit = await persistedState(bookingId);
-  await read(await call(`${prefix(bookingId)}/send`, "POST", reviewed), 409);
-  assert.equal((await prepare(bookingId, friday)).draft?.reviewedAt, null);
+  const unconfirmed = await read(
+    await call(`${prefix(bookingId)}/send`, "POST", reviewed),
+    409,
+  );
+  assert.equal(unconfirmed.code, "quotation_day_changed");
+  assert.equal(unconfirmed.resourceId, friday);
+  const staleFriday = await prepare(bookingId, friday);
+  assert.equal(staleFriday.draft?.reviewedAt, null);
+  assert.equal(staleFriday.draftNeedsRefresh, true);
+  const unchangedSaturday = await prepare(bookingId, saturday);
+  assert.ok(unchangedSaturday.draft?.reviewedAt);
+  assert.equal(unchangedSaturday.draftNeedsRefresh, false);
+  assert.deepEqual(await persistedState(bookingId), afterEdit);
+
+  const afterConfirmation = await sendInput(bookingId, [friday, saturday]);
+  const changedScope = await read(
+    await call(`${prefix(bookingId)}/send`, "POST", afterConfirmation),
+    409,
+  );
+  assert.equal(changedScope.code, "quotation_day_changed");
+  assert.equal(changedScope.resourceId, friday);
+  assert.match(changedScope.error, /Review the draft again/);
   assert.deepEqual(await persistedState(bookingId), afterEdit);
 });
+
+for (const format of ["current", "older", "bundled"] as const) {
+  test(`day Notes retain the reviewed ${format} draft and its send revision`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+    const input = await ready(bookingId, [friday, saturday]);
+
+    if (format !== "current") {
+      await pool.query(
+        `update event_days_quotations
+         set day_snapshot = day_snapshot - 'materialScopeRevision'
+         where event_day_id = $1`,
+        [friday],
+      );
+    }
+
+    if (format === "bundled") {
+      await pool.query(
+        `update event_days_quotations
+         set day_snapshot = day_snapshot - 'linePricingVersion'
+         where event_day_id = $1`,
+        [friday],
+      );
+      const { dailyBasis } = await import(
+        "../src/services/quotations/daily-quotation.js"
+      );
+      const basis = await dailyBasis(db, bookingId, friday);
+      assert.ok(basis?.legacyScopeRevision && basis.legacyPricingRevision);
+      await pool.query(
+        `update event_days_quotations
+         set day_snapshot = day_snapshot || jsonb_build_object(
+           'scopeRevision', $2::text, 'pricingRevision', $3::text
+         )
+         where event_day_id = $1`,
+        [friday, basis.legacyScopeRevision, basis.legacyPricingRevision],
+      );
+      assert.ok(basis.draft);
+      // An older writer folded the base and excess-hour price into one line.
+      const bundled = await pool.query(
+        `update event_days_quotations_items as base
+         set fixed_price_minor = base.fixed_price_minor + extra.fixed_price_minor,
+             unit_price_minor = base.fixed_price_minor + extra.fixed_price_minor
+         from event_days_quotations_items as extra
+         where base.quotation_id = $1 and extra.quotation_id = base.quotation_id
+           and base.part = 'base' and extra.part = 'hours'`,
+        [basis.draft.id],
+      );
+      assert.equal(bundled.rowCount, 1);
+      await pool.query(
+        "delete from event_days_quotations_items where quotation_id = $1 and part = 'hours'",
+        [basis.draft.id],
+      );
+    }
+
+    const before = await prepare(bookingId, friday);
+    const otherBefore = await prepare(bookingId, saturday);
+    assert.ok(before.draft?.reviewedAt);
+    assert.ok(otherBefore.draft?.reviewedAt);
+    const edit = await fridayEdit(bookingId, friday, {
+      notes: "Use the side door",
+    });
+    await read(await edit(), 200);
+
+    const after = await prepare(bookingId, friday);
+    assert.notEqual(after.expectedDayUpdatedAt, before.expectedDayUpdatedAt);
+    assert.notEqual(after.expectedScopeRevision, before.expectedScopeRevision);
+    assert.equal(after.expectedPricingRevision, before.expectedPricingRevision);
+    assert.deepEqual(after.draft, before.draft);
+    assert.equal(after.draftNeedsRefresh, false);
+    assert.deepEqual(
+      (await prepare(bookingId, saturday)).draft,
+      otherBefore.draft,
+    );
+    await read(
+      await call(`${prefix(bookingId)}/draft`, "POST", {
+        ...draftInput(after),
+        expectedDayUpdatedAt: before.expectedDayUpdatedAt,
+      }),
+      409,
+    );
+
+    const sent = await read(
+      await call(`${prefix(bookingId)}/send`, "POST", input),
+      200,
+    );
+    assert.equal(sent.quotation.days.length, 2);
+    assert.equal(sent.quotation.canRespond, true);
+
+    const sentDay = sent.quotation.days.find(
+      (day: { eventDayId: string }) => day.eventDayId === friday,
+    );
+
+    assert.deepEqual(
+      sentDay.items.map(({ amountMinor: _, ...item }: QuotationItem) => item),
+      before.draft.items,
+    );
+  });
+}
+
+for (const reviewed of [true, false]) {
+  test(`day Notes do not refresh a ${reviewed ? "reviewed" : "never-reviewed"} draft whose pricing differs`, async () => {
+    const { bookingId, friday, saturday } = await fixture();
+    await saveDay(bookingId, friday, reviewed);
+    await saveDay(bookingId, saturday);
+    const input = await sendInput(bookingId, [friday, saturday]);
+    assert.equal((await prepare(bookingId, friday)).draftNeedsRefresh, false);
+    await pool.query(
+      `update event_days_quotations
+       set day_snapshot = (day_snapshot - 'materialScopeRevision')
+         || jsonb_build_object('pricingRevision', $2::text)
+       where event_day_id = $1`,
+      [friday, "0".repeat(64)],
+    );
+    const before = await prepare(bookingId, friday);
+    assert.equal(before.draft?.reviewedAt, null);
+    assert.equal(before.draftNeedsRefresh, true);
+
+    const edit = await fridayEdit(bookingId, friday, {
+      notes: "Use the side door",
+    });
+    await read(await edit(), 200);
+    const after = await prepare(bookingId, friday);
+    assert.equal(after.draft?.reviewedAt, null);
+    assert.equal(after.draftNeedsRefresh, true);
+    const result = await read(
+      await call(`${prefix(bookingId)}/send`, "POST", input),
+      409,
+    );
+    assert.equal(result.code, "quotation_day_changed");
+    assert.equal(result.resourceId, friday);
+    assert.match(
+      result.error,
+      reviewed ? /Review the draft again/ : /not reviewed/,
+    );
+  });
+}
 
 test("draft edits retain identity, reject stale revisions and catalog price changes", async () => {
   const { bookingId, friday, saturday } = await fixture();
@@ -722,6 +893,22 @@ test("pending reviews survive draft save, stale keep and failed revision deliver
     [friday]: [reviewId, later.id],
   });
   const before = await persistedState(bookingId);
+
+  const staleReviews = await read(
+    await call(`${prefix(bookingId)}/send`, "POST", {
+      ...revision,
+      days: revision.days.map((day) =>
+        day.eventDayId === friday
+          ? { ...day, expectedPendingReviewIds: [reviewId] }
+          : day,
+      ),
+    }),
+    409,
+  );
+
+  assert.equal(staleReviews.code, "quotation_day_changed");
+  assert.equal(staleReviews.resourceId, friday);
+  assert.deepEqual(await persistedState(bookingId), before);
   await pool.query(
     "create function quote_test_fail_delivery() returns trigger language plpgsql as $$ begin raise exception 'simulated delivery failure'; end $$; create trigger quote_test_fail_delivery before insert on notifications for each row execute function quote_test_fail_delivery()",
   );
@@ -1330,6 +1517,108 @@ test("revised lines require a reason and allow named fees and discounts", async 
   assert.equal(next.totalAmountMinor, 1105000);
 });
 
+test("draft adjustments retain the origin of an inherited issued fee", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const path = `${prefix(bookingId)}/draft`;
+  const first = draftInput(await prepare(bookingId, friday));
+  await read(
+    await call(path, "POST", {
+      ...first,
+      items: [
+        ...first.items,
+        {
+          id: randomUUID(),
+          type: "fee",
+          name: "Delivery",
+          description: null,
+          packageId: null,
+          venueId: null,
+          serviceId: null,
+          fixedPriceMinor: 10000,
+          totalHours: null,
+          sortOrder: first.items.length,
+        },
+      ],
+    }),
+    200,
+  );
+  await saveDay(bookingId, saturday);
+  const { quotation } = await read(
+    await call(
+      `${prefix(bookingId)}/send`,
+      "POST",
+      await sendInput(bookingId, [friday, saturday]),
+    ),
+    200,
+  );
+
+  const issuedDay = quotation.days.find(
+    (day: { eventDayId: string }) => day.eventDayId === friday,
+  );
+
+  const issued = issuedDay.items.find(
+    (item: QuotationItem) => item.type === "fee",
+  ) as QuotationItem;
+
+  const { amountMinor: _, ...inherited } = issued;
+
+  const next = draftInput(await prepare(bookingId, friday));
+  const inheritedOrder = next.items.length;
+  const { draft } = await read(
+    await call(path, "POST", {
+      ...next,
+      items: [
+        ...next.items,
+        { ...inherited, sortOrder: inheritedOrder },
+        {
+          ...inherited,
+          id: randomUUID(),
+          sortOrder: inheritedOrder + 1,
+        },
+      ],
+    }),
+    200,
+  );
+
+  const carried = draft.items.find(
+    (item: QuotationItem) => item.sortOrder === inheritedOrder,
+  );
+
+  const expectedOrigins = { [carried.id]: issued.id };
+  assert.notEqual(carried.id, issued.id);
+  assert.deepEqual(draft.adjustmentOrigins, expectedOrigins);
+
+  const latest = await prepare(bookingId, friday);
+  assert.deepEqual(latest.draft?.adjustmentOrigins, expectedOrigins);
+  const edit = draftInput(latest);
+
+  const { draft: saved } = await read(
+    await call(path, "POST", {
+      ...edit,
+      items: edit.items.map((item) =>
+        item.id === carried.id ? { ...item, name: "Late delivery" } : item,
+      ),
+    }),
+    200,
+  );
+
+  assert.deepEqual(saved.adjustmentOrigins, expectedOrigins);
+  assert.ok(saved.items.some((item: QuotationItem) => item.id === carried.id));
+
+  const other = draftInput(await prepare(bookingId, saturday));
+  const { draft: otherDraft } = await read(
+    await call(path, "POST", {
+      ...other,
+      items: [
+        ...other.items,
+        { ...inherited, sortOrder: other.items.length },
+      ],
+    }),
+    200,
+  );
+  assert.equal(otherDraft.adjustmentOrigins, undefined);
+});
+
 test("AC-14 sent quotation remains immutable after package terms change; structured pricing invalidates drafts", async () => {
   const includedServiceId = randomUUID();
   const dualServiceId = randomUUID();
@@ -1640,6 +1929,11 @@ test("rate pricing errors block quotation drafts while large requests are priced
   assert.ok(
     blockers.some((text) => text.includes("missing a rate unit")),
     JSON.stringify(blockers),
+  );
+  assert.ok(
+    preparation.blockingMessages?.some((text) =>
+      text.includes("missing a rate unit"),
+    ),
   );
   assert.ok(
     !blockers.some((text) => text.includes("maximum")),
@@ -2172,7 +2466,12 @@ test("a missing extra rate explains how to save the draft", async () => {
     added_by: "customer",
   });
 
-  const input = draftInput(await prepare(bookingId, friday));
+  const preparation = await prepare(bookingId, friday);
+  assert.ok(
+    preparation.blockers.includes("Set a fixed price for Additional guests"),
+  );
+  assert.deepEqual(preparation.blockingMessages, []);
+  const input = draftInput(preparation);
   const path = `${prefix(bookingId)}/draft`;
   const missing = await read(await call(path, "POST", input), 400);
   assert.equal(

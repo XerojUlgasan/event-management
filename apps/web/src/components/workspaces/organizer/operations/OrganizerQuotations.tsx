@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ActionLink, Badge, Button, Icon } from "@event-management/ui";
+import { quotationHasExpired } from "@event-management/contracts/quotations";
 import type {
   OrganizerQuotation as Version,
   OrganizerQuotationDetail as Detail,
@@ -83,18 +84,24 @@ const title = (quote: Version) => quote.eventType || "Event inquiry";
 const customer = (quote: Version) =>
   quote.contactName || "Customer name unavailable";
 
-const labels = { sent: "Sent", superseded: "Superseded", outdated: "Outdated" };
+const labels = {
+  sent: "Sent",
+  superseded: "Superseded",
+  outdated: "Outdated",
+  expired: "Expired",
+};
 
 const tones = {
   sent: "success",
   superseded: "neutral",
   outdated: "warning",
+  expired: "warning",
 } as const;
 
-function Status({ status }: Pick<Version, "status">) {
+function Status({ status }: { status: keyof typeof labels }) {
   return (
     <Badge className={`chip ${status}`} tone={tones[status]}>
-      {status === "outdated" && (
+      {(status === "outdated" || status === "expired") && (
         <svg
           aria-hidden="true"
           width="13"
@@ -291,12 +298,18 @@ export function QuotationBrowser({
   );
 }
 
-function PaymentSummary({ quote }: { quote: Detail }) {
+function PaymentSummary({
+  quote,
+  expired,
+}: {
+  quote: Detail;
+  expired: boolean;
+}) {
   const { payment, downPaymentMinor } = quote;
   const { paidMinor, appliedCreditMinor, dueMinor, balanceMinor } = payment;
   const paid = paidMinor + appliedCreditMinor;
-  const old = quote.status !== "sent";
-  // Older offers could mention a deposit without requiring collection.
+  const old = quote.status !== "sent" || expired;
+  // Preserve the quoted deposit even when this version cannot collect it.
   const projected = old && payment.required && !paid;
   const showDue = !old && dueMinor > 0;
   const unpaid = Math.max(0, quote.amountMinor - paid);
@@ -383,13 +396,30 @@ export function QuotationReceipt({
   workspaceHref: string;
   replacedBy?: number;
 }) {
+  const [now, setNow] = useState(Date.now);
   const old = quote.status !== "sent";
+  const expiresAt = quote.expiresAt ? Date.parse(quote.expiresAt) : null;
+  const expired = quotationHasExpired(quote, Math.max(now, Date.now()));
+
+  useEffect(() => {
+    if (old || expiresAt === null) return;
+
+    const delay = expiresAt - Date.now();
+
+    if (delay <= 0) return;
+
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(delay, day));
+
+    return () => clearTimeout(timer);
+  }, [expiresAt, now, old]);
 
   const revision = quote.expiredAt
-    ? `Event dates changed on ${date(quote.expiredAt)}.`
+    ? `Booking plan changed on ${date(quote.expiredAt)}.`
     : quote.supersededAt
       ? `${replacedBy ? "Replaced by version " + replacedBy : "Superseded"} on ${date(quote.supersededAt)}.`
-      : null;
+      : expired && quote.expiresAt
+        ? `Expired on ${date(quote.expiresAt)}.`
+        : null;
 
   return (
     <>
@@ -410,7 +440,7 @@ export function QuotationReceipt({
           </svg>{" "}
           Version {quote.version}
         </div>
-        <Status status={quote.status} />
+        <Status status={expired ? "expired" : quote.status} />
       </div>
       <div className="receipt-body">
         <h2>{title(quote)}</h2>
@@ -455,9 +485,11 @@ export function QuotationReceipt({
           <span>Quote total</span>
           <b>{money(quote.amountMinor)}</b>
         </div>
-        <PaymentSummary quote={quote} />
+        <PaymentSummary quote={quote} expired={expired} />
         {revision && (
-          <div className={`revision${quote.expiredAt ? " invalid" : ""}`}>
+          <div
+            className={`revision${quote.expiredAt || expired ? " invalid" : ""}`}
+          >
             <HistoryIcon size={14} />
             <span>{revision}</span>
           </div>

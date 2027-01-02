@@ -212,14 +212,19 @@ export async function autoConfirmPaidBooking(
 export async function reconcileBookingCheckouts(
   db: Kysely<DB>,
   bookingId: string,
+  quotationId?: string,
 ) {
-  const pending = await db
+  const checkouts = db
     .selectFrom("booking_payments")
     .selectAll()
     .where("booking_request_id", "=", bookingId)
     .where("status", "=", "pending")
-    .where("xendit_session_id", "is not", null)
-    .execute();
+    .where("xendit_session_id", "is not", null);
+  const pending = await (
+    quotationId
+      ? checkouts.where("booking_quotation_id", "=", quotationId)
+      : checkouts
+  ).execute();
 
   for (const row of pending) {
     try {

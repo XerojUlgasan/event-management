@@ -145,6 +145,9 @@ function detail(quotation, fields = {}) {
   return {
     ...quotation,
     expiresAt: null,
+    expiredAt: null,
+    customerResponse: null,
+    withdrawnAt: null,
     downPaymentMinor: null,
     payment: {
       required: false,
@@ -448,6 +451,92 @@ test("expiry uses one relative unit and updates across the deadline", async (t) 
     await act(async () => t.mock.timers.tick(minute));
     assert.equal(expiry().textContent, after);
   }
+
+  await act(async () => root.render(null));
+});
+
+test("receipt distinguishes updates, deadline expiry and replacement", async (t) => {
+  const { QuotationReceipt } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/OrganizerQuotations.tsx",
+  );
+  const now = Date.parse(sentAt);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+
+  const deadline = new Date(now + 1000).toISOString();
+
+  const render = async (quote, replacedBy) =>
+    act(async () =>
+      root.render(
+        createElement(QuotationReceipt, { quote, workspaceHref, replacedBy }),
+      ),
+    );
+
+  await render(
+    detail(sent, {
+      expiresAt: deadline,
+      downPaymentMinor: 30000,
+      payment: {
+        required: true,
+        paidMinor: 0,
+        appliedCreditMinor: 0,
+        balanceMinor: sent.amountMinor - 30000,
+        dueMinor: 30000,
+      },
+    }),
+  );
+  assert.equal(
+    document.querySelector(".receipt-top .chip").textContent,
+    "Sent",
+  );
+  await act(async () => t.mock.timers.tick(1001));
+  assert.equal(
+    document.querySelector(".receipt-top .chip").textContent,
+    "Expired",
+  );
+  assert.match(document.querySelector(".revision").textContent, /^Expired on/);
+  assert.match(
+    document.querySelector(".payblock").textContent,
+    /Quoted down payment.*₱300.00/,
+  );
+  assert.doesNotMatch(
+    document.querySelector(".payblock").textContent,
+    /Down payment due/,
+  );
+
+  await render(
+    detail(
+      { ...sent, status: "outdated" },
+      { expiredAt: deadline, expiresAt: deadline },
+    ),
+  );
+  assert.equal(
+    document.querySelector(".receipt-top .chip").textContent,
+    "Outdated",
+  );
+  assert.match(
+    document.querySelector(".revision").textContent,
+    /^Booking plan changed on/,
+  );
+
+  await render(
+    detail(replaced, { supersededAt: deadline, expiresAt: deadline }),
+    3,
+  );
+  assert.match(
+    document.querySelector(".revision").textContent,
+    /^Replaced by version 3 on/,
+  );
+
+  const accepted = detail(sent, {
+    customerResponse: "accepted",
+    expiresAt: deadline,
+  });
+  await render(accepted);
+  assert.equal(
+    document.querySelector(".receipt-top .chip").textContent,
+    "Sent",
+  );
+  assert.equal(Boolean(document.querySelector(".revision")), false);
 
   await act(async () => root.render(null));
 });

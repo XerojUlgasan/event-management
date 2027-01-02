@@ -63,6 +63,8 @@ const outdatedQuote = {
   canWithdraw: true,
 };
 
+let shownQuote = outdatedQuote;
+
 const json = (value) =>
   new Response(JSON.stringify(value), {
     headers: { "content-type": "application/json" },
@@ -149,7 +151,7 @@ before(async () => {
     if (request.pathname.endsWith("/quotations"))
       return json({
         bookingRequestId: bookingId,
-        quotations: [outdatedQuote],
+        quotations: [shownQuote],
         currentOffer: null,
         nextCursor: null,
       });
@@ -273,4 +275,43 @@ test("outdated quote remains visible and can be replaced", async () => {
       .map((call) => call.search),
     ["?eventDayId=day-scheduled", "?eventDayId=day-requested"],
   );
+});
+
+test("pending checkout defers expiry until provider verification closes", async () => {
+  shownQuote = {
+    ...outdatedQuote,
+    status: "sent",
+    expiredAt: null,
+    expiresAt: new Date(Date.now() - 60_000).toISOString(),
+    customerResponse: "accepted",
+    canRespond: false,
+    canWithdraw: false,
+    payment: {
+      required: true,
+      autoConfirm: false,
+      appliedCreditMinor: 0,
+      paidMinor: 0,
+      dueMinor: 50_000,
+      balanceMinor: 100_000,
+      excessMinor: 0,
+      unappliedMinor: 0,
+      pendingCheckout: true,
+      canPay: false,
+    },
+  };
+  await render({ bookingId, admin: false, showHeading: false });
+
+  assert.match(document.body.textContent, /Payment is in progress/);
+  assert.doesNotMatch(document.body.textContent, /Expired/);
+  assert.doesNotMatch(document.body.textContent, /Withdraw approval/);
+
+  shownQuote = {
+    ...shownQuote,
+    payment: { ...shownQuote.payment, pendingCheckout: false },
+  };
+  await act(async () => root.render(null));
+  await render({ bookingId, admin: false, showHeading: false });
+  assert.match(document.body.textContent, /This quotation has expired/);
+  assert.doesNotMatch(document.body.textContent, /Withdraw approval/);
+  shownQuote = outdatedQuote;
 });
