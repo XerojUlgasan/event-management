@@ -18,6 +18,14 @@ export const edgeJobWorkers = {
     interval: "*/15 * * * *",
     jobTypes: [],
   },
+  // Also a sweep. It returns at once while the venue slot rules are off.
+  venueHolds: {
+    path: "/_internal/venue-holds",
+    secret: "clemora_venue_hold_worker_signing",
+    scheduleName: "clemora-venue-holds",
+    interval: "* * * * *",
+    jobTypes: [],
+  },
 } as const satisfies Record<
   string,
   {

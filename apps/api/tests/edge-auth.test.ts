@@ -6,7 +6,7 @@ import test from "node:test";
 const api =
   process.env.EDGE_API_URL ?? "http://127.0.0.1:54321/functions/v1/api";
 
-test("only the email and reminder workers remain and require a signed request", async () => {
+test("only the email, reminder and venue hold workers remain and require a signed request", async () => {
   for (const path of [
     "/_internal/image-messages",
     "/_internal/catalog-index",
@@ -18,6 +18,7 @@ test("only the email and reminder workers remain and require a signed request", 
   for (const path of [
     "/_internal/notification-emails",
     "/_internal/subscription-reminders",
+    "/_internal/venue-holds",
   ]) {
     const response = await fetch(api + path, { method: "POST" });
     assert.equal(response.status, 401);
