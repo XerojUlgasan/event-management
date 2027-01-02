@@ -79,9 +79,10 @@ function Expiry({ value }: { value: string }) {
   );
 }
 
-const title = (quote: Version) => quote.eventType || "Event inquiry";
+const title = (quote: Pick<Version, "eventType">) =>
+  quote.eventType || "Event inquiry";
 
-const customer = (quote: Version) =>
+const customer = (quote: Pick<Version, "contactName">) =>
   quote.contactName || "Customer name unavailable";
 
 const labels = {
@@ -155,12 +156,37 @@ function VersionButton({
   const days = `${quote.dayCount} ${quote.dayCount === 1 ? "day" : "days"}`;
   const action = latest ? "View latest version" : `Version ${quote.version}`;
   const amount = money(quote.amountMinor);
+  const [now, setNow] = useState(Date.now);
+  const cutoff = quote.displayExpiresAt
+    ? Date.parse(quote.displayExpiresAt)
+    : null;
+  const status =
+    cutoff !== null && cutoff <= Math.max(now, Date.now())
+      ? "expired"
+      : quote.status;
+
+  useEffect(() => {
+    if (cutoff === null) return;
+
+    const delay = cutoff - Date.now();
+
+    // The cutoff can pass between render and effect setup.
+    if (delay <= 0) {
+      if (now < cutoff) setNow(Date.now());
+
+      return;
+    }
+
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(delay, day));
+
+    return () => clearTimeout(timer);
+  }, [cutoff, now]);
 
   return (
     <Button
       variant="plain"
       className={`pick ${latest ? "item" : "prior"}`}
-      aria-label={`${action} for ${title(quote)}, ${customer(quote)}, ${days}, starts ${bookingDate(quote.eventDate)}, ${labels[quote.status]}, ${amount}`}
+      aria-label={`${action} for ${title(quote)}, ${customer(quote)}, ${days}, starts ${bookingDate(quote.eventDate)}, ${labels[status]}, ${amount}`}
       aria-controls={controls}
       aria-pressed={selected}
       onClick={onSelect}
@@ -179,7 +205,7 @@ function VersionButton({
                   : "Sent date unavailable"}
               </small>
             </span>
-            <Status status={quote.status} />
+            <Status status={status} />
           </span>
           <span className="between line2">
             <strong className="money">{amount}</strong>
@@ -194,7 +220,7 @@ function VersionButton({
             <b>{action}</b>
             <small>{quote.sentAt && sentDate(quote.sentAt)}</small>
           </span>
-          <Status status={quote.status} />
+          <Status status={status} />
           <span className="amt">{amount}</span>
           <Icon name="chevron" size={14} className="arrow" />
         </>

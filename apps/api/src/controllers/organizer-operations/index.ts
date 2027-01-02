@@ -320,7 +320,11 @@ routes.openapi(
       ...errors,
       200: success(
         z.object({
-          quotations: z.array(quotationSummarySchema),
+          quotations: z.array(
+            quotationSummarySchema.extend({
+              displayExpiresAt: bookingQuotationSchema.shape.expiresAt,
+            }),
+          ),
           totalBookings: z.int().nonnegative(),
           nextCursor: z.string().nullable(),
         }),

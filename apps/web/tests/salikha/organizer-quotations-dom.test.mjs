@@ -658,3 +658,40 @@ test("an organizer can open the exact sent version from a chat message", async (
   assert.match(dialog.textContent, /₱750/);
   assert.ok(!dialog.querySelector(".quotation-customer-actions"));
 });
+
+test("quotation list updates its status and accessible label at the deadline", async (t) => {
+  const { QuotationBrowser } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/OrganizerQuotations.tsx",
+  );
+  const now = Date.parse(sentAt);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+  const quotations = [
+    { ...sent, displayExpiresAt: new Date(now + 1000).toISOString() },
+    { ...replaced, displayExpiresAt: null },
+    { ...legacy, displayExpiresAt: null },
+  ];
+
+  try {
+    await act(async () =>
+      root.render(createElement(QuotationBrowser, { quotations }, () => null)),
+    );
+
+    const statuses = () =>
+      [...document.querySelectorAll(".list .chip")].map(
+        (chip) => chip.textContent,
+      );
+
+    const latest = () =>
+      document.querySelector(".list button").getAttribute("aria-label");
+
+    assert.deepEqual(statuses(), ["Sent", "Superseded", "Sent"]);
+    assert.match(latest(), /, Sent, /);
+
+    await act(async () => t.mock.timers.tick(1000));
+
+    assert.deepEqual(statuses(), ["Expired", "Superseded", "Sent"]);
+    assert.match(latest(), /, Expired, /);
+  } finally {
+    await act(async () => root.render(null));
+  }
+});
