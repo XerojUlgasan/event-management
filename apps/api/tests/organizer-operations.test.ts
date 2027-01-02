@@ -26,105 +26,37 @@ import {
 } from "@event-management/contracts/event-preparation";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { getOrganizerWeek } from "../src/services/organizers/overview-today.js";
-import { hashSessionToken } from "../src/utils/session.js";
-import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
+import {
+  createApiTestContext,
+  createTestSession,
+} from "./helpers/api-test-context.js";
 import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
-
-const database = `em_organizer_operations_${randomUUID().replaceAll("-", "")}`;
 
 let app: typeof import("../src/app.js").app;
 let edge: typeof import("../src/edge/server.js").app;
 let db: typeof import("../src/db/client.js").db;
-let adminPool: Pool;
 let pool: Pool;
+let context: Awaited<ReturnType<typeof createApiTestContext>> | undefined;
 
 before(async () => {
-  const url = new URL(testDatabaseUrl(process.env.DB_NAME ?? "postgres"));
-  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
-
-  adminPool = new Pool({ connectionString: url.href });
-  await adminPool.query(`create database "${database}"`);
-  url.pathname = database;
-  pool = new Pool({ connectionString: url.href });
-
-  const migrations = new URL("../prisma/migrations/", import.meta.url);
-
-  for (const entry of (await readdir(migrations, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name))) {
-    await pool.query(
-      await readFile(
-        new URL(`${entry.name}/migration.sql`, migrations),
-        "utf8",
-      ),
-    );
-  }
-
-  setTestConfig({ SUPABASE_DB_URL: url.href });
+  context = await createApiTestContext();
+  ({ db, pool } = context);
   ({ app } = await import("../src/app.js"));
   ({ app: edge } = await import("../src/edge/server.js"));
-  ({ db } = await import("../src/db/client.js"));
 });
 
 after(async () => {
-  await db?.destroy();
-  await pool?.end();
-
-  if (adminPool) {
-    try {
-      await adminPool.query(`drop database if exists "${database}"`);
-    } finally {
-      await adminPool.end();
-    }
-  }
+  await context?.cleanup();
 });
 
-async function account(
+function account(
   role: "admin" | "customer" | "super_admin",
   organizerId?: string,
 ) {
-  const token = randomUUID();
-  const { id } = await db
-    .insertInto("users")
-    .values({
-      role,
-      password_hash: "unused",
-      email: `${randomUUID()}@example.test`,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("sessions")
-    .values({
-      user_id: id,
-      expires_at: new Date(Date.now() + 3_600_000),
-      token_hash: hashSessionToken(token),
-    })
-    .execute();
-
-  if (organizerId)
-    await db
-      .insertInto("organizer_memberships")
-      .values({ user_id: id, organizer_id: organizerId, role: "admin" })
-      .execute();
-
-  const organizer =
-    organizerId &&
-    (await db
-      .selectFrom("organizers")
-      .select("slug")
-      .where("id", "=", organizerId)
-      .executeTakeFirst());
-
-  return {
-    id,
-    cookie: `em_session=${token}`,
-    organizerSlug: organizer ? organizer.slug : undefined,
-  };
+  return createTestSession(db, role, organizerId);
 }
 
 async function call(
