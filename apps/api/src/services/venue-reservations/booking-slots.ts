@@ -372,6 +372,17 @@ export async function securePaymentSlots(
 
   if (!reacquire) return false;
 
+  // A newer checkout of this booking may hold the time already. The paid
+  // payment takes that hold over, which leaves the venue's count unchanged.
+  const own = active.filter(
+    (row) =>
+      row.state === "held" && missing.some((slot) => sameTime(row, slot)),
+  );
+
+  const needed = missing.filter(
+    (slot) => !own.some((row) => sameTime(row, slot)),
+  );
+
   const released = await trx
     .selectFrom("venue_reservations")
     .selectAll()
@@ -382,30 +393,46 @@ export async function securePaymentSlots(
   const unlimited = await unlimitedVenues(
     trx,
     organizerId,
-    missing.map(({ venueId }) => venueId),
+    needed.map(({ venueId }) => venueId),
   );
 
-  // At a limited venue the payment may buy back only what it once held, at the
-  // same time.
+  // Otherwise, at a limited venue the payment may buy back only what it once
+  // held, at the same time.
   if (
-    missing.some(
+    needed.some(
       (slot) =>
         !unlimited.has(slot.venueId) &&
         (active.some((row) => row.event_day_id === slot.eventDayId) ||
           !released.some((row) => sameTime(row, slot))),
     ) ||
-    (await findVenueConflict(trx, organizerId, missing))
+    (await findVenueConflict(trx, organizerId, needed))
   )
     return false;
 
   await releaseSlotsData(
     trx,
     active
-      .filter((row) => missing.some((slot) => sameDayVenue(row, slot)))
+      .filter((row) => needed.some((slot) => sameDayVenue(row, slot)))
       .map(({ id }) => id),
     "replaced",
   );
-  await insertSlots(trx, organizerId, bookingId, missing, {
+
+  if (own.length)
+    await trx
+      .updateTable("venue_reservations")
+      .set({
+        state: "secured",
+        booking_payment_id: paymentId,
+        updated_at: new Date(),
+      })
+      .where(
+        "id",
+        "in",
+        own.map(({ id }) => id),
+      )
+      .execute();
+
+  await insertSlots(trx, organizerId, bookingId, needed, {
     state: "secured",
     paymentId,
   });

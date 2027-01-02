@@ -373,6 +373,24 @@ test("a late payment never takes a slot that another booking now has", async () 
   assert.deepEqual(await states(next.id), ["secured"]);
 });
 
+test("a late payment takes over the hold of the booking's newer checkout", async () => {
+  const venue = await hall(1);
+  const made = await checkoutBooking([at(venue, "2099-01-01")]);
+  await xendit.settle(made.payment, "expired");
+  await pay(made.quote);
+  const [, retry] = await payments(made.id);
+  assert.deepEqual(await states(made.id), ["released", "held"]);
+
+  await xendit.settle(made.payment, "completed");
+  assert.equal((await payments(made.id))[0]!.review_reason, null);
+  assert.deepEqual(await states(made.id), ["released", "secured"]);
+  assert.ok(await isConfirmed(made.id));
+
+  await xendit.settle(retry!.id, "completed");
+  assert.equal((await payments(made.id))[1]!.review_reason, "duplicate");
+  assert.deepEqual(await states(made.id), ["released", "secured"]);
+});
+
 test("changing a day during checkout frees the old time and a payment cannot buy it", async () => {
   const venue = await hall(1);
   const changed = await checkoutBooking([
