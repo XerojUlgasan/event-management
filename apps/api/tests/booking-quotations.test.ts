@@ -1922,6 +1922,32 @@ test("owned quotation lookup ignores missing and mismatched evidence, then recov
   await flow.assertSettlement(null, 1);
 });
 
+test("owned quotation lookup records a canceled checkout without a provider payment", async (t) => {
+  const flow = await settlementFixture(t);
+  await flow.start();
+  assert.equal((await flow.paymentRow()).status, "pending");
+
+  flow.provider.lookupSession = () =>
+    Response.json({
+      ...flow.session,
+      status: "CANCELED",
+      payment_id: null,
+      payment_request_id: null,
+    });
+
+  const { quotation } = await flow.quote();
+  assert.equal(quotation.payment.dueMinor, 200_000);
+  assert.deepEqual(await flow.paymentRow(), {
+    status: "canceled",
+    paid_at: null,
+    review_reason: null,
+    xendit_session_id: flow.session.payment_session_id,
+    xendit_payment_id: null,
+  });
+  assert.equal(flow.fetch.mock.callCount(), 2);
+  assert.equal(await flow.confirmationCount(), 0);
+});
+
 test("closure before saving the checkout ID still permits recording a late capture for review", async (t) => {
   const flow = await settlementFixture(t);
 
