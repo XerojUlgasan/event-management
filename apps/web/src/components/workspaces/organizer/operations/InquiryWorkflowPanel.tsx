@@ -12,12 +12,14 @@ import {
   type InquiryWorkflowAction,
   type UseLatestDaySelectionVersionInput,
 } from "@event-management/contracts/inquiry-workflow";
+import type { VenueConflict } from "@event-management/contracts/venue-conflict";
 import {
   InquiryDayEditor,
   type DayEditorNavigation,
 } from "../../../booking-requests/InquiryDayEditor";
 import { InquiryDayActionDialog } from "./InquiryDayActionDialog";
 import { InquiryPlanning } from "./InquiryPlanning";
+import { VenueConflictAlert } from "./VenueConflictAlert";
 import type { DayCommand } from "../../../booking-requests/planning-command";
 import { InquiryOverviewWorkflow } from "./InquiryOverviewWorkflow";
 import { canPlanDays } from "../../../booking-requests/planning-access";
@@ -142,6 +144,7 @@ function WorkflowContent({
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<InquiryWorkflow>();
   const [error, setError] = useState("");
+  const [venueConflict, setVenueConflict] = useState<VenueConflict>();
   const [errorSection, setErrorSection] = useState<WorkflowSection>();
   const [busy, setBusy] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -184,6 +187,7 @@ function WorkflowContent({
           setState(undefined);
 
         setErrorSection(undefined);
+        setVenueConflict(undefined);
         setError(notifyError(cause, "Unable to load inquiry workflow."));
         setLoadedKey(refreshKey);
       },
@@ -204,6 +208,7 @@ function WorkflowContent({
 
   function reload() {
     setError("");
+    setVenueConflict(undefined);
     setErrorSection(undefined);
     setReloadAttempt((attempt) => attempt + 1);
   }
@@ -304,6 +309,7 @@ function WorkflowContent({
     locked.current = true;
     setBusy(true);
     setError("");
+    setVenueConflict(undefined);
     const ticket = generation.current;
     const key = JSON.stringify([state.revision, state.bookingRevision, action]);
 
@@ -351,10 +357,14 @@ function WorkflowContent({
 
       return true;
     } catch (cause) {
-      if (ticket === generation.current)
+      if (ticket === generation.current) {
+        setVenueConflict(
+          cause instanceof ApiError ? cause.venueConflict : undefined,
+        );
         setError(
           notifyError(cause, "Unable to save. Your entries are still here."),
         );
+      }
 
       return false;
     } finally {
@@ -377,6 +387,7 @@ function WorkflowContent({
 
     setErrorSection("days");
     setError("");
+    setVenueConflict(undefined);
     locked.current = true;
     setBusy(true);
     const ticket = generation.current;
@@ -395,8 +406,12 @@ function WorkflowContent({
       notify("Catalog version updated.", "success");
       onChange();
     } catch (cause) {
-      if (ticket === generation.current)
+      if (ticket === generation.current) {
+        setVenueConflict(
+          cause instanceof ApiError ? cause.venueConflict : undefined,
+        );
         setError(notifyError(cause, "Unable to use the latest version."));
+      }
     } finally {
       if (ticket === generation.current) {
         locked.current = false;
@@ -418,6 +433,7 @@ function WorkflowContent({
     const ticket = generation.current;
     setHistoryBusy(true);
     setError("");
+    setVenueConflict(undefined);
     setErrorSection("history");
 
     try {
@@ -445,8 +461,20 @@ function WorkflowContent({
     }
   }
 
-  const feedback = (section?: WorkflowSection) =>
-    error && errorSection === section ? (
+  const feedback = (section?: WorkflowSection) => {
+    if (errorSection !== section) return null;
+
+    if (venueConflict)
+      return (
+        <VenueConflictAlert
+          conflict={venueConflict}
+          timeZone={state?.bookingTimeZone ?? "Asia/Manila"}
+        />
+      );
+
+    if (!error) return null;
+
+    return (
       <div className="inquiry-workflow-error">
         <p role="alert">{error}</p>
         <Button
@@ -458,7 +486,8 @@ function WorkflowContent({
           Reload workflow
         </Button>
       </div>
-    ) : null;
+    );
+  };
 
   const overview = (notice: ReactNode) => (
     <>
@@ -531,6 +560,7 @@ function WorkflowContent({
             onSave={(action) => void save("days", action)}
             onCancel={() => {
               setError("");
+              setVenueConflict(undefined);
               closeDayCommand();
             }}
           />
@@ -542,6 +572,7 @@ function WorkflowContent({
             selectedDayId={selectedDayId}
             onSelectDay={(id) => {
               setError("");
+              setVenueConflict(undefined);
               onSelectDay(id);
             }}
             pending={pending}
@@ -557,6 +588,7 @@ function WorkflowContent({
                   ?.querySelector("summary"),
               };
               setError("");
+              setVenueConflict(undefined);
               setDayCommand(command);
             }}
             onConfirm={(eventDayId) => {
@@ -601,6 +633,7 @@ function WorkflowContent({
               }
               onClose={() => {
                 setError("");
+                setVenueConflict(undefined);
                 closeDayCommand();
               }}
               onSave={(action) => void save("days", action)}

@@ -6,6 +6,7 @@ import {
   type DayChangeDetail,
   type BookingEventDay,
 } from "@event-management/contracts/booking-requests";
+import type { VenueConflict } from "@event-management/contracts/venue-conflict";
 import {
   Avatar,
   Badge,
@@ -29,6 +30,7 @@ import {
   closedDayChangeLabel,
 } from "../../../booking-requests/BookingRequestDisplay";
 import { useWriteAccess } from "../subscription/write-access";
+import { VenueConflictAlert } from "./VenueConflictAlert";
 
 export function requestType(request: DayChangeRequest) {
   return {
@@ -411,6 +413,7 @@ export function DecisionDialog({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [venueConflict, setVenueConflict] = useState<VenueConflict>();
   const [conflict, setConflict] = useState(false);
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const checkbox = useRef<HTMLInputElement>(null);
@@ -433,6 +436,7 @@ export function DecisionDialog({
 
     setBusy(true);
     setError("");
+    setVenueConflict(undefined);
     setConflict(false);
 
     try {
@@ -448,13 +452,20 @@ export function DecisionDialog({
       );
       onDecided(updated);
     } catch (cause) {
-      setConflict(cause instanceof ApiError && cause.status === 409);
+      const isConflict = cause instanceof ApiError && cause.status === 409;
+      const conflict =
+        cause instanceof ApiError ? cause.venueConflict : undefined;
+
+      setConflict(isConflict);
+      setVenueConflict(conflict);
       setError(
-        cause instanceof ApiError && cause.status === 409
-          ? `${cause.message} Reload the page to review the latest state.`
-          : cause instanceof ApiError
-            ? cause.message
-            : "Could not update this request. Please try again.",
+        conflict
+          ? ""
+          : isConflict
+            ? `${cause.message} Reload the page to review the latest state.`
+            : cause instanceof ApiError
+              ? cause.message
+              : "Could not update this request. Please try again.",
       );
       setBusy(false);
     }
@@ -545,19 +556,26 @@ export function DecisionDialog({
         ) : (
           <p>Approve all proposed changes to this event day.</p>
         )}
-        {error && (
-          <div role="alert">
-            <p>{error}</p>
-            {conflict && (
-              <Button
-                variant="secondary"
-                type="button"
-                onClick={() => window.location.reload()}
-              >
-                Reload requests
-              </Button>
-            )}
-          </div>
+        {venueConflict ? (
+          <VenueConflictAlert
+            conflict={venueConflict}
+            timeZone={request.timeZone}
+          />
+        ) : (
+          error && (
+            <div role="alert">
+              <p>{error}</p>
+              {conflict && (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  onClick={() => window.location.reload()}
+                >
+                  Reload requests
+                </Button>
+              )}
+            </div>
+          )
         )}
         {manageBlocked && (
           <p id={blockedId} className="change-blocked">
