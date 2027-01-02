@@ -1,9 +1,9 @@
 import { authorizeManagedBooking } from "../../middleware/admin-organizer-access.js";
-import { createRoute } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import { jsonError } from "../../utils/service-result.js";
 import { sendQuotationService } from "../../services/quotations/send-quotation.js";
 import type { AppRouteHandler } from "../../types/hono.js";
-import { body, errors } from "../booking-requests/http.js";
+import { body, errors, json } from "../booking-requests/http.js";
 import { quoteResult } from "./responses.js";
 import { idParams, sendBody } from "./schemas.js";
 
@@ -13,7 +13,20 @@ export const sendQuotationRoute = createRoute({
   middleware: [authorizeManagedBooking] as const,
   tags: ["Quotations"],
   request: { params: idParams, body: body(sendBody) },
-  responses: { 200: quoteResult, ...errors },
+  responses: {
+    200: quoteResult,
+    ...errors,
+    409: {
+      ...errors[409],
+      content: json(
+        z.object({
+          error: z.string(),
+          code: z.literal("quotation_day_changed").optional(),
+          resourceId: z.string().uuid().optional(),
+        }),
+      ),
+    },
+  },
 });
 
 export const sendQuotationRouteHandler: AppRouteHandler<
@@ -26,7 +39,18 @@ export const sendQuotationRouteHandler: AppRouteHandler<
     c.req.valid("json"),
   );
 
-  return "message" in r
-    ? jsonError(c, r.message, r.status)
-    : c.json({ quotation: r }, 200);
+  if (!("message" in r)) return c.json({ quotation: r }, 200);
+
+  if (
+    "code" in r &&
+    r.code === "quotation_day_changed" &&
+    "resourceId" in r &&
+    typeof r.resourceId === "string"
+  )
+    return c.json(
+      { error: r.message, code: r.code, resourceId: r.resourceId },
+      409,
+    );
+
+  return jsonError(c, r.message, r.status);
 };

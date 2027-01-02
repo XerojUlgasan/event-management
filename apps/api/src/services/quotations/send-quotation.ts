@@ -16,7 +16,6 @@ import {
   dailyBasis,
   draftRevision,
   hasActiveQuotationManager,
-  matchesLegacyQuotationRevisions,
   validateSendItems,
   validateQuotationSelection,
 } from "./daily-quotation.js";
@@ -26,6 +25,14 @@ import { listBookingReceiptsData } from "../../data/quotations/booking-payments.
 import { sumMinor } from "../booking-payments/summary.js";
 
 class MissingConversation extends Error {}
+
+function quotationDayChanged(eventDayId: string, message: string) {
+  return {
+    ...serviceError(message, 409),
+    code: "quotation_day_changed" as const,
+    resourceId: eventDayId,
+  };
+}
 
 export async function sendQuotationService(
   db: Kysely<DB>,
@@ -116,10 +123,14 @@ export async function sendQuotationService(
       )
         return serviceError("All active event days must be reviewed", 409);
 
-      if (active.some((day) => day.status === "requested" && !day.confirmed))
-        return serviceError(
+      const unconfirmed = active.find(
+        (day) => day.status === "requested" && !day.confirmed,
+      );
+
+      if (unconfirmed)
+        return quotationDayChanged(
+          unconfirmed.id,
           "Confirm every requested day before sending the quotation",
-          409,
         );
 
       let total = 0n;
@@ -135,9 +146,9 @@ export async function sendQuotationService(
           draftRevision(basis.draft.id, basis.draft.revision_timestamp) !==
             day.expectedDraftRevision
         )
-          return serviceError(
+          return quotationDayChanged(
+            day.eventDayId,
             "Quotation draft changed or is not reviewed",
-            409,
           );
 
         if (
@@ -145,26 +156,21 @@ export async function sendQuotationService(
           ["cancelled", "declined"].includes(basis.day.booking_status) ||
           !["requested", "scheduled"].includes(basis.day.status)
         )
-          return serviceError("This event day is closed for quotation", 409);
-
-        const snapshot =
-          typeof basis.draft.day_snapshot === "string"
-            ? JSON.parse(basis.draft.day_snapshot)
-            : basis.draft.day_snapshot;
+          return quotationDayChanged(
+            day.eventDayId,
+            "This event day is closed for quotation",
+          );
 
         if (basis.packageServiceTimeBlocker)
-          return serviceError(basis.packageServiceTimeBlocker, 409);
+          return quotationDayChanged(
+            day.eventDayId,
+            basis.packageServiceTimeBlocker,
+          );
 
-        const legacyDraft = matchesLegacyQuotationRevisions(basis, snapshot);
-
-        if (
-          !legacyDraft &&
-          (snapshot.scopeRevision !== basis.scopeRevision ||
-            snapshot.pricingRevision !== basis.pricingRevision)
-        )
-          return serviceError(
+        if (!basis.draftPricingBasis)
+          return quotationDayChanged(
+            day.eventDayId,
             "The event day or pricing changed. Review the draft again",
-            409,
           );
 
         const pending = basis.latestDelivered
@@ -183,9 +189,9 @@ export async function sendQuotationService(
           JSON.stringify(ids) !==
           JSON.stringify([...day.expectedPendingReviewIds].sort())
         )
-          return serviceError(
+          return quotationDayChanged(
+            day.eventDayId,
             "The quotation reviews changed. Refresh before sending",
-            409,
           );
 
         reviewIds.push(...ids);
@@ -204,10 +210,11 @@ export async function sendQuotationService(
 
         // The old API already reviewed these bundled prices. The legacy
         // revisions prove their selections and catalog terms still match.
-        if (!legacyDraft) {
+        if (basis.draftPricingBasis !== "legacy") {
           const selectionError = validateQuotationSelection(basis, items);
 
-          if (selectionError) return serviceError(selectionError.message, 409);
+          if (selectionError)
+            return quotationDayChanged(day.eventDayId, selectionError.message);
         }
 
         const comparable = (i: (typeof basis.items)[number]) => [

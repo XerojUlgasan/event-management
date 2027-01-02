@@ -39,7 +39,13 @@ export type OrganizerQuotation = {
 export type OrganizerQuotationDetail = OrganizerQuotation &
   Pick<
     BookingQuotation,
-    "supersededAt" | "days" | "expiresAt" | "downPaymentMinor" | "payment"
+    | "supersededAt"
+    | "days"
+    | "expiresAt"
+    | "customerResponse"
+    | "withdrawnAt"
+    | "downPaymentMinor"
+    | "payment"
   > & {
     conversationId: string | null;
     previousVersion: BookingQuotation["version"] | null;
