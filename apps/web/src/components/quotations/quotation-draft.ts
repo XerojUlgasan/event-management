@@ -8,6 +8,7 @@ import {
   prepareQuotation,
   saveQuotationDraft,
 } from "../../lib/data/quotations/quotations";
+import { ApiError } from "../../lib/http/request";
 
 export function quotationLineSignature(items: QuotationItemInput[]) {
   return JSON.stringify(
@@ -30,12 +31,32 @@ export function quotationLineSignature(items: QuotationItemInput[]) {
   );
 }
 
-function matchesDraft(draft: QuotationDraft, input: SaveQuotationDraftInput) {
+function matchesDraft(
+  draft: QuotationDraft,
+  input: SaveQuotationDraftInput,
+  draftNeedsRefresh = false,
+) {
   return (
-    !!draft.reviewedAt === input.reviewed &&
+    (draftNeedsRefresh || !!draft.reviewedAt === input.reviewed) &&
     draft.revisionReason === input.revisionReason &&
     quotationLineSignature(draft.items) === quotationLineSignature(input.items)
   );
+}
+
+export function savedDraftAttemptItems(
+  { eventDayId, draft, draftNeedsRefresh }: QuotationPreparation,
+  attempts: ReadonlyMap<string, SaveQuotationDraftInput>,
+) {
+  const attempt = attempts.get(eventDayId);
+
+  // Stale preparation hides reviewedAt even if the draft was saved during Send.
+  if (
+    attempt &&
+    draft &&
+    draft.revision !== attempt.expectedDraftRevision &&
+    matchesDraft(draft, attempt, draftNeedsRefresh)
+  )
+    return attempt.items;
 }
 
 function matchesPreparation(
@@ -87,9 +108,16 @@ export async function saveComposerDay(
     }
   }
 
-  attempts.set(dayId, input);
-  const { draft } = await saveQuotationDraft(bookingId, input, organizerId);
-  attempts.delete(dayId);
+  try {
+    const { draft } = await saveQuotationDraft(bookingId, input, organizerId);
+    attempts.delete(dayId);
 
-  return draft;
+    return draft;
+  } catch (cause) {
+    // A 409 rejects the write before saving. Keep any earlier uncertain write.
+    if (!(cause instanceof ApiError && cause.status === 409))
+      attempts.set(dayId, input);
+
+    throw cause;
+  }
 }

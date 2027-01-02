@@ -6,6 +6,7 @@ import { Window } from "happy-dom";
 import { createServer } from "vite";
 
 let server, window, React, act, createRoot, Composer, root, container, scenario;
+let refreshQuotationDay, resolveQuotationDayAdjustmentConflict;
 
 const calls = [];
 
@@ -83,6 +84,16 @@ before(async () => {
     const path = new URL(String(url));
 
     if (options.method === "GET") {
+      if (path.pathname.endsWith("/workflow"))
+        return response(
+          scenario.workflow ?? {
+            days,
+            dayDecisions: [
+              { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
+            ],
+          },
+        );
+
       if (path.pathname.endsWith("/comparison"))
         return response(
           scenario.comparisons?.[path.searchParams.get("eventDayId")] ?? null,
@@ -91,11 +102,15 @@ before(async () => {
       const day = path.searchParams.get("eventDayId");
 
       const existing = scenario.preparations?.[day] ?? preparation(day);
+      const draft = scenario.saved.get(day) ?? existing.draft;
 
       return response({
         preparation: {
           ...existing,
-          draft: scenario.saved.get(day) ?? existing.draft,
+          draft:
+            draft && existing.draftNeedsRefresh
+              ? { ...draft, reviewedAt: null }
+              : draft,
         },
       });
     }
@@ -112,12 +127,39 @@ before(async () => {
       const existing =
         scenario.saved.get(body.eventDayId) ??
         scenario.preparations?.[body.eventDayId]?.draft;
+
+      if (scenario.modelPersistedIds) {
+        const latest =
+          scenario.preparations?.[body.eventDayId] ??
+          preparation(body.eventDayId);
+
+        if (
+          body.expectedScopeRevision !== latest.expectedScopeRevision ||
+          body.expectedPricingRevision !== latest.expectedPricingRevision ||
+          body.expectedDayUpdatedAt !== latest.expectedDayUpdatedAt ||
+          body.expectedDraftRevision !== (existing?.revision ?? null)
+        )
+          return response({ error: "Draft changed" }, 409);
+      }
+
       assert.equal(body.expectedDraftRevision, existing?.revision ?? null);
+
       const draft = {
         eventDayId: body.eventDayId,
         revision: `draft-${body.eventDayId}-${posts("/draft").length}`,
         reviewedAt: body.reviewed ? "2026-12-21T00:00:00Z" : null,
-        items: body.items,
+        items: scenario.modelPersistedIds
+          ? body.items.map((line) => ({
+              ...line,
+              id: existing?.items.some(({ id }) => id === line.id)
+                ? line.id
+                : crypto.randomUUID(),
+              part: line.part ?? (line.serviceId ? "base" : null),
+              addonId: line.addonId ?? null,
+              quantity: line.quantity ?? 1,
+              unitPriceMinor: line.unitPriceMinor ?? line.fixedPriceMinor,
+            }))
+          : body.items,
         revisionReason: body.revisionReason,
       };
 
@@ -129,8 +171,31 @@ before(async () => {
       return response({ draft });
     }
 
-    if (path.pathname.endsWith("/send"))
+    if (path.pathname.endsWith("/send")) {
+      if (scenario.sendConflict) {
+        const latest = scenario.saved.get("day-2");
+        scenario.saved.set("day-2", {
+          ...latest,
+          revision: "latest-saved-revision",
+          items: latest.items.map((line) =>
+            line.name === "Transport"
+              ? { ...line, fixedPriceMinor: 75000, unitPriceMinor: 75000 }
+              : line,
+          ),
+        });
+
+        return response(
+          {
+            code: "quotation_day_changed",
+            resourceId: "day-2",
+            error: "The event day changed. Review the latest plan.",
+          },
+          409,
+        );
+      }
+
       return response({ error: "Try again" }, 503);
+    }
 
     throw new Error(`Unexpected request ${url}`);
   };
@@ -159,6 +224,10 @@ before(async () => {
   ({ QuotationComposer: Composer } = await server.ssrLoadModule(
     "/src/components/quotations/QuotationComposer.tsx",
   ));
+  ({ refreshQuotationDay, resolveQuotationDayAdjustmentConflict } =
+    await server.ssrLoadModule(
+      "/src/components/quotations/quotation-day-refresh.ts",
+    ));
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
@@ -174,7 +243,7 @@ after(async () => {
 });
 
 async function render(config = {}, overrides = {}) {
-  scenario = { ...config, saved: new Map() };
+  scenario = { saved: new Map(), ...config };
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -361,10 +430,7 @@ test("stale draft error keeps unsaved adjustments available for recovery", async
   await render({ draftStatus: 409 });
   await add("fee", "Transport", "500");
   await click("Save draft");
-  assert.match(
-    container.querySelector('[role="alert"]').textContent,
-    /Draft changed/,
-  );
+  assert.ok(button("Review latest day"));
   assert.match(container.textContent, /Transport/);
   assert.equal(
     JSON.parse(posts("/draft")[0].body).items.find(
@@ -373,8 +439,193 @@ test("stale draft error keeps unsaved adjustments available for recovery", async
     50000,
   );
   scenario.draftStatus = undefined;
+  await click("Review latest day");
+  assert.match(container.textContent, /Transport/);
+  assert.match(container.textContent, /Latest plan loaded/);
   await click("Save draft");
   assert.ok(button("Send quotation"));
+});
+
+test("send conflict refresh shows local and saved adjustment choices", async () => {
+  await render({ sendConflict: true }, { days: [days[1]] });
+  await add("fee", "Transport", "500");
+  await click("Send quotation");
+  assert.ok(button("Review latest day"));
+
+  await click("Edit Transport");
+  const dialog = document.querySelector("dialog");
+  await change("Amount (₱)", "600", dialog);
+  await click("Save", dialog);
+  await click("Review latest day");
+
+  const choices = [...container.querySelectorAll("button")].filter((el) =>
+    /^(Keep my|Use saved)/.test(el.textContent.trim()),
+  );
+
+  assert.equal(choices.length, 2);
+  assert.match(choices[0].textContent, /Keep my/);
+  assert.match(choices[1].textContent, /Use saved/);
+  await click(choices[1].textContent.trim());
+  assert.match(container.textContent, /Transport/);
+  assert.doesNotMatch(container.textContent, /Choose which adjustments to keep/);
+});
+
+function refreshPreparation(dayId, items, unchangedExtraKeys = [], draft = null) {
+  return {
+    bookingRequestId: "booking-1",
+    eventDayId: dayId,
+    items: items.map((item) => ({ item, amountMinor: item.fixedPriceMinor, blockers: [] })),
+    unchangedExtraKeys,
+    draft,
+  };
+}
+
+test("day refresh merges adjustment additions and reports conflicting edits and removals", () => {
+  const base = { ...item, id: "base", fixedPriceMinor: 100000 };
+  const fee = { id: "fee-1", type: "fee", name: "Transport", fixedPriceMinor: 10000, sortOrder: 1 };
+  const localFee = { ...fee, fixedPriceMinor: 15000 };
+  const savedFee = { ...fee, fixedPriceMinor: 20000 };
+  const savedAddition = { id: "fee-2", type: "fee", name: "Setup", fixedPriceMinor: 5000, sortOrder: 2 };
+  const before = refreshPreparation("day-1", [base]);
+  const after = refreshPreparation("day-1", [{ ...base, fixedPriceMinor: 110000 }]);
+  const result = refreshQuotationDay({
+    previousPreparation: before,
+    latestPreparation: after,
+    initialItems: [base, fee],
+    currentItems: [base, localFee],
+    latestItems: [{ ...base, fixedPriceMinor: 110000 }, savedFee, savedAddition],
+  });
+
+  assert.equal(result.items[0].fixedPriceMinor, 110000);
+  assert.equal(result.items.find((line) => line.id === "fee-1").fixedPriceMinor, 15000);
+  assert.ok(result.items.some((line) => line.id === "fee-2"));
+  assert.deepEqual(result.conflicts, [{ id: "fee-1", local: localFee, saved: savedFee }]);
+
+  const savedChoice = resolveQuotationDayAdjustmentConflict(result.items, result.conflicts[0], "saved");
+  assert.equal(savedChoice.find((line) => line.id === "fee-1").fixedPriceMinor, 20000);
+  assert.ok(savedChoice.some((line) => line.id === "fee-2"));
+});
+
+test("day refresh ignores adjustment order-only changes", () => {
+  const base = { ...item, id: "base" };
+  const fee = { id: "fee-1", type: "fee", name: "Transport", fixedPriceMinor: 10000, sortOrder: 1 };
+  const before = refreshPreparation("day-1", [base]);
+  const after = refreshPreparation("day-1", [base]);
+  const result = refreshQuotationDay({
+    previousPreparation: before,
+    latestPreparation: after,
+    initialItems: [base, fee],
+    currentItems: [base, { ...fee, sortOrder: 4 }],
+    latestItems: [base, { ...fee, sortOrder: 8 }],
+  });
+
+  assert.equal(result.conflicts.length, 0);
+  assert.equal(result.items.find((line) => line.id === "fee-1").fixedPriceMinor, 10000);
+});
+
+test("issued adjustment origin merges remote draft row IDs without duplicates", () => {
+  const base = { ...item, id: "base" };
+  const issued = {
+    id: "issued-fee",
+    type: "fee",
+    name: "Transport",
+    fixedPriceMinor: 10000,
+    sortOrder: 1,
+  };
+  const local = { ...issued, fixedPriceMinor: 15000 };
+  const saved = { ...issued, id: "draft-fee-remote", fixedPriceMinor: 20000 };
+  const previous = refreshPreparation("day-1", [base]);
+  const latest = refreshPreparation("day-1", [base], [], {
+    items: [base, saved],
+    adjustmentOrigins: { "draft-fee-remote": "issued-fee" },
+  });
+  const result = refreshQuotationDay({
+    previousPreparation: previous,
+    latestPreparation: latest,
+    initialItems: [base, issued],
+    currentItems: [base, local],
+    latestItems: latest.draft.items,
+  });
+
+  assert.equal(result.items.filter((line) => line.type === "fee").length, 1);
+  assert.equal(result.items.find((line) => line.type === "fee").id, "draft-fee-remote");
+  assert.equal(result.items.find((line) => line.type === "fee").fixedPriceMinor, 15000);
+  assert.equal(result.conflicts[0].id, "draft-fee-remote");
+  assert.equal(result.conflicts[0].local.id, "draft-fee-remote");
+  assert.equal(result.conflicts[0].saved.id, "draft-fee-remote");
+});
+
+test("day refresh keeps removal visible when saved side edited same adjustment", () => {
+  const base = { ...item, id: "base" };
+  const fee = { id: "fee-1", type: "fee", name: "Transport", fixedPriceMinor: 10000, sortOrder: 1 };
+  const savedFee = { ...fee, fixedPriceMinor: 15000 };
+  const before = refreshPreparation("day-1", [base]);
+  const after = refreshPreparation("day-1", [base]);
+  const result = refreshQuotationDay({
+    previousPreparation: before,
+    latestPreparation: after,
+    initialItems: [base, fee],
+    currentItems: [base],
+    latestItems: [base, savedFee],
+  });
+
+  assert.ok(!result.items.some((line) => line.id === "fee-1"));
+  assert.equal(result.conflicts[0].local, null);
+  assert.equal(result.conflicts[0].saved.fixedPriceMinor, 15000);
+  assert.ok(!resolveQuotationDayAdjustmentConflict(result.items, result.conflicts[0], "local").some((line) => line.id === "fee-1"));
+  assert.equal(resolveQuotationDayAdjustmentConflict(result.items, result.conflicts[0], "saved").find((line) => line.id === "fee-1").fixedPriceMinor, 15000);
+});
+
+test("day refresh preserves unchanged manual extras, prefers saved edits, and uses fresh changed rates", () => {
+  const base = { ...item, id: "base" };
+  const rawExtra = {
+    ...item,
+    id: "service-hours",
+    type: "service",
+    serviceId: "service-1",
+    part: "hours",
+    quantity: 2,
+    unitPriceMinor: 5000,
+    fixedPriceMinor: 10000,
+  };
+  const manual = { ...rawExtra, fixedPriceMinor: 12000 };
+  const saved = { ...rawExtra, fixedPriceMinor: 13000 };
+  const before = refreshPreparation("day-1", [base, rawExtra]);
+  const same = refreshPreparation("day-1", [base, rawExtra]);
+  const preserved = refreshQuotationDay({
+    previousPreparation: before,
+    latestPreparation: same,
+    initialItems: [base, manual],
+    currentItems: [base, manual],
+  });
+  assert.equal(preserved.items.find((line) => line.id === "service-hours").fixedPriceMinor, 12000);
+
+  const savedEdit = refreshQuotationDay({
+    previousPreparation: before,
+    latestPreparation: { ...same, draft: { items: [base, saved] } },
+    initialItems: [base, manual],
+    currentItems: [base, manual],
+  });
+  assert.equal(savedEdit.items.find((line) => line.id === "service-hours").fixedPriceMinor, 13000);
+
+  const repriced = { ...rawExtra, quantity: 3, unitPriceMinor: 7000, fixedPriceMinor: 21000 };
+  const changed = refreshQuotationDay({
+    previousPreparation: before,
+    latestPreparation: refreshPreparation("day-1", [base, repriced], ["service-hours"]),
+    initialItems: [base, manual],
+    currentItems: [base, manual],
+  });
+  assert.equal(changed.items.find((line) => line.id === "service-hours").fixedPriceMinor, 21000);
+  assert.equal(changed.conflicts.length, 0);
+
+  const addon = { ...rawExtra, id: "pinned-item", part: "item", addonId: "addon-1", fixedPriceMinor: 5000 };
+  const pinned = refreshQuotationDay({
+    previousPreparation: refreshPreparation("day-1", [base, addon]),
+    latestPreparation: refreshPreparation("day-1", [base, addon]),
+    initialItems: [base, { ...addon, fixedPriceMinor: 9000 }],
+    currentItems: [base, { ...addon, fixedPriceMinor: 9000 }],
+  });
+  assert.equal(pinned.items.find((line) => line.id === "pinned-item").fixedPriceMinor, 5000);
 });
 
 test("changed day requires its own revision reason and sends pending review IDs", async () => {
@@ -706,6 +957,188 @@ test("retry uses the saved revision if a draft response was lost", async () => {
     "draft-day-2-2",
   );
 });
+
+const lostSaveCases = [
+  {
+    title: "changed plan, new fee",
+    type: "fee",
+    dayChange: "plan",
+    amounts: [50000],
+  },
+  {
+    title: "changed plan, post-loss fee edit",
+    type: "fee",
+    dayChange: "plan",
+    edit: true,
+    amounts: [60000],
+  },
+  {
+    title: "changed pricing, post-loss discount edit",
+    type: "discount",
+    dayChange: "price",
+    edit: true,
+    amounts: [60000],
+  },
+  {
+    title: "changed plan, draft saved during send",
+    type: "fee",
+    dayChange: "plan",
+    reviewed: true,
+    amounts: [50000],
+  },
+  {
+    title: "changed plan, two identical fees",
+    type: "fee",
+    dayChange: "plan",
+    count: 2,
+    amounts: [50000, 50000],
+  },
+  {
+    title: "changed plan, separate saved fee",
+    type: "fee",
+    dayChange: "plan",
+    separateSave: true,
+    amounts: [50000, 50000],
+  },
+  {
+    title: "changed plan, reopen",
+    type: "fee",
+    dayChange: "plan",
+    reopen: true,
+    amounts: [50000],
+  },
+  { title: "unchanged plan, new fee", type: "fee", amounts: [50000] },
+  {
+    title: "unchanged plan, post-loss fee edit",
+    type: "fee",
+    edit: true,
+    amounts: [60000],
+  },
+];
+
+for (const {
+  title,
+  type,
+  dayChange,
+  edit,
+  reopen,
+  reviewed,
+  count = 1,
+  separateSave,
+  amounts,
+} of lostSaveCases) {
+  test(`draft save recovery: ${title}`, async () => {
+    const day = days[1];
+    const props = { days: [day] };
+    const name = type === "fee" ? "Transport" : "Courtesy discount";
+
+    const adjustmentRows = () =>
+      container.querySelectorAll(`button[aria-label="Edit ${name}"]`).length;
+
+    await render({ loseDay: day.id, modelPersistedIds: true }, props);
+
+    for (let index = 0; index < count; index++) await add(type, name, "500");
+
+    await click(reviewed ? "Send quotation" : "Save draft");
+    assert.match(container.textContent, /Could not save.*Connection lost/);
+    assert.equal(adjustmentRows(), count);
+    const submitted = JSON.parse(posts("/draft")[0].body).items.at(-1);
+    const saved = scenario.saved.get(day.id);
+
+    const savedAdjustments = saved.items.filter((line) => line.type === type);
+
+    assert.equal(savedAdjustments.length, count);
+    assert.notEqual(saved.items.at(-1).id, submitted.id);
+    scenario.loseDay = undefined;
+
+    if (separateSave) {
+      scenario.saved.set(day.id, {
+        ...saved,
+        revision: "separately-saved-draft",
+        items: saved.items.map((line) => ({
+          ...line,
+          id: crypto.randomUUID(),
+        })),
+        revisionReason: "Another organizer's draft",
+      });
+    }
+
+    if (edit) {
+      await click(`Edit ${name}`);
+      const dialog = document.querySelector("dialog");
+      await change("Amount (₱)", "600", dialog);
+      await click("Save", dialog);
+    }
+
+    if (dayChange) {
+      const latest = preparation(day.id);
+      latest.draftNeedsRefresh = true;
+
+      if (dayChange === "plan") {
+        latest.expectedScopeRevision = "c".repeat(64);
+        latest.expectedDayUpdatedAt = "new-day-revision";
+      } else {
+        latest.expectedPricingRevision = "d".repeat(64);
+        latest.items[0].item.fixedPriceMinor = 130000;
+        latest.items[0].amountMinor = 130000;
+      }
+
+      scenario.preparations = { [day.id]: latest };
+    }
+
+    if (reopen) {
+      await act(async () => root.unmount());
+      container.remove();
+      await render(scenario, props);
+      assert.equal(adjustmentRows(), 1);
+    } else {
+      await click("Save draft");
+
+      if (dayChange) {
+        assert.equal(posts("/draft").length, 2);
+        assert.equal(button("Review latest day").disabled, false);
+      } else {
+        assert.equal(posts("/draft").length, edit ? 2 : 1);
+        assert.equal(adjustmentRows(), 1);
+      }
+    }
+
+    if (dayChange) {
+      await click("Review latest day");
+      assert.match(container.textContent, /Latest plan loaded/);
+      assert.doesNotMatch(
+        container.textContent,
+        /Choose which adjustments to keep/,
+      );
+      assert.equal(adjustmentRows(), amounts.length);
+    }
+
+    await click("Send quotation");
+    const finalDraft = scenario.saved.get(day.id);
+
+    const finalItems = finalDraft.items.filter((line) => line.type === type);
+
+    assert.deepEqual(
+      finalItems.map((line) => line.fixedPriceMinor),
+      amounts,
+    );
+    assert.equal(
+      new Set(finalItems.map((line) => line.id)).size,
+      amounts.length,
+    );
+
+    if (dayChange && !separateSave)
+      assert.deepEqual(
+        finalItems.map(({ id }) => id),
+        savedAdjustments.map(({ id }) => id),
+      );
+
+    assert.equal(
+      JSON.parse(posts("/send")[0].body).days[0].expectedDraftRevision,
+      finalDraft.revision,
+    );
+  });
+}
 
 test("hard preparation blockers name the day and reason before any save", async () => {
   const second = {

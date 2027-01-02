@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pesosToCentavos } from "@event-management/contracts/money";
 import {
+  quotationDraftSchema,
   quotationExtraAmountMatches,
   type QuotationItemInput,
   type SaveQuotationDraftInput,
@@ -914,16 +915,31 @@ export async function dailyBasis(
     );
   }
 
-  const legacyScopeRevision =
-    legacySelection && !packageServiceTimeBlocker ? hash(scope) : undefined;
+  const revisions = {
+    scopeRevision: hash({ ...scope, ...scopeChoices }),
+    materialScopeRevision: hash({
+      ...scope,
+      day: materialDay,
+      ...scopeChoices,
+    }),
+    legacyScopeRevision:
+      legacySelection && !packageServiceTimeBlocker ? hash(scope) : undefined,
+    legacyPricingRevision,
+    pricingRevision: hash(
+      agreed
+        ? {
+            agreed: agreed.id,
+            ...(inherited && { pricing, added: inherited.addedKeys }),
+          }
+        : pricing,
+    ),
+  };
+  const draftSnapshot = draft ? readQuotationSnapshot(draft.day_snapshot) : null;
+  const draftPricingBasis = draftSnapshot
+    ? matchQuotationSnapshot(revisions, draftSnapshot)
+    : null;
   const legacyDraftSnapshot =
-    draft &&
-    matchesLegacyQuotationRevisions(
-      { legacyScopeRevision, legacyPricingRevision },
-      draft.day_snapshot,
-    )
-      ? readQuotationSnapshot(draft.day_snapshot)
-      : undefined;
+    draftPricingBasis === "legacy" ? draftSnapshot ?? undefined : undefined;
 
   // A matching pre-itemization draft can be reviewed with its original
   // bundled prices. Its saved lines remain the server's pricing authority.
@@ -971,28 +987,18 @@ export async function dailyBasis(
     offer: latestDelivered?.status === "sent" ? latestDelivered : undefined,
     latestDelivered,
     draft,
-    scopeRevision: hash({ ...scope, ...scopeChoices }),
-    materialScopeRevision: hash({
-      ...scope,
-      day: materialDay,
-      ...scopeChoices,
-    }),
-    legacyScopeRevision,
-    legacyPricingRevision,
-    pricingRevision: hash(
-      agreed
-        ? {
-            agreed: agreed.id,
-            ...(inherited && { pricing, added: inherited.addedKeys }),
-          }
-        : pricing,
-    ),
+    draftPricingBasis,
+    draftAdjustmentOrigins: quotationDraftSchema.shape.adjustmentOrigins.safeParse(
+      draftSnapshot?.adjustmentOrigins,
+    ).data,
+    ...revisions,
   };
 }
 
 export type DailyBasis = NonNullable<Awaited<ReturnType<typeof dailyBasis>>>;
 
 type QuotationSnapshot = {
+  adjustmentOrigins?: unknown;
   extraChoices?: Record<string, number | null>;
   linePricingVersion?: number;
   scopeRevision?: string;
@@ -1005,21 +1011,39 @@ function readQuotationSnapshot(value: unknown): QuotationSnapshot {
   return (typeof value === "string" ? JSON.parse(value) : value) ?? {};
 }
 
-export function matchesLegacyQuotationRevisions(
-  basis: { legacyScopeRevision?: string; legacyPricingRevision?: string },
-  value: unknown,
-  ignorePricing = false,
-) {
-  const snapshot = readQuotationSnapshot(value);
+type QuotationRevisions = {
+  scopeRevision: string;
+  materialScopeRevision: string;
+  pricingRevision: string;
+  legacyScopeRevision?: string;
+  legacyPricingRevision?: string;
+};
 
-  return (
+function matchQuotationSnapshot(
+  basis: QuotationRevisions,
+  snapshot: QuotationSnapshot,
+  ignorePricing = false,
+): "current" | "legacy" | null {
+  const materialMatches =
+    basis.materialScopeRevision === snapshot.materialScopeRevision;
+
+  if (
     snapshot.linePricingVersion === undefined &&
     basis.legacyScopeRevision !== undefined &&
-    basis.legacyScopeRevision === snapshot.scopeRevision &&
+    (basis.legacyScopeRevision === snapshot.scopeRevision || materialMatches) &&
     (ignorePricing ||
       (basis.legacyPricingRevision !== undefined &&
         basis.legacyPricingRevision === snapshot.pricingRevision))
-  );
+  )
+    return "legacy";
+
+  if (
+    (basis.scopeRevision === snapshot.scopeRevision || materialMatches) &&
+    (ignorePricing || basis.pricingRevision === snapshot.pricingRevision)
+  )
+    return "current";
+
+  return null;
 }
 
 const notesScopeAction = "quotation.notes_scope_preserved";
@@ -1057,15 +1081,7 @@ export async function matchesIssuedQuotationRevisions(
   const currentPricing =
     ignorePricing || basis.pricingRevision === snapshot.pricingRevision;
 
-  if (
-    currentPricing &&
-    (basis.scopeRevision === snapshot.scopeRevision ||
-      basis.materialScopeRevision === snapshot.materialScopeRevision)
-  )
-    return true;
-
-  if (matchesLegacyQuotationRevisions(basis, snapshot, ignorePricing))
-    return true;
+  if (matchQuotationSnapshot(basis, snapshot, ignorePricing)) return true;
 
   if (!snapshot.scopeRevision || snapshot.materialScopeRevision) return false;
 
@@ -1087,41 +1103,68 @@ export async function matchesIssuedQuotationRevisions(
   );
 }
 
-export async function preserveIssuedQuotationNotesScope(
+export async function preserveQuotationNotesScope(
   trx: Transaction<DB>,
   bookingId: string,
   dayId: string,
   actorId: string,
 ) {
-  const offer = await trx
+  const sections = await trx
     .selectFrom("event_days_quotations as section")
     .innerJoin(
       "booking_quotations as quotation",
       "quotation.id",
       "section.booking_quotation_id",
     )
-    .select(["section.id", "section.day_snapshot"])
+    .select(["section.id", "section.day_snapshot", "quotation.status"])
     .where("quotation.booking_request_id", "=", bookingId)
-    .where("quotation.status", "=", "sent")
     .where("section.event_day_id", "=", dayId)
-    .executeTakeFirst();
+    .where((eb) =>
+      eb.or([
+        eb("quotation.status", "=", "sent"),
+        eb.and([
+          eb("quotation.status", "=", "draft"),
+          eb("section.reviewed_at", "is not", null),
+        ]),
+      ]),
+    )
+    .execute();
 
-  if (!offer) return;
+  const unmarked = sections
+    .map((section) => ({
+      ...section,
+      snapshot: readQuotationSnapshot(section.day_snapshot),
+    }))
+    .filter(
+      ({ snapshot }) =>
+        snapshot.scopeRevision && !snapshot.materialScopeRevision,
+    );
 
-  const snapshot = readQuotationSnapshot(offer.day_snapshot);
-
-  if (!snapshot.scopeRevision || snapshot.materialScopeRevision) return;
+  if (!unmarked.length) return;
 
   const basis = await dailyBasis(trx, bookingId, dayId);
 
   if (!basis) return;
 
-  const pricingBasis =
-    basis.scopeRevision === snapshot.scopeRevision
-      ? "current"
-      : matchesLegacyQuotationRevisions(basis, snapshot, true)
-        ? "legacy"
-        : null;
+  const draft = unmarked.find(({ status }) => status === "draft");
+
+  // Fill in private proof before the Notes change, without changing the review revision.
+  if (draft && draft.id === basis.draft?.id && basis.draftPricingBasis)
+    await trx
+      .updateTable("event_days_quotations")
+      .set({
+        day_snapshot: sql`jsonb_set(day_snapshot, '{materialScopeRevision}', to_jsonb(${basis.materialScopeRevision}::text))`,
+      })
+      .where("id", "=", draft.id)
+      .executeTakeFirstOrThrow();
+
+  const offer = unmarked.find(({ status }) => status === "sent");
+
+  const snapshot = offer?.snapshot;
+
+  if (!offer || !snapshot?.scopeRevision) return;
+
+  const pricingBasis = matchQuotationSnapshot(basis, snapshot, true);
 
   // Only a section whose scope still matches before this edit can gain a record.
   // Keep issued snapshots immutable and store no private Notes content.
@@ -1354,6 +1397,60 @@ export async function writeDraft(
         .execute()
     : [];
 
+  const oldItemsById = new Map(oldItems.map((row) => [row.id, row]));
+
+  const draftItems = input.items.map((item) => {
+    const row = oldItemsById.get(item.id);
+    const existing =
+      row &&
+      row.item_type === item.type &&
+      row.package_id === item.packageId &&
+      row.venue_id === item.venueId &&
+      row.service_id === item.serviceId &&
+      row.part === (catalogItem(item) ? (item.part ?? "base") : null) &&
+      row.addon_id === (item.addonId ?? null)
+        ? row
+        : undefined;
+
+    return { item, id: existing?.id ?? randomUUID(), existing };
+  });
+
+  const inherited = new Map(
+    (basis.latestDelivered?.items ?? []).map(({ id, type }) => [id, type]),
+  );
+
+  for (const row of basis.agreed?.itemRows ?? [])
+    inherited.set(row.id, row.item_type);
+
+  const origins = new Map<string, string>();
+
+  for (const { item, id, existing } of draftItems) {
+    if (!existing || (item.type !== "fee" && item.type !== "discount")) continue;
+
+    const origin = basis.draftAdjustmentOrigins?.[id];
+
+    if (origin) origins.set(id, origin);
+  }
+
+  const usedOrigins = new Set(origins.values());
+
+  for (const { item, id, existing } of draftItems) {
+    if (
+      existing ||
+      (item.type !== "fee" && item.type !== "discount") ||
+      inherited.get(item.id) !== item.type ||
+      usedOrigins.has(item.id)
+    )
+      continue;
+
+    origins.set(id, item.id);
+    usedOrigins.add(item.id);
+  }
+
+  const adjustmentOrigins = origins.size
+    ? Object.fromEntries(origins)
+    : undefined;
+
   const snapshot = basis.legacyDraftSnapshot ?? {
     eventDate: basis.day.event_date_text,
     guestCount: basis.day.guest_count,
@@ -1428,13 +1525,15 @@ export async function writeDraft(
     ),
   };
 
+  const daySnapshot = JSON.stringify({ ...snapshot, adjustmentOrigins });
+
   if (basis.draft) {
     await trx
       .updateTable("event_days_quotations")
       .set({
         revision_reason: input.revisionReason,
         reviewed_at: input.reviewed ? new Date() : null,
-        day_snapshot: JSON.stringify(snapshot),
+        day_snapshot: daySnapshot,
         updated_at: sql<Date>`greatest(clock_timestamp(), updated_at + interval '1 microsecond')`,
       })
       .where("id", "=", id)
@@ -1452,7 +1551,7 @@ export async function writeDraft(
         booking_quotation_id: header.id,
         revision_reason: input.revisionReason,
         reviewed_at: input.reviewed ? new Date() : null,
-        day_snapshot: JSON.stringify(snapshot),
+        day_snapshot: daySnapshot,
         updated_at: sql<Date>`clock_timestamp()`,
       })
       .execute();
@@ -1474,7 +1573,7 @@ export async function writeDraft(
     await trx
       .insertInto("event_days_quotations_items")
       .values(
-        input.items.map((item) => {
+        draftItems.map(({ item, id: itemId }) => {
           const key = quotationItemKey(item);
           const original = canonical.get(key);
 
@@ -1486,17 +1585,6 @@ export async function writeDraft(
               : basis.catalogItems.find(
                   (line) => quotationItemKey(line) === key,
                 );
-
-          const existing = oldItems.find(
-            (row) =>
-              row.id === item.id &&
-              row.item_type === item.type &&
-              row.package_id === item.packageId &&
-              row.venue_id === item.venueId &&
-              row.service_id === item.serviceId &&
-              row.part === (catalogItem(item) ? (item.part ?? "base") : null) &&
-              row.addon_id === (item.addonId ?? null),
-          );
 
           return {
             ...quotationItemValues({
@@ -1510,7 +1598,7 @@ export async function writeDraft(
                   item.fixedPriceMinor)
                 : item.fixedPriceMinor,
             }),
-            id: existing?.id ?? randomUUID(),
+            id: itemId,
             quotation_id: id,
             ...quotationItemVersionValues(basis, item),
           };
@@ -1528,6 +1616,7 @@ export async function writeDraft(
     id,
     version: header.version,
     revision: draftRevision(id, saved.revision_timestamp),
+    adjustmentOrigins,
   };
 }
 
