@@ -1,10 +1,14 @@
 import type { Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
+import { config } from "../../env.js";
 import {
   findVenueConflict,
   type ProposedVenueSlot,
   type VenueConflict,
 } from "./availability.js";
+
+export const venueSlotRulesEnabled = () =>
+  config.VENUE_SLOT_RULES_ENABLED === "true";
 
 export class VenueUnavailableError extends Error {
   constructor(public readonly conflict: VenueConflict) {
