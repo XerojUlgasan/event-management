@@ -1917,6 +1917,77 @@ test("venue holds cover each day and checkout retries reuse them", async (t) => 
   assert.equal((await flow.paymentRow()).status, "paid");
 });
 
+test("no-deposit confirmation reserves the venue and reports a full interval to organizers", async (t) => {
+  const { config } = await import("../src/env.js");
+  const previous = config.VENUE_SLOT_RULES_ENABLED;
+  config.VENUE_SLOT_RULES_ENABLED = "true";
+  t.after(() => {
+    config.VENUE_SLOT_RULES_ENABLED = previous;
+  });
+  const venue = randomUUID();
+  await insertVenueFixture(db, {
+    id: venue,
+    organizer_id: testOrganizerId,
+    slug: `confirm-${venue}`,
+    name: "Confirm hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
+  });
+  await pool.query("UPDATE venues SET max_simultaneous_events=1 WHERE id=$1", [
+    venue,
+  ]);
+
+  const setup = async () => {
+    const booking = await fixture();
+    await pool.query(
+      "UPDATE event_days SET venue_kind='separate' WHERE id=$1",
+      [booking.friday],
+    );
+    await insertDayVenueFixture(db, {
+      event_day_id: booking.friday,
+      venue_id: venue,
+      added_by: "customer",
+    });
+
+    return booking;
+  };
+
+  const first = await setup();
+  const firstQuote = await deliver(first.bookingId);
+  await answer(firstQuote.id, "accepted");
+  await confirm(first.bookingId, firstQuote.id);
+  const second = await setup();
+  const secondQuote = await deliver(second.bookingId);
+  await answer(secondQuote.id, "accepted");
+  const result = await confirm(second.bookingId, secondQuote.id, 409);
+  assert.deepEqual(result.venueConflict, {
+    venueId: venue,
+    eventDayId: second.friday,
+    startsAt: "2099-01-01T08:00:00.000Z",
+    endsAt: "2099-01-01T10:00:00.000Z",
+    taken: 1,
+    limit: 1,
+  });
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT state FROM venue_reservations WHERE booking_request_id=$1",
+        [first.bookingId],
+      )
+    ).rows,
+    [{ state: "secured" }],
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM venue_reservations WHERE booking_request_id=$1",
+        [second.bookingId],
+      )
+    ).rows[0].n,
+    0,
+  );
+});
+
 test("a full venue blocks checkout without exposing its count", async (t) => {
   const { config } = await import("../src/env.js");
   const previous = config.VENUE_SLOT_RULES_ENABLED;

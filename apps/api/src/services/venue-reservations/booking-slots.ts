@@ -18,6 +18,19 @@ export class VenueUnavailableError extends Error {
 
 export class VenueSlotStateError extends Error {}
 
+export function organizerVenueConflict(error: VenueUnavailableError) {
+  const { venueId, eventDayId, start, end, taken, limit } = error.conflict;
+
+  return {
+    venueId,
+    eventDayId,
+    startsAt: start.toISOString(),
+    endsAt: end.toISOString(),
+    taken,
+    limit,
+  };
+}
+
 type BookingSlot = ProposedVenueSlot & {
   venueVersionId: string;
   setupMinutes: number;
