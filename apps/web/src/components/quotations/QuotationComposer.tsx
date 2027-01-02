@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { EventDayDecision } from "@event-management/contracts/inquiry-workflow";
 import { getInquiryWorkflow } from "../../lib/data/booking-requests/inquiry-workflow";
+import { ApiError } from "../../lib/http/request";
 import type {
   BookingQuotation,
   QuotationItemInput,
@@ -39,11 +40,16 @@ import { formatQuotationMoney } from "../../lib/utils/formatting/money";
 import { QuoteLine } from "./QuoteLine";
 import {
   groupedQuotationLines,
+  isEditableQuotationExtra,
   isQuotationExtra,
   quotationExcessTime,
   quotationLineKey,
 } from "./quotation-lines";
 import { quotationLineSignature, saveComposerDay } from "./quotation-draft";
+import {
+  refreshQuotationDay,
+  resolveQuotationDayAdjustmentConflict,
+} from "./quotation-day-refresh";
 import {
   QuotationSendSummary,
   type QuotationSettings,
@@ -61,10 +67,13 @@ type Day = { id: string; date: string; status: string };
 type State = {
   preparation: QuotationPreparation;
   items: QuotationItemInput[];
+  initialItems: QuotationItemInput[];
+  conflicts?: ReturnType<typeof refreshQuotationDay>["conflicts"];
   baseline?: QuotationItemInput[];
   reason: string;
   pendingIds: string[];
   reviewed: boolean;
+  needsRefresh?: boolean;
   dirty: boolean;
 };
 
@@ -95,6 +104,9 @@ type Adjustment = {
 };
 
 function requiredBlockers(preparation: QuotationPreparation) {
+  if (preparation.blockingMessages !== undefined)
+    return preparation.blockingMessages;
+
   const repairable = preparation.items.filter(
     ({ item }) => isQuotationExtra(item) && item.fixedPriceMinor === null,
   );
@@ -141,13 +153,113 @@ function total(items: QuotationItemInput[]) {
   );
 }
 
+async function loadQuotationDay(
+  bookingId: string,
+  organizerId: string,
+  dayId: string,
+  referenceOffer: BookingQuotation | null,
+) {
+  const [{ preparation }, comparison] = await Promise.all([
+    prepareQuotation(bookingId, dayId, organizerId),
+    getQuotationComparison(organizerId, bookingId, dayId),
+  ]);
+
+  if (
+    preparation.bookingRequestId !== bookingId ||
+    preparation.eventDayId !== dayId
+  )
+    throw new Error("Quotation preparation does not match the event day.");
+
+  const previous = referenceOffer?.days.find((s) => s.eventDayId === dayId);
+
+  const prepared = preparation.items.map(({ item }) => item);
+
+  const previousItems = (comparison?.quotation?.items ?? previous?.items)?.map(
+    ({ amountMinor: _, ...item }) => item,
+  );
+
+  const isAdjustment = ({ type }: QuotationItemInput) =>
+    type === "fee" || type === "discount";
+
+  const usePreviousAdjustments =
+    preparation.agreedAmountMinor == null ||
+    (referenceOffer?.status === "outdated" && !!previous);
+
+  const unchangedExtras = new Set(preparation.unchangedExtraKeys);
+
+  const previousExtras = new Map(
+    previousItems
+      ?.filter(isQuotationExtra)
+      .map((item) => [quotationLineKey(item), item]),
+  );
+
+  let prefill = prepared;
+
+  if (previousItems && (usePreviousAdjustments || unchangedExtras.size > 0)) {
+    prefill = prepared.flatMap((item) => {
+      if (isAdjustment(item)) return usePreviousAdjustments ? [] : [item];
+
+      const key = quotationLineKey(item);
+
+      if (!isQuotationExtra(item) || !unchangedExtras.has(key)) return [item];
+
+      const previousExtra = previousExtras.get(key);
+
+      return previousExtra ? [previousExtra] : [];
+    });
+
+    if (usePreviousAdjustments)
+      prefill.push(...previousItems.filter(isAdjustment));
+
+    // Restored extras can have a different order from the catalog.
+    const priorOrder = new Map(
+      previousItems.map((item, index) => [quotationLineKey(item), index]),
+    );
+
+    if (
+      unchangedExtras.size > 0 &&
+      prefill.length === previousItems.length &&
+      prefill.every((item) => priorOrder.has(quotationLineKey(item)))
+    )
+      prefill.sort(
+        (left, right) =>
+          priorOrder.get(quotationLineKey(left))! -
+          priorOrder.get(quotationLineKey(right))!,
+      );
+  }
+
+  const items = (preparation.draft?.items ?? prefill).map(
+    (item, sortOrder) => ({ ...item, sortOrder }),
+  );
+
+  return {
+    prefill,
+    state: {
+      preparation,
+      items,
+      initialItems: items,
+      baseline:
+        previousItems ??
+        (preparation.agreedAmountMinor != null ? prepared : undefined),
+      reason: preparation.draft?.revisionReason ?? "",
+      pendingIds:
+        comparison?.reviews
+          .filter((review) => review.status === "pending")
+          .map((review) => review.id) ?? [],
+      reviewed: !!preparation.draft?.reviewedAt,
+      needsRefresh: preparation.draftNeedsRefresh,
+      dirty: false,
+    } satisfies State,
+  };
+}
+
 export function QuotationComposer({
   navigationRef,
   onClose,
   onOpenPlanning,
   bookingId,
   organizerId,
-  days,
+  days: bookingDays,
   dayDecisions,
   referenceOffer,
   onSent,
@@ -159,10 +271,23 @@ export function QuotationComposer({
     error?: string;
   }>();
   const [decisionAttempt, setDecisionAttempt] = useState(0);
+  const [refreshedDays, setRefreshedDays] = useState<
+    Record<string, { day: Day; decision: EventDayDecision | null }>
+  >({});
+
+  const days = bookingDays.map((day) => refreshedDays[day.id]?.day ?? day);
 
   const hasRequested = days.some(({ status }) => status === "requested");
 
-  const decisions = dayDecisions ?? loadedDecisions?.decisions;
+  const originalDecisions = dayDecisions ?? loadedDecisions?.decisions;
+
+  const decisions = originalDecisions && [
+    ...originalDecisions.filter(({ eventDayId }) => !refreshedDays[eventDayId]),
+    ...Object.values(refreshedDays).flatMap(({ decision }) =>
+      decision ? [decision] : [],
+    ),
+  ];
+
   const decisionsReady = !hasRequested || !!decisions;
 
   const undecided = days.filter(
@@ -203,6 +328,7 @@ export function QuotationComposer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [issue, setIssue] = useState<DayIssue>();
+  const reviewLatestButton = useRef<HTMLButtonElement>(null);
   const arrangementsField = useRef<HTMLDivElement>(null);
   const adjustmentsField = useRef<HTMLDivElement>(null);
   const reasonField = useRef<HTMLTextAreaElement>(null);
@@ -234,8 +360,7 @@ export function QuotationComposer({
       : "7",
   });
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const { requiredPayment, paymentType, paymentValue, expiry } =
-    settings;
+  const { requiredPayment, paymentType, paymentValue, expiry } = settings;
   const [loading, setLoading] = useState(true);
   const flight = useRef(false);
   const draftAttempts = useRef(new Map<string, SaveQuotationDraftInput>());
@@ -255,10 +380,7 @@ export function QuotationComposer({
   function requestLeave(proceed: () => void) {
     if (flight.current) return;
 
-    if (
-      settingsDirty ||
-      Object.values(states).some((day) => day.dirty)
-    )
+    if (settingsDirty || Object.values(states).some((day) => day.dirty))
       setLeave(() => proceed);
     else proceed();
   }
@@ -267,109 +389,18 @@ export function QuotationComposer({
     let active = true;
     setLoading(true);
     setStates({});
+    setRefreshedDays({});
     draftAttempts.current.clear();
     setError("");
     Promise.all(
-      days.map(async (day) => {
-        const [{ preparation }, comparison] = await Promise.all([
-          prepareQuotation(bookingId, day.id, organizerId),
-          getQuotationComparison(organizerId, bookingId, day.id),
-        ]);
-
-        if (
-          preparation.bookingRequestId !== bookingId ||
-          preparation.eventDayId !== day.id
-        )
-          throw new Error(
-            "Quotation preparation does not match the event day.",
-          );
-
-        const previous = referenceOffer?.days.find(
-          (s) => s.eventDayId === day.id,
-        );
-
-        const prepared = preparation.items.map(({ item }) => item);
-
-        const previousItems = (
-          comparison?.quotation?.items ?? previous?.items
-        )?.map(({ amountMinor: _, ...item }) => item);
-
-        const isAdjustment = ({ type }: QuotationItemInput) =>
-          type === "fee" || type === "discount";
-
-        const usePreviousAdjustments =
-          preparation.agreedAmountMinor == null ||
-          (referenceOffer?.status === "outdated" && !!previous);
-
-        const unchangedExtras = new Set(preparation.unchangedExtraKeys);
-
-        const previousExtras = new Map(
-          previousItems
-            ?.filter(isQuotationExtra)
-            .map((item) => [quotationLineKey(item), item]),
-        );
-
-        let prefill = prepared;
-
-        if (
-          previousItems &&
-          (usePreviousAdjustments || unchangedExtras.size > 0)
-        ) {
-          prefill = prepared.flatMap((item) => {
-            if (isAdjustment(item)) return usePreviousAdjustments ? [] : [item];
-
-            const key = quotationLineKey(item);
-
-            if (!isQuotationExtra(item) || !unchangedExtras.has(key))
-              return [item];
-
-            const previousExtra = previousExtras.get(key);
-
-            return previousExtra ? [previousExtra] : [];
-          });
-
-          if (usePreviousAdjustments)
-            prefill.push(...previousItems.filter(isAdjustment));
-
-          // Restored extras can have a different order from the catalog.
-          const priorOrder = new Map(
-            previousItems.map((item, index) => [quotationLineKey(item), index]),
-          );
-
-          if (
-            unchangedExtras.size > 0 &&
-            prefill.length === previousItems.length &&
-            prefill.every((item) => priorOrder.has(quotationLineKey(item)))
-          )
-            prefill.sort(
-              (left, right) =>
-                priorOrder.get(quotationLineKey(left))! -
-                priorOrder.get(quotationLineKey(right))!,
-            );
-        }
-
-        const items = (preparation.draft?.items ?? prefill).map(
-          (item, sortOrder) => ({ ...item, sortOrder }),
-        );
-
-        return [
-          day.id,
-          {
-            preparation,
-            items,
-            baseline:
-              previousItems ??
-              (preparation.agreedAmountMinor != null ? prepared : undefined),
-            reason: preparation.draft?.revisionReason ?? "",
-            pendingIds:
-              comparison?.reviews
-                .filter((r) => r.status === "pending")
-                .map((r) => r.id) ?? [],
-            reviewed: !!preparation.draft?.reviewedAt,
-            dirty: false,
-          },
-        ] as const;
-      }),
+      days.map(
+        async ({ id }) =>
+          [
+            id,
+            (await loadQuotationDay(bookingId, organizerId, id, referenceOffer))
+              .state,
+          ] as const,
+      ),
     )
       .then((entries) => {
         if (active) {
@@ -400,6 +431,14 @@ export function QuotationComposer({
 
   const state = states[selected];
 
+  const staleDayId = state?.needsRefresh
+    ? selected
+    : days.find(({ id }) => states[id]?.needsRefresh)?.id;
+
+  useLayoutEffect(() => {
+    if (staleDayId) reviewLatestButton.current?.focus();
+  }, [staleDayId]);
+
   const blockers = days.flatMap(({ id, date }) => {
     const day = states[id];
 
@@ -414,8 +453,13 @@ export function QuotationComposer({
   const prepared =
     !loading && days.length > 0 && days.every(({ id }) => states[id]);
 
+  const hasConflicts = Object.values(states).some(
+    ({ conflicts }) => !!conflicts?.length,
+  );
+
+  const canSave = prepared && !staleDayId && !hasConflicts;
   const canSend =
-    prepared && decisionsReady && !undecided.length && !blockers.length;
+    canSave && decisionsReady && !undecided.length && !blockers.length;
 
   const previousPayment = referenceOffer?.payment;
   const received = previousPayment
@@ -499,8 +543,109 @@ export function QuotationComposer({
     setIssue(undefined);
   }
 
+  function offerDayRefresh(dayId: string) {
+    setSelected(dayId);
+    setStates((current) => ({
+      ...current,
+      [dayId]: { ...current[dayId], needsRefresh: true },
+    }));
+    setIssue(undefined);
+    setError("");
+  }
+
+  async function reviewLatestDay(dayId: string) {
+    const previous = states[dayId];
+
+    if (!previous || flight.current) return;
+
+    flight.current = true;
+    setBusy(true);
+    setError("");
+
+    try {
+      const [workflow, { state: latest, prefill }] = await Promise.all([
+        getInquiryWorkflow(organizerId, bookingId),
+        loadQuotationDay(bookingId, organizerId, dayId, referenceOffer),
+      ]);
+
+      const day = workflow.days.find(({ id }) => id === dayId);
+
+      if (!day || (day.status !== "requested" && day.status !== "scheduled"))
+        throw new Error("This day is no longer active. Review it in Planning.");
+
+      const { items, conflicts } = refreshQuotationDay({
+        previousPreparation: previous.preparation,
+        latestPreparation: latest.preparation,
+        initialItems: previous.initialItems,
+        currentItems: previous.items,
+        latestItems: latest.preparation.draft?.items ?? prefill,
+      });
+
+      const decision = workflow.dayDecisions.find(
+        ({ eventDayId }) => eventDayId === dayId,
+      );
+
+      const reason =
+        previous.reason === (previous.preparation.draft?.revisionReason ?? "")
+          ? latest.reason
+          : previous.reason;
+
+      setRefreshedDays((current) => ({
+        ...current,
+        [dayId]: { day, decision: decision ?? null },
+      }));
+      setStates((current) => ({
+        ...current,
+        [dayId]: {
+          ...latest,
+          items,
+          conflicts,
+          reason,
+          reviewed: false,
+          needsRefresh: false,
+          dirty: true,
+        },
+      }));
+      draftAttempts.current.delete(dayId);
+      setUndo((current) => (current?.day === dayId ? undefined : current));
+      setSelected(dayId);
+      setIssue({
+        dayId,
+        field: conflicts.length ? "adjustments" : "arrangements",
+        message: conflicts.length
+          ? "Choose which adjustments to keep before sending."
+          : "Latest plan loaded. Review this day before sending.",
+      });
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not load the latest day.",
+      );
+    } finally {
+      flight.current = false;
+      setBusy(false);
+    }
+  }
+
+  function resolveAdjustment(
+    conflict: NonNullable<State["conflicts"]>[number],
+    choice: "local" | "saved",
+  ) {
+    if (!state) return;
+
+    update({
+      items: resolveQuotationDayAdjustmentConflict(
+        state.items,
+        conflict,
+        choice,
+      ),
+      conflicts: state.conflicts?.filter(({ id }) => id !== conflict.id),
+    });
+  }
+
   async function persist(reviewed: boolean) {
-    if (blockedReason || flight.current || !prepared) return;
+    if (blockedReason || flight.current || !canSave) return;
 
     if (reviewed && !canSend) return;
 
@@ -576,6 +721,7 @@ export function QuotationComposer({
             ...day,
             preparation: { ...p, draft },
             items: draft.items,
+            initialItems: draft.items,
             reviewed: !!draft.reviewedAt,
             dirty: false,
           };
@@ -583,6 +729,12 @@ export function QuotationComposer({
           setStates((old) => ({ ...old, [id]: savedDay }));
           setUndo((old) => (old?.day === id ? undefined : old));
         } catch (cause) {
+          if (cause instanceof ApiError && cause.status === 409) {
+            offerDayRefresh(id);
+
+            return;
+          }
+
           const message = cause instanceof Error ? cause.message : "Try again.";
           setSelected(id);
           setIssue({
@@ -625,6 +777,17 @@ export function QuotationComposer({
       );
       onSent(quotation);
     } catch (cause) {
+      if (
+        cause instanceof ApiError &&
+        cause.code === "quotation_day_changed" &&
+        cause.resourceId &&
+        next[cause.resourceId]
+      ) {
+        offerDayRefresh(cause.resourceId);
+
+        return;
+      }
+
       setError(
         cause instanceof Error ? cause.message : "Unable to send quotation.",
       );
@@ -754,7 +917,8 @@ export function QuotationComposer({
   const availableExtras =
     state?.preparation.items.filter(
       ({ item }) =>
-        isQuotationExtra(item) && !visibleKeys.has(quotationLineKey(item)),
+        isEditableQuotationExtra(item) &&
+        !visibleKeys.has(quotationLineKey(item)),
     ) ?? [];
 
   const unpricedMinutes = state?.preparation.unpricedVenueExcessMinutes ?? 0;
@@ -801,6 +965,22 @@ export function QuotationComposer({
             </p>
           )}
           {loading && <p role="status">Preparing quotation…</p>}
+          {staleDayId && (
+            <div role="alert">
+              <p>
+                Day {days.findIndex(({ id }) => id === staleDayId) + 1} changed.
+                Review it before sending.
+              </p>
+              <Button
+                ref={reviewLatestButton}
+                variant="secondary"
+                pending={busy}
+                onClick={() => void reviewLatestDay(staleDayId)}
+              >
+                Review latest day
+              </Button>
+            </div>
+          )}
           {!decisionsReady &&
             (loadedDecisions?.error ? (
               <div role="alert">
@@ -899,7 +1079,7 @@ export function QuotationComposer({
                     amount={item.fixedPriceMinor}
                     indented={indented}
                   >
-                    {isQuotationExtra(item) && (
+                    {isEditableQuotationExtra(item) && (
                       <div className="bq-tools">
                         <Button
                           variant={
@@ -979,6 +1159,48 @@ export function QuotationComposer({
                 )}
               </div>
               <div ref={adjustmentsField} tabIndex={-1}>
+                {!!state.conflicts?.length && (
+                  <div>
+                    {state.conflicts.map((conflict) => {
+                      const describe = (item: typeof conflict.local) =>
+                        item
+                          ? `${item.name} · ${formatQuotationMoney(item.fixedPriceMinor ?? 0)}`
+                          : "removed";
+
+                      return (
+                        <div key={conflict.id}>
+                          <p>This adjustment was edited in another draft.</p>
+                          <p>Your change · {describe(conflict.local)}</p>
+                          <p>Latest saved · {describe(conflict.saved)}</p>
+                          <div className="bq-row">
+                            <Button
+                              variant="secondary"
+                              disabled={busy}
+                              onClick={() =>
+                                resolveAdjustment(conflict, "local")
+                              }
+                            >
+                              {conflict.local
+                                ? `Keep my ${formatQuotationMoney(conflict.local.fixedPriceMinor ?? 0)}`
+                                : "Keep my removal"}
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={busy}
+                              onClick={() =>
+                                resolveAdjustment(conflict, "saved")
+                              }
+                            >
+                              {conflict.saved
+                                ? `Use saved ${formatQuotationMoney(conflict.saved.fixedPriceMinor ?? 0)}`
+                                : "Use saved removal"}
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="bq-row">
                   <b>Fees &amp; discounts</b>
                   <div className="quotation-fee-actions">
@@ -1129,7 +1351,7 @@ export function QuotationComposer({
             </strong>
             <Button
               variant="secondary"
-              disabled={busy || !prepared || !!blockedReason}
+              disabled={busy || !canSave || !!blockedReason}
               aria-describedby={blockedReason ? lineId : undefined}
               onClick={() => void persist(false)}
             >

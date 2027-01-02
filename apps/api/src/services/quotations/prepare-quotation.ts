@@ -12,10 +12,10 @@ import type { Selectable } from "kysely";
 import {
   dailyBasis,
   draftRevision,
-  matchesLegacyQuotationRevisions,
   quotationItemKey,
 } from "./daily-quotation.js";
 import { serviceError } from "../../utils/service-result.js";
+import { classifyQuotationPreparationBlockers } from "./quotation-preparation-blockers.js";
 
 export function draftItem(
   row: Selectable<EventDaysQuotationsItems>,
@@ -59,7 +59,12 @@ export async function prepareQuotationService(
             .execute()
         : [];
 
-      const items = basis.items.map((item) => {
+      const closed =
+        !!basis.day.workflow_closed_at ||
+        ["cancelled", "declined"].includes(basis.day.booking_status) ||
+        !["requested", "scheduled"].includes(basis.day.status);
+
+      const preparedItems = basis.items.map((item) => {
         const validHours =
           item.totalHours === null ||
           (Number.isSafeInteger(item.totalHours) && item.totalHours > 0);
@@ -91,8 +96,21 @@ export async function prepareQuotationService(
           item: safeItem,
           amountMinor: inactive ? null : amount,
           blockers,
+          repairablePrice:
+            !inactive &&
+            !line &&
+            amount === null &&
+            safeItem.part != null &&
+            safeItem.part !== "base" &&
+            safeItem.fixedPriceMinor === null,
         };
       });
+
+      const items = preparedItems.map(({ item, amountMinor, blockers }) => ({
+        item,
+        amountMinor,
+        blockers,
+      }));
 
       return {
         bookingRequestId: bookingId,
@@ -108,11 +126,7 @@ export async function prepareQuotationService(
           ? { id: basis.offer.id, updatedAt: basis.offer.revision }
           : null,
         blockers: [
-          ...(basis.day.workflow_closed_at ||
-          ["cancelled", "declined"].includes(basis.day.booking_status) ||
-          !["requested", "scheduled"].includes(basis.day.status)
-            ? ["This event day is closed for quotation"]
-            : []),
+          ...(closed ? ["This event day is closed for quotation"] : []),
           ...new Set([
             ...(basis.packageServiceTimeBlocker
               ? [basis.packageServiceTimeBlocker]
@@ -120,7 +134,13 @@ export async function prepareQuotationService(
             ...items.flatMap((item) => item.blockers),
           ]),
         ],
+        blockingMessages: classifyQuotationPreparationBlockers({
+          closed,
+          packageServiceTimeBlocker: basis.packageServiceTimeBlocker,
+          items: preparedItems,
+        }),
         items,
+        draftNeedsRefresh: !!basis.draft && !basis.draftPricingBasis,
         draft: basis.draft
           ? {
               eventDayId,
@@ -128,20 +148,12 @@ export async function prepareQuotationService(
                 basis.draft.id,
                 basis.draft.revision_timestamp,
               ),
-              reviewedAt: (() => {
-                const snapshot =
-                  typeof basis.draft.day_snapshot === "string"
-                    ? JSON.parse(basis.draft.day_snapshot)
-                    : basis.draft.day_snapshot;
-
-                return (snapshot.scopeRevision === basis.scopeRevision &&
-                  snapshot.pricingRevision === basis.pricingRevision) ||
-                  matchesLegacyQuotationRevisions(basis, snapshot)
-                  ? (basis.draft.reviewed_at?.toISOString() ?? null)
-                  : null;
-              })(),
+              reviewedAt: basis.draftPricingBasis
+                ? (basis.draft.reviewed_at?.toISOString() ?? null)
+                : null,
               revisionReason: basis.draft.revision_reason,
               items: draftRows.map(draftItem),
+              adjustmentOrigins: basis.draftAdjustmentOrigins,
             }
           : null,
       };

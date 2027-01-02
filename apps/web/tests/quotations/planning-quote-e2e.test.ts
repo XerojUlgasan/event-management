@@ -11,6 +11,7 @@ import {
   type Locator,
   type TestInfo,
   type Response,
+  type Request,
 } from "@playwright/test";
 import { calendarDateInTimeZone } from "@event-management/contracts/calendar-date";
 import { conversationMessageAddedSchema } from "@event-management/contracts/realtime-events";
@@ -1303,7 +1304,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
         .get(api("workflow"), { headers })
         .then(read<InquiryWorkflow>);
 
-    async function saveDay(eventDayId: string, date: string) {
+    async function saveDay(eventDayId: string, date: string, guestCount = 30) {
       const current = await workflow();
 
       return read<InquiryWorkflow>(
@@ -1318,6 +1319,7 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
               eventDayId,
               day: {
                 ...day(date),
+                guestCount,
                 venueId: null,
                 packageId: null,
                 setup: null,
@@ -1413,38 +1415,84 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
         .click();
     }
 
+    async function saveDayNotes(notes: string) {
+      const decisions = (await workflow()).dayDecisions;
+
+      await openDetails();
+      await tabs("Planning").click();
+      const requestedDay = details.getByRole("tabpanel", { name: "Planning" });
+
+      await requestedDay.getByRole("button", { name: "Edit", exact: true }).click();
+      await requestedDay
+        .getByRole("textbox", { name: "Note (optional)", exact: true })
+        .fill(notes);
+
+      const savingNote = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.endsWith("/workflow"),
+      );
+
+      await requestedDay
+        .getByRole("button", { name: "Save changes", exact: true })
+        .click();
+
+      const noteSaved = await read<InquiryWorkflow>(await savingNote);
+
+      expect(noteSaved.days.find(({ id }) => id === firstId)?.notes).toBe(notes);
+      expect(noteSaved.dayDecisions).toEqual(decisions);
+    }
+
     await saveDay(firstId, firstDate);
     await openDetails();
     await confirmDay();
+
+    const preparation = quotationPreparationSchema.parse(
+      (
+        await read<{ preparation: unknown }>(
+          await page.request.get(api(`quotations/prepare?eventDayId=${firstId}`), { headers }),
+        )
+      ).preparation,
+    );
+
+    const { draft } = await read<{ draft: { revision: string; reviewedAt: string | null } }>(
+      await page.request.post(api("quotations/draft"), {
+        headers,
+        data: {
+          eventDayId: firstId,
+          expectedScopeRevision: preparation.expectedScopeRevision,
+          expectedPricingRevision: preparation.expectedPricingRevision,
+          expectedDayUpdatedAt: preparation.expectedDayUpdatedAt,
+          currentOffer: preparation.currentOffer,
+          expectedDraftRevision: null,
+          revisionReason: null,
+          items: preparation.items.map(({ item }) => item),
+          reviewed: true,
+        },
+      }),
+    );
+
+    expect(draft.reviewedAt).toBeTruthy();
+
+    await saveDayNotes("Call before arrival");
     await tabs("Quotes").click();
     await details.getByRole("button", { name: "Prepare quotation" }).click();
+
+    const draftWrites: string[] = [];
+
+    const collectDraftWrites = (request: Request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/quotations/draft"))
+        draftWrites.push(request.url());
+    };
+
+    page.on("request", collectDraftWrites);
     const first = await send();
+
+    page.off("request", collectDraftWrites);
+    expect(draftWrites).toEqual([]);
     expect(first.days.map(({ eventDayId }) => eventDayId)).toEqual([firstId]);
 
-    const decisions = (await workflow()).dayDecisions;
-    await openDetails();
-    await tabs("Planning").click();
-    const requestedDay = details.getByRole("tabpanel", { name: "Planning" });
-    await requestedDay.getByRole("button", { name: "Edit", exact: true }).click();
-    await requestedDay
-      .getByRole("textbox", { name: "Note (optional)", exact: true })
-      .fill("Call on arrival");
-
-    const savingNote = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname.endsWith("/workflow"),
-    );
-
-    await requestedDay
-      .getByRole("button", { name: "Save changes", exact: true })
-      .click();
-    const noteSaved = await read<InquiryWorkflow>(await savingNote);
-    expect(noteSaved.days.find(({ id }) => id === firstId)?.notes).toBe(
-      "Call on arrival",
-    );
-    expect(noteSaved.dayDecisions).toEqual(decisions);
-
+    await saveDayNotes("Call on arrival");
     await accept(first.id);
     await confirmBooking();
 
@@ -1530,7 +1578,34 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     await editor
       .getByLabel("Reason for this day’s revision")
       .fill("Added transport");
+
+    await editor.getByRole("button", { name: /^Day 2/ }).click();
+    await editor.getByRole("button", { name: "Add fee" }).click();
+    await fee.getByLabel("Name").fill("Second-day transport");
+    await fee.getByLabel("Amount (₱)").fill("250");
+    await fee.getByRole("button", { name: "Save" }).click();
+
+    const revisedDay = await saveDay(secondId, secondDate, 31);
+    await read<InquiryWorkflow>(
+      await page.request.post(api("workflow"), {
+        headers,
+        data: {
+          requestId: randomUUID(),
+          expectedRevision: revisedDay.revision,
+          expectedBookingRevision: revisedDay.bookingRevision,
+          action: { kind: "confirm_day", eventDayId: secondId },
+        },
+      }),
+    );
+
+    await editor.getByRole("button", { name: "Save draft", exact: true }).click();
+    await expect(editor.getByText("Day 2 changed. Review it before sending.")).toBeVisible();
+    await editor.getByRole("button", { name: "Review latest day" }).click();
+    await expect(editor.getByText("Latest plan loaded. Review this day before sending.")).toBeVisible();
+    await expect(editor.getByText("Second-day transport", { exact: true })).toBeVisible();
+
     const replacement = await send();
+    expect(replacement.days[1]?.items.find(({ name }) => name === "Second-day transport")?.amountMinor).toBe(25000);
     expect(replacement.days.map(({ eventDayId }) => eventDayId)).toEqual([
       firstId,
       secondId,

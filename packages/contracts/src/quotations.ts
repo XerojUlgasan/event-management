@@ -326,6 +326,8 @@ export const quotationDraftSchema = z.strictObject({
   revision: id,
   reviewedAt: timestamp.nullable(),
   items: quotationInputItemsSchema,
+  // Persisted draft adjustment ID to the issued adjustment it inherited.
+  adjustmentOrigins: z.record(id, id).optional(),
   revisionReason: z.string().nullable(),
 });
 
@@ -341,12 +343,15 @@ export const quotationPreparationSchema = z
     ...sourceFields,
     bookingRequestId: id,
     blockers: z.array(z.string()),
+    // Server-classified hard blockers. Older responses use blockers only.
+    blockingMessages: z.array(z.string()).optional(),
     // Total the customer already accepted for a scheduled day.
     agreedAmountMinor: amount.nullable(),
     unpricedVenueExcessMinutes: z.int().nonnegative(),
     unavailablePackageAddonCount: z.int().nonnegative().optional(),
     unchangedExtraKeys: z.array(z.string()).optional(),
     draft: quotationDraftSchema.nullable(),
+    draftNeedsRefresh: z.boolean().optional(),
     items: z.array(quotationEstimateItemSchema),
   })
   .refine(

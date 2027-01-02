@@ -33,7 +33,7 @@ import {
   outdateBookingQuotationData,
   outdateEventDayQuotationData,
 } from "../../data/quotations/outdate-event-day-quotation.js";
-import { preserveIssuedQuotationNotesScope } from "../quotations/daily-quotation.js";
+import { preserveQuotationNotesScope } from "../quotations/daily-quotation.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
 import { cancelBookingEventDaysService } from "./cancel-booking-event-days.js";
 import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
@@ -643,7 +643,7 @@ export async function savePlan(
       ),
     )
   ) {
-    await preserveIssuedQuotationNotesScope(
+    await preserveQuotationNotesScope(
       trx,
       booking.id,
       previous.id,
