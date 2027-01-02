@@ -406,6 +406,8 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
 
   const noDeposit = (balanceMinor: number) => ({
     expiresAt: null,
+    customerResponse: null,
+    withdrawnAt: null,
     downPaymentMinor: null,
     payment: {
       required: false,
@@ -416,6 +418,7 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       balanceMinor,
       excessMinor: 0,
       unappliedMinor: 0,
+      pendingCheckout: false,
       canPay: false,
     },
   });
