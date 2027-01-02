@@ -1,0 +1,3 @@
+- **Outdated** — The booking plan changed.
+- **Expired** — The time to act ran out.
+- **Replaced** — A newer version was sent.
