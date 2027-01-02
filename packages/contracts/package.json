@@ -39,6 +39,7 @@
     "./limits/booking-requests": "./src/limits/booking-requests.ts",
     "./limits/catalog": "./src/limits/catalog.ts",
     "./limits/showcase": "./src/limits/showcase.ts",
+    "./venue-conflict": "./src/venue-conflict.ts",
     "./subscription-status": "./src/subscription-status.ts",
     "./profile": "./src/profile.ts"
   },
