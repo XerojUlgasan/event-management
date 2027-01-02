@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import {
   Badge,
   Button,
@@ -14,7 +14,11 @@ import type {
 } from "@event-management/contracts/organizer-catalog";
 import type { HouseRule } from "@event-management/contracts/catalog-service-terms";
 import { MAX_CATALOG_TEXT_LENGTH } from "@event-management/contracts/limits/catalog";
-import { saveAdminVenue } from "../../../../lib/data/catalog/organizer-catalog";
+import {
+  getVenueEventLimit,
+  saveAdminVenue,
+  setVenueEventLimit,
+} from "../../../../lib/data/catalog/organizer-catalog";
 import {
   centavosToPesos,
   pesosToCentavos,
@@ -29,6 +33,7 @@ import { VenuePinPicker } from "./VenuePinPicker";
 
 type VenueDraft = Omit<VenueInput, "maxGuests"> & {
   maxGuests: number | null;
+  maxSimultaneousEvents: number | null;
   picking?: boolean;
 };
 
@@ -58,6 +63,15 @@ function validateVenue(draft: VenueDraft) {
 
   if (!nonNegative(draft.setupMinutes) || !nonNegative(draft.cleanupMinutes))
     return "Setup and cleanup must be whole minutes, zero or more.";
+
+  if (draft.maxSimultaneousEvents != null) {
+    if (
+      !Number.isInteger(draft.maxSimultaneousEvents) ||
+      draft.maxSimultaneousEvents < 1 ||
+      draft.maxSimultaneousEvents > 2147483647
+    )
+      return "Events at the same time must be a whole number from 1 to 2147483647.";
+  }
 
   if (
     draft.houseRules?.some(({ title, rule }) => !title.trim() || !rule.trim())
@@ -188,11 +202,19 @@ function VenueFields({
   change,
   photos,
   organizerSlug,
+  limitLoading,
+  limitError,
+  setLimitError,
+  onRetryLimitLoad,
 }: {
   draft: VenueDraft;
   change: (draft: VenueDraft) => void;
   photos: ReactNode;
   organizerSlug: string;
+  limitLoading: boolean;
+  limitError: string | null;
+  setLimitError: (error: string | null) => void;
+  onRetryLimitLoad?: () => void;
 }) {
   const set = (patch: Partial<VenueDraft>) => change({ ...draft, ...patch });
 
@@ -350,6 +372,50 @@ function VenueFields({
             value={draft.cleanupMinutes ?? ""}
             onChange={(cleanupMinutes) => set({ cleanupMinutes })}
           />
+          <div>
+            <FormField
+              label="Events at the same time"
+              description="How many events this venue can host at once. Setup and cleanup time count. This is separate from the guest limit."
+            >
+              {(field) => (
+                <Input
+                  {...field}
+                  variant="plain"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={draft.maxSimultaneousEvents ?? ""}
+                  onChange={(event) =>
+                    set({
+                      maxSimultaneousEvents:
+                        event.target.value === ""
+                          ? null
+                          : Number(event.target.value),
+                    })
+                  }
+                  disabled={limitLoading || limitError !== null}
+                />
+              )}
+            </FormField>
+            {draft.maxSimultaneousEvents == null && (
+              <p className="form-help">
+                No limit set. Customers can book this venue even when another
+                event is using it.
+              </p>
+            )}
+            {limitError && (
+              <p className="form-error" role="alert">
+                {limitError}{" "}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={onRetryLimitLoad}
+                >
+                  Retry
+                </button>
+              </p>
+            )}
+          </div>
         </div>
       </section>
       <section className="pes-section">
@@ -378,7 +444,7 @@ export function VenueEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [initial] = useState<VenueDraft>(() => ({
+  const [initial, setInitial] = useState<VenueDraft>(() => ({
     name: venue?.name ?? "",
     description: venue?.description ?? "",
     location: venue?.location ?? null,
@@ -389,9 +455,50 @@ export function VenueEditor({
     overtimeRateMinor: venue?.overtimeRateMinor ?? undefined,
     setupMinutes: venue?.setupMinutes ?? undefined,
     cleanupMinutes: venue?.cleanupMinutes ?? undefined,
+    maxSimultaneousEvents: null,
     houseRules: venue?.houseRules ?? [],
     published: Boolean(venue?.publishedAt),
   }));
+
+  const [limitLoading, setLimitLoading] = useState(false);
+  const [limitError, setLimitError] = useState<string | null>(null);
+  const [originalLimit, setOriginalLimit] = useState<number | null>(null);
+  const [limitRetryKey, setLimitRetryKey] = useState(0);
+
+  // Load existing event limit for editing venues
+  useEffect(() => {
+    if (!venue) return;
+
+    let cancelled = false;
+    setLimitLoading(true);
+    setLimitError(null);
+
+    getVenueEventLimit(organizerSlug, venue.id)
+      .then((limit) => {
+        if (!cancelled) {
+          const limitValue = limit?.maxSimultaneousEvents ?? null;
+          setInitial((prev) => ({
+            ...prev,
+            maxSimultaneousEvents: limitValue,
+          }));
+          setOriginalLimit(limitValue);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLimitError("Failed to load event limit");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLimitLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [organizerSlug, venue?.id, limitRetryKey]);
 
   const gallery = useGallery(venue, organizerSlug);
   const { manageBlocked } = useWriteAccess();
@@ -429,9 +536,15 @@ export function VenueEditor({
 
         if (!venue && !gallery.coverId) return "Add at least one photo.";
       }}
-      onSave={async ({ picking: _picking, ...draft }) => {
+      onSave={async ({
+        picking: _picking,
+        maxSimultaneousEvents,
+        ...draft
+      }) => {
         if (draft.maxGuests == null) throw new Error("Enter a venue capacity.");
-        await saveAdminVenue(
+
+        // Save the venue first
+        const savedVenue = await saveAdminVenue(
           organizerSlug,
           {
             ...draft,
@@ -446,12 +559,38 @@ export function VenueEditor({
             ? { id: venue.id, expectedUpdatedAt: venue.updatedAt }
             : undefined,
         );
+
+        // Get the venue ID (new venues return the created venue with an id)
+        const venueId = venue?.id ?? savedVenue.id;
+
+        // For existing venues, compare with original limit and update if changed
+        if (venue) {
+          try {
+            // Only PUT if the value changed from what was originally loaded
+            if (originalLimit !== maxSimultaneousEvents) {
+              await setVenueEventLimit(
+                organizerSlug,
+                venueId,
+                maxSimultaneousEvents,
+              );
+            }
+          } catch (error) {
+            // If we fail to save the limit, report the partial failure
+            throw new Error(
+              "The venue was saved, but the event limit was not. Try again.",
+            );
+          }
+        }
       }}
       renderFields={(draft, setDraft) => (
         <VenueFields
           organizerSlug={organizerSlug}
           draft={draft}
           change={setDraft}
+          limitLoading={limitLoading}
+          limitError={limitError}
+          setLimitError={setLimitError}
+          onRetryLimitLoad={() => setLimitRetryKey((k) => k + 1)}
           photos={<CatalogPhotosField gallery={gallery} name={draft.name} />}
         />
       )}
