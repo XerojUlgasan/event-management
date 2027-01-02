@@ -10,8 +10,8 @@ import {
   type ObjectValue,
 } from "./xendit-events.js";
 import {
-  applyBookingPaymentUpdate,
   autoConfirmPaidBooking,
+  settleBookingPayment,
 } from "../booking-payments/fulfill.js";
 
 // Philippine civil time is UTC+08:00. Clamp the date before restoring the time.
@@ -282,12 +282,18 @@ export async function processXenditWebhook(
       object(payload.data),
     );
     // Booking payments are separate records; each handler ignores the other's.
-    await applyBookingPaymentUpdate(
-      trx,
+    const paymentEvent = readXenditPaymentEvent(
       payload.event,
       payload.business_id,
       object(payload.data),
     );
+
+    if (paymentEvent)
+      await settleBookingPayment(trx, {
+        source: "webhook",
+        event: paymentEvent,
+      });
+
     await trx
       .updateTable("xendit_webhook_events")
       .set({ processed_at: new Date() })

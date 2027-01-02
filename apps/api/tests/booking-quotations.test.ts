@@ -34,7 +34,7 @@ import { resolvePackageDetails } from "../src/services/packages/package-response
 import { resolveCustomerDay } from "../src/services/booking-requests/resolve-customer-day.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
@@ -1212,7 +1212,7 @@ async function confirm(bookingId: string, quotationId: string, status = 200) {
 }
 
 for (const destination of ["separate", "included", "customer_provided"] as const) {
-  test(`submitted venue journey resolves help as ${destination} and preserves quote history`, async () => {
+  test(`submitted venue journey resolves help as ${destination} and preserves quote history`, async (t) => {
     const pkg = await insertPackageFixture(db, {
       name: "Venue journey package",
       slug: `venue-journey-${randomUUID()}`,
@@ -1395,22 +1395,10 @@ for (const destination of ["separate", "included", "customer_provided"] as const
         request_amount: 100,
         captures: [{ capture_id: randomUUID(), capture_amount: 100, capture_timestamp: new Date().toISOString() }],
       };
-      const { applyBookingPaymentUpdate, autoConfirmPaidBooking } =
-        await import("../src/services/booking-payments/fulfill.js");
-      const savedFetch = globalThis.fetch;
+      await mockBookingCapture(t, payment);
 
-      globalThis.fetch = async () => { throw new Error("Provider calls are forbidden in this test"); };
-
-      try {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          await db.transaction().execute((trx) =>
-            applyBookingPaymentUpdate(trx, "payment.capture", payment.business_id, payment, payment),
-          );
-          await autoConfirmPaidBooking(db, reference);
-        }
-      } finally {
-        globalThis.fetch = savedFetch;
-      }
+      for (let attempt = 0; attempt < 2; attempt++)
+        await read(await bookingWebhook("payment.capture", payment), 200);
 
       const paid = await pool.query("SELECT status, review_reason FROM booking_payments WHERE id=$1", [reference]);
       assert.deepEqual(paid.rows, [{ status: "paid", review_reason: null }]);
@@ -1469,7 +1457,7 @@ test("manual and covered automatic confirmation stop on a live help request", as
   assert.equal(result.rows[0].status, "requested");
 });
 
-test("a repeated verified payment cannot bypass a live venue help request", async () => {
+test("a repeated verified payment cannot bypass a live venue help request", async (t) => {
   const { bookingId, saturday } = await fixture();
   await pool.query("update event_days set venue_kind='help_requested' where id=$1", [saturday]);
   const quote = await deliver(bookingId, undefined, [], undefined, {
@@ -1490,15 +1478,10 @@ test("a repeated verified payment cannot bypass a live venue help request", asyn
     request_amount: 2_000,
     captures: [{ capture_id: randomUUID(), capture_amount: 2_000, capture_timestamp: new Date().toISOString() }],
   };
-  const { applyBookingPaymentUpdate, autoConfirmPaidBooking } =
-    await import("../src/services/booking-payments/fulfill.js");
+  await mockBookingCapture(t, payment);
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await db.transaction().execute((trx) =>
-      applyBookingPaymentUpdate(trx, "payment.capture", payment.business_id, payment, payment),
-    );
-    await autoConfirmPaidBooking(db, reference);
-  }
+  for (let attempt = 0; attempt < 2; attempt++)
+    await read(await bookingWebhook("payment.capture", payment), 200);
 
   const saved = await pool.query("select status, review_reason from booking_payments where id=$1", [reference]);
   assert.deepEqual(saved.rows, [{ status: "paid", review_reason: null }]);
@@ -1526,7 +1509,7 @@ async function recordPaidDownPayment(
   return rows[0]!.id;
 }
 
-test("verified captures are recorded once and a superseded checkout cannot confirm the booking", async () => {
+test("verified captures are recorded once and a superseded checkout cannot confirm the booking", async (t) => {
   const { bookingId } = await fixture();
   const terms = {
     expiryDays: 7 as const,
@@ -1571,25 +1554,19 @@ test("verified captures are recorded once and a superseded checkout cannot confi
       },
     ],
   };
-  const { applyBookingPaymentUpdate, autoConfirmPaidBooking } =
-    await import("../src/services/booking-payments/fulfill.js");
 
-  async function apply(verified: typeof providerPayment) {
-    await db
-      .transaction()
-      .execute((trx) =>
-        applyBookingPaymentUpdate(
-          trx,
-          "payment.capture",
-          providerPayment.business_id,
-          providerPayment,
-          verified,
-        ),
-      );
-    await autoConfirmPaidBooking(db, reference);
-  }
+  const callback = (created: string) =>
+    bookingWebhook("payment.capture", providerPayment, created);
 
-  await apply({ ...providerPayment, request_amount: 2_001 });
+  let verified = { ...providerPayment, request_amount: 2_001 };
+
+  await mockBookingXendit(t, async (url) => {
+    assert.equal(url, `https://api.xendit.co/v3/payments/${providerPayment.payment_id}`);
+
+    return Response.json(verified);
+  });
+
+  await read(await callback("2026-12-01T00:00:00Z"), 200);
 
   const bookingPayment = async () =>
     (
@@ -1615,8 +1592,9 @@ test("verified captures are recorded once and a superseded checkout cannot confi
     ).rows;
 
   assert.deepEqual(await paymentNotices(), []);
-  await apply(providerPayment);
-  await apply(providerPayment);
+  verified = providerPayment;
+  await read(await callback("2026-12-01T00:00:01Z"), 200);
+  await read(await callback("2026-12-01T00:00:02Z"), 200);
   assert.deepEqual(await paymentNotices(), [
     {
       type: "payment_received",
@@ -1647,6 +1625,396 @@ test("verified captures are recorded once and a superseded checkout cannot confi
   const state = await workflow(bookingId);
   assert.ok(state.days.every(({ status }) => status === "requested"));
   await confirm(bookingId, revised.id, 409);
+});
+
+async function mockBookingXendit(
+  t: TestContext,
+  fetch: typeof globalThis.fetch,
+) {
+  const { config } = await import("../src/env.js");
+  const settings = {
+    XENDIT_SECRET_KEY: config.XENDIT_SECRET_KEY,
+    XENDIT_WEBHOOK_SECRET: config.XENDIT_WEBHOOK_SECRET,
+    WEB_ORIGIN: config.WEB_ORIGIN,
+  };
+  config.XENDIT_SECRET_KEY = "test-secret";
+  config.XENDIT_WEBHOOK_SECRET = "test-booking-callback";
+  config.WEB_ORIGIN = "https://salikha.example.test";
+  t.after(() => {
+    Object.assign(config, settings);
+  });
+
+  return t.mock.method(globalThis, "fetch", fetch);
+}
+
+async function mockBookingCapture<T extends { payment_id: string }>(
+  t: TestContext,
+  payment: T,
+) {
+  await mockBookingXendit(t, async (url) => {
+    assert.equal(
+      url,
+      `https://api.xendit.co/v3/payments/${payment.payment_id}`,
+    );
+
+    return Response.json(payment);
+  });
+}
+
+function bookingWebhook<T extends { business_id: string }>(
+  event: string,
+  data: T,
+  created = new Date().toISOString(),
+) {
+  return app.request("/v1/webhooks/xendit", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-callback-token": "test-booking-callback",
+    },
+    body: JSON.stringify({
+      event,
+      business_id: data.business_id,
+      data,
+      created,
+    }),
+  });
+}
+
+async function settlementFixture(t: TestContext) {
+  const { bookingId } = await fixture();
+  const quote = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7,
+    downPayment: { type: "fixed", value: 2_000 },
+    autoConfirm: true,
+  });
+  await answer(quote.id, "accepted");
+  const path = `/quotations/${quote.id}`;
+  const capture = {
+    capture_id: randomUUID(),
+    capture_amount: 2_000,
+    capture_timestamp: new Date(Date.now() - 60_000).toISOString(),
+  };
+  const session = {
+    payment_session_id: randomUUID(),
+    payment_id: randomUUID(),
+    payment_request_id: randomUUID(),
+    reference_id: "",
+    business_id: "booking-payments-test",
+    amount: 2_000,
+    currency: "PHP",
+    session_type: "PAY",
+    mode: "PAYMENT_LINK",
+    status: "COMPLETED",
+    expires_at: "",
+    payment_link_url: "https://checkout.example.test/booking",
+  };
+  const payment = {
+    payment_id: session.payment_id,
+    payment_request_id: session.payment_request_id,
+    business_id: session.business_id,
+    type: "PAY",
+    status: "SUCCEEDED",
+    capture_method: "AUTOMATIC",
+    currency: session.currency,
+    request_amount: session.amount,
+    captures: [capture],
+  };
+
+  const provider = {
+    lookupSession: () => Response.json(session),
+    lookupPayment: async (_signal?: AbortSignal | null) =>
+      Response.json({ ...payment, reference_id: session.reference_id }),
+    beforeSavingSession: async () => {},
+  };
+
+  const fetch = await mockBookingXendit(t, async (url, init) => {
+    if (url === "https://api.xendit.co/sessions" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.amount, session.amount);
+      assert.equal(body.currency, session.currency);
+      session.reference_id = body.reference_id;
+      session.expires_at = body.expires_at;
+      await provider.beforeSavingSession();
+
+      return Response.json({ ...session, status: "ACTIVE", payment_id: null });
+    }
+
+    if (url === `https://api.xendit.co/sessions/${session.payment_session_id}`)
+      return provider.lookupSession();
+
+    if (url === `https://api.xendit.co/v3/payments/${session.payment_id}`)
+      return provider.lookupPayment(init?.signal);
+
+    throw new Error(`Unexpected provider request: ${String(url)}`);
+  });
+
+  const paymentRow = async () =>
+    (
+      await pool.query(
+        `SELECT status, paid_at, review_reason, xendit_session_id, xendit_payment_id
+       FROM booking_payments WHERE id=$1`,
+        [session.reference_id],
+      )
+    ).rows[0];
+
+  const confirmationCount = async () =>
+    (
+      await pool.query(
+        `SELECT count(*)::int AS count FROM messages m
+       JOIN conversations c ON c.id=m.conversation_id
+       WHERE c.booking_request_id=$1 AND m.inquiry_milestone='booking_confirmed'`,
+        [bookingId],
+      )
+    ).rows[0].count;
+
+  async function assertSettlement(
+    reviewReason: string | null,
+    confirmations: number,
+  ) {
+    assert.deepEqual(await paymentRow(), {
+      status: "paid",
+      paid_at: new Date(capture.capture_timestamp),
+      review_reason: reviewReason,
+      xendit_session_id: session.payment_session_id,
+      xendit_payment_id: session.payment_id,
+    });
+    const receipts = await pool.query(
+      "SELECT id FROM booking_payments WHERE booking_request_id=$1 AND status='paid'",
+      [bookingId],
+    );
+    assert.deepEqual(receipts.rows, [{ id: session.reference_id }]);
+    const notices = await pool.query(
+      "SELECT type, recipient_user_id FROM notifications WHERE source_event_id=$1 ORDER BY type",
+      [session.reference_id],
+    );
+    assert.deepEqual(notices.rows, [
+      { type: "payment_received", recipient_user_id: adminId },
+      { type: "payment_sent", recipient_user_id: customerId },
+    ]);
+    assert.equal(await confirmationCount(), confirmations);
+  }
+
+  return {
+    bookingId,
+    session,
+    capture,
+    provider,
+    fetch,
+    paymentRow,
+    confirmationCount,
+    assertSettlement,
+    start: async (status = 200) =>
+      read(await call(`${path}/payment`, "POST", {}, customerCookie), status),
+    quote: async (cookie = customerCookie, status = 200) =>
+      read(await call(path, "GET", undefined, cookie), status),
+    completed: async (status = 200, created?: string) =>
+      read(
+        await bookingWebhook("payment_session.completed", session, created),
+        status,
+      ),
+  };
+}
+
+for (const order of ["webhook first", "lookup first", "overlap"] as const) {
+  test(`booking settlement records one receipt and confirms once with ${order}`, async (t) => {
+    const flow = await settlementFixture(t);
+    assert.equal(
+      (await flow.start()).checkoutUrl,
+      flow.session.payment_link_url,
+    );
+    await flow.quote(otherCookie, 404);
+    assert.equal(flow.fetch.mock.callCount(), 1);
+
+    if (order === "webhook first") {
+      assert.deepEqual(await flow.completed(), { received: true });
+    } else if (order === "lookup first") {
+      const { quotation } = await flow.quote();
+      assert.equal(quotation.payment.dueMinor, 0);
+      await flow.completed();
+    } else {
+      const lookupPayment = flow.provider.lookupPayment;
+      let arrivals = 0;
+      let release!: () => void;
+
+      const bothFetching = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+      flow.provider.lookupPayment = async (signal) => {
+        if (++arrivals === 2) release();
+
+        await Promise.race([
+          bothFetching,
+          new Promise<never>((_, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason), {
+              once: true,
+            });
+          }),
+        ]);
+
+        return lookupPayment();
+      };
+      await Promise.all([flow.quote(), flow.completed()]);
+      assert.equal(arrivals, 2);
+    }
+
+    const { quotation } = await flow.quote();
+    assert.equal(quotation.payment.dueMinor, 0);
+    await flow.assertSettlement(null, 1);
+  });
+}
+
+test("owned quotation lookup ignores missing and mismatched evidence, then recovers from provider outage", async (t) => {
+  const flow = await settlementFixture(t);
+  await flow.start();
+
+  const realSession = flow.provider.lookupSession;
+  const realPayment = flow.provider.lookupPayment;
+
+  const pending = async () => {
+    const { quotation } = await flow.quote();
+    assert.equal(quotation.payment.dueMinor, 200_000);
+    assert.equal((await flow.paymentRow()).status, "pending");
+    assert.equal(await flow.confirmationCount(), 0);
+  };
+
+  flow.provider.lookupSession = () =>
+    Response.json({ ...flow.session, business_id: "other-business" });
+  await pending();
+  flow.provider.lookupSession = () =>
+    Response.json({ ...flow.session, payment_id: null });
+  await pending();
+  assert.equal(
+    flow.fetch.mock.callCount(),
+    3,
+    "invalid sessions stop before payment fetch",
+  );
+
+  flow.provider.lookupSession = realSession;
+  flow.provider.lookupPayment = async () => new Response(null, { status: 404 });
+  await pending();
+  flow.provider.lookupPayment = async () =>
+    Response.json({
+      ...(await (await realPayment()).json()),
+      request_amount: 2_001,
+    });
+  await pending();
+  flow.provider.lookupPayment = async () =>
+    Response.json({
+      ...(await (await realPayment()).json()),
+      payment_request_id: randomUUID(),
+    });
+  await pending();
+  flow.provider.lookupPayment = async () => new Response(null, { status: 503 });
+  await pending();
+  await flow.completed(503);
+  assert.equal((await flow.paymentRow()).status, "pending");
+  const notices = await pool.query(
+    "SELECT id FROM notifications WHERE source_event_id=$1",
+    [flow.session.reference_id],
+  );
+  assert.equal(notices.rowCount, 0);
+
+  flow.provider.lookupPayment = realPayment;
+  assert.equal((await flow.quote()).quotation.payment.dueMinor, 0);
+  await flow.completed();
+  await flow.assertSettlement(null, 1);
+});
+
+test("closure before saving the checkout ID still permits recording a late capture for review", async (t) => {
+  const flow = await settlementFixture(t);
+
+  const expired = () => ({
+    ...flow.session,
+    status: "EXPIRED",
+    payment_id: null,
+  });
+
+  flow.provider.beforeSavingSession = async () => {
+    assert.equal((await flow.paymentRow()).xendit_session_id, null);
+    flow.provider.lookupSession = () =>
+      Response.json({ ...expired(), reference_id: randomUUID() });
+    await read(
+      await bookingWebhook("payment_session.expired", {
+        ...expired(),
+        updated: flow.session.expires_at,
+      }),
+      200,
+    );
+    assert.equal((await flow.paymentRow()).status, "pending");
+
+    flow.provider.lookupSession = () => Response.json(expired());
+    await read(await bookingWebhook("payment_session.expired", expired()), 200);
+    assert.equal((await flow.paymentRow()).status, "expired");
+  };
+  await flow.start(409);
+  assert.equal((await flow.paymentRow()).xendit_session_id, null);
+  await read(
+    await call(
+      `/booking-requests/${flow.bookingId}/cancel`,
+      "PATCH",
+      { reason: "Plans changed" },
+      customerCookie,
+    ),
+    200,
+  );
+  const {
+    rows: [closure],
+  } = await pool.query<{ created_at: Date }>(
+    "SELECT created_at FROM booking_request_status_history WHERE booking_request_id=$1 AND status='cancelled'",
+    [flow.bookingId],
+  );
+  flow.capture.capture_timestamp = new Date(
+    closure.created_at.getTime() + 1_000,
+  ).toISOString();
+
+  await flow.completed();
+  await flow.quote();
+  await flow.assertSettlement("booking_closed", 0);
+});
+
+test("processed booking webhook replay retries a rolled-back confirmation", async (t) => {
+  const flow = await settlementFixture(t);
+  await flow.start();
+  await pool.query(`
+    CREATE FUNCTION reject_test_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Injected delivery failure'; END $$;
+    CREATE TRIGGER reject_test_confirmation BEFORE INSERT ON messages
+      FOR EACH ROW WHEN (NEW.inquiry_milestone = 'booking_confirmed')
+      EXECUTE FUNCTION reject_test_confirmation();
+  `);
+
+  const eventRows = async () =>
+    (
+      await pool.query(
+        "SELECT id, processed_at IS NOT NULL AS processed FROM xendit_webhook_events WHERE resource_id=$1",
+        [flow.session.payment_session_id],
+      )
+    ).rows;
+
+  try {
+    await flow.completed(503, "2026-12-01T00:00:00Z");
+    await flow.assertSettlement(null, 0);
+    assert.ok(
+      (await workflow(flow.bookingId)).days.every(
+        ({ status }) => status === "requested",
+      ),
+    );
+  } finally {
+    await pool.query(
+      "DROP TRIGGER reject_test_confirmation ON messages; DROP FUNCTION reject_test_confirmation()",
+    );
+  }
+
+  const processed = await eventRows();
+  assert.equal(processed.length, 1);
+  assert.equal(processed[0].processed, true);
+  const providerCalls = flow.fetch.mock.callCount();
+  await flow.completed(200, "2026-12-01T00:01:00Z");
+  assert.deepEqual(await eventRows(), processed);
+  assert.equal(flow.fetch.mock.callCount(), providerCalls);
+  await flow.assertSettlement(null, 1);
 });
 
 test("explicit credit covers a lower revised deposit and confirms once after acceptance", async () => {

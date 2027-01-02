@@ -64,6 +64,10 @@ export function readXenditPaymentEvent(
   };
 }
 
+export type ParsedPaymentEvent = NonNullable<
+  ReturnType<typeof readXenditPaymentEvent>
+>;
+
 function capture(value: ObjectValue) {
   if (!Array.isArray(value.captures) || value.captures.length !== 1)
     return null;
@@ -84,13 +88,40 @@ function capture(value: ObjectValue) {
   return { at, amount: item.capture_amount, id: item.capture_id };
 }
 
+export function verifyXenditPaymentRecord(
+  verified: ObjectValue,
+  expected: {
+    referenceId: string;
+    businessId: string;
+    amount: number;
+    currency: string;
+    paymentId: string;
+  },
+) {
+  const captured = capture(verified);
+
+  if (
+    !captured ||
+    captured.amount !== expected.amount ||
+    typeof captured.id !== "string" ||
+    !captured.id ||
+    verified.payment_id !== expected.paymentId ||
+    verified.reference_id !== expected.referenceId ||
+    verified.business_id !== expected.businessId ||
+    verified.type !== "PAY" ||
+    verified.status !== "SUCCEEDED" ||
+    verified.capture_method !== "AUTOMATIC" ||
+    verified.currency !== expected.currency ||
+    verified.request_amount !== expected.amount
+  )
+    return null;
+
+  return { ...captured, paymentId: expected.paymentId };
+}
+
 // Reads the provider's own record. A callback or redirect is never proof.
 export async function verifyXenditCapture(
-  {
-    event,
-    data,
-    businessId,
-  }: NonNullable<ReturnType<typeof readXenditPaymentEvent>>,
+  { event, data, businessId }: ParsedPaymentEvent,
   expected: {
     referenceId: string;
     amount: number;
@@ -111,23 +142,13 @@ export async function verifyXenditCapture(
 
   if (!verified) return null;
 
-  const captured = capture(verified);
+  const captured = verifyXenditPaymentRecord(verified, {
+    ...expected,
+    businessId,
+    paymentId: data.payment_id,
+  });
 
-  if (
-    !captured ||
-    captured.amount !== expected.amount ||
-    typeof captured.id !== "string" ||
-    !captured.id ||
-    verified.payment_id !== data.payment_id ||
-    verified.reference_id !== expected.referenceId ||
-    verified.business_id !== businessId ||
-    verified.type !== "PAY" ||
-    verified.status !== "SUCCEEDED" ||
-    verified.capture_method !== "AUTOMATIC" ||
-    verified.currency !== expected.currency ||
-    verified.request_amount !== expected.amount
-  )
-    return null;
+  if (!captured) return null;
 
   if (event === "payment.capture") {
     const callbackCapture = capture(data);
