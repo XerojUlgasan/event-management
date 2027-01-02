@@ -4,6 +4,7 @@ import {
   catalogCollectionSchema,
   organizerCatalogDetailSchema,
   organizerCatalogSchema,
+  venueEventLimitSchema,
   venueInputSchema,
   venueLookupInputSchema,
   venueLookupResultSchema,
@@ -17,7 +18,9 @@ import type { HonoEnv } from "../../types/hono.js";
 import { openapiJson } from "../../utils/openapi.js";
 import {
   findAdminVenueData,
+  findVenueEventLimitData,
   listAdminVenuesData,
+  setVenueEventLimitData,
 } from "../../data/venues/venue-queries.js";
 import {
   adminVenueDto,
@@ -241,6 +244,63 @@ routes.openapi(
       return c.json({ error: result.message }, result.status);
 
     return c.json(result, 200);
+  },
+);
+
+const eventLimitPath = "/admin/venues/{id}/event-limit";
+
+// Null means the organizer has not set a limit, so none is enforced.
+const eventLimitResponse = jsonResponse(
+  z.object({
+    maxSimultaneousEvents:
+      venueEventLimitSchema.shape.maxSimultaneousEvents.nullable(),
+  }),
+  "Maximum simultaneous events",
+);
+
+routes.openapi(
+  createRoute({
+    method: "get",
+    path: eventLimitPath,
+    tags,
+    request: { params: idParams },
+    responses: { 200: eventLimitResponse, ...errors },
+  }),
+  async (c) => {
+    const limit = await findVenueEventLimitData(
+      c.get("db"),
+      c.get("organizer").id,
+      c.req.valid("param").id,
+    );
+
+    return limit
+      ? c.json(limit, 200)
+      : c.json({ error: "Venue not found." }, 404);
+  },
+);
+
+routes.openapi(
+  createRoute({
+    method: "put",
+    path: eventLimitPath,
+    tags,
+    request: {
+      params: idParams,
+      body: { content: openapiJson(venueEventLimitSchema), required: true },
+    },
+    responses: { 200: eventLimitResponse, ...errors },
+  }),
+  async (c) => {
+    const limit = await setVenueEventLimitData(
+      c.get("db"),
+      c.get("organizer").id,
+      c.req.valid("param").id,
+      c.req.valid("json").maxSimultaneousEvents,
+    );
+
+    return limit
+      ? c.json(limit, 200)
+      : c.json({ error: "Venue not found." }, 404);
   },
 );
 

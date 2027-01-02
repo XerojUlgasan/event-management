@@ -39,6 +39,36 @@ export const findAdminVenueData = (
     .where("id", "=", id)
     .executeTakeFirst();
 
+export const findVenueEventLimitData = (
+  db: Database,
+  organizerId: string,
+  id: string,
+) =>
+  db
+    .selectFrom("venues")
+    .select("max_simultaneous_events as maxSimultaneousEvents")
+    .where("id", "=", id)
+    .where("organizer_id", "=", organizerId)
+    .where("archived_at", "is", null)
+    .executeTakeFirst();
+
+// The update waits for slot checks on this venue, and later checks wait for it.
+// Lowering the limit keeps every existing reservation.
+export const setVenueEventLimitData = (
+  db: Database,
+  organizerId: string,
+  id: string,
+  maxSimultaneousEvents: number,
+) =>
+  db
+    .updateTable("venues")
+    .set({ max_simultaneous_events: maxSimultaneousEvents })
+    .where("id", "=", id)
+    .where("organizer_id", "=", organizerId)
+    .where("archived_at", "is", null)
+    .returning("max_simultaneous_events as maxSimultaneousEvents")
+    .executeTakeFirst();
+
 export async function lockVenueData(
   db: Transaction<DB>,
   organizerId: string,
