@@ -5,6 +5,12 @@ export function isQuotationExtra(item: QuotationItemInput) {
   return item.part != null && item.part !== "base";
 }
 
+export function isEditableQuotationExtra(item: QuotationItemInput) {
+  return (
+    isQuotationExtra(item) && (item.type !== "service" || item.part !== "item")
+  );
+}
+
 function listingKey(item: QuotationItemInput) {
   return [
     item.type,

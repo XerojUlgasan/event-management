@@ -33,6 +33,7 @@ import {
   outdateBookingQuotationData,
   outdateEventDayQuotationData,
 } from "../../data/quotations/outdate-event-day-quotation.js";
+import { preserveQuotationNotesScope } from "../quotations/daily-quotation.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
 import { cancelBookingEventDaysService } from "./cancel-booking-event-days.js";
 import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
@@ -617,6 +618,58 @@ export async function savePlan(
         .where("event_day_id", "=", previous.id)
         .execute()
     : [];
+
+  const serviceVersion = (serviceId: string) =>
+    packageServiceById.get(serviceId)?.service_version_id ??
+    services.find(({ id }) => id === serviceId)!.version_id;
+
+  if (
+    previous?.status === "requested" &&
+    editableStatus === "requested" &&
+    addedBy === "organizer" &&
+    !moving &&
+    !packageChanged &&
+    !venueChanged &&
+    pkg?.version_id === oldPackage?.package_version_id &&
+    oldPlan &&
+    oldPlan.notes !== nextPlan.notes &&
+    isDeepStrictEqual({ ...oldPlan, notes: nextPlan.notes }, nextPlan) &&
+    oldRows.length === selectedServices.length &&
+    selectedServices.every(({ serviceId }) =>
+      oldRows.some(
+        (row) =>
+          row.service_id === serviceId &&
+          row.service_version_id === serviceVersion(serviceId),
+      ),
+    )
+  ) {
+    await preserveQuotationNotesScope(
+      trx,
+      booking.id,
+      previous.id,
+      actorId,
+    );
+
+    const updated = await trx
+      .updateTable("event_days")
+      .set({
+        notes: day.notes,
+        // Refresh only an existing valid decision before the AFTER trigger runs.
+        decision_snapshot: sql`case
+          when decision_snapshot = public.event_day_decision_scope(id)
+          then jsonb_set(decision_snapshot, '{notes}', coalesce(to_jsonb(${day.notes}::text), 'null'::jsonb))
+          else decision_snapshot end`,
+        updated_at: sql<Date>`greatest(clock_timestamp(), updated_at + interval '1 microsecond')`,
+      })
+      .where("booking_request_id", "=", booking.id)
+      .where("id", "=", previous.id)
+      .where("status", "=", "requested")
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    return { id: updated.id, notesOnly: true as const };
+  }
+
   const values = {
     event_date: day.date,
     starts_at: day.startsAt,
@@ -736,9 +789,7 @@ export async function savePlan(
         selected.requestedHours &&
       old.requested_pax === selected.requestedPax &&
       old.notes === selected.notes &&
-      old.service_version_id ===
-        (packageServiceById.get(selected.serviceId)?.service_version_id ??
-          services.find(({ id }) => id === selected.serviceId)!.version_id) &&
+      old.service_version_id === serviceVersion(selected.serviceId) &&
       isDeepStrictEqual(
         orderServiceAddons(
           packageAddonChoicesSchema.parse(
@@ -756,9 +807,7 @@ export async function savePlan(
       .values({
         event_day_id: row.id,
         service_id: selected.serviceId,
-        service_version_id:
-          packageServiceById.get(selected.serviceId)?.service_version_id ??
-          services.find(({ id }) => id === selected.serviceId)!.version_id,
+        service_version_id: serviceVersion(selected.serviceId),
         addon_quantities: JSON.stringify(selected.addonQuantities),
         requested_hours: selected.requestedHours,
         requested_pax: selected.requestedPax,
@@ -767,9 +816,7 @@ export async function savePlan(
       })
       .onConflict((oc) =>
         oc.columns(["event_day_id", "service_id"]).doUpdateSet({
-          service_version_id:
-            packageServiceById.get(selected.serviceId)?.service_version_id ??
-            services.find(({ id }) => id === selected.serviceId)!.version_id,
+          service_version_id: serviceVersion(selected.serviceId),
           addon_quantities: JSON.stringify(selected.addonQuantities),
           requested_hours: selected.requestedHours,
           requested_pax: selected.requestedPax,
@@ -1122,7 +1169,8 @@ ${action.reason}`,
 
       if ("unchanged" in result) return null;
 
-      await outdateBookingQuotationData(trx, booking.id);
+      if (!("notesOnly" in result))
+        await outdateBookingQuotationData(trx, booking.id);
 
       return {
         summary: previous ? "Event day updated" : "Event day added",

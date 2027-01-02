@@ -1093,6 +1093,7 @@ async function deliver(
     "downPayment" | "expiryDays" | "autoConfirm" | "previousPaymentMinor"
   > = { downPayment: null, expiryDays: null },
   includePendingReviews = false,
+  omitMaterialScope = false,
 ) {
   const days = [];
   const state = await workflow(bookingId);
@@ -1156,6 +1157,15 @@ async function deliver(
         .map((review: { id: string }) => review.id) ?? [],
     });
   }
+
+  if (omitMaterialScope)
+    await pool.query(
+      `update event_days_quotations s
+       set day_snapshot = s.day_snapshot - 'materialScopeRevision'
+       from booking_quotations q
+       where q.id = s.booking_quotation_id and q.booking_request_id = $1 and q.status = 'draft'`,
+      [bookingId],
+    );
 
   return bookingQuotationSchema.parse(
     (
@@ -1786,6 +1796,188 @@ test("one booking confirmation schedules both days and concurrent retries delive
   );
 });
 
+test("accepted quote withdrawal pauses for live checkout and resumes after partial payment checkout closes", async (t) => {
+  const { bookingId } = await fixture();
+  const quote = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7,
+    downPayment: { type: "fixed", value: 2_000 },
+  });
+  await answer(quote.id, "accepted");
+  await recordPaidDownPayment(bookingId, quote.id, 100_000);
+
+  const providerSession = randomUUID();
+  const businessId = "booking-payments-test";
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO booking_payments (
+       organizer_id, booking_request_id, booking_quotation_id, amount_minor,
+       currency, checkout_expires_at, xendit_session_id, xendit_business_id
+     )
+     SELECT organizer_id, id, $2, 100000, 'PHP',
+       clock_timestamp() + interval '15 minutes', $3, $4
+     FROM booking_requests WHERE id = $1
+     RETURNING id`,
+    [bookingId, quote.id, providerSession, businessId],
+  );
+
+  const pending = bookingQuotationSchema.parse(
+    (
+      await read(
+        await call(`/quotations/${quote.id}`, "GET", undefined, customerCookie),
+        200,
+      )
+    ).quotation,
+  );
+  assert.equal(pending.payment.pendingCheckout, true);
+  assert.equal(pending.payment.dueMinor, 100_000);
+  assert.equal(pending.canWithdraw, false);
+  await answer(quote.id, "withdraw", 409);
+
+  await pool.query(
+    "update booking_payments set checkout_expires_at=clock_timestamp() - interval '1 minute' where id=$1",
+    [rows[0]!.id],
+  );
+  await answer(quote.id, "withdraw", 409);
+
+  const { config } = await import("../src/env.js");
+  const originalSecret = config.XENDIT_SECRET_KEY;
+  config.XENDIT_SECRET_KEY = "test-secret";
+  t.after(() => {
+    config.XENDIT_SECRET_KEY = originalSecret;
+  });
+
+  const fetchCheckout = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      reference_id: rows[0]!.id,
+      payment_session_id: providerSession,
+      business_id: businessId,
+      amount: 1_000,
+      currency: "PHP",
+      session_type: "PAY",
+      mode: "PAYMENT_LINK",
+      status: "EXPIRED",
+      expires_at: new Date(Date.now() - 60_000).toISOString(),
+    }),
+  );
+
+  const organizerReceipt = await read(
+    await call(`/organizer-operations/quotations/${quote.id}`),
+    200,
+  );
+  assert.equal(fetchCheckout.mock.callCount(), 1);
+  assert.equal(organizerReceipt.payment.pendingCheckout, false);
+  const closed = bookingQuotationSchema.parse(
+    (
+      await read(
+        await call(`/quotations/${quote.id}`, "GET", undefined, customerCookie),
+        200,
+      )
+    ).quotation,
+  );
+  assert.equal(closed.payment.pendingCheckout, false);
+  assert.equal(closed.canWithdraw, true);
+
+  await recordPaidDownPayment(bookingId, quote.id, 100_000);
+  const covered = bookingQuotationSchema.parse(
+    (
+      await read(
+        await call(`/quotations/${quote.id}`, "GET", undefined, customerCookie),
+        200,
+      )
+    ).quotation,
+  );
+  assert.equal(covered.payment.dueMinor, 0);
+  assert.equal(covered.canWithdraw, false);
+  await answer(quote.id, "withdraw", 409);
+});
+
+test("a fully credited revised deposit closes withdrawal before booking confirmation", async () => {
+  const { bookingId } = await fixture();
+  const original = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7,
+    downPayment: { type: "fixed", value: 2_000 },
+  });
+  await answer(original.id, "accepted");
+  await recordPaidDownPayment(bookingId, original.id, 200_000);
+  const revised = await deliver(bookingId, undefined, [], undefined, {
+    expiryDays: 7,
+    downPayment: { type: "fixed", value: 1_500 },
+    previousPaymentMinor: 200_000,
+    autoConfirm: false,
+  });
+
+  const { quotation } = await answer(revised.id, "accepted");
+  assert.equal(quotation.payment.appliedCreditMinor, 200_000);
+  assert.equal(quotation.payment.dueMinor, 0);
+  assert.equal(quotation.canWithdraw, false);
+  await answer(revised.id, "withdraw", 409);
+  await confirm(bookingId, revised.id);
+});
+
+test("required deposit expiry blocks withdrawal while no-deposit acceptance remains withdrawable", async (t) => {
+  const required = await fixture();
+  const depositQuote = await deliver(
+    required.bookingId,
+    undefined,
+    [],
+    undefined,
+    {
+      expiryDays: 1,
+      downPayment: { type: "fixed", value: 2_000 },
+    },
+  );
+  await answer(depositQuote.id, "accepted");
+
+  const noDeposit = await fixture();
+  const acceptedQuote = await deliver(
+    noDeposit.bookingId,
+    undefined,
+    [],
+    undefined,
+    {
+      expiryDays: 1,
+      downPayment: null,
+    },
+  );
+  await answer(acceptedQuote.id, "accepted");
+
+  const { bookingQuotationDto } =
+    await import("../src/services/quotations/booking-quotation.js");
+  const { respondQuotationService } =
+    await import("../src/services/quotations/respond-quotation.js");
+  const afterDeadline =
+    Math.max(
+      Date.parse(depositQuote.expiresAt!),
+      Date.parse(acceptedQuote.expiresAt!),
+    ) + 1;
+
+  const clock = t.mock.method(Date, "now", () => afterDeadline);
+
+  try {
+    const expired = await bookingQuotationDto(db, depositQuote.id);
+
+    assert.equal(expired?.canWithdraw, false);
+    assert.equal(expired?.customerResponse, "accepted");
+
+    const blocked = await respondQuotationService(db, depositQuote.id, customerId, {
+      action: "withdraw",
+      message: null,
+    });
+
+    assert.ok("status" in blocked);
+    assert.equal(blocked.status, 409);
+    assert.equal((await bookingQuotationDto(db, acceptedQuote.id))?.canWithdraw, true);
+
+    const withdrawn = await respondQuotationService(db, acceptedQuote.id, customerId, {
+      action: "withdraw",
+      message: null,
+    });
+
+    assert.ok("withdrawnAt" in withdrawn && withdrawn.withdrawnAt);
+  } finally {
+    clock.mock.restore();
+  }
+});
+
 for (const decision of ["accepted", "declined", "withdraw"] as const) {
   test(`scheduled prices stay pinned until the whole replacement is confirmed after ${decision}`, async () => {
     const { bookingId, friday, saturday } = await fixture();
@@ -2180,7 +2372,6 @@ test("readiness blocks decisions and every material plan input clears a confirme
     "service hours": { services: [{ ...service, requestedHours: 7 }] },
     "service pax": { services: [{ ...service, requestedPax: 10 }] },
     "service note": { services: [{ ...service, notes: "Quiet until dinner" }] },
-    "day note": { notes: "Set up after lunch" },
   };
 
   for (const [field, edit] of Object.entries(edits)) {
@@ -2522,35 +2713,103 @@ for (const entryPoint of ["organizer", "customer"] as const) {
   });
 }
 
-test("restoring a requested day note cannot revive an accepted quotation", async () => {
+for (const omitMaterialScope of [false, true]) {
+  test(`day Notes preserve the confirmed plan and ${omitMaterialScope ? "an earlier" : "a new"} issued quotation`, async () => {
+    const { bookingId, friday } = await fixture();
+
+    const quote = await deliver(
+      bookingId,
+      undefined,
+      [],
+      (items) => items,
+      { downPayment: null, expiryDays: null },
+      false,
+      omitMaterialScope,
+    );
+
+    const plan: EventDayPlan = {
+      date: "2099-01-01",
+      startsAt: "2099-01-01T08:00:00Z",
+      endsAt: "2099-01-01T10:00:00Z",
+      guestCount: null,
+      venueId: null,
+      packageId: null,
+      setup: null,
+      notes: null,
+      services: [{ serviceId, requestedHours: 6 }],
+    };
+
+    const save = (day: EventDayPlan) =>
+      changeDay(bookingId, { kind: "save_day", eventDayId: friday, day });
+
+    const readIssuedSection = async () =>
+      (
+        await pool.query(
+          `select day_snapshot from event_days_quotations
+         where booking_quotation_id=$1 and event_day_id=$2`,
+          [quote.id, friday],
+        )
+      ).rows[0].day_snapshot;
+
+    const before = await workflow(bookingId);
+    const snapshot = await readIssuedSection();
+    assert.equal(Boolean(snapshot.materialScopeRevision), !omitMaterialScope);
+    assert.deepEqual((await save(plan)).dayDecisions, before.dayDecisions);
+
+    const edited = inquiryWorkflowSchema.parse(
+      await save({ ...plan, notes: "Loading dock closes at 5" }),
+    );
+    assert.deepEqual(edited.dayDecisions, before.dayDecisions);
+    assert.equal(
+      edited.days.find(({ id }) => id === friday)?.notes,
+      "Loading dock closes at 5",
+    );
+    assert.equal(await storedQuotationStatus(quote.id), "sent");
+    await answer(quote.id, "accepted");
+
+    assert.deepEqual(
+      (await save({ ...plan, notes: "Call on arrival" })).dayDecisions,
+      before.dayDecisions,
+    );
+    assert.deepEqual(await readIssuedSection(), snapshot);
+    await confirm(bookingId, quote.id);
+  });
+}
+
+test("changing Notes together with a material field still outdates the sent quotation", async () => {
   const { bookingId, friday } = await fixture();
   const quote = await deliver(bookingId);
-  await answer(quote.id, "accepted");
-  const plan: EventDayPlan = {
-    date: "2099-01-01",
-    startsAt: "2099-01-01T08:00:00Z",
-    endsAt: "2099-01-01T10:00:00Z",
-    guestCount: null,
-    venueId: null,
-    packageId: null,
-    setup: null,
-    notes: null,
-    services: [{ serviceId, requestedHours: 6 }],
-  };
+  const state = await workflow(bookingId);
 
-  const save = (day: EventDayPlan) =>
-    changeDay(bookingId, { kind: "save_day", eventDayId: friday, day });
+  const day = state.days.find(({ id }) => id === friday);
 
-  const before = await workflow(bookingId);
-  assert.deepEqual((await save(plan)).dayDecisions, before.dayDecisions);
-  assert.equal(await storedQuotationStatus(quote.id), "sent");
+  assert.ok(day);
 
-  await save({ ...plan, notes: "Loading dock closes at 5" });
-  const afterFirstEdit = await storedQuotationStatus(quote.id);
-  await save(plan);
-  await changeDay(bookingId, { kind: "confirm_day", eventDayId: friday });
-  await confirm(bookingId, quote.id, 409);
-  assert.equal(afterFirstEdit, "outdated");
+  const changed = inquiryWorkflowSchema.parse(
+    await changeDay(bookingId, {
+      kind: "save_day",
+      eventDayId: friday,
+      day: {
+        date: day.date,
+        startsAt: day.startsAt,
+        endsAt: day.endsAt,
+        guestCount: 25,
+        venueId: day.venueId,
+        packageId: day.packageId,
+        setup: day.setup,
+        notes: "Call on arrival",
+        services: [{ serviceId, requestedHours: 6 }],
+      },
+    }),
+  );
+
+  assert.equal(
+    changed.dayDecisions.find(({ eventDayId }) => eventDayId === friday)
+      ?.confirmedAt,
+    null,
+  );
+  assert.equal(await storedQuotationStatus(quote.id), "outdated");
+  await answer(quote.id, "accepted", 409);
 });
 
 for (const state of ["sent", "accepted", "confirmed"] as const) {

@@ -64,6 +64,7 @@ export async function saveInquiryQuotationDraft(
           : null,
         revisionReason: input.revisionReason,
         items: rows.map(draftItem),
+        adjustmentOrigins: saved.adjustmentOrigins,
       },
     };
   });

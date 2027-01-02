@@ -326,6 +326,8 @@ export const quotationDraftSchema = z.strictObject({
   revision: id,
   reviewedAt: timestamp.nullable(),
   items: quotationInputItemsSchema,
+  // Persisted draft adjustment ID to the issued adjustment it inherited.
+  adjustmentOrigins: z.record(id, id).optional(),
   revisionReason: z.string().nullable(),
 });
 
@@ -341,12 +343,15 @@ export const quotationPreparationSchema = z
     ...sourceFields,
     bookingRequestId: id,
     blockers: z.array(z.string()),
+    // Server-classified hard blockers. Older responses use blockers only.
+    blockingMessages: z.array(z.string()).optional(),
     // Total the customer already accepted for a scheduled day.
     agreedAmountMinor: amount.nullable(),
     unpricedVenueExcessMinutes: z.int().nonnegative(),
     unavailablePackageAddonCount: z.int().nonnegative().optional(),
     unchangedExtraKeys: z.array(z.string()).optional(),
     draft: quotationDraftSchema.nullable(),
+    draftNeedsRefresh: z.boolean().optional(),
     items: z.array(quotationEstimateItemSchema),
   })
   .refine(
@@ -385,8 +390,41 @@ export const quotationPaymentSchema = z.strictObject({
   excessMinor: amount,
   // Verified payments on this booking that do not count toward this version.
   unappliedMinor: amount,
+  // A provider checkout for this version is live or awaiting verification.
+  pendingCheckout: z.boolean().optional(),
   canPay: z.boolean(),
 });
+
+export function quotationHasExpired(
+  quote: {
+    status: string;
+    expiresAt: string | null;
+    customerResponse: string | null;
+    withdrawnAt: string | null;
+    payment?: {
+      required: boolean;
+      dueMinor: number;
+      pendingCheckout?: boolean;
+    };
+  },
+  now = Date.now(),
+) {
+  if (
+    quote.status !== "sent" ||
+    !quote.expiresAt ||
+    Date.parse(quote.expiresAt) > now
+  )
+    return false;
+
+  return (
+    !quote.customerResponse ||
+    (quote.customerResponse === "accepted" &&
+      quote.payment?.required === true &&
+      quote.payment.dueMinor > 0 &&
+      !quote.withdrawnAt &&
+      !quote.payment.pendingCheckout)
+  );
+}
 
 export const bookingCheckoutSchema = z.strictObject({
   checkoutUrl: z.url(),

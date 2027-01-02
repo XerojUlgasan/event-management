@@ -8,7 +8,7 @@ import {
 } from "../../data/quotations/find-quotation.js";
 import {
   dailyBasis,
-  matchesLegacyQuotationRevisions,
+  matchesIssuedQuotationRevisions,
 } from "./daily-quotation.js";
 import { quotationDto } from "./review-quotation.js";
 import {
@@ -92,8 +92,9 @@ export async function bookingQuotationDto(db: Database, id: string) {
     header.customer_response === null &&
     (await matchesBookingPlan(db, header.booking_request_id, id, false));
   const expiresAt = quotationDeadline(header);
+  const now = Date.now();
 
-  if (expiresAt && expiresAt.getTime() <= Date.now()) current = false;
+  if (expiresAt && expiresAt.getTime() <= now) current = false;
 
   const total = days.reduce(
     (sum, day) => sum + BigInt(day.totalAmountMinor),
@@ -104,6 +105,22 @@ export async function bookingQuotationDto(db: Database, id: string) {
     throw new Error("Quotation total outside supported range");
 
   const money = await quotationMoney(db, header, Number(total));
+
+  const pendingCheckout = Boolean(
+    await db
+      .selectFrom("booking_payments")
+      .select("id")
+      .where("booking_quotation_id", "=", id)
+      .where("status", "=", "pending")
+      .where((eb) =>
+        eb.or([
+          eb("checkout_expires_at", ">", new Date(now)),
+          eb("xendit_session_id", "is not", null),
+        ]),
+      )
+      .executeTakeFirst(),
+  );
+
   const canPay = Boolean(
     money.dueMinor > 0 &&
     open &&
@@ -111,7 +128,7 @@ export async function bookingQuotationDto(db: Database, id: string) {
     header.customer_response === "accepted" &&
     header.withdrawn_at === null &&
     expiresAt &&
-    expiresAt.getTime() - Date.now() >= MIN_CHECKOUT_WINDOW_MS &&
+    expiresAt.getTime() - now >= MIN_CHECKOUT_WINDOW_MS &&
     (await matchesBookingPlan(db, header.booking_request_id, id, true)),
   );
 
@@ -137,6 +154,7 @@ export async function bookingQuotationDto(db: Database, id: string) {
       required: header.down_payment_required,
       autoConfirm: header.auto_confirm_by !== null,
       ...money,
+      pendingCheckout,
       canPay,
     },
     expiryDays: header.expiry_days,
@@ -153,7 +171,12 @@ export async function bookingQuotationDto(db: Database, id: string) {
       open &&
       !confirmed &&
       header.customer_response === "accepted" &&
-      header.withdrawn_at === null,
+      header.withdrawn_at === null &&
+      (!header.down_payment_required || money.dueMinor > 0) &&
+      (!header.down_payment_required ||
+        (!!expiresAt && expiresAt.getTime() > now)) &&
+      !pendingCheckout &&
+      (await matchesBookingPlan(db, header.booking_request_id, id, false)),
   });
 }
 
@@ -205,20 +228,14 @@ export async function matchesBookingPlan(
       return false;
 
     const basis = await dailyBasis(db, bookingId, day.id);
-    const snapshot =
-      typeof section.day_snapshot === "string"
-        ? JSON.parse(section.day_snapshot)
-        : section.day_snapshot;
 
     if (!basis || (await hasPendingQuotationReviews(db, section.id)))
       return false;
 
-    const current =
-      basis.scopeRevision === snapshot.scopeRevision &&
-      (confirming || basis.pricingRevision === snapshot.pricingRevision);
-    const legacy = matchesLegacyQuotationRevisions(basis, snapshot, confirming);
-
-    if (!current && !legacy) return false;
+    if (
+      !(await matchesIssuedQuotationRevisions(db, basis, section, confirming))
+    )
+      return false;
   }
 
   return true;
