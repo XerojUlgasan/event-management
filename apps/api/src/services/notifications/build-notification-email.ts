@@ -230,6 +230,8 @@ export async function buildNotificationEmail(
       if (
         quote.status === "outdated" ||
         quote.status === "superseded" ||
+        quote.customerResponse !== null ||
+        quote.withdrawnAt !== null ||
         (quote.expiresAt !== null && Date.parse(quote.expiresAt) <= Date.now())
       )
         return null;

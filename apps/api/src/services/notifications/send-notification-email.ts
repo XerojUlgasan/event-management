@@ -75,11 +75,14 @@ export async function sendNotificationEmailService(
         .select(["sent_at", "expiry_days"])
         .where("id", "=", row.source_event_id)
         .where("status", "=", "sent")
+        .where("customer_response", "is", null)
+        .where("withdrawn_at", "is", null)
         .executeTakeFirst();
 
       if (!quote?.sent_at) return;
 
       const deadline = quotationDeadline(quote);
+
       if (deadline && deadline.getTime() <= Date.now()) return;
     }
 

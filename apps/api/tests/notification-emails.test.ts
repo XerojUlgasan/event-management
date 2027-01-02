@@ -301,10 +301,17 @@ async function queueQuotationEmail(
   return { quoteId: quote.id, conversationId, sentAt };
 }
 
-for (const state of ["valid", "outdated", "expired"] as const) {
+for (const state of [
+  "valid",
+  "outdated",
+  "expired",
+  "answered",
+  "withdrawn",
+  "answered while rendering",
+] as const) {
   test(`the worker handles a quotation sent email when the quotation is ${state}`, async (t) => {
     const f = await fixture();
-    const { sentAt } = await queueQuotationEmail(f);
+    const { quoteId, sentAt } = await queueQuotationEmail(f);
     const pending = await email(f);
 
     const notification = () =>
@@ -329,7 +336,45 @@ for (const state of ["valid", "outdated", "expired"] as const) {
       });
     }
 
-    assert.equal(await work(), true);
+    const recordResponse = (response: "accepted" | "declined") =>
+      db
+        .updateTable("booking_quotations")
+        .set({
+          customer_response: response,
+          responded_at: new Date(),
+          responded_by: f.customer.id,
+        })
+        .where("id", "=", quoteId)
+        .execute();
+
+    if (state === "answered") await recordResponse("declined");
+
+    if (state === "withdrawn") {
+      await recordResponse("accepted");
+      await db
+        .updateTable("booking_quotations")
+        .set({ withdrawn_at: new Date() })
+        .where("id", "=", quoteId)
+        .execute();
+    }
+
+    let workerDb = db;
+
+    if (state === "answered while rendering") {
+      workerDb = db.withPlugin({
+        transformQuery: ({ node }) => node,
+        async transformResult({ result }) {
+          if (
+            result.rows.some((row) => row.id === quoteId && row.status === "sent")
+          )
+            await recordResponse("accepted");
+
+          return result;
+        },
+      });
+    }
+
+    assert.equal(await work(workerDb), true);
     assert.equal(sent.length, state === "valid" ? 1 : 0);
     const delivered = await email(f);
 
@@ -345,6 +390,16 @@ for (const state of ["valid", "outdated", "expired"] as const) {
     assert.deepEqual(await notification(), original);
     assert.deepEqual(await jobs(), [{ status: "completed", attempts: 1 }]);
     assert.equal(await work(), false);
+
+    if (state === "answered" || state === "withdrawn") {
+      assert.equal(
+        await buildNotificationEmail(db, {
+          ...original,
+          organizer_name: 'Lumina "Best" Events',
+        }),
+        null,
+      );
+    }
   });
 }
 
@@ -359,6 +414,7 @@ test("the worker skips a quotation outdated while rendering a retry", async () =
   assert.equal(sent.length, 1);
 
   respond = () => Response.json({ id: "unexpected-delivery" });
+
   const workerDb = db.withPlugin({
     transformQuery: ({ node }) => node,
     async transformResult({ result }) {
