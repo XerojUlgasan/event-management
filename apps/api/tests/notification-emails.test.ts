@@ -19,6 +19,7 @@ import { after, afterEach, before, beforeEach, test } from "node:test";
 import { Pool, type Client } from "pg";
 import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
+import { outdateBookingQuotationData } from "../src/data/quotations/outdate-event-day-quotation.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
 import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 import { sendSubscriptionRemindersService } from "../src/services/subscriptions/send-subscription-reminders.js";
@@ -228,6 +229,115 @@ const email = (f: Fixture) =>
 
 const jobs = async () =>
   (await pool.query("select status, attempts from background_jobs")).rows;
+
+async function queueQuotationEmail(f: Fixture) {
+  const organizer = await user("admin");
+  const quote = await db
+    .insertInto("booking_quotations")
+    .values({
+      booking_request_id: f.id,
+      created_by: organizer.id,
+      expiry_days: 1,
+      version: 1,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("event_days_quotations")
+    .values({
+      booking_quotation_id: quote.id,
+      event_day_id: f.day,
+      reviewed_at: new Date(),
+      day_snapshot: JSON.stringify({
+        eventDate: "2027-02-13",
+        guestCount: 120,
+        startsAt: "2027-02-13T06:00:00.000Z",
+        endsAt: "2027-02-13T14:00:00.000Z",
+        setup: null,
+      }),
+    })
+    .execute();
+  const sentAt = new Date();
+  await db
+    .updateTable("booking_quotations")
+    .set({ status: "sent", sent_at: sentAt })
+    .where("id", "=", quote.id)
+    .execute();
+  const conversation = await db
+    .insertInto("conversations")
+    .values({
+      booking_request_id: f.id,
+      customer_id: f.customer.id,
+      organizer_id: f.organizerId,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db.transaction().execute((trx) =>
+    createNotificationData(
+      trx,
+      { userId: f.customer.id, organizerId: f.organizerId },
+      quote.id,
+      {
+        type: "quotation_sent",
+        payload: {
+          bookingRequestId: f.id,
+          conversationId: conversation.id,
+          quotationId: quote.id,
+          version: 1,
+        },
+      },
+    ),
+  );
+
+  return sentAt;
+}
+
+for (const state of ["valid", "outdated", "expired"] as const) {
+  test(`the worker handles a quotation sent email when the quotation is ${state}`, async (t) => {
+    const f = await fixture();
+    const sentAt = await queueQuotationEmail(f);
+    const pending = await email(f);
+
+    const notification = () =>
+      db
+        .selectFrom("notifications")
+        .selectAll()
+        .where("id", "=", pending.notification_id)
+        .executeTakeFirstOrThrow();
+
+    const original = await notification();
+
+    if (state === "outdated") {
+      await db.transaction().execute((trx) =>
+        outdateBookingQuotationData(trx, f.id),
+      );
+    }
+
+    if (state === "expired") {
+      t.mock.timers.enable({
+        apis: ["Date"],
+        now: sentAt.getTime() + 86_400_000,
+      });
+    }
+
+    assert.equal(await work(), true);
+    assert.equal(sent.length, state === "valid" ? 1 : 0);
+    const delivered = await email(f);
+
+    if (state === "valid") {
+      assert.equal(sent[0]!.to, f.customer.email);
+      assert.equal(sent[0]!.subject, "Your Wedding quotation is ready");
+      assert.ok(delivered.sent_at);
+    } else {
+      assert.equal(delivered.sent_at, null);
+      assert.equal(delivered.resend_email_id, null);
+    }
+
+    assert.deepEqual(await notification(), original);
+    assert.deepEqual(await jobs(), [{ status: "completed", attempts: 1 }]);
+    assert.equal(await work(), false);
+  });
+}
 
 test("every member can be notified, but only managers get an email and a job", async () => {
   const f = await fixture();

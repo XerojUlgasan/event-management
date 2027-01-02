@@ -226,6 +226,13 @@ export async function buildNotificationEmail(
       if (!fields) return null;
 
       const { quote, date, total, version } = fields;
+
+      if (
+        quote.status === "outdated" ||
+        (quote.expiresAt !== null && Date.parse(quote.expiresAt) <= Date.now())
+      )
+        return null;
+
       const message =
         quote.version > 1 ? messages.quotationUpdated : messages.quotationReady;
 
