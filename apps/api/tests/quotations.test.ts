@@ -529,7 +529,8 @@ test("all active days must be reviewed and stale day blocks the whole send", asy
     }),
     409,
   );
-  assert.equal(missing.code, undefined);
+  assert.equal(missing.code, "quotation_days_changed");
+  assert.equal(missing.resourceId, undefined);
   assert.deepEqual(await persistedState(bookingId), before);
   assert.equal(saturdayDraft.reviewedAt, null);
   await saveDay(bookingId, saturday);
@@ -1169,6 +1170,66 @@ test("outdated and replaced offers reject customer responses", async () => {
   assert.equal(changed.responseMessage, "Adjust the menu");
 });
 
+test("a newly requested day blocks a stale send until the organizer reviews it", async () => {
+  const { bookingId, friday, saturday } = await fixture();
+  const stale = await ready(bookingId, [friday, saturday]);
+  const path = `/organizer-operations/inquiries/${bookingId}/workflow`;
+  const previous = inquiryWorkflowSchema.parse(
+    await read(await call(path), 200),
+  );
+  const updated = inquiryWorkflowSchema.parse(
+    await read(
+      await call(path, "POST", {
+        requestId: randomUUID(),
+        expectedRevision: previous.revision,
+        expectedBookingRevision: previous.bookingRevision,
+        action: {
+          kind: "save_day",
+          eventDayId: null,
+          day: {
+            date: "2099-01-03",
+            startsAt: "2099-01-03T08:00:00Z",
+            endsAt: "2099-01-03T10:00:00Z",
+            guestCount: 25,
+            venueId: null,
+            packageId: null,
+            setup: null,
+            notes: null,
+            services: [{ serviceId, requestedHours: 3 }],
+          },
+        },
+      }),
+      200,
+    ),
+  );
+
+  const added = updated.days.find(({ id }) => id !== friday && id !== saturday);
+
+  assert.ok(added);
+  assert.equal(added.status, "requested");
+
+  const send = (input: typeof stale) =>
+    call(`${prefix(bookingId)}/send`, "POST", input);
+
+  const before = await persistedState(bookingId);
+  const conflict = await read(await send(stale), 409);
+  assert.equal(conflict.code, "quotation_days_changed");
+  assert.equal(conflict.resourceId, undefined);
+  assert.deepEqual(await persistedState(bookingId), before);
+
+  const dayIds = [friday, saturday, added.id];
+  const { quotation } = await read(
+    await send(await ready(bookingId, dayIds)),
+    200,
+  );
+  assert.deepEqual(
+    quotation.days
+      .map(({ eventDayId }: { eventDayId: string }) => eventDayId)
+      .sort(),
+    dayIds.sort(),
+  );
+});
+
 test("cancelling a quoted event day outdates it, clears stale drafts, and allows a fresh quote", async () => {
   const { bookingId, friday, saturday } = await fixture();
   const { quotation } = await read(
@@ -1179,7 +1240,8 @@ test("cancelling a quoted event day outdates it, clears stale drafts, and allows
     ),
     200,
   );
-  await saveDay(bookingId, friday, false);
+  const stale = await ready(bookingId, [friday, saturday]);
+  const staleDraft = draftInput(await prepare(bookingId, friday), false);
   const before = await persistedState(bookingId);
 
   const draftHeader = before.headers.find(
@@ -1257,6 +1319,20 @@ test("cancelling a quoted event day outdates it, clears stale drafts, and allows
     sentItemIds,
   );
   assert.equal(after.delivery.messages, before.delivery.messages);
+  const conflict = await read(
+    await call(`${prefix(bookingId)}/send`, "POST", stale),
+    409,
+  );
+  assert.equal(conflict.code, "quotation_days_changed");
+  assert.equal(conflict.resourceId, undefined);
+  assert.deepEqual(
+    await read(
+      await call(`${prefix(bookingId)}/draft`, "POST", staleDraft),
+      409,
+    ),
+    { error: "This event day is closed for quotation" },
+  );
+  assert.deepEqual(await persistedState(bookingId), after);
   await read(
     await call(
       `/quotations/${quotation.id}/response`,

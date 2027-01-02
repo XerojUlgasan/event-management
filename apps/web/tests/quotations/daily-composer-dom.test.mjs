@@ -84,15 +84,22 @@ before(async () => {
     const path = new URL(String(url));
 
     if (options.method === "GET") {
-      if (path.pathname.endsWith("/workflow"))
+      if (path.pathname.endsWith("/workflow")) {
+        if (scenario.workflowUnavailable)
+          return response(
+            { error: "Planning is temporarily unavailable" },
+            503,
+          );
+
         return response(
           scenario.workflow ?? {
-            days,
+            days: scenario.bookingDays,
             dayDecisions: [
               { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
             ],
           },
         );
+      }
 
       if (path.pathname.endsWith("/comparison"))
         return response(
@@ -117,6 +124,12 @@ before(async () => {
 
     if (path.pathname.endsWith("/draft")) {
       const body = JSON.parse(options.body);
+
+      if (scenario.closedDay === body.eventDayId)
+        return response(
+          { error: "This event day is closed for quotation" },
+          409,
+        );
 
       if (scenario.draftStatus)
         return response({ error: "Draft changed" }, scenario.draftStatus);
@@ -172,6 +185,32 @@ before(async () => {
     }
 
     if (path.pathname.endsWith("/send")) {
+      if (scenario.sendChecksDayList) {
+        const submitted = JSON.parse(options.body).days.map(
+          ({ eventDayId }) => eventDayId,
+        );
+
+        const active = scenario.workflow.days
+          .filter(
+            ({ status }) => status === "requested" || status === "scheduled",
+          )
+          .map(({ id }) => id);
+
+        if (
+          submitted.length !== active.length ||
+          active.some((id) => !submitted.includes(id))
+        )
+          return response(
+            {
+              error: "All active event days must be reviewed",
+              code: "quotation_days_changed",
+            },
+            409,
+          );
+
+        return response({ quotation: { id: "fresh-quotation" } });
+      }
+
       if (scenario.sendConflict) {
         const latest = scenario.saved.get("day-2");
         scenario.saved.set("day-2", {
@@ -243,7 +282,11 @@ after(async () => {
 });
 
 async function render(config = {}, overrides = {}) {
-  scenario = { saved: new Map(), ...config };
+  scenario = {
+    saved: new Map(),
+    ...config,
+    bookingDays: overrides.days ?? days,
+  };
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -321,6 +364,10 @@ function posts(suffix) {
       request.method === "POST" &&
       new URL(request.url).pathname.endsWith(suffix),
   );
+}
+
+function dayButtons() {
+  return container.querySelectorAll('[aria-label="Event days"] button');
 }
 
 test("fixed charges are read only; multiple fees and discounts can be edited, removed and restored", async () => {
@@ -444,6 +491,98 @@ test("stale draft error keeps unsaved adjustments available for recovery", async
   assert.match(container.textContent, /Latest plan loaded/);
   await click("Save draft");
   assert.ok(button("Send quotation"));
+});
+
+test("a cancelled day reloads the send scope and keeps surviving edits after a failed reload", async () => {
+  let sent = 0;
+  await render(
+    {
+      sendChecksDayList: true,
+      workflow: {
+        days: [{ ...days[0], status: "cancelled" }, days[1]],
+        dayDecisions: [
+          { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
+        ],
+      },
+    },
+    { onSent: () => sent++ },
+  );
+  await click("Send quotation");
+  assert.ok(button("Save draft").disabled);
+  assert.ok(button("Send quotation").disabled);
+  assert.ok(document.activeElement === button("Reload event days"));
+
+  scenario.workflowUnavailable = true;
+  await click("Reload event days");
+  assert.match(container.textContent, /Planning is temporarily unavailable/);
+  assert.equal(dayButtons().length, 2);
+  assert.equal(posts("/send").length, 1);
+
+  await click(dayButtons()[1].textContent.trim());
+  await add("fee", "Transport", "500");
+  scenario.workflowUnavailable = false;
+  await click("Reload event days");
+  assert.equal(dayButtons().length, 1);
+  assert.match(container.textContent, /Transport/);
+  await click("Send quotation");
+  assert.equal(sent, 1);
+  assert.deepEqual(
+    JSON.parse(posts("/send")[1].body).days.map(({ eventDayId }) => eventDayId),
+    ["day-2"],
+  );
+  assert.equal(scenario.saved.get("day-2").items.at(-1).fixedPriceMinor, 50000);
+});
+
+test("a new requested day appears on reload and uses its latest Planning decision", async () => {
+  const opened = [];
+  await render(
+    {
+      sendChecksDayList: true,
+      workflow: {
+        days: [...days, { id: "day-3", date: "2099-07-10", status: "requested" }],
+        dayDecisions: [
+          { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
+        ],
+      },
+    },
+    { onOpenPlanning: (id) => opened.push(id) },
+  );
+  await click("Send quotation");
+  await click("Reload event days");
+  assert.equal(dayButtons().length, 3);
+  assert.match(container.textContent, /Decide on Jul 10 before sending/);
+  assert.ok(button("Send quotation").disabled);
+  assert.equal(posts("/send").length, 1);
+  await click("Open Planning");
+  assert.deepEqual(opened, ["day-3"]);
+});
+
+test("saving a closed day's draft offers booking-wide recovery and keeps other unsaved edits", async () => {
+  await render({
+    closedDay: "day-1",
+    workflow: {
+      days: [{ ...days[0], status: "cancelled" }, days[1]],
+      dayDecisions: [
+        { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
+      ],
+    },
+  });
+  await add("fee", "Cancelled day fee", "200");
+  await click(dayButtons()[1].textContent.trim());
+  await add("fee", "Surviving day fee", "500");
+
+  await click("Save draft");
+  assert.ok(button("Save draft").disabled);
+  await click("Reload event days");
+  assert.equal(dayButtons().length, 1);
+  assert.match(container.textContent, /Surviving day fee/);
+  assert.doesNotMatch(container.textContent, /Cancelled day fee/);
+  await click("Save draft");
+  assert.deepEqual(
+    posts("/draft").map(({ body }) => JSON.parse(body).eventDayId),
+    ["day-1", "day-2"],
+  );
+  assert.equal(posts("/send").length, 0);
 });
 
 test("send conflict refresh shows local and saved adjustment choices", async () => {

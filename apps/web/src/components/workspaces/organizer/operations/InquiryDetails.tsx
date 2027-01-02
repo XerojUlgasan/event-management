@@ -279,7 +279,10 @@ export function InquiryDetails({
                         refreshConfirmation();
                       }}
                       readOnly={!!terminal && terminal !== "confirmed"}
-                      onOpenPlanning={openPlanning}
+                      onOpenPlanning={(dayId) => {
+                        setWorkflowVersion((version) => version + 1);
+                        openPlanning(dayId);
+                      }}
                       draftNavigationRef={quotationDraft}
                       onEditingChange={setComposing}
                     />

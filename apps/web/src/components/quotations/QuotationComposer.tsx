@@ -8,7 +8,10 @@ import {
   useLayoutEffect,
   type Ref,
 } from "react";
-import type { EventDayDecision } from "@event-management/contracts/inquiry-workflow";
+import type {
+  EventDayDecision,
+  InquiryWorkflow,
+} from "@event-management/contracts/inquiry-workflow";
 import { getInquiryWorkflow } from "../../lib/data/booking-requests/inquiry-workflow";
 import { ApiError } from "../../lib/http/request";
 import type {
@@ -64,6 +67,22 @@ export type QuotationDraftNavigation = {
 import "../../styles/workspaces/organizer/booking-quotation-editor.css";
 
 type Day = { id: string; date: string; status: string };
+
+function activeQuotationDays(workflow: InquiryWorkflow) {
+  if (workflow.terminalState && workflow.terminalState !== "confirmed")
+    return [];
+
+  return workflow.days.filter(
+    ({ status }) => status === "requested" || status === "scheduled",
+  );
+}
+
+function sameDayList(current: Day[], latest: Day[]) {
+  return (
+    current.length === latest.length &&
+    current.every(({ id }) => latest.some((day) => day.id === id))
+  );
+}
 
 type State = {
   preparation: QuotationPreparation;
@@ -272,15 +291,21 @@ export function QuotationComposer({
     error?: string;
   }>();
   const [decisionAttempt, setDecisionAttempt] = useState(0);
+  const [dayListChanged, setDayListChanged] = useState(false);
+  const [reloadedScope, setReloadedScope] =
+    useState<Pick<InquiryWorkflow, "days" | "dayDecisions">>();
   const [refreshedDays, setRefreshedDays] = useState<
     Record<string, { day: Day; decision: EventDayDecision | null }>
   >({});
 
-  const days = bookingDays.map((day) => refreshedDays[day.id]?.day ?? day);
+  const days = (reloadedScope?.days ?? bookingDays).map(
+    (day) => refreshedDays[day.id]?.day ?? day,
+  );
 
   const hasRequested = days.some(({ status }) => status === "requested");
 
-  const originalDecisions = dayDecisions ?? loadedDecisions?.decisions;
+  const originalDecisions =
+    reloadedScope?.dayDecisions ?? dayDecisions ?? loadedDecisions?.decisions;
 
   const decisions = originalDecisions && [
     ...originalDecisions.filter(({ eventDayId }) => !refreshedDays[eventDayId]),
@@ -301,7 +326,7 @@ export function QuotationComposer({
   );
 
   useEffect(() => {
-    if (dayDecisions || !hasRequested) return;
+    if (reloadedScope || dayDecisions || !hasRequested) return;
 
     let active = true;
     getInquiryWorkflow(organizerId, bookingId).then(
@@ -322,7 +347,14 @@ export function QuotationComposer({
     return () => {
       active = false;
     };
-  }, [organizerId, bookingId, dayDecisions, hasRequested, decisionAttempt]);
+  }, [
+    organizerId,
+    bookingId,
+    reloadedScope,
+    dayDecisions,
+    hasRequested,
+    decisionAttempt,
+  ]);
 
   const [states, setStates] = useState<Record<string, State>>({});
   const [selected, setSelected] = useState(days[0]?.id ?? "");
@@ -330,6 +362,7 @@ export function QuotationComposer({
   const [error, setError] = useState("");
   const [issue, setIssue] = useState<DayIssue>();
   const reviewLatestButton = useRef<HTMLButtonElement>(null);
+  const reloadedNotice = useRef<HTMLParagraphElement>(null);
   const arrangementsField = useRef<HTMLDivElement>(null);
   const adjustmentsField = useRef<HTMLDivElement>(null);
   const reasonField = useRef<HTMLTextAreaElement>(null);
@@ -389,11 +422,13 @@ export function QuotationComposer({
     let active = true;
     setLoading(true);
     setStates({});
+    setReloadedScope(undefined);
+    setDayListChanged(false);
     setRefreshedDays({});
     draftWorkflow.clearDraftAttempts();
     setError("");
     Promise.all(
-      days.map(
+      bookingDays.map(
         async ({ id }) =>
           [
             id,
@@ -408,7 +443,7 @@ export function QuotationComposer({
           setSelected((current) =>
             entries.some(([id]) => id === current)
               ? current
-              : (days[0]?.id ?? ""),
+              : (bookingDays[0]?.id ?? ""),
           );
         }
       })
@@ -431,7 +466,7 @@ export function QuotationComposer({
     bookingId,
     organizerId,
     draftWorkflow,
-    JSON.stringify(days.map((day) => day.id)),
+    JSON.stringify(bookingDays.map((day) => day.id)),
   ]);
 
   const state = states[selected];
@@ -441,8 +476,12 @@ export function QuotationComposer({
     : days.find(({ id }) => states[id]?.needsRefresh)?.id;
 
   useLayoutEffect(() => {
-    if (staleDayId) reviewLatestButton.current?.focus();
-  }, [staleDayId]);
+    if (dayListChanged || staleDayId) reviewLatestButton.current?.focus();
+  }, [dayListChanged, staleDayId]);
+
+  useLayoutEffect(() => {
+    if (reloadedScope) reloadedNotice.current?.focus();
+  }, [reloadedScope]);
 
   const blockers = days.flatMap(({ id, date }) => {
     const day = states[id];
@@ -462,7 +501,7 @@ export function QuotationComposer({
     ({ conflicts }) => !!conflicts?.length,
   );
 
-  const canSave = prepared && !staleDayId && !hasConflicts;
+  const canSave = prepared && !dayListChanged && !staleDayId && !hasConflicts;
   const canSend =
     canSave && decisionsReady && !undecided.length && !blockers.length;
 
@@ -558,6 +597,97 @@ export function QuotationComposer({
     setError("");
   }
 
+  function offerDayListReload() {
+    setDayListChanged(true);
+    setIssue(undefined);
+    setError("");
+  }
+
+  function reconcileDay(
+    previous: State,
+    { state: latest, prefill }: Awaited<ReturnType<typeof loadQuotationDay>>,
+  ) {
+    const { items, conflicts } = refreshQuotationDay({
+      previousPreparation: previous.preparation,
+      latestPreparation: latest.preparation,
+      initialItems: previous.initialItems,
+      currentItems: previous.items,
+      latestItems: latest.preparation.draft?.items ?? prefill,
+      savedAttemptItems: draftWorkflow.savedDraftAttemptItems(
+        latest.preparation,
+      ),
+    });
+
+    return {
+      ...latest,
+      items,
+      conflicts,
+      reason:
+        previous.reason === (previous.preparation.draft?.revisionReason ?? "")
+          ? latest.reason
+          : previous.reason,
+      reviewed: false,
+      needsRefresh: false,
+      dirty: true,
+    };
+  }
+
+  async function reloadEventDays() {
+    if (flight.current) return;
+
+    flight.current = true;
+    setBusy(true);
+    setError("");
+
+    try {
+      const workflow = await getInquiryWorkflow(organizerId, bookingId);
+
+      const active = activeQuotationDays(workflow).sort((left, right) =>
+        left.date.localeCompare(right.date),
+      );
+
+      const entries = await Promise.all(
+        active.map(async ({ id }) => {
+          const latest = await loadQuotationDay(
+            bookingId,
+            organizerId,
+            id,
+            referenceOffer,
+          );
+          const previous = states[id];
+          const day =
+            previous &&
+            (previous.dirty ||
+              previous.needsRefresh ||
+              latest.state.preparation.draftNeedsRefresh)
+              ? reconcileDay(previous, latest)
+              : latest.state;
+
+          return [id, day] as const;
+        }),
+      );
+
+      const next = Object.fromEntries(entries);
+
+      setStates(next);
+      setSelected((current) =>
+        next[current] ? current : (active[0]?.id ?? ""),
+      );
+      setRefreshedDays({});
+      setReloadedScope({ days: active, dayDecisions: workflow.dayDecisions });
+      setDayListChanged(false);
+      draftWorkflow.clearDraftAttempts();
+      setUndo(undefined);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not reload event days.",
+      );
+    } finally {
+      flight.current = false;
+      setBusy(false);
+    }
+  }
+
   async function reviewLatestDay(dayId: string) {
     const previous = states[dayId];
 
@@ -568,35 +698,28 @@ export function QuotationComposer({
     setError("");
 
     try {
-      const [workflow, { state: latest, prefill }] = await Promise.all([
-        getInquiryWorkflow(organizerId, bookingId),
-        loadQuotationDay(bookingId, organizerId, dayId, referenceOffer),
-      ]);
+      const workflow = await getInquiryWorkflow(organizerId, bookingId);
+      const active = activeQuotationDays(workflow);
 
-      const day = workflow.days.find(({ id }) => id === dayId);
+      const day = active.find(({ id }) => id === dayId);
 
-      if (!day || (day.status !== "requested" && day.status !== "scheduled"))
-        throw new Error("This day is no longer active. Review it in Planning.");
+      if (!day || !sameDayList(days, active)) {
+        offerDayListReload();
 
-      const { items, conflicts } = refreshQuotationDay({
-        previousPreparation: previous.preparation,
-        latestPreparation: latest.preparation,
-        initialItems: previous.initialItems,
-        currentItems: previous.items,
-        latestItems: latest.preparation.draft?.items ?? prefill,
-        savedAttemptItems: draftWorkflow.savedDraftAttemptItems(
-          latest.preparation,
-        ),
-      });
+        return;
+      }
+
+      const latest = await loadQuotationDay(
+        bookingId,
+        organizerId,
+        dayId,
+        referenceOffer,
+      );
+      const refreshed = reconcileDay(previous, latest);
 
       const decision = workflow.dayDecisions.find(
         ({ eventDayId }) => eventDayId === dayId,
       );
-
-      const reason =
-        previous.reason === (previous.preparation.draft?.revisionReason ?? "")
-          ? latest.reason
-          : previous.reason;
 
       setRefreshedDays((current) => ({
         ...current,
@@ -604,23 +727,15 @@ export function QuotationComposer({
       }));
       setStates((current) => ({
         ...current,
-        [dayId]: {
-          ...latest,
-          items,
-          conflicts,
-          reason,
-          reviewed: false,
-          needsRefresh: false,
-          dirty: true,
-        },
+        [dayId]: refreshed,
       }));
       draftWorkflow.clearDraftAttempt(dayId);
       setUndo((current) => (current?.day === dayId ? undefined : current));
       setSelected(dayId);
       setIssue({
         dayId,
-        field: conflicts.length ? "adjustments" : "arrangements",
-        message: conflicts.length
+        field: refreshed.conflicts.length ? "adjustments" : "arrangements",
+        message: refreshed.conflicts.length
           ? "Choose which adjustments to keep before sending."
           : "Latest plan loaded. Review this day before sending.",
       });
@@ -724,7 +839,14 @@ export function QuotationComposer({
         const { id, date, cause } = result.failedDay;
 
         if (cause instanceof ApiError && cause.status === 409) {
-          offerDayRefresh(id);
+          const workflow = await getInquiryWorkflow(
+            organizerId,
+            bookingId,
+          ).catch(() => undefined);
+
+          if (workflow && !sameDayList(days, activeQuotationDays(workflow)))
+            offerDayListReload();
+          else offerDayRefresh(id);
 
           return;
         }
@@ -742,6 +864,16 @@ export function QuotationComposer({
 
       if (result?.quotation) onSent(result.quotation);
     } catch (cause) {
+      if (
+        cause instanceof ApiError &&
+        cause.status === 409 &&
+        cause.code === "quotation_days_changed"
+      ) {
+        offerDayListReload();
+
+        return;
+      }
+
       if (
         cause instanceof ApiError &&
         cause.code === "quotation_day_changed" &&
@@ -930,7 +1062,20 @@ export function QuotationComposer({
             </p>
           )}
           {loading && <p role="status">Preparing quotation…</p>}
-          {staleDayId && (
+          {dayListChanged && (
+            <div role="alert">
+              <p>The booking’s event days changed. Reload them to continue.</p>
+              <Button
+                ref={reviewLatestButton}
+                variant="secondary"
+                pending={busy}
+                onClick={() => void reloadEventDays()}
+              >
+                Reload event days
+              </Button>
+            </div>
+          )}
+          {!dayListChanged && staleDayId && (
             <div role="alert">
               <p>
                 Day {days.findIndex(({ id }) => id === staleDayId) + 1} changed.
@@ -945,6 +1090,13 @@ export function QuotationComposer({
                 Review latest day
               </Button>
             </div>
+          )}
+          {!dayListChanged && !staleDayId && reloadedScope && (
+            <p ref={reloadedNotice} role="status" tabIndex={-1}>
+              {days.length
+                ? "Event days reloaded. Review the quotation before sending."
+                : "No active event days remain for this quotation."}
+            </p>
           )}
           {!decisionsReady &&
             (loadedDecisions?.error ? (
