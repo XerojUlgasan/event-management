@@ -15,6 +15,10 @@ import {
 } from "../organizer-subscriptions/xendit-events.js";
 import { quotationDeadline } from "./deadline.js";
 import { quotationMoney } from "./summary.js";
+import {
+  securePaymentSlots,
+  venueSlotRulesEnabled,
+} from "../venue-reservations/booking-slots.js";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -25,6 +29,60 @@ type ProviderPayment = ObjectValue;
 type Evidence =
   | { source: "webhook"; event: ParsedPaymentEvent }
   | { source: "lookup"; session: XenditSession; payment?: ProviderPayment };
+
+export type PreparedBookingEvent = {
+  referenceId: string;
+  closing: boolean;
+  captured: { at: Date; paymentId: string } | null;
+};
+
+// Provider I/O happens before the webhook transaction acquires its event lock.
+export async function prepareBookingEvent(
+  db: Kysely<DB>,
+  event: ParsedPaymentEvent,
+): Promise<PreparedBookingEvent | null> {
+  const row = await db
+    .selectFrom("booking_payments")
+    .selectAll()
+    .where("id", "=", event.referenceId)
+    .executeTakeFirst();
+
+  if (!row || row.status === "paid") return null;
+
+  const closing =
+    event.event === "payment_session.expired" ||
+    event.event === "payment_session.canceled";
+
+  if (closing) {
+    const session = await getXenditSession(
+      String(event.data.payment_session_id),
+    );
+
+    if (
+      session.payment_session_id !== event.data.payment_session_id ||
+      session.reference_id !== row.id ||
+      session.business_id !== event.businessId ||
+      session.amount !== Number(row.amount_minor) / 100 ||
+      session.currency !== row.currency ||
+      (row.xendit_session_id &&
+        row.xendit_session_id !== session.payment_session_id) ||
+      (row.xendit_business_id && row.xendit_business_id !== session.business_id)
+    )
+      return null;
+
+    if (session.status !== event.data.status)
+      throw new Error("Xendit session end is not yet verifiable");
+
+    return { referenceId: row.id, closing: true, captured: null };
+  }
+
+  const captured = await verifyBookingCapture(
+    { source: "webhook", event },
+    row,
+  );
+
+  return captured ? { referenceId: row.id, closing: false, captured } : null;
+}
 
 function matchesLookupSession(
   session: XenditSession,
@@ -109,6 +167,7 @@ async function reviewReason(
 export async function settleBookingPayment(
   trx: Transaction<DB>,
   evidence: Evidence,
+  prepared?: PreparedBookingEvent | null,
 ): Promise<void> {
   const { referenceId, businessId, session } =
     evidence.source === "lookup"
@@ -159,7 +218,19 @@ export async function settleBookingPayment(
     session?.status === "EXPIRED" || session?.status === "CANCELED";
 
   // Ask the provider before taking the booking lock.
-  if (session && closing && !reserved.xendit_session_id) {
+  if (venueSlotRulesEnabled() && evidence.source === "webhook") {
+    if (
+      !prepared ||
+      prepared.referenceId !== reserved.id ||
+      prepared.closing !== closing
+    )
+      return;
+  } else if (
+    session &&
+    closing &&
+    !reserved.xendit_session_id &&
+    evidence.source === "webhook"
+  ) {
     const verified = await getXenditSession(
       session.payment_session_id as string,
     );
@@ -177,7 +248,9 @@ export async function settleBookingPayment(
 
   const captured = closing
     ? null
-    : await verifyBookingCapture(evidence, reserved);
+    : venueSlotRulesEnabled() && evidence.source === "webhook"
+      ? (prepared?.captured ?? null)
+      : await verifyBookingCapture(evidence, reserved);
 
   if (!closing && !captured) return;
 
@@ -188,12 +261,29 @@ export async function settleBookingPayment(
     .where("id", "=", reserved.booking_request_id)
     .forUpdate()
     .executeTakeFirstOrThrow();
+
+  if (venueSlotRulesEnabled()) {
+    await trx
+      .selectFrom("event_days")
+      .select("id")
+      .where("booking_request_id", "=", booking.id)
+      .orderBy("id")
+      .forUpdate()
+      .execute();
+    await trx
+      .selectFrom("booking_quotations")
+      .select("id")
+      .where("id", "=", reserved.booking_quotation_id)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+  }
+
   const payment = await find().forUpdate().executeTakeFirstOrThrow();
 
   if (!matches(payment)) return;
 
   if (!captured) {
-    if (payment.status === "pending")
+    if (payment.status === "pending") {
       await trx
         .updateTable("booking_payments")
         .set({
@@ -202,8 +292,28 @@ export async function settleBookingPayment(
         .where("id", "=", payment.id)
         .execute();
 
+      if (venueSlotRulesEnabled())
+        await trx
+          .updateTable("venue_reservations")
+          .set({ state: "released", release_reason: "checkout_unpaid" })
+          .where("booking_payment_id", "=", payment.id)
+          .where("state", "=", "held")
+          .execute();
+    }
+
     return;
   }
+
+  const reason = await reviewReason(trx, booking, payment, captured.at);
+  const secured =
+    !venueSlotRulesEnabled() ||
+    (await securePaymentSlots(
+      trx,
+      payment.organizer_id,
+      booking.id,
+      payment.id,
+      reason === null,
+    ));
 
   // Money taken after a checkout closed is still recorded.
   await trx
@@ -211,7 +321,7 @@ export async function settleBookingPayment(
     .set({
       status: "paid",
       paid_at: captured.at,
-      review_reason: await reviewReason(trx, booking, payment, captured.at),
+      review_reason: reason ?? (secured ? null : "venue_unavailable"),
       xendit_payment_id: captured.paymentId,
       xendit_business_id: businessId,
       xendit_session_id:

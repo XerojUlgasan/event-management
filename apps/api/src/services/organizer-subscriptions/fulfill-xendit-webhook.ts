@@ -12,8 +12,10 @@ import {
 } from "./xendit-events.js";
 import {
   autoConfirmPaidBooking,
+  prepareBookingEvent,
   settleBookingPayment,
 } from "../booking-payments/fulfill.js";
+import { venueSlotRulesEnabled } from "../venue-reservations/booking-slots.js";
 
 // Philippine civil time is UTC+08:00. Clamp the date before restoring the time.
 function addMonths(date: Date, months: number) {
@@ -271,6 +273,23 @@ export async function processXenditWebhook(
   rawBody: string,
 ) {
   const { id } = await recordXenditWebhook(db, payload, rawBody);
+  const paymentEvent = readXenditPaymentEvent(
+    payload.event,
+    payload.business_id,
+    object(payload.data),
+  );
+  const alreadyProcessed =
+    venueSlotRulesEnabled() && paymentEvent
+      ? await db
+          .selectFrom("xendit_webhook_events")
+          .select("processed_at")
+          .where("id", "=", id)
+          .executeTakeFirstOrThrow()
+      : null;
+  const prepared =
+    venueSlotRulesEnabled() && paymentEvent && !alreadyProcessed?.processed_at
+      ? await prepareBookingEvent(db, paymentEvent)
+      : undefined;
 
   await db.transaction().execute(async (trx) => {
     const event = await trx
@@ -288,18 +307,17 @@ export async function processXenditWebhook(
       payload.business_id,
       object(payload.data),
     );
-    // Booking payments are separate records; each handler ignores the other's.
-    const paymentEvent = readXenditPaymentEvent(
-      payload.event,
-      payload.business_id,
-      object(payload.data),
-    );
 
+    // Booking payments are separate records; each handler ignores the other's.
     if (paymentEvent)
-      await settleBookingPayment(trx, {
-        source: "webhook",
-        event: paymentEvent,
-      });
+      await settleBookingPayment(
+        trx,
+        {
+          source: "webhook",
+          event: paymentEvent,
+        },
+        prepared,
+      );
 
     await trx
       .updateTable("xendit_webhook_events")

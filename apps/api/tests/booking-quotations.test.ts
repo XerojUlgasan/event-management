@@ -1903,6 +1903,18 @@ test("venue holds cover each day and checkout retries reuse them", async (t) => 
       .length,
     1,
   );
+  flow.provider.lookupSession = () => Response.json(flow.session);
+  await flow.completed();
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT DISTINCT state FROM venue_reservations WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows,
+    [{ state: "secured" }],
+  );
+  assert.equal((await flow.paymentRow()).status, "paid");
 });
 
 test("a full venue blocks checkout without exposing its count", async (t) => {
@@ -1962,6 +1974,99 @@ test("a full venue blocks checkout without exposing its count", async (t) => {
     ).rows[0].n,
     0,
   );
+});
+
+test("a late capture after verified expiry keeps a competing reservation and requires review", async (t) => {
+  const { config } = await import("../src/env.js");
+  const previous = config.VENUE_SLOT_RULES_ENABLED;
+  config.VENUE_SLOT_RULES_ENABLED = "true";
+  t.after(() => {
+    config.VENUE_SLOT_RULES_ENABLED = previous;
+  });
+  const venue = randomUUID();
+  const version = await insertVenueFixture(db, {
+    id: venue,
+    organizer_id: testOrganizerId,
+    slug: `late-${venue}`,
+    name: "Late payment hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
+  });
+  await pool.query("UPDATE venues SET max_simultaneous_events=1 WHERE id=$1", [
+    venue,
+  ]);
+
+  const flow = await settlementFixture(t, async (bookingId) => {
+    const day = (
+      await pool.query(
+        "SELECT id FROM event_days WHERE booking_request_id=$1 ORDER BY event_date LIMIT 1",
+        [bookingId],
+      )
+    ).rows[0].id;
+    await pool.query(
+      "UPDATE event_days SET venue_kind='separate' WHERE id=$1",
+      [day],
+    );
+    await insertDayVenueFixture(db, {
+      event_day_id: day,
+      venue_id: venue,
+      added_by: "customer",
+    });
+  });
+
+  await flow.start();
+
+  const expired = () => ({
+    ...flow.session,
+    status: "EXPIRED",
+    payment_id: null,
+  });
+
+  flow.provider.lookupSession = () =>
+    Response.json({ ...expired(), status: "ACTIVE" });
+  await read(await bookingWebhook("payment_session.expired", expired()), 503);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT state FROM venue_reservations WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows[0].state,
+    "held",
+  );
+  flow.provider.lookupSession = () => Response.json(expired());
+  await read(await bookingWebhook("payment_session.expired", expired()), 200);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT state FROM venue_reservations WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows[0].state,
+    "released",
+  );
+
+  const other = await fixture(false);
+  await pool.query(
+    `INSERT INTO venue_reservations (organizer_id,booking_request_id,event_day_id,venue_id,venue_version_id,occupied_start,occupied_end,setup_minutes,cleanup_minutes,state)
+     VALUES ($1,$2,$3,$4,$5,'2099-01-01 08:00Z','2099-01-01 10:00Z',0,0,'secured')`,
+    [testOrganizerId, other.bookingId, other.friday, venue, version.version_id],
+  );
+  flow.provider.lookupSession = () => Response.json(flow.session);
+  await flow.completed();
+  assert.equal((await flow.paymentRow()).review_reason, "venue_unavailable");
+  assert.equal((await flow.paymentRow()).status, "paid");
+  assert.equal(await flow.confirmationCount(), 0);
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT state FROM venue_reservations WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows,
+    [{ state: "released" }],
+  );
+  assert.equal((await flow.quote()).quotation.payment.unappliedMinor, 200000);
 });
 
 for (const order of ["webhook first", "lookup first", "overlap"] as const) {

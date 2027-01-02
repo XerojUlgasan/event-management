@@ -162,3 +162,152 @@ export async function reserveBookingSlots(
     )
     .execute();
 }
+
+/** Called with the booking, days, quotation and payment locked, in that order. */
+export async function securePaymentSlots(
+  trx: Transaction<DB>,
+  organizerId: string,
+  bookingId: string,
+  paymentId: string,
+  allowReacquire: boolean,
+): Promise<boolean> {
+  const rows = await trx
+    .selectFrom("venue_reservations")
+    .selectAll()
+    .where("organizer_id", "=", organizerId)
+    .where("booking_request_id", "=", bookingId)
+    .where("booking_payment_id", "=", paymentId)
+    .where("state", "in", ["held", "released"])
+    .orderBy("event_day_id")
+    .execute();
+
+  if (!rows.length) {
+    const selected = await trx
+      .selectFrom("event_days as day")
+      .innerJoin(
+        "event_days_venue as selection",
+        "selection.event_day_id",
+        "day.id",
+      )
+      .select("day.id")
+      .where("day.booking_request_id", "=", bookingId)
+      .where("day.status", "in", ["requested", "scheduled"])
+      .executeTakeFirst();
+
+    return !selected;
+  }
+
+  const days = await trx
+    .selectFrom("event_days as day")
+    .leftJoin(
+      "event_days_venue as selection",
+      "selection.event_day_id",
+      "day.id",
+    )
+    .select([
+      "day.id",
+      "day.status",
+      "day.starts_at",
+      "day.ends_at",
+      "selection.venue_id",
+      "selection.venue_version_id",
+    ])
+    .where("day.booking_request_id", "=", bookingId)
+    .where(
+      "day.id",
+      "in",
+      rows.map(({ event_day_id }) => event_day_id),
+    )
+    .execute();
+
+  const matches = rows.every((row) => {
+    const day = days.find(({ id }) => id === row.event_day_id);
+
+    return (
+      day &&
+      ["requested", "scheduled"].includes(day.status) &&
+      day.venue_id === row.venue_id &&
+      day.venue_version_id === row.venue_version_id &&
+      day.starts_at &&
+      day.ends_at &&
+      +day.starts_at - row.setup_minutes * 60_000 === +row.occupied_start &&
+      +day.ends_at + row.cleanup_minutes * 60_000 === +row.occupied_end
+    );
+  });
+
+  if (!matches) return false;
+
+  await trx
+    .updateTable("venue_reservations")
+    .set({ state: "secured" })
+    .where("booking_payment_id", "=", paymentId)
+    .where("state", "=", "held")
+    .execute();
+
+  const released = rows.filter(({ state }) => state === "released");
+
+  if (released.length) {
+    if (!allowReacquire) return false;
+
+    const active = await trx
+      .selectFrom("venue_reservations")
+      .select("id")
+      .where(
+        "event_day_id",
+        "in",
+        released.map(({ event_day_id }) => event_day_id),
+      )
+      .where("state", "in", ["held", "secured"])
+      .executeTakeFirst();
+
+    if (active) return false;
+
+    // Acquiring these FK locks before venue locks avoids an inverted lock order.
+    await trx
+      .selectFrom("venue_versions")
+      .select("id")
+      .where("organizer_id", "=", organizerId)
+      .where("id", "in", [
+        ...new Set(released.map(({ venue_version_id }) => venue_version_id)),
+      ])
+      .orderBy("id")
+      .forKeyShare()
+      .execute();
+
+    const conflict = await findVenueConflict(
+      trx,
+      organizerId,
+      released.map((row) => ({
+        eventDayId: row.event_day_id,
+        venueId: row.venue_id,
+        start: row.occupied_start,
+        end: row.occupied_end,
+      })),
+    );
+
+    if (conflict) return false;
+
+    await trx
+      .insertInto("venue_reservations")
+      .values(
+        released.map((row) => ({
+          organizer_id: row.organizer_id,
+          booking_request_id: row.booking_request_id,
+          event_day_id: row.event_day_id,
+          venue_id: row.venue_id,
+          venue_version_id: row.venue_version_id,
+          occupied_start: row.occupied_start,
+          occupied_end: row.occupied_end,
+          setup_minutes: row.setup_minutes,
+          cleanup_minutes: row.cleanup_minutes,
+          state: "secured",
+          booking_payment_id: paymentId,
+          hold_deadline: null,
+          release_reason: null,
+        })),
+      )
+      .execute();
+  }
+
+  return true;
+}
