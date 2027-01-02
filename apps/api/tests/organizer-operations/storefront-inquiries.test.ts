@@ -420,6 +420,9 @@ test("persists a storefront inquiry and reply only for the assigned organizer an
       excessMinor: 0,
       unappliedMinor: 0,
       pendingCheckout: false,
+      checkoutEndsAt: null,
+      canResume: false,
+      venueUnavailableMinor: 0,
       canPay: false,
     },
   });
