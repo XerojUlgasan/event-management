@@ -43,13 +43,12 @@ node scripts/extract-colors.cjs <image-path>
 
 ```bash
 # 1. Edit docs/brand-guidelines.md (or use /brand update)
-# 2. Sync to design tokens
-node scripts/sync-brand-to-tokens.cjs
+# 2. Update the project's design tokens with its existing workflow
 # 3. Verify
 node scripts/inject-brand-context.cjs --json | head -20
 ```
 
-**Files synced:**
+**Files to keep in sync:**
 - `docs/brand-guidelines.md` → Source of truth
 - `assets/design-tokens.json` → Token definitions
 - `assets/design-tokens.css` → CSS variables
@@ -58,7 +57,7 @@ node scripts/inject-brand-context.cjs --json | head -20
 
 | Subcommand | Description | Reference |
 |------------|-------------|-----------|
-| `update` | Update brand identity and sync to all design systems | `references/update.md` |
+| `update` | Update brand identity and design tokens | `references/update.md` |
 
 ## References
 
@@ -80,7 +79,6 @@ node scripts/inject-brand-context.cjs --json | head -20
 | Script | Purpose |
 |--------|---------|
 | `scripts/inject-brand-context.cjs` | Extract brand context for prompt injection |
-| `scripts/sync-brand-to-tokens.cjs` | Sync brand-guidelines.md → design-tokens.json/css |
 | `scripts/validate-asset.cjs` | Validate asset naming, size, format |
 | `scripts/extract-colors.cjs` | Extract and compare colors against palette |
 
