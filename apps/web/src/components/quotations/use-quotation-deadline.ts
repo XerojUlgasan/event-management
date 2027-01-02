@@ -61,6 +61,20 @@ export function quotationVenueUnavailableMessage(
   return `We received your payment of ${amount}, but this venue is no longer available at this time. Your booking is not confirmed. Contact the organizer to choose another time or venue, or to ask for a refund. Please don’t pay again.`;
 }
 
+export function quotationPaymentConfirmed(quotation: BookingQuotation) {
+  const payment = quotation.payment;
+
+  return (
+    quotation.status === "sent" &&
+    quotation.customerResponse === "accepted" &&
+    !quotation.withdrawnAt &&
+    !!payment?.required &&
+    payment.dueMinor === 0 &&
+    (payment.paidMinor > 0 || payment.appliedCreditMinor > 0) &&
+    (payment.venueUnavailableMinor ?? 0) === 0
+  );
+}
+
 function parseTimestamp(value?: string | null) {
   if (!value) return null;
 

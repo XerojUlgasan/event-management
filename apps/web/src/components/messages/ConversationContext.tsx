@@ -1,4 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Button,
   ActionLink,
@@ -92,18 +98,39 @@ export function ConversationContext({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(true);
   const [attempt, setAttempt] = useState(0);
+
+  const loadBooking = useCallback(
+    () =>
+      organizerId
+        ? getOrganizerInquiry(organizerId, bookingId)
+        : admin
+          ? getAdminBookingRequest(bookingId)
+          : getMyBookingRequest(bookingId),
+    [bookingId, admin, organizerId],
+  );
+
+  const paymentRefreshRef = useRef(false);
+
+  const refreshBooking = useCallback(() => {
+    if (paymentRefreshRef.current) return;
+
+    paymentRefreshRef.current = true;
+    void loadBooking()
+      .then(({ bookingRequest }) => setBooking(bookingRequest))
+      .catch(() => undefined);
+  }, [loadBooking]);
+
+  useEffect(() => {
+    paymentRefreshRef.current = false;
+  }, [loadBooking]);
+
   useEffect(() => {
     let active = true;
     setPending(true);
     setError("");
     setBooking(null);
-    const request = organizerId
-      ? getOrganizerInquiry(organizerId, bookingId)
-      : admin
-        ? getAdminBookingRequest(bookingId)
-        : getMyBookingRequest(bookingId);
 
-    void request
+    void loadBooking()
       .then(({ bookingRequest }) => {
         if (active) setBooking(bookingRequest);
       })
@@ -123,7 +150,7 @@ export function ConversationContext({
     return () => {
       active = false;
     };
-  }, [bookingId, admin, attempt, notifyError, organizerId]);
+  }, [loadBooking, attempt, notifyError, admin, organizerId]);
 
   const day =
     booking?.eventDays.find(({ id }) => id === eventDayId) ??
@@ -158,6 +185,7 @@ export function ConversationContext({
         organizerName={organizerName}
         renderChat={renderChat}
         onBookingSaved={setBooking}
+        onPaymentConfirmed={refreshBooking}
         onClose={onClose}
       >
         {status}
@@ -214,6 +242,7 @@ export function ConversationContext({
                 admin={admin}
                 readOnly
                 organizerId={organizerId}
+                onPaymentConfirmed={refreshBooking}
               />
             )}
           </>

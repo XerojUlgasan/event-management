@@ -22,6 +22,7 @@ import {
   CHECKOUT_ENDED_MESSAGE,
   getQuotationPaymentState,
   quotationCheckoutHoldCopy,
+  quotationPaymentConfirmed,
   useQuotationDeadline,
 } from "../quotations/use-quotation-deadline";
 
@@ -81,6 +82,7 @@ export function CustomerEventDetails({
   preparation,
   onViewQuotation,
   onSaved,
+  onPaymentConfirmed,
   onBusyChange,
   onEditingChange,
 }: {
@@ -90,6 +92,7 @@ export function CustomerEventDetails({
   onSelectedDayChange?: (id: string) => void;
   onViewQuotation: () => void;
   onSaved: (booking: BookingRequest) => void;
+  onPaymentConfirmed?: () => void;
   onBusyChange?: (busy: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
 }) {
@@ -101,6 +104,7 @@ export function CustomerEventDetails({
   const panelRef = useRef<HTMLDivElement>(null);
   const holdDescriptionId = useId();
   const refreshedCheckoutEndsRef = useRef(new Set<string>());
+  const paymentConfirmedRef = useRef<string | null>(null);
   useEffect(() => {
     let active = true;
     setQuote({ status: "loading", offer: null });
@@ -130,6 +134,18 @@ export function CustomerEventDetails({
     ? getQuotationPaymentState(offer, now, false)
     : null;
   const expiry = paymentState?.expiry ?? null;
+
+  useEffect(() => {
+    if (!offer || !onPaymentConfirmed || !quotationPaymentConfirmed(offer))
+      return;
+
+    const key = `${offer.id}:${offer.version}`;
+
+    if (paymentConfirmedRef.current === key) return;
+
+    paymentConfirmedRef.current = key;
+    onPaymentConfirmed();
+  }, [offer, onPaymentConfirmed]);
 
   const reviewableOffer =
     offer?.status === "sent" &&

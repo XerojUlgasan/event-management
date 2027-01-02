@@ -9,9 +9,17 @@ import {
 } from "@event-management/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { BookingRequest } from "../../lib/data/booking-requests/requests";
+import {
+  getMyBookingRequest,
+  type BookingRequest,
+} from "../../lib/data/booking-requests/requests";
+import type { BookingQuotation } from "@event-management/contracts/quotations";
 import { getLatestSentQuotation } from "../../lib/services/quotations/latest-sent-quotation";
 import { Quotations } from "../quotations/Quotations";
+import {
+  quotationPaymentConfirmed,
+  quotationVenueUnavailableMessage,
+} from "../quotations/use-quotation-deadline";
 import { CustomerDayPlanning } from "./CustomerDayPlanning";
 import { BookingPackage } from "./BookingPackage";
 import { formatBudget } from "../../lib/utils/formatting/money";
@@ -73,6 +81,9 @@ export function BookingDetails({
   const [quoteState, setQuoteState] = useState<
     "loading" | "available" | "missing" | "unavailable"
   >("loading");
+  const [quoteOffer, setQuoteOffer] = useState<BookingQuotation | null>(null);
+  const paymentReloadedRef = useRef(false);
+  const savedRef = useRef(onSaved);
   const dialog = useRef<HTMLDialogElement>(null);
   const quotationPanel = useRef<HTMLDivElement>(null);
   const focusQuotation = useRef(initialSection === "quotation");
@@ -88,18 +99,29 @@ export function BookingDetails({
   }, [onRestoreFocus]);
 
   useEffect(() => {
+    savedRef.current = onSaved;
+  });
+
+  useEffect(() => {
     let active = true;
 
     if (!selectedDay) {
       setQuoteState("missing");
+      setQuoteOffer(null);
 
       return;
     }
 
     setQuoteState("loading");
+    setQuoteOffer(null);
     void getLatestSentQuotation(item.id, false).then(
       (quote) => {
-        if (active) setQuoteState(quote ? "available" : "missing");
+        if (!active) return;
+
+        setQuoteState(quote ? "available" : "missing");
+        setQuoteOffer(quote);
+
+        if (quote && quotationPaymentConfirmed(quote)) reloadConfirmedBooking();
       },
       () => {
         if (active) setQuoteState("unavailable");
@@ -117,6 +139,21 @@ export function BookingDetails({
       focusQuotation.current = false;
     }
   }, [pageTab]);
+
+  function reloadConfirmedBooking() {
+    if (paymentReloadedRef.current) return;
+
+    paymentReloadedRef.current = true;
+    void getMyBookingRequest(item.id)
+      .then(({ bookingRequest }) => savedRef.current(bookingRequest))
+      .catch(() => undefined);
+  }
+
+  const venueUnavailableMinor = quoteOffer?.payment?.venueUnavailableMinor ?? 0;
+  const venueUnavailableMessage =
+    venueUnavailableMinor > 0
+      ? quotationVenueUnavailableMessage(venueUnavailableMinor, false)
+      : null;
 
   const section = sections.find(({ value }) => value === pageTab)!;
 
@@ -196,6 +233,11 @@ export function BookingDetails({
         >
           {pageTab === "overview" && (
             <>
+              {venueUnavailableMessage && (
+                <p role="alert" className="quotation-venue-unavailable-alert">
+                  {venueUnavailableMessage}
+                </p>
+              )}
               <div className="booking-details-next">
                 {quoteState === "loading" ? (
                   <p role="status">Checking for a quotation…</p>
@@ -301,6 +343,7 @@ export function BookingDetails({
               days={item.eventDays}
               timeZone={item.timeZone}
               admin={false}
+              onPaymentConfirmed={reloadConfirmedBooking}
             />
           )}
         </div>

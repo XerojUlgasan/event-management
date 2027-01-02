@@ -40,6 +40,7 @@ export function CustomerEventWindow({
   conversationId,
   renderChat,
   onBookingSaved,
+  onPaymentConfirmed,
   onClose,
   children,
 }: {
@@ -52,6 +53,7 @@ export function CustomerEventWindow({
   conversationId: string;
   renderChat?: (open: (id: string) => void) => ReactNode;
   onBookingSaved: (booking: BookingRequest) => void;
+  onPaymentConfirmed?: () => void;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -241,6 +243,7 @@ export function CustomerEventWindow({
                         admin={false}
                         days={booking?.eventDays}
                         timeZone={booking?.timeZone}
+                        onPaymentConfirmed={onPaymentConfirmed}
                       />
                     </div>
                   </div>
@@ -256,6 +259,7 @@ export function CustomerEventWindow({
                       onBusyChange={setPlanningBusy}
                       onEditingChange={handleEditingChange}
                       onSaved={onBookingSaved}
+                      onPaymentConfirmed={onPaymentConfirmed}
                       preparation={preparation}
                       onSelectedDayChange={(id) => {
                         setDayId(id);

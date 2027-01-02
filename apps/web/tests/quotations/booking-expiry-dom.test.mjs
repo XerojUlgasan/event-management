@@ -758,6 +758,8 @@ test("venueUnavailableMinor shows role-specific alerts with no pay button and no
         line.id === "venue-unavailable-payment" && line.value === "₱2,000",
     ),
   );
+  assert.ok(!lines.some((line) => line.id === "deposit-due"));
+  assert.ok(lines.some((line) => line.id === "balance"));
   assert.ok(!lines.some((line) => line.id === "unapplied-payment"));
 
   await act(async () => root.render(null));
@@ -827,6 +829,65 @@ test("venueUnavailableMinor shows role-specific alerts with no pay button and no
     ),
   );
 
+  await act(async () => root.render(null));
+  shownQuote = outdatedQuote;
+});
+
+test("a confirmed down payment notifies the parent once", async () => {
+  let notifications = 0;
+  const paidQuote = {
+    ...outdatedQuote,
+    status: "sent",
+    expiredAt: null,
+    expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    evaluatedAt: new Date().toISOString(),
+    customerResponse: "accepted",
+    canRespond: false,
+    canWithdraw: false,
+    payment: {
+      required: true,
+      autoConfirm: true,
+      appliedCreditMinor: 0,
+      paidMinor: 50_000,
+      dueMinor: 0,
+      balanceMinor: 100_000,
+      excessMinor: 0,
+      unappliedMinor: 0,
+      canPay: false,
+    },
+  };
+  shownQuote = paidQuote;
+  await act(async () => root.render(null));
+  await render({
+    bookingId,
+    admin: false,
+    onPaymentConfirmed: () => notifications++,
+  });
+  assert.equal(notifications, 1);
+  await render({
+    bookingId,
+    admin: false,
+    onPaymentConfirmed: () => notifications++,
+  });
+  assert.equal(notifications, 1);
+
+  shownQuote = {
+    ...paidQuote,
+    payment: {
+      ...paidQuote.payment,
+      paidMinor: 0,
+      dueMinor: 50_000,
+      unappliedMinor: 50_000,
+      venueUnavailableMinor: 50_000,
+    },
+  };
+  await act(async () => root.render(null));
+  await render({
+    bookingId,
+    admin: false,
+    onPaymentConfirmed: () => notifications++,
+  });
+  assert.equal(notifications, 1);
   await act(async () => root.render(null));
   shownQuote = outdatedQuote;
 });

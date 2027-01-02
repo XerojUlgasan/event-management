@@ -46,6 +46,7 @@ import {
   CHECKOUT_ENDED_MESSAGE,
   getQuotationPaymentState,
   quotationCheckoutHoldCopy,
+  quotationPaymentConfirmed,
   useQuotationDeadline,
 } from "./use-quotation-deadline";
 import "../../styles/quotations/quotations.css";
@@ -66,6 +67,7 @@ type Props = {
   conversationFooter?: HTMLElement | null;
   planningRevision?: number;
   onQuotationSent?: () => void;
+  onPaymentConfirmed?: () => void;
   onOpenPlanning?: (id?: string) => void;
   onEditingChange?: (editing: boolean) => void;
   draftNavigationRef?: Ref<QuotationDraftNavigation>;
@@ -99,6 +101,7 @@ function History({
   conversationFooter,
   planningRevision,
   onQuotationSent,
+  onPaymentConfirmed,
   onOpenPlanning,
   onEditingChange,
   draftNavigationRef,
@@ -112,6 +115,7 @@ function History({
   const [error, fail] = useState("");
   const [reload, retry] = useState(0);
   const refreshedCheckoutEndsRef = useRef(new Set<string>());
+  const paymentConfirmedRef = useRef<string | null>(null);
   useEffect(() => {
     let alive = true;
     load(true);
@@ -172,6 +176,23 @@ function History({
   }
 
   const current = versions.find((q) => q.status === "sent") ?? null;
+
+  const confirmedPaymentKey =
+    current && quotationPaymentConfirmed(current)
+      ? `${current.id}:${current.version}`
+      : null;
+
+  useEffect(() => {
+    if (
+      !confirmedPaymentKey ||
+      !onPaymentConfirmed ||
+      paymentConfirmedRef.current === confirmedPaymentKey
+    )
+      return;
+
+    paymentConfirmedRef.current = confirmedPaymentKey;
+    onPaymentConfirmed();
+  }, [confirmedPaymentKey, onPaymentConfirmed]);
 
   const latest = current ?? versions[0] ?? null;
   const referenceOffer =
