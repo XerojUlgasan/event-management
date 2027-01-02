@@ -45,7 +45,11 @@ import {
   quotationExcessTime,
   quotationLineKey,
 } from "./quotation-lines";
-import { quotationLineSignature, saveComposerDay } from "./quotation-draft";
+import {
+  quotationLineSignature,
+  saveComposerDay,
+  savedDraftAttemptItems,
+} from "./quotation-draft";
 import {
   refreshQuotationDay,
   resolveQuotationDayAdjustmentConflict,
@@ -579,6 +583,10 @@ export function QuotationComposer({
         initialItems: previous.initialItems,
         currentItems: previous.items,
         latestItems: latest.preparation.draft?.items ?? prefill,
+        savedAttemptItems: savedDraftAttemptItems(
+          latest.preparation,
+          draftAttempts.current,
+        ),
       });
 
       const decision = workflow.dayDecisions.find(

@@ -149,21 +149,41 @@ export function refreshQuotationDay(input: {
   initialItems: readonly QuotationItemInput[];
   currentItems: readonly QuotationItemInput[];
   latestItems?: readonly QuotationItemInput[];
+  savedAttemptItems?: readonly QuotationItemInput[];
 }): QuotationDayRefresh {
-  const { previousPreparation, latestPreparation, initialItems, currentItems } =
-    input;
+  const {
+    previousPreparation,
+    latestPreparation,
+    initialItems,
+    currentItems,
+    savedAttemptItems,
+  } = input;
 
   const savedItems =
     input.latestItems ??
     latestPreparation.draft?.items ??
     latestPreparation.items.map(({ item }) => item);
 
+  const previousOrigins = previousPreparation.draft?.adjustmentOrigins;
+
+  // Recovery matches the whole ordered draft. Pair each row by position so
+  // separately added adjustments with identical values keep their identities.
+  const savedOrigins = savedAttemptItems
+    ? Object.fromEntries(
+        savedAttemptItems.flatMap((item, index) =>
+          adjustment(item)
+            ? [[savedItems[index].id, previousOrigins?.[item.id] ?? item.id]]
+            : [],
+        ),
+      )
+    : latestPreparation.draft?.adjustmentOrigins;
+
   const mergedAdjustments = mergeAdjustments(
-    initialItems,
+    savedAttemptItems ?? initialItems,
     currentItems,
     savedItems,
-    previousPreparation.draft?.adjustmentOrigins,
-    latestPreparation.draft?.adjustmentOrigins,
+    previousOrigins,
+    savedOrigins,
   );
 
   const initialByKey = new Map(

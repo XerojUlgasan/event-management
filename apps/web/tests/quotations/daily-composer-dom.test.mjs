@@ -102,11 +102,15 @@ before(async () => {
       const day = path.searchParams.get("eventDayId");
 
       const existing = scenario.preparations?.[day] ?? preparation(day);
+      const draft = scenario.saved.get(day) ?? existing.draft;
 
       return response({
         preparation: {
           ...existing,
-          draft: scenario.saved.get(day) ?? existing.draft,
+          draft:
+            draft && existing.draftNeedsRefresh
+              ? { ...draft, reviewedAt: null }
+              : draft,
         },
       });
     }
@@ -123,12 +127,39 @@ before(async () => {
       const existing =
         scenario.saved.get(body.eventDayId) ??
         scenario.preparations?.[body.eventDayId]?.draft;
+
+      if (scenario.modelPersistedIds) {
+        const latest =
+          scenario.preparations?.[body.eventDayId] ??
+          preparation(body.eventDayId);
+
+        if (
+          body.expectedScopeRevision !== latest.expectedScopeRevision ||
+          body.expectedPricingRevision !== latest.expectedPricingRevision ||
+          body.expectedDayUpdatedAt !== latest.expectedDayUpdatedAt ||
+          body.expectedDraftRevision !== (existing?.revision ?? null)
+        )
+          return response({ error: "Draft changed" }, 409);
+      }
+
       assert.equal(body.expectedDraftRevision, existing?.revision ?? null);
+
       const draft = {
         eventDayId: body.eventDayId,
         revision: `draft-${body.eventDayId}-${posts("/draft").length}`,
         reviewedAt: body.reviewed ? "2026-12-21T00:00:00Z" : null,
-        items: body.items,
+        items: scenario.modelPersistedIds
+          ? body.items.map((line) => ({
+              ...line,
+              id: existing?.items.some(({ id }) => id === line.id)
+                ? line.id
+                : crypto.randomUUID(),
+              part: line.part ?? (line.serviceId ? "base" : null),
+              addonId: line.addonId ?? null,
+              quantity: line.quantity ?? 1,
+              unitPriceMinor: line.unitPriceMinor ?? line.fixedPriceMinor,
+            }))
+          : body.items,
         revisionReason: body.revisionReason,
       };
 
@@ -212,7 +243,7 @@ after(async () => {
 });
 
 async function render(config = {}, overrides = {}) {
-  scenario = { ...config, saved: new Map() };
+  scenario = { saved: new Map(), ...config };
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -926,6 +957,188 @@ test("retry uses the saved revision if a draft response was lost", async () => {
     "draft-day-2-2",
   );
 });
+
+const lostSaveCases = [
+  {
+    title: "changed plan, new fee",
+    type: "fee",
+    dayChange: "plan",
+    amounts: [50000],
+  },
+  {
+    title: "changed plan, post-loss fee edit",
+    type: "fee",
+    dayChange: "plan",
+    edit: true,
+    amounts: [60000],
+  },
+  {
+    title: "changed pricing, post-loss discount edit",
+    type: "discount",
+    dayChange: "price",
+    edit: true,
+    amounts: [60000],
+  },
+  {
+    title: "changed plan, draft saved during send",
+    type: "fee",
+    dayChange: "plan",
+    reviewed: true,
+    amounts: [50000],
+  },
+  {
+    title: "changed plan, two identical fees",
+    type: "fee",
+    dayChange: "plan",
+    count: 2,
+    amounts: [50000, 50000],
+  },
+  {
+    title: "changed plan, separate saved fee",
+    type: "fee",
+    dayChange: "plan",
+    separateSave: true,
+    amounts: [50000, 50000],
+  },
+  {
+    title: "changed plan, reopen",
+    type: "fee",
+    dayChange: "plan",
+    reopen: true,
+    amounts: [50000],
+  },
+  { title: "unchanged plan, new fee", type: "fee", amounts: [50000] },
+  {
+    title: "unchanged plan, post-loss fee edit",
+    type: "fee",
+    edit: true,
+    amounts: [60000],
+  },
+];
+
+for (const {
+  title,
+  type,
+  dayChange,
+  edit,
+  reopen,
+  reviewed,
+  count = 1,
+  separateSave,
+  amounts,
+} of lostSaveCases) {
+  test(`draft save recovery: ${title}`, async () => {
+    const day = days[1];
+    const props = { days: [day] };
+    const name = type === "fee" ? "Transport" : "Courtesy discount";
+
+    const adjustmentRows = () =>
+      container.querySelectorAll(`button[aria-label="Edit ${name}"]`).length;
+
+    await render({ loseDay: day.id, modelPersistedIds: true }, props);
+
+    for (let index = 0; index < count; index++) await add(type, name, "500");
+
+    await click(reviewed ? "Send quotation" : "Save draft");
+    assert.match(container.textContent, /Could not save.*Connection lost/);
+    assert.equal(adjustmentRows(), count);
+    const submitted = JSON.parse(posts("/draft")[0].body).items.at(-1);
+    const saved = scenario.saved.get(day.id);
+
+    const savedAdjustments = saved.items.filter((line) => line.type === type);
+
+    assert.equal(savedAdjustments.length, count);
+    assert.notEqual(saved.items.at(-1).id, submitted.id);
+    scenario.loseDay = undefined;
+
+    if (separateSave) {
+      scenario.saved.set(day.id, {
+        ...saved,
+        revision: "separately-saved-draft",
+        items: saved.items.map((line) => ({
+          ...line,
+          id: crypto.randomUUID(),
+        })),
+        revisionReason: "Another organizer's draft",
+      });
+    }
+
+    if (edit) {
+      await click(`Edit ${name}`);
+      const dialog = document.querySelector("dialog");
+      await change("Amount (₱)", "600", dialog);
+      await click("Save", dialog);
+    }
+
+    if (dayChange) {
+      const latest = preparation(day.id);
+      latest.draftNeedsRefresh = true;
+
+      if (dayChange === "plan") {
+        latest.expectedScopeRevision = "c".repeat(64);
+        latest.expectedDayUpdatedAt = "new-day-revision";
+      } else {
+        latest.expectedPricingRevision = "d".repeat(64);
+        latest.items[0].item.fixedPriceMinor = 130000;
+        latest.items[0].amountMinor = 130000;
+      }
+
+      scenario.preparations = { [day.id]: latest };
+    }
+
+    if (reopen) {
+      await act(async () => root.unmount());
+      container.remove();
+      await render(scenario, props);
+      assert.equal(adjustmentRows(), 1);
+    } else {
+      await click("Save draft");
+
+      if (dayChange) {
+        assert.equal(posts("/draft").length, 2);
+        assert.equal(button("Review latest day").disabled, false);
+      } else {
+        assert.equal(posts("/draft").length, edit ? 2 : 1);
+        assert.equal(adjustmentRows(), 1);
+      }
+    }
+
+    if (dayChange) {
+      await click("Review latest day");
+      assert.match(container.textContent, /Latest plan loaded/);
+      assert.doesNotMatch(
+        container.textContent,
+        /Choose which adjustments to keep/,
+      );
+      assert.equal(adjustmentRows(), amounts.length);
+    }
+
+    await click("Send quotation");
+    const finalDraft = scenario.saved.get(day.id);
+
+    const finalItems = finalDraft.items.filter((line) => line.type === type);
+
+    assert.deepEqual(
+      finalItems.map((line) => line.fixedPriceMinor),
+      amounts,
+    );
+    assert.equal(
+      new Set(finalItems.map((line) => line.id)).size,
+      amounts.length,
+    );
+
+    if (dayChange && !separateSave)
+      assert.deepEqual(
+        finalItems.map(({ id }) => id),
+        savedAdjustments.map(({ id }) => id),
+      );
+
+    assert.equal(
+      JSON.parse(posts("/send")[0].body).days[0].expectedDraftRevision,
+      finalDraft.revision,
+    );
+  });
+}
 
 test("hard preparation blockers name the day and reason before any save", async () => {
   const second = {
