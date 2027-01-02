@@ -12,6 +12,12 @@ import { createNotificationData } from "../../data/notifications/create-notifica
 import { organizerAllows } from "../../data/subscriptions/access.js";
 import type { DB } from "../../db/types.js";
 import { serviceError } from "../../utils/service-result.js";
+import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
+import {
+  organizerSlotFailure,
+  reserveBookingSlots,
+  slotTransaction,
+} from "../venue-reservations/booking-slots.js";
 import { loadInquiryWorkflow } from "../booking-requests/inquiry-workflow.js";
 import {
   bookingQuotationDto,
@@ -150,7 +156,8 @@ async function loadReview(trx: Transaction<DB>, viewer: Viewer) {
       blockers.push({
         kind: "day",
         eventDayId: day.id,
-        message: "Resolve the venue help request for this event day before confirming.",
+        message:
+          "Resolve the venue help request for this event day before confirming.",
       });
 
     for (const decision of workflow.dayDecisions) {
@@ -247,12 +254,18 @@ export function getInquiryConfirmation(db: Kysely<DB>, viewer: Viewer) {
     });
 }
 
+function confirmationFailure(cause: unknown) {
+  const { error, status, venueConflict } = organizerSlotFailure(cause);
+
+  return { ...serviceError(error, status), venueConflict };
+}
+
 export function confirmInquiry(
   db: Kysely<DB>,
   viewer: Viewer,
   input: ConfirmInquiryInput,
 ) {
-  return db.transaction().execute(async (trx) => {
+  return slotTransaction(db, confirmationFailure, async (trx) => {
     const booking = await findBooking(trx, viewer, true);
 
     if ("message" in booking) return booking;
@@ -286,6 +299,18 @@ export function confirmInquiry(
           "Only an open booking can be confirmed",
         409,
       );
+
+    if (venueSlotRulesEnabled()) {
+      await trx
+        .selectFrom("booking_quotations")
+        .select("id")
+        .where("id", "=", quote.id)
+        .forKeyShare()
+        .executeTakeFirstOrThrow();
+      await reserveBookingSlots(trx, viewer.organizerId, booking.id, {
+        state: "secured",
+      });
+    }
 
     await trx
       .updateTable("event_days")

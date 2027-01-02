@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
+import { Kysely, PostgresDialect } from "kysely";
 import { Pool } from "pg";
+import type { DB } from "../src/db/types.js";
+import { findVenueConflict } from "../src/services/venue-reservations/availability.js";
+import {
+  reserveBookingSlots,
+  VenueUnavailableError,
+} from "../src/services/venue-reservations/booking-slots.js";
 import { testDatabaseUrl } from "./helpers/set-test-config.js";
 
 const migrationName = "20270102120000_venue_reservations";
@@ -188,6 +195,282 @@ test("venue reservation migration backfills and protects tenant storage", async 
             .rows[0].n,
           4,
         );
+      },
+    );
+    await t.test(
+      "availability lookup scopes venues and counts overlapping slots",
+      async () => {
+        const kysely = new Kysely<DB>({
+          dialect: new PostgresDialect({ pool: db }),
+        });
+        const candidate = {
+          venueId: venue,
+          eventDayId: missing,
+          start: new Date("2030-01-01T23:00:00Z"),
+          end: new Date("2030-01-01T23:30:00Z"),
+        };
+
+        await db.query(
+          "UPDATE venues SET max_simultaneous_events=2 WHERE id=$1",
+          [venue],
+        );
+
+        const full = await kysely
+          .transaction()
+          .execute((trx) => findVenueConflict(trx, one, [candidate]));
+
+        assert.equal(full?.taken, 2);
+        assert.equal(full?.limit, 2);
+
+        assert.equal(full?.requested, 1);
+        // The two events end their cleanup at 00:30, so the next one may start.
+        assert.equal(
+          await kysely.transaction().execute((trx) =>
+            findVenueConflict(trx, one, [
+              {
+                ...candidate,
+                start: new Date("2030-01-02T00:30:00Z"),
+                end: new Date("2030-01-02T01:30:00Z"),
+              },
+            ]),
+          ),
+          null,
+        );
+        await assert.rejects(
+          kysely
+            .transaction()
+            .execute((trx) => findVenueConflict(trx, two, [candidate])),
+          /Venue does not belong/,
+        );
+        await db.query(
+          "UPDATE venues SET max_simultaneous_events=NULL WHERE id=$1",
+          [venue],
+        );
+        assert.equal(
+          await kysely
+            .transaction()
+            .execute((trx) => findVenueConflict(trx, one, [candidate])),
+          null,
+        );
+      },
+    );
+    await t.test(
+      "concurrent transactions serialize on the last venue slot",
+      { timeout: 15000 },
+      async () => {
+        const kysely = new Kysely<DB>({
+          dialect: new PostgresDialect({ pool: db }),
+        });
+        const bookings = [booking, overlapBooking];
+        const days: string[] = [];
+
+        for (const bookingId of bookings) {
+          const row = await db.query(
+            `INSERT INTO event_days (booking_request_id,event_date,status,starts_at,ends_at,venue_kind)
+           VALUES ($1,'2040-01-01','requested','2040-01-01 10:00Z','2040-01-01 11:00Z','separate') RETURNING id`,
+            [bookingId],
+          );
+          days.push(row.rows[0].id);
+        }
+
+        await db.query(
+          "UPDATE venues SET max_simultaneous_events=1 WHERE id=$1",
+          [venue],
+        );
+        let firstReady!: () => void;
+        let secondReady!: () => void;
+
+        const firstHasLock = new Promise<void>((resolve) => {
+          firstReady = resolve;
+        });
+
+        const secondStarted = new Promise<void>((resolve) => {
+          secondReady = resolve;
+        });
+
+        const reserve = (index: number) =>
+          kysely.transaction().execute(async (trx) => {
+            await trx
+              .selectFrom("booking_requests")
+              .select("id")
+              .where("id", "=", bookings[index]!)
+              .forUpdate()
+              .executeTakeFirstOrThrow();
+            await trx
+              .selectFrom("event_days")
+              .select("id")
+              .where("id", "=", days[index]!)
+              .forUpdate()
+              .executeTakeFirstOrThrow();
+
+            if (index === 1) {
+              await firstHasLock;
+              secondReady();
+            }
+
+            const candidate = {
+              venueId: venue,
+              eventDayId: days[index]!,
+              start: new Date("2040-01-01T10:00:00Z"),
+              end: new Date("2040-01-01T11:00:00Z"),
+            };
+            const conflict = await findVenueConflict(trx, one, [candidate]);
+
+            if (index === 0) {
+              firstReady();
+              await secondStarted;
+            }
+
+            if (conflict) return false;
+
+            await trx
+              .insertInto("venue_reservations")
+              .values({
+                organizer_id: one,
+                booking_request_id: bookings[index]!,
+                event_day_id: days[index]!,
+                venue_id: venue,
+                venue_version_id: version,
+                occupied_start: candidate.start,
+                occupied_end: candidate.end,
+                setup_minutes: 0,
+                cleanup_minutes: 0,
+                state: "secured",
+                hold_deadline: null,
+                booking_payment_id: null,
+                release_reason: null,
+              })
+              .execute();
+
+            return true;
+          });
+
+        assert.deepEqual(await Promise.all([reserve(0), reserve(1)]), [
+          true,
+          false,
+        ]);
+        await db.query(
+          "DELETE FROM venue_reservations WHERE event_day_id = ANY($1::uuid[])",
+          [days],
+        );
+        await db.query("DELETE FROM event_days WHERE id = ANY($1::uuid[])", [
+          days,
+        ]);
+        await db.query(
+          "UPDATE venues SET max_simultaneous_events=NULL WHERE id=$1",
+          [venue],
+        );
+      },
+    );
+    await t.test(
+      "booking slots snapshot buffers and roll back payment on conflict",
+      async () => {
+        const kysely = new Kysely<DB>({
+          dialect: new PostgresDialect({ pool: db }),
+        });
+        const newBooking = (
+          await db.query(
+            "INSERT INTO booking_requests (organizer_id,customer_id,time_zone) VALUES ($1,$2,'UTC') RETURNING id",
+            [one, user],
+          )
+        ).rows[0].id;
+        const day = (
+          await db.query(
+            `INSERT INTO event_days (booking_request_id,event_date,status,starts_at,ends_at,venue_kind)
+         VALUES ($1,'2030-01-01','requested','2030-01-01 23:00Z','2030-01-02 00:00Z','separate') RETURNING id`,
+            [newBooking],
+          )
+        ).rows[0].id;
+        await db.query(
+          "INSERT INTO event_days_venue (event_day_id,venue_id,venue_version_id,added_by) VALUES ($1,$2,$3,'organizer')",
+          [day, venue, version],
+        );
+        const newQuote = (
+          await db.query(
+            "INSERT INTO booking_quotations (booking_request_id,version,created_by) VALUES ($1,1,$2) RETURNING id",
+            [newBooking, user],
+          )
+        ).rows[0].id;
+        const deadline = new Date("2040-01-01T00:00:00Z");
+
+        const reserve = () =>
+          kysely.transaction().execute(async (trx) => {
+            await trx
+              .selectFrom("booking_requests")
+              .select("id")
+              .where("id", "=", newBooking)
+              .forUpdate()
+              .executeTakeFirstOrThrow();
+            await trx
+              .selectFrom("event_days")
+              .select("id")
+              .where("id", "=", day)
+              .forUpdate()
+              .executeTakeFirstOrThrow();
+            const payment = await trx
+              .insertInto("booking_payments")
+              .values({
+                organizer_id: one,
+                booking_request_id: newBooking,
+                booking_quotation_id: newQuote,
+                amount_minor: "100",
+                currency: "PHP",
+                checkout_expires_at: deadline,
+              })
+              .returning("id")
+              .executeTakeFirstOrThrow();
+            await reserveBookingSlots(trx, one, newBooking, {
+              state: "held",
+              paymentId: payment.id,
+              deadline,
+            });
+
+            return payment.id;
+          });
+
+        await db.query(
+          "UPDATE venues SET max_simultaneous_events=1 WHERE id=$1",
+          [venue],
+        );
+        await assert.rejects(reserve(), VenueUnavailableError);
+        assert.equal(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM booking_payments WHERE booking_request_id=$1",
+              [newBooking],
+            )
+          ).rows[0].n,
+          0,
+        );
+        await db.query(
+          "UPDATE venues SET max_simultaneous_events=NULL WHERE id=$1",
+          [venue],
+        );
+        const paymentId = await reserve();
+        const held = (
+          await db.query(
+            "SELECT * FROM venue_reservations WHERE event_day_id=$1",
+            [day],
+          )
+        ).rows[0];
+        assert.equal(held.booking_payment_id, paymentId);
+        assert.equal(
+          held.occupied_start.toISOString(),
+          "2030-01-01T22:45:00.000Z",
+        );
+        assert.equal(
+          held.occupied_end.toISOString(),
+          "2030-01-02T00:30:00.000Z",
+        );
+        assert.equal(held.hold_deadline.toISOString(), deadline.toISOString());
+        await db.query("DELETE FROM venue_reservations WHERE event_day_id=$1", [
+          day,
+        ]);
+        await db.query(
+          "UPDATE booking_payments SET status='canceled' WHERE id=$1",
+          [paymentId],
+        );
+        await db.query("DELETE FROM event_days WHERE id=$1", [day]);
       },
     );
     await t.test(

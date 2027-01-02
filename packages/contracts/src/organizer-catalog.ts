@@ -272,6 +272,16 @@ export const venueUpdateSchema = venueInputSchema.extend({
   expectedUpdatedAt: z.iso.datetime(),
 });
 
+/**
+ * How many events a venue can host at once, separate from its guest capacity.
+ * Null means no limit is set, so none is enforced.
+ */
+export const venueEventLimitSchema = z.strictObject({
+  maxSimultaneousEvents: z.number().int().positive().max(2147483647).nullable(),
+});
+
+export type VenueEventLimit = z.infer<typeof venueEventLimitSchema>;
+
 export const adminVenueSchema = z.object({
   ...listingFields,
   locationPin: venuePinSchema.nullable().optional(),

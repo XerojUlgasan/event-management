@@ -132,9 +132,7 @@ export async function readBookingDayCatalog(
     .where("id", "in", venueIds)
     .orderBy("id");
 
-  const venues = venueIds.length
-    ? await (lock ? venueQuery.forUpdate() : venueQuery).execute()
-    : [];
+  // Lock venues last. A slot check holds packages and services before venues.
   const services = await readPublishedBookingServices(
     trx,
     organizerId,
@@ -142,6 +140,9 @@ export async function readBookingDayCatalog(
     lock,
     selected?.services,
   );
+  const venues = venueIds.length
+    ? await (lock ? venueQuery.forUpdate() : venueQuery).execute()
+    : [];
 
   const packageServices = await loadPackageServices(
     trx,

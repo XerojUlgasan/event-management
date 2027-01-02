@@ -58,7 +58,7 @@ test("only the email schedule waits for a queued job", async () => {
     new URL("https://example.test/functions/v1/api"),
   );
 
-  const [emails, reminders] = schedules.map(
+  const [emails, reminders, venueHolds] = schedules.map(
     ([name, interval, command, url]) => ({
       name,
       interval,
@@ -67,7 +67,7 @@ test("only the email schedule waits for a queued job", async () => {
     }),
   );
 
-  assert.equal(schedules.length, 2);
+  assert.equal(schedules.length, 3);
   assert.equal(emails!.name, "clemora-notification-emails");
   assert.equal(emails!.interval, "10 seconds");
   assert.match(
@@ -92,4 +92,13 @@ test("only the email schedule waits for a queued job", async () => {
   );
   assert.match(reminders!.command, /net.http_request_queue/);
   assert.doesNotMatch(reminders!.command, /background_jobs/);
+  assert.equal(venueHolds!.name, "clemora-venue-holds");
+  assert.equal(venueHolds!.interval, "* * * * *");
+  assert.equal(
+    venueHolds!.url,
+    "https://example.test/functions/v1/api/_internal/venue-holds",
+  );
+  assert.match(venueHolds!.command, /clemora_venue_hold_worker_signing/);
+  assert.match(venueHolds!.command, /net.http_request_queue/);
+  assert.doesNotMatch(venueHolds!.command, /background_jobs/);
 });

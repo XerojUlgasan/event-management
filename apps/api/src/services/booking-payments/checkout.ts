@@ -2,7 +2,7 @@ import {
   MIN_CHECKOUT_WINDOW_MS,
   type BookingCheckout,
 } from "@event-management/contracts/quotations";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { serviceError } from "../../utils/service-result.js";
 import {
@@ -11,6 +11,13 @@ import {
   XenditRequestError,
 } from "../organizer-subscriptions/xendit.js";
 import { bookingQuotationDto } from "../quotations/booking-quotation.js";
+import { releasePaymentHoldsData } from "../../data/venue-reservations/release-venue-slots.js";
+import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
+import {
+  customerSlotFailure,
+  reserveBookingSlots,
+  slotTransaction,
+} from "../venue-reservations/booking-slots.js";
 import { CHECKOUT_LIFETIME_MS } from "./deadline.js";
 import { reconcileBookingCheckouts } from "./fulfill.js";
 
@@ -25,6 +32,14 @@ const processing = () =>
     "A payment is already being processed. Check again in a few minutes.",
     409,
   );
+
+const lockBooking = (trx: Transaction<DB>, bookingId: string) =>
+  trx
+    .selectFrom("booking_requests")
+    .select("id")
+    .where("id", "=", bookingId)
+    .forUpdate()
+    .executeTakeFirstOrThrow();
 
 export async function startBookingCheckout(
   db: Kysely<DB>,
@@ -49,78 +64,128 @@ export async function startBookingCheckout(
 
   // Commit the reference before asking the provider, so a callback can find it
   // even if the response is lost.
-  const reservation = await db.transaction().execute(async (trx) => {
-    await trx
-      .selectFrom("booking_requests")
-      .select("id")
-      .where("id", "=", owned.bookingId)
-      .forUpdate()
-      .executeTakeFirstOrThrow();
-    await trx
-      .selectFrom("booking_quotations")
-      .select("id")
-      .where("id", "=", quotationId)
-      .forUpdate()
-      .executeTakeFirstOrThrow();
-    const quote = await bookingQuotationDto(trx, quotationId);
+  const enabled = venueSlotRulesEnabled();
 
-    if (!quote?.payment.canPay || !quote.expiresAt) {
-      const closing =
-        quote?.expiresAt &&
-        Date.parse(quote.expiresAt) - Date.now() < MIN_CHECKOUT_WINDOW_MS;
+  const reservation = await slotTransaction(
+    db,
+    customerSlotFailure,
+    async (trx) => {
+      await lockBooking(trx, owned.bookingId);
 
-      return serviceError(
-        closing
-          ? "This quotation expires too soon to start a payment. Ask the organizer for a new one."
-          : "This quotation has no down payment to pay right now",
-        409,
-      );
-    }
+      if (enabled)
+        await trx
+          .selectFrom("event_days")
+          .select("id")
+          .where("booking_request_id", "=", owned.bookingId)
+          .where("status", "in", ["requested", "scheduled"])
+          .orderBy("id")
+          .forUpdate()
+          .execute();
 
-    const pending = await trx
-      .selectFrom("booking_payments")
-      .selectAll()
-      .where("booking_quotation_id", "=", quotationId)
-      .where("status", "=", "pending")
-      .executeTakeFirst();
-
-    if (pending) {
-      const live = pending.checkout_expires_at.getTime() > Date.now();
-
-      if (live && pending.checkout_url)
-        return { kind: "reuse", payment: pending } as const;
-
-      // Only the provider can close a session it created.
-      if (live || pending.xendit_session_id) return processing();
-
-      // The create call never returned a session, and its window has passed.
       await trx
-        .updateTable("booking_payments")
-        .set({ status: "expired" })
-        .where("id", "=", pending.id)
-        .execute();
-    }
+        .selectFrom("booking_quotations")
+        .select("id")
+        .where("id", "=", quotationId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      // An open checkout can be resumed when too little time is left for a
+      // new one. Every other condition for paying still applies.
+      const resumable =
+        enabled &&
+        (await trx
+          .selectFrom("booking_payments")
+          .select("id")
+          .where("booking_quotation_id", "=", quotationId)
+          .where("status", "=", "pending")
+          .where("checkout_url", "is not", null)
+          .where("checkout_expires_at", ">", new Date())
+          .executeTakeFirst());
+      const quote = await bookingQuotationDto(
+        trx,
+        quotationId,
+        resumable ? { minCheckoutWindowMs: 1 } : {},
+      );
 
-    const payment = await trx
-      .insertInto("booking_payments")
-      .values({
-        organizer_id: owned.organizer_id,
-        booking_request_id: owned.bookingId,
-        booking_quotation_id: quotationId,
-        amount_minor: String(quote.payment.dueMinor),
-        currency: quote.currency,
-        checkout_expires_at: new Date(
-          Math.min(
-            Date.now() + CHECKOUT_LIFETIME_MS,
-            Date.parse(quote.expiresAt),
+      if (!quote?.payment.canPay || !quote.expiresAt) {
+        const closing =
+          quote?.expiresAt &&
+          Date.parse(quote.expiresAt) - Date.now() < MIN_CHECKOUT_WINDOW_MS;
+
+        return serviceError(
+          closing
+            ? "This quotation expires too soon to start a payment. Ask the organizer for a new one."
+            : "This quotation has no down payment to pay right now",
+          409,
+        );
+      }
+
+      const pending = await trx
+        .selectFrom("booking_payments")
+        .selectAll()
+        .where("booking_quotation_id", "=", quotationId)
+        .where("status", "=", "pending")
+        .executeTakeFirst();
+
+      if (pending) {
+        const live = pending.checkout_expires_at.getTime() > Date.now();
+
+        if (live && pending.checkout_url) {
+          if (enabled)
+            await reserveBookingSlots(
+              trx,
+              owned.organizer_id,
+              owned.bookingId,
+              {
+                state: "held",
+                paymentId: pending.id,
+                deadline: pending.checkout_expires_at,
+              },
+            );
+
+          return { kind: "reuse", payment: pending } as const;
+        }
+
+        // Only the provider can close a session it created.
+        if (live || pending.xendit_session_id) return processing();
+
+        // The create call never returned a session, and its window has passed.
+        await trx
+          .updateTable("booking_payments")
+          .set({ status: "expired" })
+          .where("id", "=", pending.id)
+          .execute();
+
+        await releasePaymentHoldsData(trx, pending.id, "checkout_expired");
+      }
+
+      const payment = await trx
+        .insertInto("booking_payments")
+        .values({
+          organizer_id: owned.organizer_id,
+          booking_request_id: owned.bookingId,
+          booking_quotation_id: quotationId,
+          amount_minor: String(quote.payment.dueMinor),
+          currency: quote.currency,
+          checkout_expires_at: new Date(
+            Math.min(
+              Date.now() + CHECKOUT_LIFETIME_MS,
+              Date.parse(quote.expiresAt),
+            ),
           ),
-        ),
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
 
-    return { kind: "create", payment } as const;
-  });
+      if (enabled)
+        await reserveBookingSlots(trx, owned.organizer_id, owned.bookingId, {
+          state: "held",
+          paymentId: payment.id,
+          deadline: payment.checkout_expires_at,
+        });
+
+      return { kind: "create", payment } as const;
+    },
+  );
 
   if ("message" in reservation) return reservation;
 
@@ -154,16 +219,22 @@ export async function startBookingCheckout(
       "SALIKHA booking down payment",
     );
   } catch (error) {
+    // Xendit refused the request, so no session exists that could take money.
     if (
       error instanceof XenditRequestError &&
       [400, 401, 403, 404, 422].includes(error.status)
     )
-      await db
-        .updateTable("booking_payments")
-        .set({ status: "canceled" })
-        .where("id", "=", payment.id)
-        .where("status", "=", "pending")
-        .execute();
+      await db.transaction().execute(async (trx) => {
+        if (enabled) await lockBooking(trx, owned.bookingId);
+
+        await trx
+          .updateTable("booking_payments")
+          .set({ status: "canceled" })
+          .where("id", "=", payment.id)
+          .where("status", "=", "pending")
+          .execute();
+        await releasePaymentHoldsData(trx, payment.id, "checkout_rejected");
+      });
 
     console.error("Could not create booking checkout");
 
@@ -179,13 +250,34 @@ export async function startBookingCheckout(
   )
     return unavailable();
 
+  // Do not expose a checkout that can accept money beyond its promised hold.
+  // Retain its ID so reconciliation can confirm the provider has ended it.
+  const overrunMs = +session.expires_at - +payment.checkout_expires_at;
+
+  if (enabled && overrunMs >= 1_000) {
+    await db
+      .updateTable("booking_payments")
+      .set({
+        xendit_session_id: session.payment_session_id,
+        xendit_business_id: session.business_id,
+      })
+      .where("id", "=", payment.id)
+      .where("status", "=", "pending")
+      .execute();
+
+    return unavailable();
+  }
+
+  // Xendit may round to a whole second. Never show more than the promised hold.
+  const expiresAt =
+    enabled && overrunMs > 0 ? payment.checkout_expires_at : session.expires_at;
   const saved = await db
     .updateTable("booking_payments")
     .set({
       xendit_session_id: session.payment_session_id,
       xendit_business_id: session.business_id,
       checkout_url: session.payment_link_url,
-      checkout_expires_at: session.expires_at,
+      checkout_expires_at: expiresAt,
     })
     .where("id", "=", payment.id)
     .where("status", "=", "pending")
@@ -195,6 +287,6 @@ export async function startBookingCheckout(
 
   return {
     checkoutUrl: session.payment_link_url,
-    expiresAt: session.expires_at.toISOString(),
+    expiresAt: expiresAt.toISOString(),
   } satisfies BookingCheckout;
 }

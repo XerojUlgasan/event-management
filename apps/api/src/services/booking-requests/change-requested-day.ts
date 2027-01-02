@@ -18,6 +18,12 @@ import {
   bookingRevision,
   nextBookingRevision,
 } from "../../data/booking-requests/booking-revision.js";
+import { releaseDaySlotsData } from "../../data/venue-reservations/release-venue-slots.js";
+import {
+  customerSlotFailure,
+  slotTransaction,
+  syncDaySlot,
+} from "../venue-reservations/booking-slots.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 import { error } from "./booking-request-rules.js";
 import {
@@ -40,7 +46,7 @@ export async function changeRequestedDayService(
     | z.output<typeof requestedVenueChangeSchema>
     | z.output<typeof editDayInputSchema>,
 ) {
-  return db.transaction().execute(async (trx) => {
+  return slotTransaction(db, customerSlotFailure, async (trx) => {
     const booking = await lockBookingRequestData(trx, id);
 
     if (!booking || booking.customer_id !== customerId)
@@ -120,6 +126,7 @@ export async function changeRequestedDayService(
         .where("id", "=", dayId)
         .execute();
       await outdateBookingQuotationData(trx, id);
+      await syncDaySlot(trx, dayId);
       const updated = await trx
         .updateTable("booking_requests")
         .set({ updated_at: nextBookingRevision })
@@ -180,6 +187,7 @@ export async function changeRequestedDayService(
         return (await bookingRequestDtos(trx, [booking]))[0]!;
 
       await outdateBookingQuotationData(trx, id);
+      await syncDaySlot(trx, dayId);
       const updated = await trx
         .updateTable("booking_requests")
         .set({ updated_at: nextBookingRevision })
@@ -281,6 +289,9 @@ export async function changeRequestedDayService(
       .where("id", "=", dayId)
       .execute();
 
+    if (input.kind === "cancel")
+      await releaseDaySlotsData(trx, [dayId], "day_cancelled");
+
     if (input.kind === "reschedule") {
       await recordDayQuotationReviews(trx, {
         bookingId: id,
@@ -289,6 +300,7 @@ export async function changeRequestedDayService(
         changes: [{ type: "schedule", previous, current }],
       });
       await outdateBookingQuotationData(trx, id);
+      await syncDaySlot(trx, dayId);
     }
 
     const updated = await trx

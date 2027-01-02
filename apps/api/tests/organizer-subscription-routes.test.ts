@@ -228,6 +228,7 @@ PUT /v1/admin/business-information
 PUT /v1/admin/organizer-catalog/packages/:id
 PUT /v1/admin/organizer-catalog/services/:id
 PUT /v1/admin/venues/:id
+PUT /v1/admin/venues/:id/event-limit
 PUT /v1/organizer-workspaces/:slug/details
 `;
 

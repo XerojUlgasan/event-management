@@ -30,6 +30,12 @@ import { applyInquiryDayAction, savePlan } from "./inquiry-day-actions.js";
 import { recordApprovedChange } from "./inquiry-workflow.js";
 import { editDaySnapshot } from "./edit-day-snapshot.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
+import {
+  organizerSlotFailure,
+  slotTransaction,
+  syncDaySlot,
+  type OrganizerVenueConflict,
+} from "../venue-reservations/booking-slots.js";
 import { localClockInstant, localParts } from "./requested-day-times.js";
 
 type SubmitChange =
@@ -482,9 +488,13 @@ export async function decideDayChangeRequest(
   input: DecideChange,
 ): Promise<
   | { request: DayChangeRequest }
-  | { error: string; status: 400 | 403 | 404 | 409 }
+  | {
+      error: string;
+      status: 400 | 403 | 404 | 409;
+      venueConflict?: OrganizerVenueConflict;
+    }
 > {
-  return db.transaction().execute(async (trx) => {
+  return slotTransaction(db, organizerSlotFailure, async (trx) => {
     const query = selectDayChangeRequests(trx)
       .where("r.id", "=", requestId)
       .where("b.organizer_id", "=", organizerId);
@@ -649,6 +659,8 @@ export async function decideDayChangeRequest(
         if ("error" in result || "unchanged" in result)
           throw new Error("Validated day change failed to apply");
 
+        await syncDaySlot(trx, result.id, moved ? original.id : undefined);
+
         if (moved) {
           replacementDayId = result.id;
           await endEventDayData(trx, original.id, "moved", result.id);
@@ -739,6 +751,7 @@ export async function decideDayChangeRequest(
           return conflict("The event day already has this selection");
 
         await outdateBookingQuotationData(trx, booking.id);
+        await syncDaySlot(trx, original.id);
         await touchBookingRevisionData(trx, booking.id);
         await recordApprovedChange(
           trx,

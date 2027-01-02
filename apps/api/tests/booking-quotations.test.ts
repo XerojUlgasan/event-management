@@ -1691,8 +1691,14 @@ function bookingWebhook<T extends { business_id: string }>(
   });
 }
 
-async function settlementFixture(t: TestContext) {
+async function settlementFixture(
+  t: TestContext,
+  prepare?: (bookingId: string) => Promise<void>,
+) {
   const { bookingId } = await fixture();
+
+  if (prepare) await prepare(bookingId);
+
   const quote = await deliver(bookingId, undefined, [], undefined, {
     expiryDays: 7,
     downPayment: { type: "fixed", value: 2_000 },
@@ -1833,6 +1839,307 @@ async function settlementFixture(t: TestContext) {
       ),
   };
 }
+
+test("venue holds cover each day and checkout retries reuse them", async (t) => {
+  const { config } = await import("../src/env.js");
+  const previous = config.VENUE_SLOT_RULES_ENABLED;
+  config.VENUE_SLOT_RULES_ENABLED = "true";
+  t.after(() => {
+    config.VENUE_SLOT_RULES_ENABLED = previous;
+  });
+
+  const venue = randomUUID();
+  await insertVenueFixture(db, {
+    id: venue,
+    organizer_id: testOrganizerId,
+    slug: `hold-${venue}`,
+    name: "Checkout hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
+  });
+  await pool.query("UPDATE venues SET max_simultaneous_events=1 WHERE id=$1", [
+    venue,
+  ]);
+
+  const flow = await settlementFixture(t, async (bookingId) => {
+    const days = await pool.query(
+      "SELECT id FROM event_days WHERE booking_request_id=$1 ORDER BY event_date",
+      [bookingId],
+    );
+
+    for (const day of days.rows) {
+      await pool.query(
+        "UPDATE event_days SET venue_kind='separate' WHERE id=$1",
+        [day.id],
+      );
+      await insertDayVenueFixture(db, {
+        event_day_id: day.id,
+        venue_id: venue,
+        added_by: "customer",
+      });
+    }
+  });
+
+  flow.provider.lookupSession = () =>
+    Response.json({ ...flow.session, status: "ACTIVE", payment_id: null });
+  const first = await flow.start();
+  const second = await flow.start();
+  assert.deepEqual(second, first);
+  const rows = await pool.query(
+    "SELECT state, booking_payment_id, hold_deadline FROM venue_reservations WHERE booking_request_id=$1 ORDER BY event_day_id",
+    [flow.bookingId],
+  );
+  assert.equal(rows.rowCount, 2);
+  assert.ok(
+    rows.rows.every(
+      (row) =>
+        row.state === "held" &&
+        row.booking_payment_id === flow.session.reference_id &&
+        row.hold_deadline.toISOString() === first.expiresAt,
+    ),
+  );
+  assert.equal(
+    flow.fetch.mock.calls.filter((call) => call.arguments[1]?.method === "POST")
+      .length,
+    1,
+  );
+  flow.provider.lookupSession = () => Response.json(flow.session);
+  await flow.completed();
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT DISTINCT state FROM venue_reservations WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows,
+    [{ state: "secured" }],
+  );
+  assert.equal((await flow.paymentRow()).status, "paid");
+});
+
+test("no-deposit confirmation reserves the venue and reports a full interval to organizers", async (t) => {
+  const { config } = await import("../src/env.js");
+  const previous = config.VENUE_SLOT_RULES_ENABLED;
+  config.VENUE_SLOT_RULES_ENABLED = "true";
+  t.after(() => {
+    config.VENUE_SLOT_RULES_ENABLED = previous;
+  });
+  const venue = randomUUID();
+  await insertVenueFixture(db, {
+    id: venue,
+    organizer_id: testOrganizerId,
+    slug: `confirm-${venue}`,
+    name: "Confirm hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
+  });
+  await pool.query("UPDATE venues SET max_simultaneous_events=1 WHERE id=$1", [
+    venue,
+  ]);
+
+  const setup = async () => {
+    const booking = await fixture();
+    await pool.query(
+      "UPDATE event_days SET venue_kind='separate' WHERE id=$1",
+      [booking.friday],
+    );
+    await insertDayVenueFixture(db, {
+      event_day_id: booking.friday,
+      venue_id: venue,
+      added_by: "customer",
+    });
+
+    return booking;
+  };
+
+  const first = await setup();
+  const firstQuote = await deliver(first.bookingId);
+  await answer(firstQuote.id, "accepted");
+  await confirm(first.bookingId, firstQuote.id);
+  const second = await setup();
+  const secondQuote = await deliver(second.bookingId);
+  await answer(secondQuote.id, "accepted");
+  const result = await confirm(second.bookingId, secondQuote.id, 409);
+  assert.deepEqual(result.venueConflict, {
+    venueId: venue,
+    eventDayId: second.friday,
+    startsAt: "2099-01-01T08:00:00.000Z",
+    endsAt: "2099-01-01T10:00:00.000Z",
+    taken: 1,
+    requested: 1,
+    limit: 1,
+  });
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT state FROM venue_reservations WHERE booking_request_id=$1",
+        [first.bookingId],
+      )
+    ).rows,
+    [{ state: "secured" }],
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM venue_reservations WHERE booking_request_id=$1",
+        [second.bookingId],
+      )
+    ).rows[0].n,
+    0,
+  );
+});
+
+test("a full venue blocks checkout without exposing its count", async (t) => {
+  const { config } = await import("../src/env.js");
+  const previous = config.VENUE_SLOT_RULES_ENABLED;
+  config.VENUE_SLOT_RULES_ENABLED = "true";
+  t.after(() => {
+    config.VENUE_SLOT_RULES_ENABLED = previous;
+  });
+  const venue = randomUUID();
+  const version = await insertVenueFixture(db, {
+    id: venue,
+    organizer_id: testOrganizerId,
+    slug: `full-${venue}`,
+    name: "Full hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
+  });
+  await pool.query("UPDATE venues SET max_simultaneous_events=1 WHERE id=$1", [
+    venue,
+  ]);
+  const other = await fixture(false);
+  await pool.query(
+    `INSERT INTO venue_reservations (organizer_id,booking_request_id,event_day_id,venue_id,venue_version_id,occupied_start,occupied_end,setup_minutes,cleanup_minutes,state)
+     VALUES ($1,$2,$3,$4,$5,'2099-01-01 08:00Z','2099-01-01 10:00Z',0,0,'secured')`,
+    [testOrganizerId, other.bookingId, other.friday, venue, version.version_id],
+  );
+
+  const flow = await settlementFixture(t, async (bookingId) => {
+    const day = (
+      await pool.query(
+        "SELECT id FROM event_days WHERE booking_request_id=$1 ORDER BY event_date LIMIT 1",
+        [bookingId],
+      )
+    ).rows[0].id;
+    await pool.query(
+      "UPDATE event_days SET venue_kind='separate' WHERE id=$1",
+      [day],
+    );
+    await insertDayVenueFixture(db, {
+      event_day_id: day,
+      venue_id: venue,
+      added_by: "customer",
+    });
+  });
+
+  const result = await flow.start(409);
+  assert.match(result.error, /unavailable.*contact the organizer/i);
+  assert.doesNotMatch(result.error, /\b1\b|slot|taken/i);
+  assert.equal(flow.fetch.mock.callCount(), 0);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM booking_payments WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows[0].n,
+    0,
+  );
+});
+
+test("a late capture after verified expiry keeps a competing reservation and requires review", async (t) => {
+  const { config } = await import("../src/env.js");
+  const previous = config.VENUE_SLOT_RULES_ENABLED;
+  config.VENUE_SLOT_RULES_ENABLED = "true";
+  t.after(() => {
+    config.VENUE_SLOT_RULES_ENABLED = previous;
+  });
+  const venue = randomUUID();
+  const version = await insertVenueFixture(db, {
+    id: venue,
+    organizer_id: testOrganizerId,
+    slug: `late-${venue}`,
+    name: "Late payment hall",
+    fixed_price_pesos: 1000,
+    published_at: new Date(),
+  });
+  await pool.query("UPDATE venues SET max_simultaneous_events=1 WHERE id=$1", [
+    venue,
+  ]);
+
+  const flow = await settlementFixture(t, async (bookingId) => {
+    const day = (
+      await pool.query(
+        "SELECT id FROM event_days WHERE booking_request_id=$1 ORDER BY event_date LIMIT 1",
+        [bookingId],
+      )
+    ).rows[0].id;
+    await pool.query(
+      "UPDATE event_days SET venue_kind='separate' WHERE id=$1",
+      [day],
+    );
+    await insertDayVenueFixture(db, {
+      event_day_id: day,
+      venue_id: venue,
+      added_by: "customer",
+    });
+  });
+
+  await flow.start();
+
+  const expired = () => ({
+    ...flow.session,
+    status: "EXPIRED",
+    payment_id: null,
+  });
+
+  flow.provider.lookupSession = () =>
+    Response.json({ ...expired(), status: "ACTIVE" });
+  await read(await bookingWebhook("payment_session.expired", expired()), 503);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT state FROM venue_reservations WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows[0].state,
+    "held",
+  );
+  flow.provider.lookupSession = () => Response.json(expired());
+  await read(await bookingWebhook("payment_session.expired", expired()), 200);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT state FROM venue_reservations WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows[0].state,
+    "released",
+  );
+
+  const other = await fixture(false);
+  await pool.query(
+    `INSERT INTO venue_reservations (organizer_id,booking_request_id,event_day_id,venue_id,venue_version_id,occupied_start,occupied_end,setup_minutes,cleanup_minutes,state)
+     VALUES ($1,$2,$3,$4,$5,'2099-01-01 08:00Z','2099-01-01 10:00Z',0,0,'secured')`,
+    [testOrganizerId, other.bookingId, other.friday, venue, version.version_id],
+  );
+  flow.provider.lookupSession = () => Response.json(flow.session);
+  await flow.completed();
+  assert.equal((await flow.paymentRow()).review_reason, "venue_unavailable");
+  assert.equal((await flow.paymentRow()).status, "paid");
+  assert.equal(await flow.confirmationCount(), 0);
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT state FROM venue_reservations WHERE booking_request_id=$1",
+        [flow.bookingId],
+      )
+    ).rows,
+    [{ state: "released" }],
+  );
+  assert.equal((await flow.quote()).quotation.payment.unappliedMinor, 200000);
+});
 
 for (const order of ["webhook first", "lookup first", "overlap"] as const) {
   test(`booking settlement records one receipt and confirms once with ${order}`, async (t) => {
@@ -3802,6 +4109,7 @@ for (const bundled of [false, true]) {
         added_by: "customer",
         addon_quantities: JSON.stringify(choices),
       });
+
       if (bundled) {
         const pkg = randomUUID();
         await insertPackageFixture(db, {
@@ -3823,6 +4131,7 @@ for (const bundled of [false, true]) {
           added_by: "customer",
         });
       }
+
       const original = await deliver(bookingId, friday, [5000, -1000]);
       await answer(original.id, "accepted");
       await confirm(bookingId, original.id);
@@ -3840,12 +4149,15 @@ for (const bundled of [false, true]) {
         },
       ]);
       const prep = await preparation(bookingId, replacement);
+
       const lines = prep.items.map(({ item }) => item);
+
       const extras = new Map(
         lines
           .filter((item) => item.serviceId === service && item.part === "item")
           .map((item) => [item.addonId, [item.quantity, item.fixedPriceMinor]]),
       );
+
       assert.deepEqual(extras.get(fountain), changed ? [1, 10000] : [2, 20000]);
       assert.deepEqual(extras.get(album), changed ? [3, 60000] : [1, 20000]);
       assert.deepEqual(extras.get(removed), changed ? undefined : [1, 30000]);
@@ -3859,11 +4171,14 @@ for (const bundled of [false, true]) {
         lines.find((item) => item.type === "discount")?.fixedPriceMinor,
         1000,
       );
+
       const base = lines.find(
         (item) => item.serviceId === service && item.part === "base",
       );
+
       if (bundled) assert.equal(base, undefined);
       else assert.equal(base?.fixedPriceMinor, 100000);
+
       await read(
         await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
           eventDayId: replacement,
@@ -3880,6 +4195,7 @@ for (const bundled of [false, true]) {
       );
       const reopened = await preparation(bookingId, replacement);
       assert.ok(reopened.draft);
+
       const amounts = (items: QuotationItemInput[]) =>
         items.map((item) => [
           item.type,
@@ -3890,6 +4206,7 @@ for (const bundled of [false, true]) {
           item.unitPriceMinor,
           item.fixedPriceMinor,
         ]);
+
       assert.deepEqual(amounts(reopened.draft.items), amounts(lines));
       const next = await deliver(bookingId);
       const customer = bookingQuotationSchema.parse(
@@ -3905,19 +4222,24 @@ for (const bundled of [false, true]) {
           )
         ).quotation,
       );
+
       const customerDay = customer.days.find(
         (day) => day.eventDayId === replacement,
       );
+
       assert.ok(customerDay);
       assert.deepEqual(amounts(customerDay.items), amounts(lines));
       assert.equal(
         customer.totalAmountMinor,
         original.totalAmountMinor + (changed ? 40000 : 0),
       );
+
       const originalOtherDay = original.days.find(
         (day) => day.eventDayId === saturday,
       );
+
       const nextOtherDay = next.days.find((day) => day.eventDayId === saturday);
+
       assert.ok(originalOtherDay && nextOtherDay);
       assert.equal(
         nextOtherDay.totalAmountMinor,
@@ -3940,12 +4262,14 @@ for (const bundled of [false, true]) {
           )
         ).quotation,
       );
+
       const historicalAmounts = (quote: typeof original) =>
         quote.days.map(({ eventDayId, totalAmountMinor, items }) => ({
           eventDayId,
           totalAmountMinor,
           items,
         }));
+
       assert.equal(previous.totalAmountMinor, original.totalAmountMinor);
       assert.deepEqual(
         historicalAmounts(previous),

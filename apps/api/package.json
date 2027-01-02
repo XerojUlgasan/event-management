@@ -48,7 +48,7 @@
     "test:background-jobs": "tsx --test tests/background-jobs.test.ts tests/background-jobs-worker.test.ts",
     "test:business-information": "tsx --test tests/business-information.test.ts",
     "test:day-change-requests": "tsx --test --test-concurrency=1 tests/day-change-requests/lifecycle.test.ts tests/day-change-requests/routes-and-security.test.ts tests/day-change-requests/legacy-and-service-changes.test.ts tests/day-change-requests/catalog-proposals.test.ts tests/day-change-requests/whole-day-edits.test.ts",
-    "test:venue-reservations": "tsx --test tests/venue-reservations-migration.test.ts",
+    "test:venue-reservations": "tsx --test --test-concurrency=3 tests/venue-reservations-migration.test.ts tests/venue-availability.test.ts tests/venue-slots/checkout.test.ts tests/venue-slots/day-changes.test.ts tests/venue-slots/limits.test.ts tests/venue-slots/concurrency.test.ts",
     "test:day-venue-foundations": "tsx --test --test-concurrency=1 tests/day-venue-schema.test.ts tests/issue-261-fixtures.test.ts"
   },
   "dependencies": {

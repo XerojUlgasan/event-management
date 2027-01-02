@@ -5,6 +5,11 @@ import { lockBookingRequestData } from "../../data/booking-requests/lock-booking
 import { recordDayQuotationReviews } from "../../data/booking-requests/inquiry-workflow-records.js";
 import { updateRequestedDayTimesData } from "../../data/booking-requests/update-requested-days.js";
 import { outdateBookingQuotationData } from "../../data/quotations/outdate-event-day-quotation.js";
+import {
+  customerSlotFailure,
+  slotTransaction,
+  syncDaySlot,
+} from "../venue-reservations/booking-slots.js";
 import { bookingRequestDtos } from "./booking-request-response.js";
 import { error } from "./booking-request-rules.js";
 import { requestedDayTimesError } from "./requested-day-times.js";
@@ -16,7 +21,7 @@ export async function saveRequestedDayTimesService(
   customerId: string,
   input: SaveRequestedDayTimesInput,
 ) {
-  return db.transaction().execute(async (trx) => {
+  return slotTransaction(db, customerSlotFailure, async (trx) => {
     const row = await lockBookingRequestData(trx, id);
 
     if (!row || row.customer_id !== customerId)
@@ -97,6 +102,7 @@ export async function saveRequestedDayTimesService(
       changes: [{ type: "schedule", previous, current }],
     });
     await outdateBookingQuotationData(trx, id);
+    await syncDaySlot(trx, lockedDay.id);
 
     return (await bookingRequestDtos(trx, [updated]))[0]!;
   });

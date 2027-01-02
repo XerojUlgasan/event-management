@@ -14,12 +14,15 @@ import {
   listDayChangeRequests,
 } from "../../services/booking-requests/day-change-requests.js";
 import type { HonoEnv } from "../../types/hono.js";
-import { jsonError } from "../../utils/service-result.js";
 import {
   dayChangeResponse,
   dayChangesResponse,
 } from "../booking-requests/day-change-requests.js";
 import { body, errors } from "../booking-requests/http.js";
+import {
+  organizerConflictResponse,
+  organizerError,
+} from "../organizer-operations/venue-conflict.js";
 import { slugParams } from "./schemas.js";
 
 export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
@@ -62,7 +65,11 @@ export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
         params: slugParams.extend({ requestId: z.uuid() }),
         body: body(dayChangeDecisionSchema),
       },
-      responses: { ...errors, 200: dayChangeResponse },
+      responses: {
+        ...errors,
+        409: organizerConflictResponse,
+        200: dayChangeResponse,
+      },
     }),
     async (c) => {
       const result = await decideDayChangeRequest(
@@ -73,7 +80,13 @@ export function registerOrganizerDayChangeRoutes(routes: OpenAPIHono<HonoEnv>) {
         c.req.valid("json"),
       );
 
-      if ("error" in result) return jsonError(c, result.error, result.status);
+      if ("error" in result)
+        return organizerError(
+          c,
+          result.error,
+          result.status,
+          result.venueConflict,
+        );
 
       return c.json({ request: result.request }, 200);
     },

@@ -12,6 +12,7 @@ import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
 import { idParams } from "../booking-requests/schemas.js";
 import { errors, body, json } from "../booking-requests/http.js";
+import { organizerConflictResponse, organizerError } from "./venue-conflict.js";
 
 const path = "/organizer-operations/inquiries/{id}/confirmation";
 
@@ -19,6 +20,7 @@ const tags = ["Organizer operations"];
 
 const responses = {
   ...errors,
+  409: organizerConflictResponse,
   200: {
     content: json(confirmationStateSchema),
     description: "Private booking review and confirmed event handoff",
@@ -74,7 +76,12 @@ export function registerInquiryConfirmationRoutes(
       );
 
       return "status" in result
-        ? jsonError(c, result.message, result.status)
+        ? organizerError(
+            c,
+            result.message,
+            result.status,
+            "venueConflict" in result ? result.venueConflict : undefined,
+          )
         : c.json(result, 200);
     },
   );

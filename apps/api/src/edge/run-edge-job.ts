@@ -7,6 +7,7 @@ import {
 } from "../constants/edge-job-workers.js";
 import { db } from "../db/client.js";
 import { startOneBackgroundJob } from "../services/background-jobs/run-one-background-job.js";
+import { reconcileVenueHoldsService } from "../services/booking-payments/reconcile-holds.js";
 import { sendSubscriptionRemindersService } from "../services/subscriptions/send-subscription-reminders.js";
 
 // Hosted Supabase and its local Edge runtime supply the background task API.
@@ -52,6 +53,12 @@ export async function runEdgeJobRequest(
     // The sweep only queues emails. The email schedule sends them.
     if (worker.path === edgeJobWorkers.reminders.path) {
       await sendSubscriptionRemindersService(db);
+
+      return Response.json({ swept: true });
+    }
+
+    if (worker.path === edgeJobWorkers.venueHolds.path) {
+      await reconcileVenueHoldsService(db);
 
       return Response.json({ swept: true });
     }

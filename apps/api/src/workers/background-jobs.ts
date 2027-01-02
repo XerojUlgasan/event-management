@@ -3,6 +3,7 @@ import { db } from "../db/client.js";
 import { backgroundJobSettings } from "../services/background-jobs/job-definitions.js";
 import { runBackgroundJobsWorker } from "../services/background-jobs/run-worker.js";
 import { waitForWorkerDelay } from "../services/background-jobs/wait-for-worker-delay.js";
+import { reconcileVenueHoldsService } from "../services/booking-payments/reconcile-holds.js";
 import { sendSubscriptionRemindersService } from "../services/subscriptions/send-subscription-reminders.js";
 
 const controller = new AbortController();
@@ -13,16 +14,19 @@ process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 
 // The next wait starts after a sweep ends, so sweeps never overlap.
-async function remind() {
+async function repeat(name: string, sweep: () => Promise<void>) {
   while (!controller.signal.aborted) {
-    await sendSubscriptionRemindersService(db).catch(() => {
-      console.error("Subscription reminder sweep failed.");
+    await sweep().catch(() => {
+      console.error(`${name} sweep failed.`);
     });
     await waitForWorkerDelay(60_000, controller.signal);
   }
 }
 
-const reminders = remind();
+const sweeps = [
+  repeat("Subscription reminder", () => sendSubscriptionRemindersService(db)),
+  repeat("Venue hold", () => reconcileVenueHoldsService(db, controller.signal)),
+];
 
 try {
   console.info(
@@ -34,7 +38,7 @@ try {
   process.exitCode = 1;
 } finally {
   stop();
-  await reminders;
+  await Promise.all(sweeps);
   process.removeListener("SIGINT", stop);
   process.removeListener("SIGTERM", stop);
   await db.destroy();

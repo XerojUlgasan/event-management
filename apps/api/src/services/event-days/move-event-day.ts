@@ -3,6 +3,7 @@ import { sql, type Kysely } from "kysely";
 import { createEventDayData } from "../../data/event-days/create-event-day.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
 import type { DB } from "../../db/types.js";
+import { syncDaySlot } from "../venue-reservations/booking-slots.js";
 import {
   lockExisting,
   one,
@@ -39,6 +40,7 @@ export async function moveEventDayService(
     await sql`insert into event_days_services (event_day_id, service_id, service_version_id, requested_hours, requested_pax, addon_quantities, notes, added_by)
       select ${replacement}::uuid, service_id, service_version_id, requested_hours, requested_pax, addon_quantities, notes, added_by
       from event_days_services where event_day_id = ${id}::uuid`.execute(trx);
+    await syncDaySlot(trx, replacement, id);
     await endEventDayData(trx, id, "moved", replacement);
     await touchBookingRevisionData(trx, day.booking_request_id);
 
