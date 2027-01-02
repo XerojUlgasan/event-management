@@ -699,7 +699,22 @@ test("quotation list refreshes deposit coverage at the deadline", async (t) => {
     assert.equal(pathname, `${listPath}/${sent.id}`);
     receiptReads++;
 
-    return Response.json(detail(sent));
+    const paid = receiptReads > 1;
+
+    return Response.json(
+      detail(sent, {
+        expiresAt: deadline,
+        customerResponse: "accepted",
+        downPaymentMinor: 50_000,
+        payment: {
+          ...detail(sent).payment,
+          required: true,
+          paidMinor: paid ? 50_000 : 0,
+          dueMinor: paid ? 0 : 50_000,
+          balanceMinor: 100_000,
+        },
+      }),
+    );
   };
 
   try {
@@ -723,6 +738,9 @@ test("quotation list refreshes deposit coverage at the deadline", async (t) => {
 
     assert.deepEqual(statuses(), ["Sent", "Superseded", "Sent"]);
     assert.match(latest(), /, Sent, /);
+    const receipt = document.querySelector(".receipt");
+    assert.equal(receipt.querySelector(".chip").textContent, "Sent");
+    assert.match(receipt.textContent, /Down payment due/);
 
     await act(async () => t.mock.timers.tick(1000));
 
@@ -742,7 +760,9 @@ test("quotation list refreshes deposit coverage at the deadline", async (t) => {
       document.querySelector(".list button").getAttribute("aria-pressed"),
       "true",
     );
-    assert.equal(receiptReads, 1);
+    assert.equal(receipt.querySelector(".chip").textContent, "Sent");
+    assert.match(receipt.textContent, /Down payment received/);
+    assert.equal(receiptReads, 2);
     assert.equal(listReads, 2);
   } finally {
     await act(async () => root.render(null));

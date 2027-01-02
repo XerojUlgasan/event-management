@@ -1299,10 +1299,13 @@ function SavedQuotation({
   workspaceHref,
   id,
   replacedBy,
-}: Scope & { id: string; replacedBy?: number }) {
+  checkedAt,
+}: Scope & { id: string; replacedBy?: number; checkedAt: number }) {
   const operation = useOperation(
     () => getOrganizerQuotation(organizerSlug, id),
     id,
+    false,
+    checkedAt,
   );
 
   return (
@@ -1393,6 +1396,7 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
                     workspaceHref={workspaceHref}
                     id={id}
                     replacedBy={replacedBy}
+                    checkedAt={checkedAt}
                   />
                 )}
               </QuotationBrowser>
