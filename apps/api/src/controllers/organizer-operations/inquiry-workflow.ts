@@ -10,6 +10,7 @@ import {
 import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
 import { body, errors, json } from "../booking-requests/http.js";
+import { organizerConflictResponse, organizerError } from "./venue-conflict.js";
 
 const path = "/organizer-operations/inquiries/{id}/workflow";
 
@@ -19,6 +20,7 @@ const tags = ["Organizer operations"];
 
 const responses = {
   ...errors,
+  409: organizerConflictResponse,
   200: {
     description: "Private inquiry workflow and staff history",
     content: json(inquiryWorkflowSchema),
@@ -85,7 +87,13 @@ export function registerInquiryWorkflowRoutes(routes: OpenAPIHono<HonoEnv>) {
         c.req.valid("json"),
       );
 
-      if ("error" in result) return jsonError(c, result.error, result.status);
+      if ("error" in result)
+        return organizerError(
+          c,
+          result.error,
+          result.status,
+          "venueConflict" in result ? result.venueConflict : undefined,
+        );
 
       c.header("Cache-Control", "private, no-store");
 

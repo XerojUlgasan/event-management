@@ -49,6 +49,13 @@ import { createNotificationData } from "../../data/notifications/create-notifica
 import { postInquiryMilestone } from "../../data/messages/post-inquiry-milestone.js";
 import type { DB } from "../../db/types.js";
 import { listDayDecisions } from "./inquiry-day-decisions.js";
+import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
+import { releaseDaySlotsData } from "../../data/venue-reservations/release-venue-slots.js";
+import {
+  organizerSlotFailure,
+  slotTransaction,
+  syncDaySlot,
+} from "../venue-reservations/booking-slots.js";
 import { scopeDetail } from "./inquiry-workflow-scope.js";
 import {
   applyConsultation,
@@ -461,7 +468,7 @@ export async function saveInquiryWorkflow(
   actorId: string,
   input: SaveInquiryWorkflow,
 ) {
-  return db.transaction().execute(async (trx) => {
+  return slotTransaction(db, organizerSlotFailure, async (trx) => {
     // Customer reopens, quote sends, and confirmation use the same first lock.
     const booking = await scopedInquiry(trx, target)
       .forUpdate()
@@ -570,6 +577,16 @@ export async function saveInquiryWorkflow(
 
     if ("error" in update) return update;
 
+    // A closed inquiry can no longer be confirmed, so it stops holding venues.
+    if (action.kind === "close")
+      await releaseDaySlotsData(
+        trx,
+        state.days
+          .filter(({ status }) => status === "requested")
+          .map(({ id }) => id),
+        "inquiry_closed",
+      );
+
     if (update.milestone) {
       const thread = await trx
         .selectFrom("conversations")
@@ -651,7 +668,7 @@ export function useLatestDaySelectionVersion(
   actorId: string,
   input: UseLatestDaySelectionVersionInput,
 ) {
-  return db.transaction().execute(async (trx) => {
+  return slotTransaction(db, organizerSlotFailure, async (trx) => {
     const booking = await scopedInquiry(trx, target)
       .forUpdate()
       .executeTakeFirst();
@@ -838,7 +855,8 @@ export function useLatestDaySelectionVersion(
         .selectAll()
         .where("v.organizer_id", "=", target.organizerId)
         .where("v.id", "=", input.itemId)
-        .forShare()
+        .$if(venueSlotRulesEnabled(), (query) => query.forKeyShare())
+        .$if(!venueSlotRulesEnabled(), (query) => query.forShare())
         .executeTakeFirst();
 
       if (!latest || latest.archived_at || !latest.published_at)
@@ -938,6 +956,7 @@ export function useLatestDaySelectionVersion(
       .where("id", "=", day.id)
       .execute();
     await touchBookingRevisionData(trx, booking.id);
+    await syncDaySlot(trx, day.id);
     await createAuditEventData(trx, {
       organizer_id: target.organizerId,
       actor_id: actorId,

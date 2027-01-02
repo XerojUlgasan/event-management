@@ -1,3 +1,4 @@
+import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   dayChangeProposalSchema,
@@ -112,7 +113,8 @@ export async function proposalPlan(
         .where("id", "=", proposal.payload.venueId)
         .where("archived_at", "is", null)
         .where("published_at", "is not", null)
-        .forShare()
+        // savePlan locks the venue, after the package and services.
+        .$if(!venueSlotRulesEnabled(), (query) => query.forShare())
         .executeTakeFirst();
 
       if (!venue)

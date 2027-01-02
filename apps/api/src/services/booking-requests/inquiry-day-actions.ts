@@ -35,6 +35,12 @@ import {
 } from "../../data/quotations/outdate-event-day-quotation.js";
 import { preserveQuotationNotesScope } from "../quotations/daily-quotation.js";
 import { endEventDayData } from "../../data/event-days/end-event-day.js";
+import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
+import { releaseDaySlotsData } from "../../data/venue-reservations/release-venue-slots.js";
+import {
+  dayHasSlotHistory,
+  syncDaySlot,
+} from "../venue-reservations/booking-slots.js";
 import { cancelBookingEventDaysService } from "./cancel-booking-event-days.js";
 import type { PrivateUpdate } from "./inquiry-workflow-consultations.js";
 import {
@@ -210,36 +216,8 @@ export async function savePlan(
       .map((service) => [service.serviceId, service.serviceVersionId]),
   );
 
-  const [venues, packages, services] = await Promise.all([
-    venueIds.length
-      ? trx
-          .selectFrom(pinnedCatalog("venues", "venues"))
-          .select([
-            "id",
-            "version_id",
-            "name",
-            "fixed_price_pesos",
-            "included_minutes",
-            "max_guests",
-            "archived_at",
-            "published_at",
-          ])
-          .where("organizer_id", "=", booking.organizer_id)
-          .where("id", "in", venueIds)
-          .where((eb) =>
-            previous?.venueId && previous.venueVersionId
-              ? eb.or([
-                  eb("version_id", "=", previous.venueVersionId),
-                  eb.and([
-                    eb("id", "!=", previous.venueId),
-                    eb("version_id", "=", eb.ref("current_version_id")),
-                  ]),
-                ])
-              : eb("version_id", "=", eb.ref("current_version_id")),
-          )
-          .forShare()
-          .execute()
-      : [],
+  // Lock packages and services before venues, which every slot check locks last.
+  const [packages, services, venues] = await Promise.all([
     packageIds.length
       ? trx
           .selectFrom(pinnedCatalog("packages", "packages"))
@@ -309,6 +287,38 @@ export async function savePlan(
             ),
           )
           .forShare()
+          .execute()
+      : [],
+    venueIds.length
+      ? trx
+          .selectFrom(pinnedCatalog("venues", "venues"))
+          .select([
+            "id",
+            "version_id",
+            "name",
+            "fixed_price_pesos",
+            "included_minutes",
+            "max_guests",
+            "archived_at",
+            "published_at",
+          ])
+          .where("organizer_id", "=", booking.organizer_id)
+          .where("id", "in", venueIds)
+          .where((eb) =>
+            previous?.venueId && previous.venueVersionId
+              ? eb.or([
+                  eb("version_id", "=", previous.venueVersionId),
+                  eb.and([
+                    eb("id", "!=", previous.venueId),
+                    eb("version_id", "=", eb.ref("current_version_id")),
+                  ]),
+                ])
+              : eb("version_id", "=", eb.ref("current_version_id")),
+          )
+          // Keeps the venue row, but never blocks a slot check by another booking.
+          .orderBy("id")
+          .$if(venueSlotRulesEnabled(), (query) => query.forKeyShare())
+          .$if(!venueSlotRulesEnabled(), (query) => query.forShare())
           .execute()
       : [],
   ]);
@@ -1082,6 +1092,7 @@ export async function applyInquiryDayAction(
         })
         .where("id", "=", previous.id)
         .execute();
+      await releaseDaySlotsData(trx, [previous.id], "day_declined");
 
       const active = await trx
         .selectFrom("event_days")
@@ -1169,8 +1180,10 @@ ${action.reason}`,
 
       if ("unchanged" in result) return null;
 
-      if (!("notesOnly" in result))
+      if (!("notesOnly" in result)) {
         await outdateBookingQuotationData(trx, booking.id);
+        await syncDaySlot(trx, result.id);
+      }
 
       return {
         summary: previous ? "Event day updated" : "Event day added",
@@ -1182,11 +1195,12 @@ ${action.reason}`,
         return dayError("Only requested days can be removed", 409);
 
       if (
-        await trx
+        (await trx
           .selectFrom("event_days_quotations")
           .select("id")
           .where("event_day_id", "=", previous.id)
-          .executeTakeFirst()
+          .executeTakeFirst()) ||
+        (await dayHasSlotHistory(trx, previous.id))
       )
         return dayError("A day with quotation history cannot be removed", 409);
 
@@ -1221,6 +1235,7 @@ ${action.reason}`,
 
       if ("unchanged" in result) return null;
 
+      await syncDaySlot(trx, result.id, previous.id);
       await endEventDayData(trx, previous.id, "moved", result.id);
       await outdateBookingQuotationData(trx, booking.id);
 

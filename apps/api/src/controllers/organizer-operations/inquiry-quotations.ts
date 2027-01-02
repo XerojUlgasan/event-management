@@ -1,3 +1,4 @@
+import { organizerConflictResponse, organizerError } from "./venue-conflict.js";
 import {
   inquiryWorkflowSchema,
   useLatestDaySelectionVersionSchema,
@@ -110,6 +111,7 @@ export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
       },
       responses: {
         ...errors,
+        409: organizerConflictResponse,
         200: {
           description: "Updated inquiry workflow",
           content: json(inquiryWorkflowSchema),
@@ -130,7 +132,12 @@ export function registerInquiryQuotationRoutes(routes: OpenAPIHono<HonoEnv>) {
       );
 
       if ("error" in outcome)
-        return jsonError(c, outcome.error, outcome.status);
+        return organizerError(
+          c,
+          outcome.error,
+          outcome.status,
+          "venueConflict" in outcome ? outcome.venueConflict : undefined,
+        );
 
       c.header("Cache-Control", "private, no-store");
 

@@ -4,14 +4,20 @@ import { jsonError } from "../../utils/service-result.js";
 import * as service from "../../services/event-days/move-event-day.js";
 import type { AppRouteHandler } from "../../types/hono.js";
 import { body } from "../booking-requests/http.js";
-import { errorResponse, params, response, schedule, tags } from "./schemas.js";
+import { organizerSlotFailure } from "../../services/venue-reservations/booking-slots.js";
+import {
+  organizerConflictResponse,
+  organizerError,
+} from "../organizer-operations/venue-conflict.js";
+import { EventDayError } from "../../services/event-days/event-days.js";
+import { params, response, schedule, tags } from "./schemas.js";
 
 export const moveEventDayRoute = createRoute({
   method: "post",
   path: "/admin/event-days/{id}/move",
   tags,
   request: { params, body: body(schedule) },
-  responses: response,
+  responses: { ...response, 409: organizerConflictResponse },
 });
 
 export const moveEventDayRouteHandler: AppRouteHandler<
@@ -34,8 +40,10 @@ export const moveEventDayRouteHandler: AppRouteHandler<
       200,
     );
   } catch (e) {
-    const error = errorResponse(e);
+    if (e instanceof EventDayError) return jsonError(c, e.message, e.status);
 
-    return jsonError(c, error.message, error.status);
+    const { error, status, venueConflict } = organizerSlotFailure(e);
+
+    return organizerError(c, error, status, venueConflict);
   }
 };
