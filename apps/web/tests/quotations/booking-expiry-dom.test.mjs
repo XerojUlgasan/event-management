@@ -152,7 +152,7 @@ before(async () => {
       return json({
         bookingRequestId: bookingId,
         quotations: [shownQuote],
-        currentOffer: null,
+        currentOffer: shownQuote.status === "sent" ? shownQuote : null,
         nextCursor: null,
       });
 
@@ -168,6 +168,9 @@ before(async () => {
       });
 
     if (request.pathname.endsWith("/quotations/comparison")) return json(null);
+
+    if (request.pathname.endsWith("/mine/change-requests"))
+      return json({ requests: [] });
 
     throw new Error(`Unexpected quotation request: ${request.pathname}`);
   };
@@ -313,5 +316,127 @@ test("pending checkout defers expiry until provider verification closes", async 
   await render({ bookingId, admin: false, showHeading: false });
   assert.match(document.body.textContent, /This quotation has expired/);
   assert.doesNotMatch(document.body.textContent, /Withdraw approval/);
+  shownQuote = outdatedQuote;
+});
+
+test("checkout actions close live at the cutoff and explain how to get a new quotation", async (t) => {
+  const { MIN_CHECKOUT_WINDOW_MS } = await server.ssrLoadModule(
+    "@event-management/contracts/quotations",
+  );
+  const { CustomerEventDetails } = await server.ssrLoadModule(
+    "/src/components/messages/CustomerEventDetails.tsx",
+  );
+  const now = Date.parse(createdAt);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+  shownQuote = {
+    ...outdatedQuote,
+    status: "sent",
+    expiredAt: null,
+    expiresAt: new Date(now + MIN_CHECKOUT_WINDOW_MS + 1_000).toISOString(),
+    customerResponse: "accepted",
+    payment: {
+      required: true,
+      autoConfirm: false,
+      appliedCreditMinor: 0,
+      paidMinor: 0,
+      dueMinor: 50_000,
+      balanceMinor: 100_000,
+      excessMinor: 0,
+      unappliedMinor: 0,
+      pendingCheckout: false,
+      canPay: true,
+    },
+  };
+
+  const renderViews = (conversationFooter) =>
+    act(async () =>
+      root.render(
+        React.createElement(
+          NotificationProvider,
+          null,
+          React.createElement(Quotations, {
+            bookingId,
+            admin: false,
+            conversationFooter,
+          }),
+          React.createElement(CustomerEventDetails, {
+            booking: {
+              id: bookingId,
+              status: "accepted",
+              eventType: "Wedding",
+              eventDays: [],
+              inquiryDetails: {},
+            },
+            preparation: { state: { status: "loading" }, onRetry() {} },
+            onViewQuotation() {},
+            onSaved() {},
+          }),
+        ),
+      ),
+    );
+
+  const paymentButtons = () =>
+    [...document.querySelectorAll("button")]
+      .map((button) => button.textContent.trim())
+      .filter((label) =>
+        /^(Pay down payment|Continue to payment)$/.test(label),
+      );
+
+  const notice = /expires too soon.*Ask the organizer for a new quotation/;
+
+  const verifyClosed = () => {
+    assert.deepEqual(paymentButtons(), []);
+    assert.match(document.querySelector(".bq").textContent, notice);
+    assert.match(
+      document.querySelector(".customer-event-next").textContent,
+      notice,
+    );
+    assert.match(
+      document.querySelector(".event-actions").textContent,
+      /View quotation/,
+    );
+    assert.match(
+      document.querySelector(".bq").textContent,
+      /Withdraw approval/,
+    );
+  };
+
+  await act(async () => root.render(null));
+  await renderViews();
+  const openButtons = [
+    "Pay down payment",
+    "Continue to payment",
+    "Continue to payment",
+  ];
+  assert.deepEqual(paymentButtons(), openButtons);
+  const requestsBeforeCutoff = calls.length;
+  await act(async () => t.mock.timers.tick(1_000));
+  assert.deepEqual(paymentButtons(), openButtons);
+  await act(async () => t.mock.timers.tick(1));
+  verifyClosed();
+  assert.equal(calls.length, requestsBeforeCutoff);
+
+  shownQuote = {
+    ...shownQuote,
+    payment: { ...shownQuote.payment, canPay: false },
+  };
+  await act(async () => root.render(null));
+  await renderViews();
+  verifyClosed();
+
+  const quotationFooter = document.createElement("div");
+  await renderViews(quotationFooter);
+  assert.match(quotationFooter.textContent, notice);
+  await act(async () => t.mock.timers.tick(MIN_CHECKOUT_WINDOW_MS));
+  assert.equal(quotationFooter.textContent, "");
+  assert.match(
+    document.querySelector(".bq").textContent,
+    /quotation has expired/,
+  );
+  assert.match(
+    document.querySelector(".customer-event-next").textContent,
+    /Quotation expired/,
+  );
+  await act(async () => root.render(null));
   shownQuote = outdatedQuote;
 });

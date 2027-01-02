@@ -20,6 +20,10 @@ import { CatalogPhoto } from "../booking-requests/BookingOverview";
 import { customerBookingRequestPath } from "../../lib/navigation/workspace-navigation";
 import { ConversationEventPreparation } from "./ConversationEventPreparation";
 import { CustomerDayPlanning } from "../booking-requests/CustomerDayPlanning";
+import {
+  CHECKOUT_CLOSED_MESSAGE,
+  useQuotationDeadline,
+} from "../quotations/use-quotation-deadline";
 
 import { localInput } from "../../lib/utils/event-days/event-day-time";
 import {
@@ -94,7 +98,6 @@ export function CustomerEventDetails({
     | { status: "loaded"; offer: BookingQuotation | null }
   >({ status: "loading", offer: null });
   const [attempt, setAttempt] = useState(0);
-  const [now, setNow] = useState(Date.now);
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
@@ -120,17 +123,9 @@ export function CustomerEventDetails({
     };
   }, [booking.id, attempt]);
   const offer = quote.offer;
-  const expiry = offer?.expiresAt ? Date.parse(offer.expiresAt) : null;
-
-  useEffect(() => {
-    if (expiry === null || expiry <= now) return;
-
-    const delay = Math.min(Math.max(expiry - Date.now() + 1, 1), 2_147_483_647);
-
-    const timer = setTimeout(() => setNow(Date.now()), delay);
-
-    return () => clearTimeout(timer);
-  }, [expiry, now]);
+  const { now, expiry, checkoutClosing } = useQuotationDeadline(
+    offer?.expiresAt,
+  );
 
   const reviewableOffer =
     offer?.status === "sent" &&
@@ -146,7 +141,16 @@ export function CustomerEventDetails({
   const expired = !!offer && quotationHasExpired(offer, now);
   const paymentPending = accepted && offer.payment?.pendingCheckout;
   const awaitingDeposit =
-    accepted && (expiry === null || expiry > now) && offer.payment?.canPay;
+    accepted &&
+    !checkoutClosing &&
+    (expiry === null || expiry > now) &&
+    offer.payment?.canPay;
+  const showCheckoutNotice =
+    accepted &&
+    checkoutClosing &&
+    offer.payment?.required &&
+    offer.payment.dueMinor > 0 &&
+    (offer.canWithdraw || offer.payment.canPay);
   const step =
     quote.status === "loading"
       ? null
@@ -168,7 +172,13 @@ export function CustomerEventDetails({
                 text: "Open the quotation to check your down payment.",
                 quote: true,
               }
-            : nextStep(booking, reviewableOffer, preparation.state);
+            : showCheckoutNotice
+              ? {
+                  title: "Payment window closed",
+                  text: CHECKOUT_CLOSED_MESSAGE,
+                  quote: true,
+                }
+              : nextStep(booking, reviewableOffer, preparation.state);
   const showWaiting =
     !awaitingDeposit &&
     !step &&

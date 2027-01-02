@@ -37,6 +37,10 @@ import { QuotationDayRow } from "./QuotationDayRow";
 import { QuoteLine } from "./QuoteLine";
 import { groupedQuotationLines } from "./quotation-lines";
 import { quotationPaymentLines } from "./quotation-payment-lines";
+import {
+  CHECKOUT_CLOSED_MESSAGE,
+  useQuotationDeadline,
+} from "./use-quotation-deadline";
 import "../../styles/quotations/quotations.css";
 import "../../styles/quotations/booking-summary.css";
 
@@ -339,18 +343,7 @@ function Offer({
   const [paymentError, setPaymentError] = useState("");
   const payment = q.payment;
   const awaitingDeposit = payment?.required && payment.dueMinor > 0;
-  const [now, update] = useState(Date.now);
-  useEffect(() => {
-    if (!q.expiresAt || (!q.canRespond && !awaitingDeposit)) return;
-
-    const delay = Date.parse(q.expiresAt) - Date.now();
-
-    if (delay < 0) return;
-
-    const timer = setTimeout(() => update(Date.now()), delay + 1);
-
-    return () => clearTimeout(timer);
-  }, [q.expiresAt, q.canRespond, awaitingDeposit]);
+  const { now, expiry, checkoutClosing } = useQuotationDeadline(q.expiresAt);
   const outdated = q.status === "outdated";
   const expired = quotationHasExpired(q, now);
   const old = q.status === "superseded";
@@ -360,17 +353,29 @@ function Offer({
     !old &&
     !outdated &&
     !expired &&
-    (!q.expiresAt || Date.parse(q.expiresAt) > now) &&
+    !checkoutClosing &&
+    (expiry === null || expiry > now) &&
     payment?.canPay;
+  const showCheckoutNotice =
+    !admin &&
+    q.status === "sent" &&
+    checkoutClosing &&
+    awaitingDeposit &&
+    !payment?.pendingCheckout &&
+    (q.canWithdraw || payment?.canPay);
   const canWithdraw = !old && !outdated && !expired && q.canWithdraw;
 
-  const paymentAction = canPay && (
-    <>
-      <Button pending={paying} onClick={() => void checkout()}>
-        Pay down payment
-      </Button>
-      {paymentError && <p role="alert">{paymentError}</p>}
-    </>
+  const paymentAction = showCheckoutNotice ? (
+    <p role="status">{CHECKOUT_CLOSED_MESSAGE}</p>
+  ) : (
+    canPay && (
+      <>
+        <Button pending={paying} onClick={() => void checkout()}>
+          Pay down payment
+        </Button>
+        {paymentError && <p role="alert">{paymentError}</p>}
+      </>
+    )
   );
 
   const state = (() => {
@@ -648,7 +653,8 @@ function Offer({
                   Decline
                 </Button>
               </div>
-            ) : !admin && (canPay || canWithdraw) ? (
+            ) : !admin &&
+              ((!conversationFooter && paymentAction) || canWithdraw) ? (
               <div className="quotation-customer-actions">
                 {!conversationFooter && paymentAction}
                 {canWithdraw && (
@@ -685,7 +691,7 @@ function Offer({
           conversationFooter,
         )}
       {conversationFooter &&
-        canPay &&
+        paymentAction &&
         payment &&
         createPortal(
           <footer className="event-actions">

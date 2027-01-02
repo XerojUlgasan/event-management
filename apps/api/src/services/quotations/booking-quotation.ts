@@ -1,5 +1,8 @@
 import { sql } from "kysely";
-import { bookingQuotationSchema } from "@event-management/contracts/quotations";
+import {
+  bookingQuotationSchema,
+  MIN_CHECKOUT_WINDOW_MS,
+} from "@event-management/contracts/quotations";
 import type { Database } from "../../data/quotations/quotation-revision.js";
 import {
   findAgreedQuotation,
@@ -11,10 +14,7 @@ import {
   matchesIssuedQuotationRevisions,
 } from "./daily-quotation.js";
 import { quotationDto } from "./review-quotation.js";
-import {
-  MIN_CHECKOUT_WINDOW_MS,
-  quotationDeadline,
-} from "../booking-payments/deadline.js";
+import { quotationDeadline } from "../booking-payments/deadline.js";
 import { quotationMoney } from "../booking-payments/summary.js";
 
 export async function bookingQuotationDto(db: Database, id: string) {
