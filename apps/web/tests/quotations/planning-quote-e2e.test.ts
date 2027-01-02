@@ -1420,6 +1420,31 @@ test("a scheduled day keeps its agreed price until the new whole-booking quote i
     await details.getByRole("button", { name: "Prepare quotation" }).click();
     const first = await send();
     expect(first.days.map(({ eventDayId }) => eventDayId)).toEqual([firstId]);
+
+    const decisions = (await workflow()).dayDecisions;
+    await openDetails();
+    await tabs("Planning").click();
+    const requestedDay = details.getByRole("tabpanel", { name: "Planning" });
+    await requestedDay.getByRole("button", { name: "Edit", exact: true }).click();
+    await requestedDay
+      .getByRole("textbox", { name: "Note (optional)", exact: true })
+      .fill("Call on arrival");
+
+    const savingNote = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/workflow"),
+    );
+
+    await requestedDay
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    const noteSaved = await read<InquiryWorkflow>(await savingNote);
+    expect(noteSaved.days.find(({ id }) => id === firstId)?.notes).toBe(
+      "Call on arrival",
+    );
+    expect(noteSaved.dayDecisions).toEqual(decisions);
+
     await accept(first.id);
     await confirmBooking();
 

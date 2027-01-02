@@ -355,6 +355,8 @@ routes.openapi(
           supersededAt: z.iso.datetime().nullable(),
           expiredAt: bookingQuotationSchema.shape.expiredAt,
           expiresAt: bookingQuotationSchema.shape.expiresAt,
+          customerResponse: bookingQuotationSchema.shape.customerResponse,
+          withdrawnAt: bookingQuotationSchema.shape.withdrawnAt,
           downPaymentMinor: bookingQuotationSchema.shape.downPaymentMinor,
           payment: bookingQuotationSchema.shape.payment,
           days: bookingQuotationSchema.shape.days,

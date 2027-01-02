@@ -23,6 +23,7 @@ import {
 } from "@event-management/contracts/booking-day-price";
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
+import { createAuditEventData } from "../../data/audit/create-audit-event.js";
 import { activeOrganizerManager } from "../../data/auth/can-admin-access-organizer.js";
 import { loadPackageServices } from "../../data/packages/load-package-services.js";
 import { packageServiceTerms } from "../packages/package-service-card.js";
@@ -637,7 +638,8 @@ export async function dailyBasis(
       venueKind: day.venue_kind ?? "none",
       customerVenueName: day.customer_venue_name?.trim() || null,
       customerVenueAddress: day.customer_venue_address?.trim() || null,
-      customerVenueInstructions: day.customer_venue_instructions?.trim() || null,
+      customerVenueInstructions:
+        day.customer_venue_instructions?.trim() || null,
     },
     package: pkg && [
       pkg.id,
@@ -662,6 +664,11 @@ export async function dailyBasis(
     ]),
   };
 
+  const { notes: _notes, ...materialDay } = scope.day;
+  const scopeChoices = {
+    packageAddons,
+    venueExcessMinutes: venue?.excess_minutes,
+  };
   const latestDelivered = await findLatestDeliveredQuotation(db, dayId);
   const deliveredSnapshot = readQuotationSnapshot(
     latestDelivered?.day_snapshot,
@@ -964,10 +971,11 @@ export async function dailyBasis(
     offer: latestDelivered?.status === "sent" ? latestDelivered : undefined,
     latestDelivered,
     draft,
-    scopeRevision: hash({
+    scopeRevision: hash({ ...scope, ...scopeChoices }),
+    materialScopeRevision: hash({
       ...scope,
-      packageAddons,
-      venueExcessMinutes: venue?.excess_minutes,
+      day: materialDay,
+      ...scopeChoices,
     }),
     legacyScopeRevision,
     legacyPricingRevision,
@@ -988,6 +996,7 @@ type QuotationSnapshot = {
   extraChoices?: Record<string, number | null>;
   linePricingVersion?: number;
   scopeRevision?: string;
+  materialScopeRevision?: string;
   pricingRevision?: string;
   extraQuantities?: Record<string, number>;
 };
@@ -1011,6 +1020,134 @@ export function matchesLegacyQuotationRevisions(
       (basis.legacyPricingRevision !== undefined &&
         basis.legacyPricingRevision === snapshot.pricingRevision))
   );
+}
+
+const notesScopeAction = "quotation.notes_scope_preserved";
+const notesScopeEntity = "quotation_day";
+
+async function findPreservedNotesScope(
+  db: Database,
+  basis: DailyBasis,
+  sectionId: string,
+  scopeRevision: string,
+) {
+  return db
+    .selectFrom("audit_events")
+    .select(sql<string>`metadata ->> 'pricingBasis'`.as("pricingBasis"))
+    .where("organizer_id", "=", basis.day.organizer_id)
+    .where("action", "=", notesScopeAction)
+    .where("entity_type", "=", notesScopeEntity)
+    .where("entity_id", "=", sectionId)
+    .where(sql<string>`metadata ->> 'scopeRevision'`, "=", scopeRevision)
+    .where(
+      sql<string>`metadata ->> 'materialScopeRevision'`,
+      "=",
+      basis.materialScopeRevision,
+    )
+    .executeTakeFirst();
+}
+
+export async function matchesIssuedQuotationRevisions(
+  db: Database,
+  basis: DailyBasis,
+  section: { id: string; day_snapshot: unknown },
+  ignorePricing: boolean,
+) {
+  const snapshot = readQuotationSnapshot(section.day_snapshot);
+  const currentPricing =
+    ignorePricing || basis.pricingRevision === snapshot.pricingRevision;
+
+  if (
+    currentPricing &&
+    (basis.scopeRevision === snapshot.scopeRevision ||
+      basis.materialScopeRevision === snapshot.materialScopeRevision)
+  )
+    return true;
+
+  if (matchesLegacyQuotationRevisions(basis, snapshot, ignorePricing))
+    return true;
+
+  if (!snapshot.scopeRevision || snapshot.materialScopeRevision) return false;
+
+  const preserved = await findPreservedNotesScope(
+    db,
+    basis,
+    section.id,
+    snapshot.scopeRevision,
+  );
+
+  if (preserved?.pricingBasis === "current") return currentPricing;
+
+  return (
+    preserved?.pricingBasis === "legacy" &&
+    snapshot.linePricingVersion === undefined &&
+    (ignorePricing ||
+      (basis.legacyPricingRevision !== undefined &&
+        basis.legacyPricingRevision === snapshot.pricingRevision))
+  );
+}
+
+export async function preserveIssuedQuotationNotesScope(
+  trx: Transaction<DB>,
+  bookingId: string,
+  dayId: string,
+  actorId: string,
+) {
+  const offer = await trx
+    .selectFrom("event_days_quotations as section")
+    .innerJoin(
+      "booking_quotations as quotation",
+      "quotation.id",
+      "section.booking_quotation_id",
+    )
+    .select(["section.id", "section.day_snapshot"])
+    .where("quotation.booking_request_id", "=", bookingId)
+    .where("quotation.status", "=", "sent")
+    .where("section.event_day_id", "=", dayId)
+    .executeTakeFirst();
+
+  if (!offer) return;
+
+  const snapshot = readQuotationSnapshot(offer.day_snapshot);
+
+  if (!snapshot.scopeRevision || snapshot.materialScopeRevision) return;
+
+  const basis = await dailyBasis(trx, bookingId, dayId);
+
+  if (!basis) return;
+
+  const pricingBasis =
+    basis.scopeRevision === snapshot.scopeRevision
+      ? "current"
+      : matchesLegacyQuotationRevisions(basis, snapshot, true)
+        ? "legacy"
+        : null;
+
+  // Only a section whose scope still matches before this edit can gain a record.
+  // Keep issued snapshots immutable and store no private Notes content.
+  if (
+    !pricingBasis ||
+    (await findPreservedNotesScope(
+      trx,
+      basis,
+      offer.id,
+      snapshot.scopeRevision,
+    ))
+  )
+    return;
+
+  await createAuditEventData(trx, {
+    organizer_id: basis.day.organizer_id,
+    actor_id: actorId,
+    action: notesScopeAction,
+    entity_type: notesScopeEntity,
+    entity_id: offer.id,
+    metadata: JSON.stringify({
+      scopeRevision: snapshot.scopeRevision,
+      materialScopeRevision: basis.materialScopeRevision,
+      pricingBasis,
+    }),
+  });
 }
 
 export function validateBasis(
@@ -1239,6 +1376,7 @@ export async function writeDraft(
     endsAt: basis.day.ends_at?.toISOString() ?? null,
     linePricingVersion: 1,
     scopeRevision: basis.scopeRevision,
+    materialScopeRevision: basis.materialScopeRevision,
     pricingRevision: basis.pricingRevision,
     extraChoices: basis.extraChoices,
     extraQuantities: Object.fromEntries(
