@@ -4,6 +4,7 @@ import { formatQuotationMoney } from "../../lib/utils/formatting/money";
 
 export function quotationPaymentLines(quote: BookingQuotation): PriceLine[] {
   const { downPaymentMinor, payment, totalAmountMinor } = quote;
+  const venueUnavailableMinor = payment?.venueUnavailableMinor ?? 0;
   const rows: PriceLine[] = [
     {
       id: "payment",
@@ -29,7 +30,7 @@ export function quotationPaymentLines(quote: BookingQuotation): PriceLine[] {
       value: formatQuotationMoney(payment.paidMinor),
     });
 
-  if (payment?.required)
+  if (payment?.required && venueUnavailableMinor === 0)
     rows.push({
       id: "deposit-due",
       label: "Down payment still due",
@@ -46,11 +47,23 @@ export function quotationPaymentLines(quote: BookingQuotation): PriceLine[] {
     ),
   });
 
-  if (payment?.unappliedMinor)
+  if (venueUnavailableMinor > 0)
+    rows.push({
+      id: "venue-unavailable-payment",
+      label: "Payment needing venue review",
+      value: formatQuotationMoney(venueUnavailableMinor),
+    });
+
+  const otherUnappliedMinor = Math.max(
+    0,
+    (payment?.unappliedMinor ?? 0) - venueUnavailableMinor,
+  );
+
+  if (otherUnappliedMinor > 0)
     rows.push({
       id: "unapplied-payment",
       label: "Previous payments awaiting review",
-      value: formatQuotationMoney(payment.unappliedMinor),
+      value: formatQuotationMoney(otherUnappliedMinor),
     });
 
   if (payment?.excessMinor)

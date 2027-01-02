@@ -187,6 +187,39 @@
   background: var(--surface-subtle);
 }
 
+.quotation-venue-unavailable-alert {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--status-warning-border);
+  border-radius: var(--radius-panel);
+  background: var(--status-warning-surface);
+  color: var(--status-warning-text);
+  overflow-wrap: anywhere;
+}
+
+.quotation-checkout-action {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.quotation-checkout-hold {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.quotation-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .quotation-changes-copy p {
   margin: 4px 0 0;
 }
@@ -398,4 +431,8 @@
   .quotation-offer-main {
     gap: 24px;
   }
+}
+
+.quotation-venue-unavailable-alert + .booking-details-next {
+  margin-top: 12px;
 }

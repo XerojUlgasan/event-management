@@ -75,7 +75,7 @@ export async function createForeignAdmin() {
 }
 
 export async function withRulesOff(run: () => Promise<void>) {
-  setTestConfig({ VENUE_SLOT_RULES_ENABLED: undefined });
+  setTestConfig({ VENUE_SLOT_RULES_ENABLED: "false" });
 
   try {
     await run();

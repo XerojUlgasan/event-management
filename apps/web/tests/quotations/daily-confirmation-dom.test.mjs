@@ -5,8 +5,17 @@ import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { createServer } from "vite";
 
-let server, window, React, act, createRoot, Panel, useBookingConfirmation;
-let payload, confirmationResponse;
+let server,
+  window,
+  React,
+  act,
+  createRoot,
+  Panel,
+  useBookingConfirmation,
+  VenueConflictAlert;
+let payload,
+  confirmationResponse,
+  confirmationStatus = 200;
 
 const requests = [];
 
@@ -41,7 +50,10 @@ before(async () => {
       JSON.stringify(
         options.method === "POST" ? confirmationResponse : payload,
       ),
-      { status: 200, headers: { "content-type": "application/json" } },
+      {
+        status: options.method === "POST" ? confirmationStatus : 200,
+        headers: { "content-type": "application/json" },
+      },
     );
   };
   React = await import("react");
@@ -71,6 +83,9 @@ before(async () => {
   ));
   ({ useBookingConfirmation } = await server.ssrLoadModule(
     "/src/components/workspaces/organizer/operations/use-booking-confirmation.ts",
+  ));
+  ({ VenueConflictAlert } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/VenueConflictAlert.tsx",
   ));
 });
 
@@ -190,6 +205,212 @@ test("confirmation submits the accepted quotation once for the whole booking", a
   }
 });
 
+test("a venue refusal shows the full venue message and keeps confirm available", async () => {
+  requests.length = 0;
+  confirmationStatus = 409;
+  payload = {
+    bookingRequestId: "inquiry-1",
+    timeZone: "Asia/Manila",
+    currentQuotation: quote,
+    confirmed: null,
+    canConfirm: true,
+    blockers: [],
+    readOnly: false,
+  };
+  confirmationResponse = {
+    error:
+      "This venue is full at the requested time. Choose another time, date or venue.",
+    venueConflict: {
+      venueId: "10000000-0000-4000-8000-000000000001",
+      eventDayId: "10000000-0000-4000-8000-000000000002",
+      startsAt: "2027-03-12T23:00:00.000Z",
+      endsAt: "2027-03-13T10:00:00.000Z",
+      taken: 1,
+      requested: 1,
+      limit: 1,
+    },
+  };
+  const { host, cleanup } = await render();
+
+  const confirm = () =>
+    [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Confirm booking",
+    );
+
+  try {
+    await act(async () => confirm().click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+
+    const alert = host.querySelector(".venue-conflict-alert");
+
+    assert.ok(alert);
+    assert.equal(alert.getAttribute("role"), "alert");
+    assert.match(alert.textContent, /This venue is full at this time\./);
+    assert.match(
+      alert.textContent,
+      /March 13, 7:00 AM – 6:00 PM · 1 of 1 taken/,
+    );
+    assert.match(
+      alert.textContent,
+      /Includes setup and cleanup time\. Choose another time, date or venue\./,
+    );
+    assert.match(host.textContent, /Venue full/);
+    assert.doesNotMatch(host.textContent, /Ready to confirm/);
+    assert.match(host.textContent, /Customer accepted/);
+    assert.ok(
+      ![...host.querySelectorAll("button")].some(
+        (button) => button.textContent === "Retry",
+      ),
+    );
+    assert.ok(confirm());
+
+    const posted = requests.findIndex(({ method }) => method === "POST");
+
+    assert.ok(
+      requests.slice(posted + 1).some(({ method }) => method === "GET"),
+      "confirmation reloads after the refusal",
+    );
+    assert.ok(host.querySelector(".venue-conflict-alert"));
+
+    confirmationStatus = 200;
+    confirmationResponse = {
+      ...payload,
+      readOnly: true,
+      canConfirm: false,
+      confirmed: {
+        quotation: quote,
+        confirmedAt: "2026-12-24T00:00:00Z",
+        tasks: [],
+      },
+    };
+    await act(async () => confirm().click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    assert.equal(host.querySelector(".venue-conflict-alert"), null);
+    assert.match(host.textContent, /Booking confirmed/);
+  } finally {
+    confirmationStatus = 200;
+    await cleanup();
+  }
+});
+
+test("other confirmation errors keep Retry", async () => {
+  requests.length = 0;
+  confirmationStatus = 503;
+  payload = {
+    bookingRequestId: "inquiry-1",
+    timeZone: "Asia/Manila",
+    currentQuotation: quote,
+    confirmed: null,
+    canConfirm: true,
+    blockers: [],
+    readOnly: false,
+  };
+  confirmationResponse = { error: "The confirmation service is unavailable." };
+  const { host, cleanup } = await render();
+
+  try {
+    await act(async () =>
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent === "Confirm booking")
+        .click(),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    assert.match(host.textContent, /Ready to confirm/);
+    assert.equal(host.querySelector(".venue-conflict-alert"), null);
+    assert.match(
+      host.querySelector('[role="alert"]').textContent,
+      /The confirmation service is unavailable\./,
+    );
+    assert.ok(
+      [...host.querySelectorAll("button")].some(
+        (button) => button.textContent === "Retry",
+      ),
+    );
+  } finally {
+    confirmationStatus = 200;
+    await cleanup();
+  }
+});
+
+test("a malformed venue conflict falls back to a plain error", async () => {
+  requests.length = 0;
+  confirmationStatus = 409;
+  payload = {
+    bookingRequestId: "inquiry-1",
+    timeZone: "Asia/Manila",
+    currentQuotation: quote,
+    confirmed: null,
+    canConfirm: true,
+    blockers: [],
+    readOnly: false,
+  };
+  confirmationResponse = {
+    error:
+      "This venue is full at the requested time. Choose another time, date or venue.",
+    venueConflict: { venueId: "not-a-venue" },
+  };
+  const { host, cleanup } = await render();
+
+  try {
+    await act(async () =>
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent === "Confirm booking")
+        .click(),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    assert.equal(host.querySelector(".venue-conflict-alert"), null);
+    assert.match(host.textContent, /Ready to confirm/);
+    assert.match(
+      host.querySelector('[role="alert"]').textContent,
+      /This venue is full at the requested time\./,
+    );
+
+    await act(async () =>
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent === "Retry")
+        .click(),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    assert.equal(host.querySelector('[role="alert"]'), null);
+  } finally {
+    confirmationStatus = 200;
+    await cleanup();
+  }
+});
+
+test("the venue alert names both dates across midnight and the needed slots", async () => {
+  const host = document.createElement("div");
+
+  document.body.append(host);
+  const root = createRoot(host);
+
+  try {
+    await act(async () =>
+      root.render(
+        React.createElement(VenueConflictAlert, {
+          conflict: {
+            venueId: "10000000-0000-4000-8000-000000000001",
+            eventDayId: "10000000-0000-4000-8000-000000000002",
+            startsAt: "2027-03-13T15:30:00.000Z",
+            endsAt: "2027-03-13T17:00:00.000Z",
+            taken: 2,
+            requested: 2,
+            limit: 3,
+          },
+          timeZone: "Asia/Manila",
+        }),
+      ),
+    );
+    assert.match(
+      host.textContent,
+      /March 13, 11:30 PM – March 14, 1:00 AM · 2 of 3 taken · this booking needs 2 more/,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 test("booking blockers link to the exact planning day or Quotes", async () => {
   payload = {
     bookingRequestId: "inquiry-1",
@@ -233,6 +454,78 @@ test("booking blockers link to the exact planning day or Quotes", async () => {
       for (const button of host.querySelectorAll("button")) button.click();
     });
     assert.deepEqual(links, ["day-2", "quotes"]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a late payment asks for venue review instead of waiting for payment", async () => {
+  payload = {
+    bookingRequestId: "inquiry-1",
+    timeZone: "Asia/Manila",
+    currentQuotation: {
+      ...quote,
+      payment: {
+        required: true,
+        autoConfirm: true,
+        appliedCreditMinor: 0,
+        paidMinor: 0,
+        dueMinor: 40_000,
+        balanceMinor: 200_000,
+        excessMinor: 0,
+        unappliedMinor: 40_000,
+        venueUnavailableMinor: 40_000,
+        canPay: false,
+      },
+    },
+    confirmed: null,
+    canConfirm: false,
+    readOnly: false,
+    blockers: [
+      {
+        kind: "payment",
+        eventDayId: null,
+        message:
+          "The customer payment needs venue review before this booking can be confirmed.",
+      },
+    ],
+  };
+  const { host, cleanup } = await render();
+
+  try {
+    assert.equal(
+      host.querySelector(".booking-confirmation-heading h2").textContent,
+      "Payment needs review",
+    );
+    const alert = host.querySelector(".quotation-venue-unavailable-alert");
+
+    assert.ok(alert);
+    assert.equal(alert.getAttribute("role"), "alert");
+    assert.equal(
+      alert.textContent,
+      "The customer paid ₱400 after this venue time was taken, so the booking is not confirmed. Send an updated quotation with another time or venue and apply this payment, or arrange a refund.",
+    );
+    assert.match(host.textContent, /Payment needing venue review/);
+    assert.match(
+      host.textContent,
+      /The customer payment needs venue review before this booking can be confirmed\./,
+    );
+    assert.doesNotMatch(
+      host.textContent,
+      /Awaiting down payment|Down payment still due|confirms automatically|Wait for the customer to pay/,
+    );
+    assert.ok(
+      [...host.querySelectorAll("button")].some(
+        (button) => button.textContent === "Open Quotes",
+      ),
+    );
+
+    const confirm = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Confirm booking",
+    );
+
+    assert.ok(confirm);
+    assert.equal(confirm.disabled, true);
   } finally {
     await cleanup();
   }

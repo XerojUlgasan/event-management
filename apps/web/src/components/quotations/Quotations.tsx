@@ -1,7 +1,14 @@
 import "../../styles/booking-requests/booking-flow-dialog.css";
 import { createPortal } from "react-dom";
 import { CatalogPhoto } from "../booking-requests/BookingOverview";
-import { useId, useEffect, useState, type ReactNode, type Ref } from "react";
+import {
+  useId,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import {
   Badge,
   Button,
@@ -17,10 +24,7 @@ import type {
   BookingQuotation,
   QuotationResponseInput,
 } from "@event-management/contracts/quotations";
-import {
-  MAX_QUOTATION_REASON_LENGTH,
-  quotationHasExpired,
-} from "@event-management/contracts/quotations";
+import { MAX_QUOTATION_REASON_LENGTH } from "@event-management/contracts/quotations";
 import {
   getQuotations,
   payDownPayment,
@@ -39,6 +43,10 @@ import { groupedQuotationLines } from "./quotation-lines";
 import { quotationPaymentLines } from "./quotation-payment-lines";
 import {
   CHECKOUT_CLOSED_MESSAGE,
+  CHECKOUT_ENDED_MESSAGE,
+  getQuotationPaymentState,
+  quotationCheckoutHoldCopy,
+  quotationPaymentConfirmed,
   useQuotationDeadline,
 } from "./use-quotation-deadline";
 import "../../styles/quotations/quotations.css";
@@ -59,6 +67,7 @@ type Props = {
   conversationFooter?: HTMLElement | null;
   planningRevision?: number;
   onQuotationSent?: () => void;
+  onPaymentConfirmed?: () => void;
   onOpenPlanning?: (id?: string) => void;
   onEditingChange?: (editing: boolean) => void;
   draftNavigationRef?: Ref<QuotationDraftNavigation>;
@@ -92,6 +101,7 @@ function History({
   conversationFooter,
   planningRevision,
   onQuotationSent,
+  onPaymentConfirmed,
   onOpenPlanning,
   onEditingChange,
   draftNavigationRef,
@@ -104,6 +114,8 @@ function History({
   const [loading, load] = useState(true);
   const [error, fail] = useState("");
   const [reload, retry] = useState(0);
+  const refreshedCheckoutEndsRef = useRef(new Set<string>());
+  const paymentConfirmedRef = useRef<string | null>(null);
   useEffect(() => {
     let alive = true;
     load(true);
@@ -164,6 +176,23 @@ function History({
   }
 
   const current = versions.find((q) => q.status === "sent") ?? null;
+
+  const confirmedPaymentKey =
+    current && quotationPaymentConfirmed(current)
+      ? `${current.id}:${current.version}`
+      : null;
+
+  useEffect(() => {
+    if (
+      !confirmedPaymentKey ||
+      !onPaymentConfirmed ||
+      paymentConfirmedRef.current === confirmedPaymentKey
+    )
+      return;
+
+    paymentConfirmedRef.current = confirmedPaymentKey;
+    onPaymentConfirmed();
+  }, [confirmedPaymentKey, onPaymentConfirmed]);
 
   const latest = current ?? versions[0] ?? null;
   const referenceOffer =
@@ -295,6 +324,12 @@ function History({
         onResponse={(next) =>
           setVersions((all) => all.map((q) => (q.id === next.id ? next : q)))
         }
+        onCheckoutEnded={(key) => {
+          if (refreshedCheckoutEndsRef.current.has(key)) return;
+
+          refreshedCheckoutEndsRef.current.add(key);
+          retry((v) => v + 1);
+        }}
       />
       {cursor && (
         <Button variant="ghost" pending={loading} onClick={older}>
@@ -324,6 +359,7 @@ function Offer({
   versionControl,
   staffAction,
   onResponse,
+  onCheckoutEnded,
 }: {
   quote: BookingQuotation;
   admin: boolean;
@@ -334,7 +370,9 @@ function Offer({
   versionControl: ReactNode;
   staffAction: ReactNode;
   onResponse: (next: BookingQuotation) => void;
+  onCheckoutEnded: (key: string) => void;
 }) {
+  const holdDescriptionId = useId();
   const [action, setAction] = useState<Action>();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -342,39 +380,60 @@ function Offer({
   const [error, fail] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const payment = q.payment;
-  const awaitingDeposit = payment?.required && payment.dueMinor > 0;
-  const { now, expiry, checkoutClosing } = useQuotationDeadline(q);
-  const outdated = q.status === "outdated";
-  const expired = quotationHasExpired(q, now);
-  const old = q.status === "superseded";
+  const { now } = useQuotationDeadline(q);
+  const paymentState = getQuotationPaymentState(q, now, admin);
+  const {
+    awaitingDeposit,
+    old,
+    outdated,
+    expired,
+    canContinueCheckout,
+    canPay,
+    showCheckoutEnded,
+    showCheckoutNotice,
+    buttonLabel,
+    venueUnavailableMessage,
+    checkoutRemainingMs,
+  } = paymentState;
   const ready = !old && !outdated && !expired && q.canRespond;
-  const canPay =
-    !admin &&
-    !old &&
-    !outdated &&
-    !expired &&
-    !checkoutClosing &&
-    (expiry === null || expiry > now) &&
-    payment?.canPay;
-  const showCheckoutNotice =
-    !admin &&
-    q.status === "sent" &&
-    checkoutClosing &&
-    awaitingDeposit &&
-    !payment?.pendingCheckout &&
-    (q.canWithdraw || payment?.canPay);
   const canWithdraw = !old && !outdated && !expired && q.canWithdraw;
+  const holdCopy = canContinueCheckout
+    ? quotationCheckoutHoldCopy(q, checkoutRemainingMs, timeZone)
+    : null;
 
-  const paymentAction = showCheckoutNotice ? (
+  useEffect(() => {
+    if (!showCheckoutEnded || !payment?.checkoutEndsAt) return;
+
+    onCheckoutEnded(`${q.id}:${payment.checkoutEndsAt}`);
+  }, [showCheckoutEnded, payment?.checkoutEndsAt, q.id, onCheckoutEnded]);
+
+  const paymentAction = showCheckoutEnded ? (
+    <p role="status">{CHECKOUT_ENDED_MESSAGE}</p>
+  ) : showCheckoutNotice ? (
     <p role="status">{CHECKOUT_CLOSED_MESSAGE}</p>
   ) : (
-    canPay && (
-      <>
-        <Button pending={paying} onClick={() => void checkout()}>
-          Pay down payment
+    canPay &&
+    buttonLabel && (
+      <div className="quotation-checkout-action">
+        {holdCopy && (
+          <>
+            <p className="quotation-checkout-hold" aria-hidden="true">
+              {holdCopy.countdown}
+            </p>
+            <p id={holdDescriptionId} className="quotation-sr-only">
+              {holdCopy.endDescription}
+            </p>
+          </>
+        )}
+        <Button
+          pending={paying}
+          aria-describedby={holdCopy ? holdDescriptionId : undefined}
+          onClick={() => void checkout()}
+        >
+          {buttonLabel}
         </Button>
         {paymentError && <p role="alert">{paymentError}</p>}
-      </>
+      </div>
     )
   );
 
@@ -489,6 +548,11 @@ function Offer({
                 : "The booking changed after this quotation was sent. The organizer will send a new one."}
             </p>
           )}
+          {venueUnavailableMessage && (
+            <p role="alert" className="quotation-venue-unavailable-alert">
+              {venueUnavailableMessage}
+            </p>
+          )}
           <div className="quotation-day-list">
             {q.days.map((d, index) => {
               const status =
@@ -592,12 +656,14 @@ function Offer({
 
           {old ? (
             <p>Only the latest version can receive a response.</p>
-          ) : outdated ? null : payment?.pendingCheckout ? (
+          ) : outdated ||
+            venueUnavailableMessage ? null : showCheckoutEnded ? null : payment?.pendingCheckout &&
+            !canContinueCheckout ? (
             <p>
               Payment is in progress. Approval withdrawal is unavailable until
               checkout closes.
             </p>
-          ) : expired ? (
+          ) : expired && !canContinueCheckout ? (
             <p>This quotation has expired. A new version is needed.</p>
           ) : canWithdraw ? (
             <p>

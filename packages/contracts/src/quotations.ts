@@ -397,6 +397,13 @@ export const quotationPaymentSchema = z.strictObject({
   unappliedMinor: amount,
   // A provider checkout for this version is live or awaiting verification.
   pendingCheckout: z.boolean().optional(),
+  // When the customer's open checkout ends. Its venue time is held until then.
+  checkoutEndsAt: timestamp.nullable().optional(),
+  // That checkout can be reopened, even with too little time left for a new one.
+  canResume: z.boolean().optional(),
+  // Paid for this version after its venue time was taken. Already included in
+  // unappliedMinor. The organizer must review it before the customer pays again.
+  venueUnavailableMinor: amount.optional(),
   canPay: z.boolean(),
 });
 

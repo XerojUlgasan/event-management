@@ -233,19 +233,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   flex: none;
   border-top: var(--event-rule);
   padding: 12px var(--event-gutter);
+  overflow-wrap: normal;
 }
 .event-actions div {
   display: grid;
+  min-width: 0;
   font-size: 12px;
 }
 .event-actions strong {
   font-size: 19px;
   color: var(--accent);
   line-height: 1.3;
+  white-space: nowrap;
 }
 .event-actions button {
   min-height: 44px;

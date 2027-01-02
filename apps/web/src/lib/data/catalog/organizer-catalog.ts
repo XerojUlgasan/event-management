@@ -2,6 +2,7 @@ import { serviceContentForSave } from "../../utils/catalog/service-terms";
 import type {
   AdminVenue,
   OrganizerCatalog,
+  VenueEventLimit,
   VenueInput,
   VenueLookupResult,
 } from "@event-management/contracts/organizer-catalog";
@@ -191,5 +192,27 @@ export const deleteAdminOrganizerService = (slug: string, id: string) =>
     undefined,
     undefined,
     "DELETE",
+    scope(slug),
+  );
+
+export const getVenueEventLimit = (slug: string, id: string) =>
+  request<VenueEventLimit>(
+    `/admin/venues/${encodeURIComponent(id)}/event-limit`,
+    undefined,
+    undefined,
+    "GET",
+    scope(slug),
+  );
+
+export const setVenueEventLimit = (
+  slug: string,
+  id: string,
+  maxSimultaneousEvents: number | null,
+) =>
+  request<VenueEventLimit>(
+    `/admin/venues/${encodeURIComponent(id)}/event-limit`,
+    { maxSimultaneousEvents },
+    undefined,
+    "PUT",
     scope(slug),
   );

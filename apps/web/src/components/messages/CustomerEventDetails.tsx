@@ -1,11 +1,8 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useId, useState, useRef } from "react";
 import { Button, Badge, Icon, ActionLink } from "@event-management/ui";
 import { type BookingRequest } from "../../lib/data/booking-requests/requests";
 import { inquiryTerminalState } from "@event-management/contracts/booking-requests";
-import {
-  quotationHasExpired,
-  type BookingQuotation,
-} from "@event-management/contracts/quotations";
+import { type BookingQuotation } from "@event-management/contracts/quotations";
 import { getQuotations } from "../../lib/data/quotations/quotations";
 import {
   formatBudget,
@@ -22,6 +19,10 @@ import { ConversationEventPreparation } from "./ConversationEventPreparation";
 import { CustomerDayPlanning } from "../booking-requests/CustomerDayPlanning";
 import {
   CHECKOUT_CLOSED_MESSAGE,
+  CHECKOUT_ENDED_MESSAGE,
+  getQuotationPaymentState,
+  quotationCheckoutHoldCopy,
+  quotationPaymentConfirmed,
   useQuotationDeadline,
 } from "../quotations/use-quotation-deadline";
 
@@ -81,6 +82,7 @@ export function CustomerEventDetails({
   preparation,
   onViewQuotation,
   onSaved,
+  onPaymentConfirmed,
   onBusyChange,
   onEditingChange,
 }: {
@@ -90,6 +92,7 @@ export function CustomerEventDetails({
   onSelectedDayChange?: (id: string) => void;
   onViewQuotation: () => void;
   onSaved: (booking: BookingRequest) => void;
+  onPaymentConfirmed?: () => void;
   onBusyChange?: (busy: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
 }) {
@@ -99,6 +102,9 @@ export function CustomerEventDetails({
   >({ status: "loading", offer: null });
   const [attempt, setAttempt] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
+  const holdDescriptionId = useId();
+  const refreshedCheckoutEndsRef = useRef(new Set<string>());
+  const paymentConfirmedRef = useRef<string | null>(null);
   useEffect(() => {
     let active = true;
     setQuote({ status: "loading", offer: null });
@@ -123,7 +129,23 @@ export function CustomerEventDetails({
     };
   }, [booking.id, attempt]);
   const offer = quote.offer;
-  const { now, expiry, checkoutClosing } = useQuotationDeadline(offer);
+  const { now } = useQuotationDeadline(offer);
+  const paymentState = offer
+    ? getQuotationPaymentState(offer, now, false)
+    : null;
+  const expiry = paymentState?.expiry ?? null;
+
+  useEffect(() => {
+    if (!offer || !onPaymentConfirmed || !quotationPaymentConfirmed(offer))
+      return;
+
+    const key = `${offer.id}:${offer.version}`;
+
+    if (paymentConfirmedRef.current === key) return;
+
+    paymentConfirmedRef.current = key;
+    onPaymentConfirmed();
+  }, [offer, onPaymentConfirmed]);
 
   const reviewableOffer =
     offer?.status === "sent" &&
@@ -136,55 +158,98 @@ export function CustomerEventDetails({
     offer.status === "sent" &&
     offer.customerResponse === "accepted" &&
     !offer.withdrawnAt;
-  const expired = !!offer && quotationHasExpired(offer, now);
+  const expired = paymentState?.expired ?? false;
   const paymentPending = accepted && offer.payment?.pendingCheckout;
+  const venueUnavailableMessage = paymentState?.venueUnavailableMessage ?? null;
+  const canContinueCheckout = paymentState?.canContinueCheckout ?? false;
+  const showCheckoutEnded = paymentState?.showCheckoutEnded ?? false;
   const awaitingDeposit =
-    accepted &&
-    !checkoutClosing &&
-    (expiry === null || expiry > now) &&
-    offer.payment?.canPay;
-  const showCheckoutNotice =
-    accepted &&
-    checkoutClosing &&
-    offer.payment?.required &&
-    offer.payment.dueMinor > 0 &&
-    (offer.canWithdraw || offer.payment.canPay);
+    !!paymentState && accepted && paymentState.canStartPayment;
+  const showCheckoutNotice = accepted && !!paymentState?.showCheckoutNotice;
+  const holdCopy =
+    offer && canContinueCheckout
+      ? quotationCheckoutHoldCopy(
+          offer,
+          paymentState?.checkoutRemainingMs ?? 0,
+          booking.timeZone,
+        )
+      : null;
+
+  useEffect(() => {
+    if (!showCheckoutEnded || !offer?.payment?.checkoutEndsAt) return;
+
+    const key = `${offer.id}:${offer.payment.checkoutEndsAt}`;
+
+    if (refreshedCheckoutEndsRef.current.has(key)) return;
+
+    refreshedCheckoutEndsRef.current.add(key);
+    setAttempt((v) => v + 1);
+  }, [showCheckoutEnded, offer?.id, offer?.payment?.checkoutEndsAt]);
+
   const step =
     quote.status === "loading"
       ? null
-      : expired
-        ? {
-            title: "Quotation expired",
-            text: "Ask the organizer for a new quotation.",
-            quote: true,
-          }
-        : awaitingDeposit
+      : venueUnavailableMessage
+        ? null
+        : showCheckoutEnded
           ? {
-              title: "Down payment due",
-              text: "Open the quotation to pay your down payment.",
+              title: "Checkout ended",
+              text: CHECKOUT_ENDED_MESSAGE,
               quote: true,
             }
-          : paymentPending
+          : canContinueCheckout
             ? {
-                title: "Payment in progress",
-                text: "Open the quotation to check your down payment.",
+                title: "Down payment due",
+                text: "Open the quotation to continue your payment.",
                 quote: true,
               }
-            : showCheckoutNotice
+            : expired
               ? {
-                  title: "Payment window closed",
-                  text: CHECKOUT_CLOSED_MESSAGE,
+                  title: "Quotation expired",
+                  text: "Ask the organizer for a new quotation.",
                   quote: true,
                 }
-              : nextStep(booking, reviewableOffer, preparation.state);
+              : awaitingDeposit
+                ? {
+                    title: "Down payment due",
+                    text: "Open the quotation to pay your down payment.",
+                    quote: true,
+                  }
+                : paymentPending
+                  ? {
+                      title: "Payment in progress",
+                      text: "Open the quotation to check your down payment.",
+                      quote: true,
+                    }
+                  : showCheckoutNotice
+                    ? {
+                        title: "Payment window closed",
+                        text: CHECKOUT_CLOSED_MESSAGE,
+                        quote: true,
+                      }
+                    : nextStep(booking, reviewableOffer, preparation.state);
   const showWaiting =
     !awaitingDeposit &&
+    !canContinueCheckout &&
+    !showCheckoutEnded &&
+    !venueUnavailableMessage &&
     !step &&
     preparation.state.status !== "loading" &&
     accepted &&
     (offer.canWithdraw ||
       (offer.payment?.required && offer.payment.dueMinor === 0)) &&
     !inquiryTerminalState(booking);
+  const actionLabel = venueUnavailableMessage
+    ? "View quotation"
+    : showCheckoutEnded
+      ? "View quotation"
+      : canContinueCheckout
+        ? "Continue payment"
+        : awaitingDeposit
+          ? "Continue to payment"
+          : reviewableOffer
+            ? "Review quotation"
+            : "View quotation";
   const budget = booking.inquiryDetails.budget?.trim();
   const note = booking.inquiryDetails.notes?.trim();
 
@@ -265,18 +330,33 @@ export function CustomerEventDetails({
               )}
             </figcaption>
           </figure>
+          {venueUnavailableMessage && (
+            <p role="alert" className="quotation-venue-unavailable-alert">
+              {venueUnavailableMessage}
+            </p>
+          )}
           {step && (
             <div className="customer-event-next">
               <small>Your next step</small>
               <strong>{step.title}</strong>
               <p>{step.text}</p>
+              {holdCopy && (
+                <>
+                  <p className="quotation-checkout-hold" aria-hidden="true">
+                    {holdCopy.countdown}
+                  </p>
+                  <p id={holdDescriptionId} className="quotation-sr-only">
+                    {holdCopy.endDescription}
+                  </p>
+                </>
+              )}
               {step.quote && (
-                <Button variant="secondary" onClick={onViewQuotation}>
-                  {awaitingDeposit
-                    ? "Continue to payment"
-                    : reviewableOffer
-                      ? "Review quotation"
-                      : "View quotation"}
+                <Button
+                  variant="secondary"
+                  aria-describedby={holdCopy ? holdDescriptionId : undefined}
+                  onClick={onViewQuotation}
+                >
+                  {actionLabel}
                 </Button>
               )}
             </div>
@@ -341,12 +421,11 @@ export function CustomerEventDetails({
               "Quotation version " + offer.version
             )}
           </div>
-          <Button onClick={onViewQuotation}>
-            {awaitingDeposit
-              ? "Continue to payment"
-              : reviewableOffer
-                ? "Review quotation"
-                : "View quotation"}
+          <Button
+            aria-describedby={holdCopy ? holdDescriptionId : undefined}
+            onClick={onViewQuotation}
+          >
+            {actionLabel}
             <Icon name="arrow" size={16} />
           </Button>
         </footer>

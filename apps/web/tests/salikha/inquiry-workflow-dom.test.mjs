@@ -232,6 +232,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
     let state;
     let failNextWrite;
     let holdWrite;
+    let nextWriteError;
 
     function makeDay(day, id, status) {
       const prior = state.days.find((entry) => entry.id === id) ?? plannedDay;
@@ -317,6 +318,14 @@ test("inquiry Overview and Planning workflows", async (t) => {
       assert.equal(request.expectedBookingRevision, state.bookingRevision);
 
       if (holdWrite) await holdWrite;
+
+      if (nextWriteError) {
+        const { status, body } = nextWriteError;
+
+        nextWriteError = undefined;
+
+        return Response.json(body, { status });
+      }
 
       if (failNextWrite) {
         failNextWrite = false;
@@ -486,6 +495,7 @@ test("inquiry Overview and Planning workflows", async (t) => {
       reads.length = 0;
       failNextWrite = false;
       holdWrite = undefined;
+      nextWriteError = undefined;
       key++;
       await render();
     };
@@ -784,6 +794,81 @@ test("inquiry Overview and Planning workflows", async (t) => {
         assert.equal(requests[0].requestId, requests[1].requestId);
         assert.match(planning().textContent, /You confirmed this day/);
         assert.match(planning().textContent, /1 of 2 days confirmed/);
+      },
+    );
+
+    await t.test(
+      "a venue conflict shows the shared alert in the editor and action dialog",
+      async () => {
+        const conflict = {
+          error:
+            "This venue is full at the requested time. Choose another time, date or venue.",
+          venueConflict: {
+            venueId,
+            eventDayId: dayId,
+            startsAt: "2099-03-01T01:00:00.000Z",
+            endsAt: "2099-03-01T10:30:00.000Z",
+            taken: 1,
+            requested: 1,
+            limit: 1,
+          },
+        };
+
+        await reset();
+        await click("Edit", planning());
+        const editor = find(".planning-day-editor");
+        const start = find('input[name="start"]', editor);
+
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(
+            browser.HTMLInputElement.prototype,
+            "value",
+          ).set.call(start, "10:00");
+          start.dispatchEvent(new browser.Event("input", { bubbles: true }));
+        });
+        nextWriteError = { status: 409, body: conflict };
+        await submit(editor);
+        await act(
+          async () => new Promise((resolve) => setTimeout(resolve, 20)),
+        );
+        const editorAlert = find(".venue-conflict-alert", editor);
+
+        assert.match(
+          editorAlert.textContent,
+          /This venue is full at this time\./,
+        );
+        assert.match(
+          editorAlert.textContent,
+          /March 1, 9:00 AM – 6:30 PM · 1 of 1 taken/,
+        );
+        assert.match(
+          editorAlert.textContent,
+          /Includes setup and cleanup time\. Choose another time, date or venue\./,
+        );
+        assert.equal(find('input[name="start"]', editor).value, "10:00");
+        assert.equal(editor.querySelector(".inquiry-workflow-error"), null);
+        assert.ok(button("Save changes", editor));
+
+        await reset();
+        await click("Decline", planning());
+        const modal = dialog("Decline March 1?");
+        const reason = find("textarea", modal);
+
+        await changeReason(reason, "Crew unavailable");
+        nextWriteError = { status: 409, body: conflict };
+        await submit(find("form", modal));
+        await act(
+          async () => new Promise((resolve) => setTimeout(resolve, 20)),
+        );
+        const dialogAlert = find(".venue-conflict-alert", modal);
+
+        assert.match(
+          dialogAlert.textContent,
+          /March 1, 9:00 AM – 6:30 PM · 1 of 1 taken/,
+        );
+        assert.equal(find("textarea", modal).value, "Crew unavailable");
+        assert.equal(modal.querySelector(".inquiry-workflow-error"), null);
+        assert.ok(button("Keep day", modal));
       },
     );
 

@@ -106,6 +106,12 @@ export async function startBookingCheckout(
         resumable ? { minCheckoutWindowMs: 1 } : {},
       );
 
+      if ((quote?.payment.venueUnavailableMinor ?? 0) > 0)
+        return serviceError(
+          "We received your payment, but this venue is no longer available at this time. Contact the organizer before paying again.",
+          409,
+        );
+
       if (!quote?.payment.canPay || !quote.expiresAt) {
         const closing =
           quote?.expiresAt &&

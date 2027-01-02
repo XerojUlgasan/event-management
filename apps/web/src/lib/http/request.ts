@@ -1,3 +1,7 @@
+import {
+  venueConflictSchema,
+  type VenueConflict,
+} from "@event-management/contracts/venue-conflict";
 import { config } from "../../env";
 
 const { PUBLIC_API_URL = "http://localhost:3000/v1" } = config;
@@ -25,6 +29,7 @@ export class ApiError extends Error {
     public resourceId?: string,
     public fieldErrors?: Record<string, string>,
     public packages?: { id: string; name: string }[],
+    public venueConflict?: VenueConflict,
   ) {
     super(message);
   }
@@ -71,6 +76,7 @@ export async function request<T>(
       resourceId?: string;
       fieldErrors?: Record<string, string>;
       packages?: { id: string; name: string }[];
+      venueConflict?: unknown;
       error?:
         | string
         | { issues?: { path?: (string | number)[]; message?: string }[] };
@@ -102,6 +108,7 @@ export async function request<T>(
       typeof result.resourceId === "string" ? result.resourceId : undefined,
       result.fieldErrors,
       result.packages,
+      venueConflictSchema.safeParse(result.venueConflict).data,
     );
   }
 

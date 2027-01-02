@@ -1,5 +1,6 @@
 import type { Selectable } from "kysely";
 import {
+  listAppliedPaymentCreditsData,
   listBookingReceiptsData,
   listQuotationCreditsData,
 } from "../../data/quotations/booking-payments.js";
@@ -21,12 +22,20 @@ export async function quotationMoney(
   const appliedCreditMinor = sumMinor(
     await listQuotationCreditsData(db, header.id),
   );
+
+  const creditedPayments = new Set(
+    (await listAppliedPaymentCreditsData(db, header.booking_request_id)).map(
+      (row) => row.booking_payment_id,
+    ),
+  );
+
   // A payment held for review never counts toward the version it was made for.
   const paidMinor = sumMinor(
     receipts.filter(
       (row) => row.booking_quotation_id === header.id && !row.review_reason,
     ),
   );
+
   const depositMinor = Number(header.down_payment_minor ?? 0);
   const coveredMinor = appliedCreditMinor + paidMinor;
 
@@ -42,5 +51,15 @@ export async function quotationMoney(
     ),
     excessMinor: Math.max(0, coveredMinor - totalMinor),
     unappliedMinor: Math.max(0, sumMinor(receipts) - coveredMinor),
+    // Paid for this version after its venue was gone, and not yet applied as
+    // credit on a newer quotation.
+    venueUnavailableMinor: sumMinor(
+      receipts.filter(
+        (row) =>
+          row.booking_quotation_id === header.id &&
+          row.review_reason === "venue_unavailable" &&
+          !creditedPayments.has(row.id),
+      ),
+    ),
   };
 }

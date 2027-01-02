@@ -1,3 +1,4 @@
+import { venueConflictSchema } from "@event-management/contracts/venue-conflict";
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -10,17 +11,7 @@ export const organizerConflictResponse = {
   content: json(
     z.object({
       error: z.string(),
-      venueConflict: z
-        .object({
-          venueId: z.uuid(),
-          eventDayId: z.uuid(),
-          startsAt: z.iso.datetime(),
-          endsAt: z.iso.datetime(),
-          taken: z.int().nonnegative(),
-          requested: z.int().positive(),
-          limit: z.int().positive(),
-        })
-        .optional(),
+      venueConflict: venueConflictSchema.optional(),
     }),
   ),
 };

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConfirmationState } from "@event-management/contracts/inquiry-confirmation";
+import type { VenueConflict } from "@event-management/contracts/venue-conflict";
 import {
   confirmInquiry,
   getInquiryConfirmation,
 } from "../../../../lib/data/booking-requests/inquiry-confirmation";
+import { ApiError } from "../../../../lib/http/request";
 import { useWriteAccess } from "../subscription/write-access";
 
 export function useBookingConfirmation({
@@ -21,6 +23,7 @@ export function useBookingConfirmation({
 }) {
   const [data, setData] = useState<ConfirmationState>();
   const [error, setError] = useState("");
+  const [venueConflict, setVenueConflict] = useState<VenueConflict>();
   const [loaded, setLoaded] = useState("");
   const [pending, setPending] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -38,6 +41,7 @@ export function useBookingConfirmation({
 
         if (result.bookingRequestId !== inquiryId) {
           setData(undefined);
+          setVenueConflict(undefined);
           setError("Confirmation belongs to another booking.");
         } else {
           setData(result);
@@ -49,6 +53,7 @@ export function useBookingConfirmation({
         if (!active) return;
 
         setData(undefined);
+        setVenueConflict(undefined);
         setError(
           cause instanceof Error
             ? cause.message
@@ -63,8 +68,14 @@ export function useBookingConfirmation({
     };
   }, [organizerId, inquiryId, enabled, key, loading, pending]);
 
+  useEffect(() => {
+    setError("");
+    setVenueConflict(undefined);
+  }, [organizerId, inquiryId, refreshVersion]);
+
   function retry() {
     setError("");
+    setVenueConflict(undefined);
     setAttempt((value) => value + 1);
   }
 
@@ -83,6 +94,7 @@ export function useBookingConfirmation({
     submitting.current = true;
     setPending(true);
     setError("");
+    setVenueConflict(undefined);
 
     try {
       const quotationId = data.currentQuotation.id;
@@ -99,8 +111,13 @@ export function useBookingConfirmation({
         );
 
       setData(result);
+      setError("");
+      setVenueConflict(undefined);
       onConfirmed();
     } catch (cause) {
+      setVenueConflict(
+        cause instanceof ApiError ? cause.venueConflict : undefined,
+      );
       setError(
         cause instanceof Error
           ? cause.message
@@ -113,5 +130,5 @@ export function useBookingConfirmation({
     }
   }
 
-  return { data, error, loading, pending, confirm, retry };
+  return { data, error, venueConflict, loading, pending, confirm, retry };
 }

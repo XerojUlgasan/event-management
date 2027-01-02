@@ -857,6 +857,114 @@ test("customer event next steps and quotation states", async (t) => {
   assert.doesNotMatch(text(), /agreed/i);
 });
 
+test("a covered down payment refreshes the conversation booking once", async (t) => {
+  const { act, server, root, createElement, NotificationProvider } =
+    await setupCustomerMessages(t);
+  const { ConversationContext } = await server.ssrLoadModule(
+    "/src/components/messages/ConversationContext.tsx",
+  );
+  const day = {
+    id: "day",
+    guestCount: null,
+    date: "2027-01-10",
+    status: "requested",
+    venueName: null,
+    services: [],
+  };
+  const booking = {
+    id: "event",
+    organizerId: "organizer",
+    updatedAt: "2026-12-11T00:00:00Z",
+    eventType: "Wedding",
+    timeZone: "Asia/Manila",
+    status: "accepted",
+    salesMilestone: "quote_sent",
+    inquiryDetails: {},
+    eventDays: [day],
+  };
+  const offer = {
+    id: "quotation-1",
+    bookingRequestId: "event",
+    version: 1,
+    status: "sent",
+    totalAmountMinor: 7200000,
+    downPaymentMinor: 50000,
+    expiresAt: null,
+    customerResponse: "accepted",
+    responseMessage: null,
+    respondedAt: "2026-12-11T00:00:00Z",
+    withdrawnAt: null,
+    canRespond: false,
+    canWithdraw: false,
+    days: [day],
+    payment: {
+      required: true,
+      autoConfirm: true,
+      appliedCreditMinor: 0,
+      paidMinor: 50000,
+      dueMinor: 0,
+      balanceMinor: 7150000,
+      excessMinor: 0,
+      unappliedMinor: 0,
+      canPay: false,
+    },
+  };
+  let bookingReads = 0;
+
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const { pathname } = new URL(input);
+
+    if (pathname.endsWith("/mine/change-requests"))
+      return Response.json({ requests: [] });
+
+    if (pathname.endsWith("/quotations"))
+      return Response.json({
+        bookingRequestId: "event",
+        quotations: [offer],
+        currentOffer: offer,
+        nextCursor: null,
+      });
+
+    if (pathname.endsWith("/preparation"))
+      return Response.json({
+        timeZone: "Asia/Manila",
+        requirements: [],
+        tasks: [],
+        activities: [],
+      });
+
+    if (pathname.endsWith("/booking-requests/event")) {
+      bookingReads += 1;
+
+      return Response.json({ bookingRequest: booking });
+    }
+
+    return new Response(null, { status: 404 });
+  });
+
+  await act(async () =>
+    root.render(
+      createElement(
+        NotificationProvider,
+        null,
+        createElement(ConversationContext, {
+          bookingId: "event",
+          conversationId: "chat",
+          admin: false,
+          view: "details",
+          panelId: "panel",
+          onClose() {},
+        }),
+      ),
+    ),
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  assert.equal(bookingReads, 2);
+});
+
 test("customer preview retries a pinned package without losing chat", async (t) => {
   const { document, act, server, root, createElement, NotificationProvider } =
     await setupCustomerMessages(t);

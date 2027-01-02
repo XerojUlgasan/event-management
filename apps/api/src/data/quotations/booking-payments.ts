@@ -12,6 +12,15 @@ export function listBookingReceiptsData(db: Database, bookingId: string) {
     .execute();
 }
 
+// Payments on this booking already applied as credit to a quotation.
+export function listAppliedPaymentCreditsData(db: Database, bookingId: string) {
+  return db
+    .selectFrom("booking_quotation_credits")
+    .select("booking_payment_id")
+    .where("booking_request_id", "=", bookingId)
+    .execute();
+}
+
 export function listQuotationCreditsData(db: Database, quotationId: string) {
   return db
     .selectFrom("booking_quotation_credits")
