@@ -229,6 +229,7 @@ export async function buildNotificationEmail(
 
       if (
         quote.status === "outdated" ||
+        quote.status === "superseded" ||
         (quote.expiresAt !== null && Date.parse(quote.expiresAt) <= Date.now())
       )
         return null;

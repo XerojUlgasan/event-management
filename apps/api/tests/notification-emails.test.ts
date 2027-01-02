@@ -230,15 +230,20 @@ const email = (f: Fixture) =>
 const jobs = async () =>
   (await pool.query("select status, attempts from background_jobs")).rows;
 
-async function queueQuotationEmail(f: Fixture) {
+async function queueQuotationEmail(
+  f: Fixture,
+  previous?: { quoteId: string; conversationId: string },
+) {
   const organizer = await user("admin");
+  const version = previous ? 2 : 1;
   const quote = await db
     .insertInto("booking_quotations")
     .values({
       booking_request_id: f.id,
       created_by: organizer.id,
       expiry_days: 1,
-      version: 1,
+      previous_quotation_id: previous?.quoteId ?? null,
+      version,
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -263,15 +268,19 @@ async function queueQuotationEmail(f: Fixture) {
     .set({ status: "sent", sent_at: sentAt })
     .where("id", "=", quote.id)
     .execute();
-  const conversation = await db
-    .insertInto("conversations")
-    .values({
-      booking_request_id: f.id,
-      customer_id: f.customer.id,
-      organizer_id: f.organizerId,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const conversationId =
+    previous?.conversationId ??
+    (
+      await db
+        .insertInto("conversations")
+        .values({
+          booking_request_id: f.id,
+          customer_id: f.customer.id,
+          organizer_id: f.organizerId,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
   await db.transaction().execute((trx) =>
     createNotificationData(
       trx,
@@ -281,21 +290,21 @@ async function queueQuotationEmail(f: Fixture) {
         type: "quotation_sent",
         payload: {
           bookingRequestId: f.id,
-          conversationId: conversation.id,
+          conversationId,
           quotationId: quote.id,
-          version: 1,
+          version,
         },
       },
     ),
   );
 
-  return sentAt;
+  return { quoteId: quote.id, conversationId, sentAt };
 }
 
 for (const state of ["valid", "outdated", "expired"] as const) {
   test(`the worker handles a quotation sent email when the quotation is ${state}`, async (t) => {
     const f = await fixture();
-    const sentAt = await queueQuotationEmail(f);
+    const { sentAt } = await queueQuotationEmail(f);
     const pending = await email(f);
 
     const notification = () =>
@@ -338,6 +347,47 @@ for (const state of ["valid", "outdated", "expired"] as const) {
     assert.equal(await work(), false);
   });
 }
+
+test("the worker sends only the replacement quotation email", async () => {
+  const f = await fixture();
+  const previous = await queueQuotationEmail(f);
+  const pending = await email(f);
+
+  const notification = () =>
+    db
+      .selectFrom("notifications")
+      .selectAll()
+      .where("id", "=", pending.notification_id)
+      .executeTakeFirstOrThrow();
+
+  const original = await notification();
+  await db
+    .updateTable("booking_quotations")
+    .set({ status: "superseded", superseded_at: new Date() })
+    .where("id", "=", previous.quoteId)
+    .execute();
+  const replacement = await queueQuotationEmail(f, previous);
+
+  assert.equal(await work(), true);
+  assert.equal(await work(), true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.to, f.customer.email);
+  assert.ok(sent[0]!.text.includes(`quotation=${replacement.quoteId}`));
+  assert.deepEqual(await notification(), original);
+  assert.deepEqual(
+    await db
+      .selectFrom("notification_emails")
+      .selectAll()
+      .where("notification_id", "=", pending.notification_id)
+      .executeTakeFirstOrThrow(),
+    pending,
+  );
+  assert.deepEqual(await jobs(), [
+    { status: "completed", attempts: 1 },
+    { status: "completed", attempts: 1 },
+  ]);
+  assert.equal(await work(), false);
+});
 
 test("every member can be notified, but only managers get an email and a job", async () => {
   const f = await fixture();
