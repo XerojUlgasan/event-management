@@ -343,7 +343,7 @@ function Offer({
   const [paymentError, setPaymentError] = useState("");
   const payment = q.payment;
   const awaitingDeposit = payment?.required && payment.dueMinor > 0;
-  const { now, expiry, checkoutClosing } = useQuotationDeadline(q.expiresAt);
+  const { now, expiry, checkoutClosing } = useQuotationDeadline(q);
   const outdated = q.status === "outdated";
   const expired = quotationHasExpired(q, now);
   const old = q.status === "superseded";

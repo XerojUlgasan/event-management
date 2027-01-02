@@ -123,9 +123,7 @@ export function CustomerEventDetails({
     };
   }, [booking.id, attempt]);
   const offer = quote.offer;
-  const { now, expiry, checkoutClosing } = useQuotationDeadline(
-    offer?.expiresAt,
-  );
+  const { now, expiry, checkoutClosing } = useQuotationDeadline(offer);
 
   const reviewableOffer =
     offer?.status === "sent" &&

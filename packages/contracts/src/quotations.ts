@@ -493,6 +493,7 @@ export const bookingQuotationSchema = quotationSchema
     payment: quotationPaymentSchema,
     expiryDays,
     expiresAt: timestamp.nullable(),
+    evaluatedAt: timestamp.optional(),
     customerResponse: customerResponse.nullable(),
     responseMessage: z.string().nullable(),
     respondedAt: timestamp.nullable(),

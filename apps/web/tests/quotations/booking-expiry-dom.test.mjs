@@ -319,7 +319,7 @@ test("pending checkout defers expiry until provider verification closes", async 
   shownQuote = outdatedQuote;
 });
 
-test("checkout actions close live at the cutoff and explain how to get a new quotation", async (t) => {
+async function checkCheckoutCutoff(t, skewMinutes) {
   const { MIN_CHECKOUT_WINDOW_MS } = await server.ssrLoadModule(
     "@event-management/contracts/quotations",
   );
@@ -327,12 +327,15 @@ test("checkout actions close live at the cutoff and explain how to get a new quo
     "/src/components/messages/CustomerEventDetails.tsx",
   );
   const now = Date.parse(createdAt);
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+  const deviceNow = now + skewMinutes * 60_000;
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: deviceNow });
+  t.mock.method(performance, "now", () => Date.now() - deviceNow);
   shownQuote = {
     ...outdatedQuote,
     status: "sent",
     expiredAt: null,
     expiresAt: new Date(now + MIN_CHECKOUT_WINDOW_MS + 1_000).toISOString(),
+    evaluatedAt: new Date(now).toISOString(),
     customerResponse: "accepted",
     payment: {
       required: true,
@@ -418,6 +421,7 @@ test("checkout actions close live at the cutoff and explain how to get a new quo
 
   shownQuote = {
     ...shownQuote,
+    evaluatedAt: new Date(now + 1_001).toISOString(),
     payment: { ...shownQuote.payment, canPay: false },
   };
   await act(async () => root.render(null));
@@ -439,4 +443,10 @@ test("checkout actions close live at the cutoff and explain how to get a new quo
   );
   await act(async () => root.render(null));
   shownQuote = outdatedQuote;
-});
+}
+
+test("a fast device clock keeps payment open until the server cutoff", (t) =>
+  checkCheckoutCutoff(t, 10));
+
+test("a slow device clock shows the recovery message at the server cutoff", (t) =>
+  checkCheckoutCutoff(t, -10));
