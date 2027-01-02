@@ -256,7 +256,7 @@ test("a venue refusal shows the full venue message and keeps confirm available",
     );
     assert.match(host.textContent, /Venue full/);
     assert.doesNotMatch(host.textContent, /Ready to confirm/);
-    assert.doesNotMatch(host.textContent, /Customer accepted/);
+    assert.match(host.textContent, /Customer accepted/);
     assert.ok(
       ![...host.querySelectorAll("button")].some(
         (button) => button.textContent === "Retry",

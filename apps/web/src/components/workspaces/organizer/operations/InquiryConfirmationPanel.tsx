@@ -87,11 +87,7 @@ export default function InquiryConfirmationPanel({
                             ? "Awaiting down payment"
                             : "Not ready to confirm"}
                 </h2>
-                {venueConflict ? (
-                  <Badge tone="danger">Venue full</Badge>
-                ) : (
-                  accepted && <Badge tone="success">Customer accepted</Badge>
-                )}
+                {accepted && <Badge tone="success">Customer accepted</Badge>}
               </div>
               {booked ? (
                 <p>
