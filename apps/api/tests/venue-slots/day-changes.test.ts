@@ -22,6 +22,7 @@ import {
   useVenueSlots,
   workflow,
   type Day,
+  type Source,
 } from "../helpers/venue-slots.js";
 
 useVenueSlots();
@@ -59,10 +60,29 @@ async function editDay(bookingId: string, dayId: string, input: Partial<Day>) {
   };
 }
 
+const setStatus = (bookingId: string, status: "accepted" | "cancelled") =>
+  call(`/admin/booking-requests/${bookingId}/status`, {
+    method: "PATCH",
+    body: { status, reason: "Closed" },
+  });
+
+/** The older move endpoint needs a manual booking accepted before it was confirmed. */
+async function acceptedManualBooking(days: Day[]) {
+  const made = await booking(days, "UTC", "manual");
+  await setStatus(made.id, "accepted");
+  await confirm(made.id, await acceptedQuote(made.id, { deposit: 0 }));
+
+  return made;
+}
+
 /** Each way an organizer can put a confirmed day at another time. */
 const moves: Record<
   string,
-  (bookingId: string, dayId: string, to: Day) => Promise<(status: number) => Promise<any>>
+  (
+    bookingId: string,
+    dayId: string,
+    to: Day,
+  ) => Promise<(status: number) => Promise<any>>
 > = {
   "moving the day": async (bookingId, eventDayId, to) => async (status) =>
     act(
@@ -109,7 +129,11 @@ const moves: Record<
 for (const [name, prepare] of Object.entries(moves))
   test(`${name} needs a free slot and keeps the original one until it has it`, async () => {
     const venue = await hall(1);
-    const made = await confirmedBooking([at(venue, "2099-01-01")]);
+    const made = await (
+      name === "the event day endpoint"
+        ? acceptedManualBooking
+        : confirmedBooking
+    )([at(venue, "2099-01-01")]);
     const other = await confirmedBooking([at(venue, "2099-01-05")]);
     const [day] = made.days;
     const before = await slots(made.id);
@@ -139,11 +163,7 @@ for (const [name, prepare] of Object.entries(moves))
     // The old time is free again, and the new time is not.
     await confirmedBooking([at(venue, "2099-01-01")]);
     const late = await booking([at(venue, "2099-01-05")]);
-    await confirm(
-      late.id,
-      await acceptedQuote(late.id, { deposit: 0 }),
-      409,
-    );
+    await confirm(late.id, await acceptedQuote(late.id, { deposit: 0 }), 409);
   });
 
 test("approving another venue moves the slot to that venue", async () => {
@@ -156,11 +176,13 @@ test("approving another venue moves the slot to that venue", async () => {
     day,
     await editDay(made.id, day, { venue: to }),
   );
+
   const decide = (status: number) =>
     call(`${changeRequests}/${request}/decision`, {
       status,
       body: { decision: "approve", availabilityConfirmed: true },
     });
+
   const { venueConflict } = await decide(409);
   assert.equal(venueConflict.venueId, to);
   assert.equal(venueConflict.startsAt, "2099-01-01T09:00:00.000Z");
@@ -183,20 +205,19 @@ test("a customer changing a paid day learns only that the venue is unavailable",
   const made = await paidBooking([at(venue, "2099-01-01")]);
   await confirmedBooking([at(venue, "2099-01-01", 12, 14)]);
   const { bookingRevision } = await workflow(made.id);
+
   const save = (hours: [string, string], status: number) =>
-    call(
-      `/booking-requests/${made.id}/requested-days/${made.days[0]}/times`,
-      {
-        method: "PATCH",
-        as: customer,
-        status,
-        body: {
-          startsAt: `2099-01-01T${hours[0]}:00Z`,
-          endsAt: `2099-01-01T${hours[1]}:00Z`,
-          expectedUpdatedAt: bookingRevision,
-        },
+    call(`/booking-requests/${made.id}/requested-days/${made.days[0]}/times`, {
+      method: "PATCH",
+      as: customer,
+      status,
+      body: {
+        startsAt: `2099-01-01T${hours[0]}:00Z`,
+        endsAt: `2099-01-01T${hours[1]}:00Z`,
+        expectedUpdatedAt: bookingRevision,
       },
-    );
+    });
+
   assert.deepEqual(await save(["11:00", "13:00"], 409), { error: unavailable });
   assert.deepEqual(await times(made.id), [
     ["2099-01-01 08:00", "2099-01-01 10:00"],
@@ -209,13 +230,19 @@ test("a customer changing a paid day learns only that the venue is unavailable",
 
 const endings: Record<
   string,
-  { run: (bookingId: string, dayId: string) => Promise<unknown>; all?: true }
+  {
+    run: (bookingId: string, dayId: string) => Promise<unknown>;
+    all?: true;
+    source?: Source;
+  }
 > = {
   "cancelling a day": {
     run: (id, eventDayId) => act(id, { kind: "cancel_day", eventDayId }),
   },
   "the event day cancel endpoint": {
-    run: (_id, dayId) => call(`/admin/event-days/${dayId}/cancel`, { body: {} }),
+    source: "manual",
+    run: (_id, dayId) =>
+      call(`/admin/event-days/${dayId}/cancel`, { body: {} }),
   },
   "postponing a day": {
     run: (id, eventDayId) => act(id, { kind: "postpone_day", eventDayId }),
@@ -231,23 +258,15 @@ const endings: Record<
     all: true,
     run: (id) => act(id, { kind: "cancel_booking", reason: "Closed" }),
   },
-  "the booking status endpoint": {
-    all: true,
-    run: (id) =>
-      call(`/admin/booking-requests/${id}/status`, {
-        method: "PATCH",
-        body: { status: "cancelled" },
-      }),
-  },
 };
 
-for (const [name, { run, all }] of Object.entries(endings))
+for (const [name, { run, all, source }] of Object.entries(endings))
   test(`${name} frees only the affected days`, async () => {
     const venue = await hall(1);
-    const made = await confirmedBooking([
-      at(venue, "2099-01-01"),
-      at(venue, "2099-01-02"),
-    ]);
+    const made = await confirmedBooking(
+      [at(venue, "2099-01-01"), at(venue, "2099-01-02")],
+      source,
+    );
     const neighbour = await confirmedBooking([at(venue, "2099-01-03")]);
     await run(made.id, made.days[0]!);
     assert.deepEqual(
@@ -257,6 +276,17 @@ for (const [name, { run, all }] of Object.entries(endings))
     assert.deepEqual(await states(neighbour.id), ["secured"]);
     await confirmedBooking([at(venue, "2099-01-01")]);
   });
+
+test("the booking status endpoint frees the venue of an unconfirmed booking", async () => {
+  const venue = await hall(1);
+  const made = await checkoutBooking(
+    [at(venue, "2099-01-01"), at(venue, "2099-01-02")],
+    "manual",
+  );
+  await setStatus(made.id, "cancelled");
+  assert.deepEqual(await states(made.id), ["released", "released"]);
+  await confirmedBooking([at(venue, "2099-01-01")]);
+});
 
 test("declining a day and closing an inquiry free unpaid holds", async () => {
   const venue = await hall(1);
@@ -360,8 +390,10 @@ test("a day keeps its slot history instead of being removed", async () => {
     at(venue, "2099-01-01"),
     at(venue, "2099-01-02"),
   ]);
+
   const removeFirst = (status: number) =>
     act(made.id, { kind: "remove_day", eventDayId: made.days[0]! }, status);
+
   await pool.query(
     `INSERT INTO venue_reservations (organizer_id, booking_request_id, event_day_id, venue_id,
        venue_version_id, occupied_start, occupied_end, setup_minutes, cleanup_minutes, state, release_reason)

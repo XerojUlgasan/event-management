@@ -10,10 +10,7 @@ import {
   isXenditCheckoutConfigured,
   XenditRequestError,
 } from "../organizer-subscriptions/xendit.js";
-import {
-  bookingQuotationDto,
-  matchesBookingPlan,
-} from "../quotations/booking-quotation.js";
+import { bookingQuotationDto } from "../quotations/booking-quotation.js";
 import { releasePaymentHoldsData } from "../../data/venue-reservations/release-venue-slots.js";
 import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
 import {
@@ -91,37 +88,23 @@ export async function startBookingCheckout(
         .where("id", "=", quotationId)
         .forUpdate()
         .executeTakeFirstOrThrow();
-      const quote = await bookingQuotationDto(trx, quotationId);
-
-      if (enabled && quote) {
-        const pending = await trx
+      // An open checkout can be resumed when too little time is left for a
+      // new one. Every other condition for paying still applies.
+      const resumable =
+        enabled &&
+        (await trx
           .selectFrom("booking_payments")
-          .selectAll()
+          .select("id")
           .where("booking_quotation_id", "=", quotationId)
           .where("status", "=", "pending")
-          .forUpdate()
-          .executeTakeFirst();
-
-        if (
-          pending?.checkout_url &&
-          pending.checkout_expires_at.getTime() > Date.now() &&
-          quote.status === "sent" &&
-          quote.customerResponse === "accepted" &&
-          !quote.withdrawnAt &&
-          quote.expiresAt &&
-          Date.parse(quote.expiresAt) > Date.now() &&
-          quote.payment.dueMinor > 0 &&
-          (await matchesBookingPlan(trx, owned.bookingId, quotationId, true))
-        ) {
-          await reserveBookingSlots(trx, owned.organizer_id, owned.bookingId, {
-            state: "held",
-            paymentId: pending.id,
-            deadline: pending.checkout_expires_at,
-          });
-
-          return { kind: "reuse", payment: pending } as const;
-        }
-      }
+          .where("checkout_url", "is not", null)
+          .where("checkout_expires_at", ">", new Date())
+          .executeTakeFirst());
+      const quote = await bookingQuotationDto(
+        trx,
+        quotationId,
+        resumable ? { minCheckoutWindowMs: 1 } : {},
+      );
 
       if (!quote?.payment.canPay || !quote.expiresAt) {
         const closing =
@@ -146,8 +129,21 @@ export async function startBookingCheckout(
       if (pending) {
         const live = pending.checkout_expires_at.getTime() > Date.now();
 
-        if (live && pending.checkout_url)
+        if (live && pending.checkout_url) {
+          if (enabled)
+            await reserveBookingSlots(
+              trx,
+              owned.organizer_id,
+              owned.bookingId,
+              {
+                state: "held",
+                paymentId: pending.id,
+                deadline: pending.checkout_expires_at,
+              },
+            );
+
           return { kind: "reuse", payment: pending } as const;
+        }
 
         // Only the provider can close a session it created.
         if (live || pending.xendit_session_id) return processing();
@@ -229,7 +225,8 @@ export async function startBookingCheckout(
       [400, 401, 403, 404, 422].includes(error.status)
     )
       await db.transaction().execute(async (trx) => {
-        await lockBooking(trx, owned.bookingId);
+        if (enabled) await lockBooking(trx, owned.bookingId);
+
         await trx
           .updateTable("booking_payments")
           .set({ status: "canceled" })

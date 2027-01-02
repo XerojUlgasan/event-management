@@ -20,7 +20,10 @@ import { quotationMoney } from "../booking-payments/summary.js";
 export async function bookingQuotationDto(
   db: Database,
   id: string,
-  { includeCheckoutClock = false }: { includeCheckoutClock?: boolean } = {},
+  {
+    includeCheckoutClock = false,
+    minCheckoutWindowMs = MIN_CHECKOUT_WINDOW_MS,
+  }: { includeCheckoutClock?: boolean; minCheckoutWindowMs?: number } = {},
 ) {
   const header = await db
     .selectFrom("booking_quotations")
@@ -136,7 +139,7 @@ export async function bookingQuotationDto(
 
   const canPay = Boolean(
     checkoutDeadline &&
-    checkoutDeadline.getTime() - now >= MIN_CHECKOUT_WINDOW_MS &&
+    checkoutDeadline.getTime() - now >= minCheckoutWindowMs &&
     (await matchesBookingPlan(db, header.booking_request_id, id, true)),
   );
 

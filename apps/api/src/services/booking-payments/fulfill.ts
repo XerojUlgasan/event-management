@@ -224,12 +224,7 @@ export async function settleBookingPayment(
       prepared.closing !== closing
     )
       return;
-  } else if (
-    session &&
-    closing &&
-    !reserved.xendit_session_id &&
-    evidence.source === "webhook"
-  ) {
+  } else if (session && closing && !reserved.xendit_session_id) {
     const verified = await getXenditSession(
       session.payment_session_id as string,
     );

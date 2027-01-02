@@ -40,6 +40,7 @@ export async function reconcileVenueHoldsService(
     .groupBy("payment.booking_request_id")
     .orderBy(sql`random()`)
     .execute();
+
   const stopAt = Date.now() + startBudgetMs;
 
   const work = async () => {

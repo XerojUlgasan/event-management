@@ -35,17 +35,17 @@ test("only the venue's organizer can read or set its event limit", async () => {
   const path = limitPath(venue);
   const foreignAdmin = await createForeignAdmin();
 
-  const put = (
-    maxSimultaneousEvents: unknown,
-    status: number,
-    as?: string,
-  ) => call(path, { method: "PUT", body: { maxSimultaneousEvents }, status, as });
+  const put = (maxSimultaneousEvents: unknown, status: number, as?: string) =>
+    call(path, { method: "PUT", body: { maxSimultaneousEvents }, status, as });
 
   assert.deepEqual(await call(path), { maxSimultaneousEvents: null });
   assert.deepEqual(await put(3, 200), { maxSimultaneousEvents: 3 });
 
-  for (const invalid of [0, -1, 1.5, "2", null, undefined])
+  for (const invalid of [0, -1, 1.5, "2", "", 2147483648, undefined])
     await put(invalid, 400);
+
+  assert.deepEqual(await put(null, 200), { maxSimultaneousEvents: null });
+  assert.deepEqual(await put(3, 200), { maxSimultaneousEvents: 3 });
 
   await call(path, {
     method: "PUT",
@@ -80,6 +80,11 @@ test("a limit of two allows two overlapping events and refuses the third", async
     requested: 1,
     limit: 2,
   });
+  // No request can carry an override past the limit.
+  await call(`/organizer-operations/inquiries/${third.id}/confirmation`, {
+    body: { quotationId: quote, override: true },
+    status: 400,
+  });
   // Another venue of the same organizer is not affected.
   await confirmedBooking([at(await hall(1), "2099-01-01", 10, 14)]);
 });
@@ -97,6 +102,106 @@ test("a venue without a limit accepts every event and still records slots", asyn
   await setLimit(venue, 3);
   const next = await booking([at(venue, "2099-01-01")]);
   await confirm(next.id, await acceptedQuote(next.id, { deposit: 0 }), 409);
+});
+
+for (const autoConfirm of [false, true])
+  test(`the fourth of four slots resumes, pays and confirms ${autoConfirm ? "automatically" : "by hand"} while the count stays four`, async () => {
+    const venue = await hall(4);
+
+    const day = () => [at(venue, "2099-01-01")];
+
+    for (let event = 0; event < 3; event += 1) await confirmedBooking(day());
+
+    const fourth = await booking(day());
+    const quote = await acceptedQuote(fourth.id, { autoConfirm });
+    const checkout = await pay(quote);
+    const fifth = await booking(day());
+    const fifthQuote = await acceptedQuote(fifth.id, { deposit: 0 });
+
+    const refuseFifth = async () => {
+      const { venueConflict } = await confirm(fifth.id, fifthQuote, 409);
+      assert.deepEqual([venueConflict.taken, venueConflict.limit], [4, 4]);
+    };
+
+    const occupied = async () =>
+      (
+        await pool.query(
+          "SELECT count(*)::int n FROM venue_reservations WHERE venue_id=$1 AND state<>'released'",
+          [venue],
+        )
+      ).rows[0].n;
+
+    await refuseFifth();
+    assert.deepEqual(await pay(quote), checkout);
+    assert.equal(await occupied(), 4);
+    await xendit.settle((await payments(fourth.id))[0]!.id, "completed");
+    assert.deepEqual(await states(fourth.id), ["secured"]);
+    assert.equal(await occupied(), 4);
+
+    if (!autoConfirm) await confirm(fourth.id, quote);
+
+    assert.deepEqual(
+      (await workflow(fourth.id)).days.map(({ status }) => status),
+      ["scheduled"],
+    );
+    assert.deepEqual(await states(fourth.id), ["secured"]);
+    assert.equal(await occupied(), 4);
+    await refuseFifth();
+    assert.deepEqual(await states(fifth.id), []);
+  });
+
+test("an event ending at midnight keeps its cleanup time, then the next one fits", async () => {
+  const venue = await hall(1, { cleanup: 30 });
+  await confirmedBooking([
+    {
+      venue,
+      start: "2099-01-01T22:00:00.000Z",
+      end: "2099-01-02T00:00:00.000Z",
+    },
+  ]);
+
+  const from = async (minute: string, status: number) => {
+    const made = await booking([
+      {
+        venue,
+        start: `2099-01-02T00:${minute}:00.000Z`,
+        end: "2099-01-02T02:00:00.000Z",
+      },
+    ]);
+    await confirm(
+      made.id,
+      await acceptedQuote(made.id, { deposit: 0 }),
+      status,
+    );
+  };
+
+  await from("15", 409);
+  await from("30", 200);
+});
+
+test("a venue without a limit never holds back or flags a payment", async () => {
+  const venue = await hall(null);
+
+  const day = () => [at(venue, "2099-01-01")];
+
+  // A new quotation can be paid while the old checkout is still open.
+  const revised = await checkoutBooking(day());
+  await act(revised.id, {
+    kind: "save_day",
+    eventDayId: revised.days[0]!,
+    day: await plan(revised.id, revised.days[0]!, { guestCount: 40 }),
+  });
+  await pay(await acceptedQuote(revised.id));
+  assert.deepEqual(await states(revised.id), ["released", "held"]);
+
+  // A checkout opened before the switch was on has no hold to settle.
+  let early: Awaited<ReturnType<typeof checkoutBooking>> | undefined;
+  await withRulesOff(async () => {
+    early = await checkoutBooking(day());
+  });
+  await xendit.settle(early!.payment, "completed");
+  assert.equal((await payments(early!.id))[0]!.review_reason, null);
+  assert.deepEqual(await states(early!.id), ["secured"]);
 });
 
 test("lowering a limit keeps existing events and only blocks new time", async () => {
@@ -265,7 +370,9 @@ test("customers and logs never learn the count or another booking", async (t) =>
 test("with the switch off nothing is counted, recorded or refused", async () => {
   await withRulesOff(async () => {
     const venue = await hall(1);
+
     const day = () => [at(venue, "2099-01-01")];
+
     const first = await confirmedBooking(day());
     const second = await checkoutBooking(day());
     await xendit.settle(second.payment, "completed");

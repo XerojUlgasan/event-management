@@ -154,11 +154,16 @@ test("bookings that share venues and days in any order never deadlock or overboo
         const day = (await workflow(id)).days.find(
           ({ status }) => status === "scheduled",
         )!;
+
         const to = at(venues[(index + round) % 3]!, dates[round]!);
 
         return act(
           id,
-          { kind: "move_day", eventDayId: day.id, day: await plan(id, day.id, to) },
+          {
+            kind: "move_day",
+            eventDayId: day.id,
+            day: await plan(id, day.id, to),
+          },
           200,
         ).catch((error: unknown) => {
           // A full venue is fine here. Anything else is not.
@@ -221,8 +226,8 @@ test("the overlap lookup stays on its indexes with 200,000 reservations", async 
        INSERT INTO venues (id, organizer_id, slug, current_version_id, max_simultaneous_events)
        SELECT id, $1, id::text, version, 500 FROM copies RETURNING id, current_version_id
      )
-     INSERT INTO venue_versions (id, organizer_id, venue_id, version_no, name, published_at)
-     SELECT current_version_id, $1, id, 1, 'Large', now() FROM roots`,
+     INSERT INTO venue_versions (id, organizer_id, venue_id, version_no, name, max_guests, published_at)
+     SELECT current_version_id, $1, id, 1, 'Large', 300, now() FROM roots`,
     [testOrganizerId],
   );
   await pool.query(
@@ -239,7 +244,7 @@ test("the overlap lookup stays on its indexes with 200,000 reservations", async 
      SELECT $1, $2, d.id, v.id, v.current_version_id, d.starts_at, d.ends_at, 0, 0, 'secured'
      FROM event_days d CROSS JOIN venues v
      WHERE d.booking_request_id=$2 AND d.status='scheduled' AND v.max_simultaneous_events=500`,
-    [made.id],
+    [testOrganizerId, made.id],
   );
   await pool.query("ANALYZE venue_reservations");
 
@@ -253,14 +258,17 @@ test("the overlap lookup stays on its indexes with 200,000 reservations", async 
       end: new Date(start + 7_200_000),
     };
   });
+
   let statement: { sql: string; parameters: readonly unknown[] } | undefined;
   const { Kysely, PostgresDialect } = await import("kysely");
+
   const logged = new Kysely<import("../../src/db/types.js").DB>({
     dialect: new PostgresDialect({ pool }),
     log: ({ query }) => {
       if (query.sql.includes("venue_reservations")) statement = query;
     },
   });
+
   const timings: number[] = [];
 
   for (let run = 0; run < 30; run += 1) {
@@ -276,7 +284,9 @@ test("the overlap lookup stays on its indexes with 200,000 reservations", async 
     `EXPLAIN (ANALYZE, BUFFERS) ${statement!.sql}`,
     [...statement!.parameters],
   );
+
   const explained = rows.map((row) => row["QUERY PLAN"]).join("\n");
+
   t.diagnostic(
     `14 days against 200,000 slots: median ${timings[15]!.toFixed(1)} ms, slowest ${timings[29]!.toFixed(1)} ms\n${explained}`,
   );

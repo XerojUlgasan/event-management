@@ -70,9 +70,12 @@ test("two customers racing for the last slot get exactly one checkout", async ()
 
     const before = xendit.created;
     const results = await Promise.all(quotes.map(startCheckout));
+
     // 07-09 and 09-11 touch but never overlap, so both of them may win.
     const winners = results.filter((result) => "checkoutUrl" in result);
+
     const [middle, late, early] = results.map((r) => "checkoutUrl" in r);
+
     assert.ok(middle ? !late && !early : late && early, `round ${round}`);
     assert.equal(xendit.created - before, winners.length);
 
@@ -96,8 +99,11 @@ test("a second tab, a double click and a resume share one checkout and one hold"
   ]);
   const quote = await acceptedQuote(id);
   const before = xendit.created;
+
   const clicks = await Promise.all([1, 2, 3].map(() => startCheckout(quote)));
+
   const opened = clicks.find((click) => "checkoutUrl" in click);
+
   assert.ok(opened);
 
   for (const click of clicks)
@@ -126,6 +132,74 @@ test("a booking is held for every day or for none", async () => {
   await act(other.id, { kind: "cancel_day", eventDayId: other.days[0]! });
   await pay(quote);
   assert.deepEqual(await states(id), ["held", "held"]);
+});
+
+test("a checkout lasts 30 minutes or until the quotation ends, and only an open one resumes near the end", async (t) => {
+  const venue = await hall(3);
+
+  const quoted = async () => {
+    const made = await booking([at(venue, "2099-01-01")]);
+    const quote = await acceptedQuote(made.id);
+    const { rows } = await pool.query(
+      "SELECT sent_at + expiry_days * interval '1 day' AS ends FROM booking_quotations WHERE id=$1",
+      [quote],
+    );
+
+    return { ...made, quote, ends: (rows[0].ends as Date).getTime() };
+  };
+
+  const [early, late, tooLate] = [
+    await quoted(),
+    await quoted(),
+    await quoted(),
+  ];
+  const minutes = 60_000;
+
+  const open = async (quote: string) => {
+    const result = await startCheckout(quote);
+    assert.ok("checkoutUrl" in result, JSON.stringify(result));
+
+    return result;
+  };
+
+  t.mock.timers.enable({ apis: ["Date"], now: early.ends - 60 * minutes });
+  const first = await open(early.quote);
+  assert.equal(Date.parse(first.expiresAt) - Date.now(), 30 * minutes);
+
+  t.mock.timers.setTime(late.ends - 15 * minutes);
+  const second = await open(late.quote);
+  assert.equal(Date.parse(second.expiresAt), late.ends);
+
+  // Five minutes later the same checkout has ten left and still resumes.
+  t.mock.timers.setTime(late.ends - 10 * minutes);
+  assert.deepEqual(await open(late.quote), second);
+  assert.deepEqual(await startCheckout(tooLate.quote), {
+    message:
+      "This quotation expires too soon to start a payment. Ask the organizer for a new one.",
+    status: 409,
+  });
+  assert.deepEqual(await states(tooLate.id), []);
+  assert.deepEqual(await states(late.id), ["held"]);
+});
+
+test("a closed or cancelled booking cannot resume its checkout and take the venue again", async () => {
+  const venue = await hall(1);
+  const closed = await checkoutBooking([at(venue, "2099-01-01")]);
+  await act(closed.id, {
+    kind: "close",
+    reason: "no_response",
+    note: null,
+    publicExplanation: null,
+  });
+  const cancelled = await checkoutBooking([at(venue, "2099-01-02")]);
+  await act(cancelled.id, { kind: "cancel_booking", reason: "Closed" });
+
+  for (const { id, quote } of [closed, cancelled]) {
+    assert.deepEqual(await pay(quote, 409), {
+      error: "This quotation has no down payment to pay right now",
+    });
+    assert.deepEqual(await states(id), ["released"]);
+  }
 });
 
 test("a verified payment secures the slot, and an unpaid end frees it", async () => {
@@ -184,6 +258,7 @@ test("the sweep settles ended checkouts without a callback", async () => {
 
 test("an outage keeps the hold and one stuck checkout does not stop others", async (t) => {
   const errors = t.mock.method(console, "error", () => {});
+
   const venue = await hall(1);
   const stuck = [];
 

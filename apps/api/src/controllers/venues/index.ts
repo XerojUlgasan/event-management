@@ -249,12 +249,8 @@ routes.openapi(
 
 const eventLimitPath = "/admin/venues/{id}/event-limit";
 
-// Null means the organizer has not set a limit, so none is enforced.
 const eventLimitResponse = jsonResponse(
-  z.object({
-    maxSimultaneousEvents:
-      venueEventLimitSchema.shape.maxSimultaneousEvents.nullable(),
-  }),
+  venueEventLimitSchema,
   "Maximum simultaneous events",
 );
 

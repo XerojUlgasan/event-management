@@ -4109,6 +4109,7 @@ for (const bundled of [false, true]) {
         added_by: "customer",
         addon_quantities: JSON.stringify(choices),
       });
+
       if (bundled) {
         const pkg = randomUUID();
         await insertPackageFixture(db, {
@@ -4130,6 +4131,7 @@ for (const bundled of [false, true]) {
           added_by: "customer",
         });
       }
+
       const original = await deliver(bookingId, friday, [5000, -1000]);
       await answer(original.id, "accepted");
       await confirm(bookingId, original.id);
@@ -4147,12 +4149,15 @@ for (const bundled of [false, true]) {
         },
       ]);
       const prep = await preparation(bookingId, replacement);
+
       const lines = prep.items.map(({ item }) => item);
+
       const extras = new Map(
         lines
           .filter((item) => item.serviceId === service && item.part === "item")
           .map((item) => [item.addonId, [item.quantity, item.fixedPriceMinor]]),
       );
+
       assert.deepEqual(extras.get(fountain), changed ? [1, 10000] : [2, 20000]);
       assert.deepEqual(extras.get(album), changed ? [3, 60000] : [1, 20000]);
       assert.deepEqual(extras.get(removed), changed ? undefined : [1, 30000]);
@@ -4166,11 +4171,14 @@ for (const bundled of [false, true]) {
         lines.find((item) => item.type === "discount")?.fixedPriceMinor,
         1000,
       );
+
       const base = lines.find(
         (item) => item.serviceId === service && item.part === "base",
       );
+
       if (bundled) assert.equal(base, undefined);
       else assert.equal(base?.fixedPriceMinor, 100000);
+
       await read(
         await call(`${inquiryPath(bookingId)}/quotations/draft`, "POST", {
           eventDayId: replacement,
@@ -4187,6 +4195,7 @@ for (const bundled of [false, true]) {
       );
       const reopened = await preparation(bookingId, replacement);
       assert.ok(reopened.draft);
+
       const amounts = (items: QuotationItemInput[]) =>
         items.map((item) => [
           item.type,
@@ -4197,6 +4206,7 @@ for (const bundled of [false, true]) {
           item.unitPriceMinor,
           item.fixedPriceMinor,
         ]);
+
       assert.deepEqual(amounts(reopened.draft.items), amounts(lines));
       const next = await deliver(bookingId);
       const customer = bookingQuotationSchema.parse(
@@ -4212,19 +4222,24 @@ for (const bundled of [false, true]) {
           )
         ).quotation,
       );
+
       const customerDay = customer.days.find(
         (day) => day.eventDayId === replacement,
       );
+
       assert.ok(customerDay);
       assert.deepEqual(amounts(customerDay.items), amounts(lines));
       assert.equal(
         customer.totalAmountMinor,
         original.totalAmountMinor + (changed ? 40000 : 0),
       );
+
       const originalOtherDay = original.days.find(
         (day) => day.eventDayId === saturday,
       );
+
       const nextOtherDay = next.days.find((day) => day.eventDayId === saturday);
+
       assert.ok(originalOtherDay && nextOtherDay);
       assert.equal(
         nextOtherDay.totalAmountMinor,
@@ -4247,12 +4262,14 @@ for (const bundled of [false, true]) {
           )
         ).quotation,
       );
+
       const historicalAmounts = (quote: typeof original) =>
         quote.days.map(({ eventDayId, totalAmountMinor, items }) => ({
           eventDayId,
           totalAmountMinor,
           items,
         }));
+
       assert.equal(previous.totalAmountMinor, original.totalAmountMinor);
       assert.deepEqual(
         historicalAmounts(previous),

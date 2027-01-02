@@ -25,7 +25,9 @@ export let admin: string;
 export let customer: string;
 let customerId: string;
 let foreignAdmin: string | undefined;
+
 const foreignSlug = `foreign-${randomUUID()}`;
+
 const callbackToken = "test-venue-slot-callback";
 const realFetch = globalThis.fetch;
 
@@ -95,8 +97,7 @@ export async function call(
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: {
       Cookie: as,
-      "x-organizer-slug":
-        as === foreignAdmin ? foreignSlug : "test-organizer",
+      "x-organizer-slug": as === foreignAdmin ? foreignSlug : "test-organizer",
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -147,7 +148,14 @@ export const at = (venue: string | null, day: string, from = 8, to = 10) => ({
   end: `${day}T${String(to).padStart(2, "0")}:00:00.000Z`,
 });
 
-export async function booking(days: Day[], timeZone = "UTC") {
+/** Only manually entered bookings are open to the older admin endpoints. */
+export type Source = "manual" | "storefront";
+
+export async function booking(
+  days: Day[],
+  timeZone = "UTC",
+  source: Source = "storefront",
+) {
   const { id } = await db
     .insertInto("booking_requests")
     .values({
@@ -194,7 +202,7 @@ export async function booking(days: Day[], timeZone = "UTC") {
       customer_id: customerId,
     })
     .execute();
-  await recordSubmissionAudit(pool, id);
+  await recordSubmissionAudit(pool, id, source);
 
   return { id, days: ids };
 }
@@ -231,6 +239,7 @@ export async function plan(
   input: Partial<Day> & { guestCount?: number } = {},
 ) {
   const day = (await workflow(bookingId)).days.find(({ id }) => id === dayId)!;
+
   const venueId = input.venue === undefined ? day.venueId : input.venue;
   const startsAt = input.start ?? day.startsAt;
 
@@ -277,6 +286,7 @@ export async function acceptedQuote(
     const { preparation: basis } = await call(
       `${inquiry(bookingId)}/quotations/prepare?eventDayId=${day.id}`,
     );
+
     const { draft } = await call(`${inquiry(bookingId)}/quotations/draft`, {
       body: {
         eventDayId: day.id,
@@ -290,6 +300,7 @@ export async function acceptedQuote(
         items: basis.items.map(({ item }: { item: unknown }) => item),
       },
     });
+
     const comparison = await call(
       `${inquiry(bookingId)}/quotations/comparison?eventDayId=${day.id}`,
     );
@@ -324,8 +335,8 @@ export const confirm = (bookingId: string, quotationId: string, status = 200) =>
   call(`${inquiry(bookingId)}/confirmation`, { body: { quotationId }, status });
 
 /** A booking confirmed without a deposit, so its venue time is secured. */
-export async function confirmedBooking(days: Day[]) {
-  const made = await booking(days);
+export async function confirmedBooking(days: Day[], source?: Source) {
+  const made = await booking(days, "UTC", source);
   await confirm(made.id, await acceptedQuote(made.id, { deposit: 0 }));
 
   return made;
@@ -339,12 +350,17 @@ export const pay = (quotationId: string, status = 200) =>
   });
 
 /** A booking whose customer has an open, unpaid checkout. */
-export async function checkoutBooking(days: Day[]) {
-  const made = await booking(days);
+export async function checkoutBooking(days: Day[], source?: Source) {
+  const made = await booking(days, "UTC", source);
   const quote = await acceptedQuote(made.id);
   const checkout = await pay(quote);
 
-  return { ...made, quote, checkout, payment: (await payments(made.id))[0]!.id };
+  return {
+    ...made,
+    quote,
+    checkout,
+    payment: (await payments(made.id))[0]!.id,
+  };
 }
 
 /** A paid booking that still waits for the organizer's confirmation. */
@@ -461,6 +477,7 @@ export const xendit = {
     }
 
     const id = url.split("/").at(-1)!;
+
     const session =
       xendit.sessions.get(id) ??
       [...xendit.sessions.values()].find(({ payment_id }) => payment_id === id);

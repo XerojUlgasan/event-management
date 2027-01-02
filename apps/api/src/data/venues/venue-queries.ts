@@ -58,7 +58,7 @@ export const setVenueEventLimitData = (
   db: Database,
   organizerId: string,
   id: string,
-  maxSimultaneousEvents: number,
+  maxSimultaneousEvents: number | null,
 ) =>
   db
     .updateTable("venues")

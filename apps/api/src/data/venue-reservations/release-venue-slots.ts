@@ -39,3 +39,13 @@ export async function releasePaymentHoldsData(
       .where("state", "=", "held")
       .execute();
 }
+
+/** Free particular slots that the caller replaces in the same transaction. */
+export async function releaseSlotsData(
+  trx: Transaction<DB>,
+  ids: string[],
+  reason: string,
+) {
+  if (venueSlotRulesEnabled() && ids.length)
+    await releaseActiveSlots(trx, reason).where("id", "in", ids).execute();
+}

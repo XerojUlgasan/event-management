@@ -3,6 +3,7 @@ import type { DB, VenueReservations } from "../../db/types.js";
 import {
   releaseDaySlotsData,
   releasePaymentHoldsData,
+  releaseSlotsData,
 } from "../../data/venue-reservations/release-venue-slots.js";
 import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
 import {
@@ -199,6 +200,25 @@ async function insertSlots(
     .execute();
 }
 
+// A venue without a limit is not enforced, so its records never refuse anything.
+async function unlimitedVenues(
+  trx: Transaction<DB>,
+  organizerId: string,
+  venueIds: string[],
+) {
+  if (!venueIds.length) return new Set<string>();
+
+  const rows = await trx
+    .selectFrom("venues")
+    .select("id")
+    .where("organizer_id", "=", organizerId)
+    .where("id", "in", venueIds)
+    .where("max_simultaneous_events", "is", null)
+    .execute();
+
+  return new Set(rows.map(({ id }) => id));
+}
+
 /**
  * Pay now holds, and a confirmation without a deposit secures, every day of the
  * booking in one step. Slots the booking already has are kept and counted once.
@@ -225,27 +245,50 @@ export async function reserveBookingSlots(
   const slots = await loadSlots(trx, organizerId, days);
   const existing = await activeSlots(trx, bookingId).execute();
 
+  const unlimited = await unlimitedVenues(
+    trx,
+    organizerId,
+    existing.map(({ venue_id }) => venue_id),
+  );
+
+  const replaced: string[] = [];
+
   for (const row of existing) {
-    if (
+    const otherCheckout =
       row.state === "held" &&
       (reservation.state !== "held" ||
-        row.booking_payment_id !== reservation.paymentId)
-    )
+        row.booking_payment_id !== reservation.paymentId);
+
+    const changed = !slots.some((slot) => sameTime(row, slot));
+
+    if (!otherCheckout && !changed) continue;
+
+    if (unlimited.has(row.venue_id)) {
+      replaced.push(row.id);
+      continue;
+    }
+
+    if (otherCheckout)
       throw new VenueSlotStateError(
         "A payment is already being processed. Check again in a few minutes.",
       );
 
     // Day changes keep slots in step, so a difference here is not expected.
     // Never silently replace a paid promise or a live checkout.
-    if (!slots.some((slot) => sameTime(row, slot)))
-      throw new VenueSlotStateError(
-        "This event has an existing reservation that must be reviewed first.",
-      );
+    throw new VenueSlotStateError(
+      "This event has an existing reservation that must be reviewed first.",
+    );
   }
 
+  await releaseSlotsData(trx, replaced, "replaced");
+
   const fresh = slots.filter(
-    (slot) => !existing.some((row) => sameDayVenue(row, slot)),
+    (slot) =>
+      !existing.some(
+        (row) => !replaced.includes(row.id) && sameDayVenue(row, slot),
+      ),
   );
+
   const conflict = await findVenueConflict(trx, organizerId, fresh);
 
   if (conflict) throw new VenueUnavailableError(conflict);
@@ -256,8 +299,9 @@ export async function reserveBookingSlots(
 /**
  * Settle the holds of a verified payment. Each hold that still matches its day
  * is secured; any other hold is released. With `reacquire`, slots this payment
- * once held are taken again if they still fit. Returns whether every day of the
- * booking has its slot, so a false result must not authorize the booking.
+ * once held are taken again if they still fit. Returns whether every day that a
+ * limit applies to has its slot, so a false result must not authorize the
+ * booking.
  *
  * The caller holds the booking, days, quotation and payment locks.
  */
@@ -274,12 +318,15 @@ export async function securePaymentSlots(
     .where("booking_request_id", "=", bookingId)
     .where("status", "in", ["requested", "scheduled"])
     .execute();
+
   const timed = days.filter(({ starts_at, ends_at }) => starts_at && ends_at);
+
   const slots = await loadSlots(trx, organizerId, timed);
   const held = await activeSlots(trx, bookingId)
     .where("booking_payment_id", "=", paymentId)
     .where("state", "=", "held")
     .execute();
+
   const matching = held.filter((row) =>
     slots.some((slot) => sameTime(row, slot)),
   );
@@ -298,13 +345,28 @@ export async function securePaymentSlots(
   await releasePaymentHoldsData(trx, paymentId, "day_changed");
 
   const active = await activeSlots(trx, bookingId).execute();
+
   const missing = slots.filter(
     (slot) =>
       !active.some((row) => row.state === "secured" && sameTime(row, slot)),
   );
 
-  // Every day needs both times before it can be paid for or confirmed.
-  if (timed.length < days.length) return false;
+  // A day that lacks a time cannot be checked against its venue's limit.
+  if (timed.length < days.length) {
+    const limited = await trx
+      .selectFrom("event_days_venue as selection")
+      .innerJoin("venues as venue", "venue.id", "selection.venue_id")
+      .select("selection.event_day_id")
+      .where(
+        "selection.event_day_id",
+        "in",
+        days.filter((day) => !timed.includes(day)).map(({ id }) => id),
+      )
+      .where("venue.max_simultaneous_events", "is not", null)
+      .executeTakeFirst();
+
+    if (limited) return false;
+  }
 
   if (!missing.length) return true;
 
@@ -317,17 +379,32 @@ export async function securePaymentSlots(
     .where("state", "=", "released")
     .execute();
 
-  // The payment may buy back only what it once held, at the same time.
+  const unlimited = await unlimitedVenues(
+    trx,
+    organizerId,
+    missing.map(({ venueId }) => venueId),
+  );
+
+  // At a limited venue the payment may buy back only what it once held, at the
+  // same time.
   if (
     missing.some(
       (slot) =>
-        active.some((row) => row.event_day_id === slot.eventDayId) ||
-        !released.some((row) => sameTime(row, slot)),
+        !unlimited.has(slot.venueId) &&
+        (active.some((row) => row.event_day_id === slot.eventDayId) ||
+          !released.some((row) => sameTime(row, slot))),
     ) ||
     (await findVenueConflict(trx, organizerId, missing))
   )
     return false;
 
+  await releaseSlotsData(
+    trx,
+    active
+      .filter((row) => missing.some((slot) => sameDayVenue(row, slot)))
+      .map(({ id }) => id),
+    "replaced",
+  );
   await insertSlots(trx, organizerId, bookingId, missing, {
     state: "secured",
     paymentId,
