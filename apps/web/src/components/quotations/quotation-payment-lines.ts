@@ -46,11 +46,25 @@ export function quotationPaymentLines(quote: BookingQuotation): PriceLine[] {
     ),
   });
 
-  if (payment?.unappliedMinor)
+  const venueUnavailableMinor = payment?.venueUnavailableMinor ?? 0;
+
+  if (venueUnavailableMinor > 0)
+    rows.push({
+      id: "venue-unavailable-payment",
+      label: "Payment needing venue review",
+      value: formatQuotationMoney(venueUnavailableMinor),
+    });
+
+  const otherUnappliedMinor = Math.max(
+    0,
+    (payment?.unappliedMinor ?? 0) - venueUnavailableMinor,
+  );
+
+  if (otherUnappliedMinor > 0)
     rows.push({
       id: "unapplied-payment",
       label: "Previous payments awaiting review",
-      value: formatQuotationMoney(payment.unappliedMinor),
+      value: formatQuotationMoney(otherUnappliedMinor),
     });
 
   if (payment?.excessMinor)
