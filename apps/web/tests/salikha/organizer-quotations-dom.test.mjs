@@ -659,21 +659,58 @@ test("an organizer can open the exact sent version from a chat message", async (
   assert.ok(!dialog.querySelector(".quotation-customer-actions"));
 });
 
-test("quotation list updates its status and accessible label at the deadline", async (t) => {
-  const { QuotationBrowser } = await server.ssrLoadModule(
-    "/src/components/workspaces/organizer/operations/OrganizerQuotations.tsx",
-  );
+test("quotation list refreshes deposit coverage at the deadline", async (t) => {
+  await act(async () => root.render(null));
   const now = Date.parse(sentAt);
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+  const deadline = new Date(now + 1000).toISOString();
   const quotations = [
-    { ...sent, displayExpiresAt: new Date(now + 1000).toISOString() },
+    { ...sent, displayExpiresAt: deadline },
     { ...replaced, displayExpiresAt: null },
-    { ...legacy, displayExpiresAt: null },
+    { ...legacy, displayExpiresAt: deadline },
   ];
+  let listReads = 0;
+  let receiptReads = 0;
+  let resolveRefresh;
+
+  globalThis.fetch = async (url) => {
+    const { pathname } = new URL(url);
+
+    if (pathname === listPath) {
+      const page = { totalBookings: 2, quotations, nextCursor: null };
+
+      if (++listReads === 1) return Response.json(page);
+
+      return new Promise((resolve) => {
+        resolveRefresh = () =>
+          resolve(
+            Response.json({
+              ...page,
+              quotations: [
+                { ...sent, displayExpiresAt: null },
+                replaced,
+                quotations[2],
+              ],
+            }),
+          );
+      });
+    }
+
+    assert.equal(pathname, `${listPath}/${sent.id}`);
+    receiptReads++;
+
+    return Response.json(detail(sent));
+  };
 
   try {
     await act(async () =>
-      root.render(createElement(QuotationBrowser, { quotations }, () => null)),
+      root.render(
+        createElement(Operations, {
+          section: "quotations",
+          organizerSlug,
+          workspaceHref,
+        }),
+      ),
     );
 
     const statuses = () =>
@@ -689,8 +726,24 @@ test("quotation list updates its status and accessible label at the deadline", a
 
     await act(async () => t.mock.timers.tick(1000));
 
-    assert.deepEqual(statuses(), ["Expired", "Superseded", "Sent"]);
-    assert.match(latest(), /, Expired, /);
+    assert.deepEqual(statuses(), ["Sent", "Superseded", "Sent"]);
+    assert.equal(listReads, 2);
+    await act(async () => resolveRefresh());
+
+    assert.deepEqual(statuses(), ["Sent", "Superseded", "Expired"]);
+    assert.match(latest(), /, Sent, /);
+    assert.match(
+      document
+        .querySelectorAll(".list article > button")[1]
+        .getAttribute("aria-label"),
+      /, Expired, /,
+    );
+    assert.equal(
+      document.querySelector(".list button").getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(receiptReads, 1);
+    assert.equal(listReads, 2);
   } finally {
     await act(async () => root.render(null));
   }

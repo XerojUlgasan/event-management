@@ -142,12 +142,14 @@ function HistoryIcon({ size = 15 }: { size?: number }) {
 
 function VersionButton({
   quote,
+  checkedAt,
   latest,
   selected,
   controls,
   onSelect,
 }: {
   quote: Version;
+  checkedAt: number;
   latest?: boolean;
   selected: boolean;
   controls: string;
@@ -156,31 +158,11 @@ function VersionButton({
   const days = `${quote.dayCount} ${quote.dayCount === 1 ? "day" : "days"}`;
   const action = latest ? "View latest version" : `Version ${quote.version}`;
   const amount = money(quote.amountMinor);
-  const [now, setNow] = useState(Date.now);
   const cutoff = quote.displayExpiresAt
     ? Date.parse(quote.displayExpiresAt)
     : null;
   const status =
-    cutoff !== null && cutoff <= Math.max(now, Date.now())
-      ? "expired"
-      : quote.status;
-
-  useEffect(() => {
-    if (cutoff === null) return;
-
-    const delay = cutoff - Date.now();
-
-    // The cutoff can pass between render and effect setup.
-    if (delay <= 0) {
-      if (now < cutoff) setNow(Date.now());
-
-      return;
-    }
-
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(delay, day));
-
-    return () => clearTimeout(timer);
-  }, [cutoff, now]);
+    cutoff !== null && cutoff <= checkedAt ? "expired" : quote.status;
 
   return (
     <Button
@@ -231,12 +213,14 @@ function VersionButton({
 
 export function QuotationBrowser({
   quotations,
+  checkedAt,
   children,
 }: {
   quotations: Version[];
+  checkedAt: number;
   children: (id: string, replacedBy?: number) => ReactNode;
 }) {
-  const [selected, setSelected] = useState(quotations[0]);
+  const [selectedId, setSelectedId] = useState(quotations[0].id);
   const receiptId = useId();
   const receipt = useRef<HTMLElement>(null);
   // The API pages whole bookings, with the newest version first in each group.
@@ -251,14 +235,25 @@ export function QuotationBrowser({
 
   const bookings = [...groups.values()];
 
-  const index = bookings.findIndex(([q]) => q.inquiryId === selected.inquiryId);
+  const index = Math.max(
+    0,
+    bookings.findIndex((group) =>
+      group.some((quote) => quote.id === selectedId),
+    ),
+  );
 
   const versions = bookings[index];
 
-  const newer = versions[versions.findIndex((q) => q.id === selected.id) - 1];
+  const selectedIndex = Math.max(
+    0,
+    versions.findIndex((quote) => quote.id === selectedId),
+  );
+
+  const selected = versions[selectedIndex];
+  const newer = versions[selectedIndex - 1];
 
   function select(quote: Version) {
-    setSelected(quote);
+    setSelectedId(quote.id);
     window.requestAnimationFrame(() => {
       const panel = receipt.current;
 
@@ -272,6 +267,7 @@ export function QuotationBrowser({
       <VersionButton
         key={quote.id}
         quote={quote}
+        checkedAt={checkedAt}
         latest={latest}
         selected={selected.id === quote.id}
         controls={receiptId}

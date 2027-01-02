@@ -1322,11 +1322,50 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
   const page = usePagination(organizerSlug);
 
   const operation = useOperation(
-    () => getOrganizerQuotations(organizerSlug, page.cursor),
+    async () => {
+      // A request started before the cutoff may return after it.
+      const checkedAt = Date.now();
+
+      return {
+        ...(await getOrganizerQuotations(organizerSlug, page.cursor)),
+        checkedAt,
+      };
+    },
     `${organizerSlug}:${page.cursor ?? ""}`,
+    true,
   );
 
-  const count = operation.data?.totalBookings;
+  const { data, reload } = operation;
+
+  useEffect(() => {
+    if (!data) return;
+
+    let cutoff = Infinity;
+
+    for (const quote of data.quotations) {
+      const deadline = Date.parse(quote.displayExpiresAt ?? "");
+
+      if (deadline > data.checkedAt) cutoff = Math.min(cutoff, deadline);
+    }
+
+    if (cutoff === Infinity) return;
+
+    let timer: ReturnType<typeof setTimeout>;
+
+    function refreshAtCutoff() {
+      const remaining = cutoff - Date.now();
+
+      if (remaining <= 0) reload();
+      else
+        timer = setTimeout(refreshAtCutoff, Math.min(remaining, 2_147_483_647));
+    }
+
+    refreshAtCutoff();
+
+    return () => clearTimeout(timer);
+  }, [data, reload]);
+
+  const count = data?.totalBookings;
 
   return (
     <div className="organizer-quotations">
@@ -1339,10 +1378,14 @@ function Quotations({ organizerSlug, workspaceHref }: Scope) {
         )}
       </header>
       <OperationResult operation={operation}>
-        {({ quotations, nextCursor }) => (
+        {({ quotations, nextCursor, checkedAt }) => (
           <>
             {quotations.length ? (
-              <QuotationBrowser key={page.cursor ?? ""} quotations={quotations}>
+              <QuotationBrowser
+                key={page.cursor ?? ""}
+                quotations={quotations}
+                checkedAt={checkedAt}
+              >
                 {(id, replacedBy) => (
                   <SavedQuotation
                     key={id}
