@@ -304,21 +304,27 @@ async function render(config = {}, overrides = {}) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () =>
-    root.render(
-      React.createElement(Composer, {
-        bookingId: "inquiry-1",
-        organizerId: "org",
-        days,
-        referenceOffer: null,
-        dayDecisions: [
-          { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
-        ],
-        onSent() {},
-        ...overrides,
-      }),
-    ),
-  );
+
+  const props = {
+    bookingId: "inquiry-1",
+    organizerId: "org",
+    days,
+    referenceOffer: null,
+    dayDecisions: [
+      { eventDayId: "day-2", confirmedAt: "2026-12-21T00:00:00Z" },
+    ],
+    onSent() {},
+    ...overrides,
+  };
+
+  const rerender = (next) =>
+    act(async () =>
+      root.render(React.createElement(Composer, { ...props, ...next })),
+    );
+
+  await rerender();
+
+  return rerender;
 }
 
 function button(name, scope = document) {
@@ -570,6 +576,43 @@ test("a new requested day appears on reload and uses its latest Planning decisio
   await click("Open Planning");
   assert.deepEqual(opened, ["day-3"]);
 });
+
+for (const timing of ["before", "after"]) {
+  test(`a Planning update ${timing} reloading added days keeps the unsaved fee`, async () => {
+    const original = days.map((day) => ({ ...day, status: "scheduled" }));
+
+    const added = { id: "added", date: "2099-07-07", status: "requested" };
+    const latest = [added, ...original];
+    const rerender = await render(
+      { draftStatus: 409, workflow: { days: latest, dayDecisions: [] } },
+      { days: original },
+    );
+
+    await click(dayButtons()[1].textContent.trim());
+    await add("fee", "Surviving staffing", "500");
+    await click("Save draft");
+
+    if (timing === "before") await rerender({ days: latest });
+
+    await click("Reload event days");
+
+    if (timing === "after") await rerender({ days: latest });
+
+    assert.match(container.textContent, /Event days reloaded/);
+    assert.ok(button("Edit Surviving staffing"));
+    assert.ok(button("Send quotation").disabled);
+
+    scenario.draftStatus = undefined;
+    await click("Save draft");
+    assert.deepEqual(
+      scenario.saved
+        .get(original[1].id)
+        .items.filter(({ type }) => type === "fee")
+        .map(({ name, fixedPriceMinor }) => ({ name, fixedPriceMinor })),
+      [{ name: "Surviving staffing", fixedPriceMinor: 50000 }],
+    );
+  });
+}
 
 test("saving a closed day's draft offers booking-wide recovery and keeps other unsaved edits", async () => {
   await render({

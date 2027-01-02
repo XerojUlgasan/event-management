@@ -291,6 +291,9 @@ export function QuotationComposer({
     error?: string;
   }>();
   const [decisionAttempt, setDecisionAttempt] = useState(0);
+  // Background Planning updates can arrive during or after draft recovery.
+  // Keep this composer on its prepared day list until an explicit reload.
+  const [initialDays] = useState(bookingDays);
   const [dayListChanged, setDayListChanged] = useState(false);
   const [reloadedScope, setReloadedScope] =
     useState<Pick<InquiryWorkflow, "days" | "dayDecisions">>();
@@ -298,7 +301,7 @@ export function QuotationComposer({
     Record<string, { day: Day; decision: EventDayDecision | null }>
   >({});
 
-  const days = (reloadedScope?.days ?? bookingDays).map(
+  const days = (reloadedScope?.days ?? initialDays).map(
     (day) => refreshedDays[day.id]?.day ?? day,
   );
 
@@ -428,7 +431,7 @@ export function QuotationComposer({
     draftWorkflow.clearDraftAttempts();
     setError("");
     Promise.all(
-      bookingDays.map(
+      initialDays.map(
         async ({ id }) =>
           [
             id,
@@ -443,7 +446,7 @@ export function QuotationComposer({
           setSelected((current) =>
             entries.some(([id]) => id === current)
               ? current
-              : (bookingDays[0]?.id ?? ""),
+              : (initialDays[0]?.id ?? ""),
           );
         }
       })
@@ -462,12 +465,7 @@ export function QuotationComposer({
     return () => {
       active = false;
     };
-  }, [
-    bookingId,
-    organizerId,
-    draftWorkflow,
-    JSON.stringify(bookingDays.map((day) => day.id)),
-  ]);
+  }, [bookingId, organizerId, draftWorkflow, initialDays]);
 
   const state = states[selected];
 
