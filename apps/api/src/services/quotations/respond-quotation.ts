@@ -88,7 +88,9 @@ export async function respondQuotationService(
       },
     );
 
-    const result = await bookingQuotationDto(trx, id);
+    const result = await bookingQuotationDto(trx, id, {
+      includeCheckoutClock: true,
+    });
 
     if (!result) throw new Error("Quotation could not be read");
 

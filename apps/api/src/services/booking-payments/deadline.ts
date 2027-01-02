@@ -1,5 +1,3 @@
-// Xendit needs at least ten minutes to expiry. Keep a minute for the request.
-export const MIN_CHECKOUT_WINDOW_MS = 11 * 60_000;
 export const CHECKOUT_LIFETIME_MS = 30 * 60_000;
 
 // Acceptance and the down payment share this deadline.

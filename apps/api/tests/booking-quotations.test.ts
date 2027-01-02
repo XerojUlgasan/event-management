@@ -1950,7 +1950,22 @@ test("required deposit expiry blocks withdrawal while no-deposit acceptance rema
       downPayment: { type: "fixed", value: 2_000 },
     },
   );
-  await answer(depositQuote.id, "accepted");
+
+  const response = await answer(depositQuote.id, "accepted");
+
+  assert.ok(response.quotation.evaluatedAt);
+
+  const history = await read(
+    await call(
+      `/booking-requests/${required.bookingId}/quotations`,
+      "GET",
+      undefined,
+      customerCookie,
+    ),
+    200,
+  );
+
+  assert.ok(history.currentOffer?.evaluatedAt);
 
   const noDeposit = await fixture();
   const acceptedQuote = await deliver(
@@ -1978,8 +1993,12 @@ test("required deposit expiry blocks withdrawal while no-deposit acceptance rema
   const clock = t.mock.method(Date, "now", () => afterDeadline);
 
   try {
-    const expired = await bookingQuotationDto(db, depositQuote.id);
+    const expired = await bookingQuotationDto(db, depositQuote.id, {
+      includeCheckoutClock: true,
+    });
 
+    assert.equal(expired?.evaluatedAt, new Date(afterDeadline).toISOString());
+    assert.equal(expired?.payment.canPay, false);
     assert.equal(expired?.canWithdraw, false);
     assert.equal(expired?.customerResponse, "accepted");
 
