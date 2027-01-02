@@ -93,10 +93,15 @@ export function notificationPresentation(
 
   switch (content.type) {
     case "payment_received":
-    case "payment_sent":
+    case "payment_sent": {
+      const needsReview =
+        content.type === "payment_received" &&
+        content.payload.needsReview === true;
+
       return {
-        title:
-          content.type === "payment_received"
+        title: needsReview
+          ? "Payment needs review"
+          : content.type === "payment_received"
             ? "Payment received"
             : "Payment sent",
         details: [
@@ -105,6 +110,7 @@ export function notificationPresentation(
             style: "currency",
             currency: content.payload.currency,
           }).format(content.payload.amountMinor / 100),
+          needsReview && "Venue no longer available",
         ]
           .filter(Boolean)
           .join(" · "),
@@ -118,6 +124,7 @@ export function notificationPresentation(
               )
             : customerBookingRequestPath(content.payload.bookingRequestId),
       };
+    }
 
     case "booking_request_created":
       return {
