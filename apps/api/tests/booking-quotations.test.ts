@@ -436,6 +436,17 @@ test("booking quotation protects drafts, pricing and customer response", async (
     ),
     404,
   );
+  setTestConfig({ WEB_ORIGIN: "https://app.example.test" });
+  const {
+    rows: [readyNotice],
+  } = await pool.query(
+    `select n.*, o.name as organizer_name
+      from notifications n join organizers o on o.id = n.organizer_id
+      where n.type = 'quotation_sent' and n.payload->>'quotationId' = $1`,
+    [sent.id],
+  );
+  // This email is only sent while the quotation is open, so read it before the answer.
+  const quotationEmail = await buildNotificationEmail(db, readyNotice);
   const accepted = (
     await read(
       await call(
@@ -487,20 +498,21 @@ test("booking quotation protects drafts, pricing and customer response", async (
   );
   assert.ok(answers.rows.every(({ emails }) => emails > 0));
 
-  setTestConfig({ WEB_ORIGIN: "https://app.example.test" });
   const { rows: stored } = await pool.query(
     `select distinct on (n.source_event_id) n.*, o.name as organizer_name
       from notifications n join organizers o on o.id = n.organizer_id
-      where n.payload->>'quotationId' = $1`,
+      where n.type = 'quotation_responded' and n.payload->>'quotationId' = $1`,
     [sent.id],
   );
+
+  assert.equal(await buildNotificationEmail(db, readyNotice), null);
 
   const emails = await Promise.all(
     stored.map((row) => buildNotificationEmail(db, row)),
   );
 
   // The response email asks to renew only while the organizer cannot manage.
-  const responded = stored.find((row) => row.type === "quotation_responded");
+  const responded = stored[0];
 
   const asksToRenew = async () =>
     (await buildNotificationEmail(db, responded))?.text.includes(
@@ -525,14 +537,12 @@ test("booking quotation protects drafts, pricing and customer response", async (
   assert.equal(await asksToRenew(), true);
   await setExpiry(subscription.expires_at);
 
-  assert.equal(emails.length, 3);
+  assert.equal(emails.length, 2);
 
-  for (const email of emails) assert.match(email!.text, /₱11,000\.00/);
+  for (const email of [quotationEmail, ...emails])
+    assert.match(email!.text, /₱11,000\.00/);
 
-  const quotationEmail = emails.find((email) =>
-    email!.subject.includes("quotation is ready"),
-  );
-
+  assert.match(quotationEmail!.subject, /quotation is ready/);
   assert.match(quotationEmail!.text, /Down payment: ₱2,750\.00/);
   assert.match(quotationEmail!.text, /Valid until: \w+ \d+, \d{4}/);
   assert.match(
