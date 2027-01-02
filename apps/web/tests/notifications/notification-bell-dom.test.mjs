@@ -153,6 +153,19 @@ const cases = [
     "Payment sent",
     booking,
   ],
+  [
+    {
+      type: "payment_received",
+      payload: {
+        ...organizer,
+        amountMinor: 200000,
+        currency: "PHP",
+        needsReview: true,
+      },
+    },
+    "Payment needs review",
+    inquiry,
+  ],
 ];
 
 test("the bell names each change and opens the page that handles it", async () => {
@@ -262,6 +275,18 @@ test("the bell names each change and opens the page that handles it", async () =
         assert.match(
           item.querySelector(".notification-details").textContent,
           /2,000\.00/,
+        );
+
+      if (title === "Payment received")
+        assert.doesNotMatch(
+          item.querySelector(".notification-details").textContent,
+          /Venue no longer available/,
+        );
+
+      if (title === "Payment needs review")
+        assert.match(
+          item.querySelector(".notification-details").textContent,
+          /2,000\.00 · Venue no longer available/,
         );
 
       if (title === "Event day moved")
