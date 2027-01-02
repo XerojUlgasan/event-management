@@ -1,4 +1,4 @@
-Update brand colors, typography, and style - automatically syncs to all design system files.
+Update brand colors, typography, and style, then update the design token files to match.
 
 <args>$ARGUMENTS</args>
 
@@ -42,16 +42,9 @@ Edit `docs/brand-guidelines.md`:
 3. **Color Palette section** - Update Primary, Secondary, Accent colors with shades
 4. **AI Image Generation section** - Update base prompt, keywords, mood descriptors
 
-### Step 3: Sync to Design Tokens
+### Step 3: Update Design Tokens
 
-Run the sync script:
-```bash
-node .claude/skills/brand/scripts/sync-brand-to-tokens.cjs
-```
-
-This will:
-- Update `assets/design-tokens.json` with new color names and values
-- Regenerate `assets/design-tokens.css` with correct CSS variables
+Update the project's token definitions and generated CSS using its existing workflow.
 
 ### Step 4: Verify Sync
 
@@ -84,7 +77,6 @@ Output summary:
 ## Skills Used
 
 - `brand` - Brand context extraction and sync
-- `design-system` - Token generation
 
 ## Examples
 

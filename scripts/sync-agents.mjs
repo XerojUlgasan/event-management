@@ -1,133 +1,93 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import {
-  copyFile,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  readlink,
-  symlink,
-} from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { copyFile, lstat, mkdir, readFile, readdir, readlink, stat, symlink } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const folders = [".agents", ".agent", ".claude", ".cursor"];
 
-const entries = new Map();
+const tools = folders.slice(1);
 
-async function inspect(folder, relativePath = "") {
-  const path = join(root, folder, relativePath);
-  let stats;
+let added = 0;
+let conflicts = 0;
 
+function conflict(path) {
+  console.error(`Conflict: ${path}; left unchanged.`);
+  conflicts++;
+}
+
+async function inspect(path) {
   try {
-    stats = await lstat(path);
+    return await lstat(path);
   } catch (error) {
-    if (!relativePath && error.code === "ENOENT") return;
+    if (error.code === "ENOENT") return null;
 
     throw error;
   }
+}
 
-  if (!relativePath && !stats.isDirectory()) {
-    throw new Error(
-      `${folder} must be a directory, not a file or symbolic link.`,
-    );
+const source = join(root, ".agents", "skills");
+
+const skills = (await readdir(source, { withFileTypes: true }))
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .sort();
+
+for (const folder of tools) {
+  const directory = join(root, folder, "skills");
+  await mkdir(directory, { recursive: true });
+
+  for (const name of await readdir(directory)) {
+    if (!skills.includes(name)) conflict(`${folder}/skills/${name} has no source skill`);
   }
 
-  let entry;
+  for (const name of skills) {
+    const path = join(directory, name);
+    const target = `../../.agents/skills/${name}`;
+    const entry = await inspect(path);
 
-  if (stats.isDirectory()) {
-    entry = { type: "directory", signature: "directory" };
-  } else if (stats.isSymbolicLink()) {
-    const target = await readlink(path);
-    entry = { type: "symlink", target, signature: `symlink:${target}` };
-  } else if (stats.isFile()) {
-    const hash = createHash("sha256")
-      .update(await readFile(path))
-      .digest("hex");
-    entry = { type: "file", signature: `file:${hash}` };
-  } else {
-    throw new Error(`Unsupported entry: ${join(folder, relativePath)}`);
-  }
-
-  if (relativePath) {
-    if (!entries.has(relativePath)) entries.set(relativePath, new Map());
-
-    entries.get(relativePath).set(folder, entry);
-  }
-
-  // Preserve symbolic links as links; never scan through their targets.
-  if (entry.type === "directory") {
-    for (const name of (await readdir(path)).sort()) {
-      await inspect(folder, join(relativePath, name));
+    if (!entry) {
+      await symlink(target, path, "dir");
+      added++;
+    } else if (!entry.isSymbolicLink() || await readlink(path) !== target ||
+      !(await stat(path).catch(() => null))?.isDirectory()) {
+      conflict(`${folder}/skills/${name}`);
     }
   }
 }
 
-// Inventory every folder before copying so conflicts have no preferred source.
-for (const folder of folders) await inspect(folder);
-
-const conflicts = [...entries]
-  .filter(
-    ([, copies]) =>
-      new Set([...copies.values()].map((entry) => entry.signature)).size > 1,
-  )
-  .map(([path]) => path);
-
-for (const path of conflicts) {
-  console.error(
-    `Conflict: ${path} differs in ${[...entries.get(path).keys()].join(", ")}; left unchanged.`,
-  );
-}
-
-for (const folder of folders)
-  await mkdir(join(root, folder), { recursive: true });
-
-let copied = 0;
-
-// Parents precede children, including when a path originated in a later folder.
-const ordered = [...entries].sort(
-  ([a], [b]) => a.split(sep).length - b.split(sep).length || a.localeCompare(b),
-);
-
-for (const [path, copies] of ordered) {
-  // A file/directory conflict also blocks copying anything below that path.
-  if (
-    conflicts.some(
-      (conflict) => path === conflict || path.startsWith(`${conflict}${sep}`),
-    )
-  )
-    continue;
-
-  const [sourceFolder, entry] = copies.entries().next().value;
+for (const name of ["mcp.json", "settings.json"]) {
+  const copies = [];
 
   for (const folder of folders) {
-    if (copies.has(folder)) continue;
+    const path = join(root, folder, name);
+    const entry = await inspect(path);
 
-    const destination = join(root, folder, path);
+    if (entry) copies.push({ folder, path, entry });
+  }
 
-    if (entry.type === "directory") {
-      await mkdir(destination);
-    } else if (entry.type === "symlink") {
-      await symlink(entry.target, destination);
-    } else {
-      // Refuse to overwrite a file even if it appeared after the inventory.
-      await copyFile(
-        join(root, sourceFolder, path),
-        destination,
-        constants.COPYFILE_EXCL,
-      );
-    }
+  if (!copies.length) continue;
 
-    copied++;
+  const first = copies[0];
+
+  if (!first.entry.isFile() || (await Promise.all(copies.map(async (copy) =>
+    copy.entry.isFile() && (await readFile(copy.path)).equals(await readFile(first.path)),
+  ))).some((same) => !same)) {
+    conflict(name);
+    continue;
+  }
+
+  for (const folder of folders) {
+    if (copies.some((copy) => copy.folder === folder)) continue;
+
+    await mkdir(join(root, folder), { recursive: true });
+    await copyFile(first.path, join(root, folder, name), constants.COPYFILE_EXCL);
+    added++;
   }
 }
 
-console.log(
-  `Agent sync: added ${copied} entries; ${conflicts.length} conflicts.`,
-);
+console.log(`Agent sync: added ${added} entries; ${conflicts} conflicts.`);
 
-if (conflicts.length) process.exitCode = 1;
+if (conflicts) process.exitCode = 1;
