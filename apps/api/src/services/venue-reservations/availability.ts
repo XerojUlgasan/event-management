@@ -15,21 +15,25 @@ export type VenueConflict = OccupiedInterval & {
   venueId: string;
   eventDayId: string;
   limit: number;
+  /** Slots other reservations occupy at the busiest moment of the conflict. */
   taken: number;
+  /** Slots this request needs at that same moment. */
+  requested: number;
 };
 
 /**
  * Check all proposed slots together. A hold remains occupied until explicitly
  * released, even after its deadline, because its provider outcome may be unknown.
- * Callers must lock the booking and its relevant day, quotation and payment rows
- * first. This function locks all venues last, in ascending UUID order. Never
- * lock another booking or call a provider after taking these venue locks.
+ *
+ * Lock order for every transaction that uses venue time: booking, its days, its
+ * change request, quotation and payment, then catalog packages, services and
+ * venues. This function takes the venue locks, in ascending UUID order. After it,
+ * touch only rows of the same booking, and never call a provider.
  */
 export async function findVenueConflict(
   trx: Transaction<DB>,
   organizerId: string,
   proposed: readonly ProposedVenueSlot[],
-  excludedReservationIds: readonly string[] = [],
 ): Promise<VenueConflict | null> {
   if (!proposed.length) return null;
 
@@ -72,22 +76,22 @@ export async function findVenueConflict(
 
     const candidates = proposed.filter(({ venueId }) => venueId === venue.id);
 
-    const start = new Date(Math.min(...candidates.map((slot) => +slot.start)));
-
-    const end = new Date(Math.max(...candidates.map((slot) => +slot.end)));
-
-    let query = trx
+    // Match each interval separately: days months apart must not load the
+    // reservations between them.
+    const query = trx
       .selectFrom("venue_reservations")
       .select(["occupied_start", "occupied_end"])
       .where("organizer_id", "=", organizerId)
       .where("venue_id", "=", venue.id)
       .where("state", "in", ["held", "secured"])
-      .where(
-        sql<boolean>`tstzrange(occupied_start, occupied_end, '[)') && tstzrange(${start}, ${end}, '[)')`,
+      .where((eb) =>
+        eb.or(
+          candidates.map(
+            ({ start, end }) =>
+              sql<boolean>`tstzrange(occupied_start, occupied_end, '[)') && tstzrange(${start}, ${end}, '[)')`,
+          ),
+        ),
       );
-
-    if (excludedReservationIds.length)
-      query = query.where("id", "not in", [...excludedReservationIds]);
 
     const occupied = (await query.execute()).map((row) => ({
       start: row.occupied_start,
@@ -102,49 +106,61 @@ export async function findVenueConflict(
   return null;
 }
 
-/** Ends sort before starts at the same instant: all intervals are [start, end). */
+/**
+ * Find the first continuous time over the limit that involves a proposed slot.
+ * Ends sort before starts at the same instant: all intervals are [start, end).
+ */
 export function peakConflict(
   occupied: readonly OccupiedInterval[],
   proposed: readonly ProposedVenueSlot[],
   limit: number,
-): (OccupiedInterval & { eventDayId: string; taken: number }) | null {
+): Omit<VenueConflict, "venueId" | "limit"> | null {
   const points = [
-    ...occupied.flatMap(({ start, end }) => [
-      { at: +start, delta: 1, eventDayId: null },
-      { at: +end, delta: -1, eventDayId: null },
-    ]),
-    ...proposed.flatMap(({ start, end, eventDayId }) => [
+    ...occupied.map((slot) => ({ ...slot, eventDayId: null })),
+    ...proposed,
+  ]
+    .flatMap(({ start, end, eventDayId }) => [
       { at: +start, delta: 1, eventDayId },
       { at: +end, delta: -1, eventDayId },
-    ]),
-  ].sort((a, b) => a.at - b.at || a.delta - b.delta);
+    ])
+    .sort((a, b) => a.at - b.at || a.delta - b.delta);
 
   const active = new Set<string>();
-  let count = 0;
+  let taken = 0;
+  let conflict: ReturnType<typeof peakConflict> = null;
 
   for (let i = 0; i < points.length;) {
     const at = points[i]!.at;
 
-    while (i < points.length && points[i]!.at === at) {
-      const point = points[i++]!;
-      count += point.delta;
+    for (; points[i]?.at === at; i++) {
+      const { delta, eventDayId } = points[i]!;
 
-      if (point.eventDayId) {
-        if (point.delta < 0) active.delete(point.eventDayId);
-        else active.add(point.eventDayId);
-      }
+      if (!eventDayId) taken += delta;
+      else if (delta < 0) active.delete(eventDayId);
+      else active.add(eventDayId);
     }
 
-    const next = points[i]?.at;
+    const full = active.size > 0 && taken + active.size > limit;
 
-    if (active.size && count > limit && next !== undefined && next > at)
-      return {
-        start: new Date(at),
-        end: new Date(next),
-        eventDayId: active.values().next().value!,
-        taken: count - 1,
-      };
+    if (conflict && (!full || !active.has(conflict.eventDayId)))
+      return conflict;
+
+    if (!full) continue;
+
+    conflict ??= {
+      start: new Date(at),
+      end: new Date(at),
+      eventDayId: active.values().next().value!,
+      taken: 0,
+      requested: 0,
+    };
+    conflict.end = new Date(points[i]!.at);
+
+    if (taken + active.size > conflict.taken + conflict.requested) {
+      conflict.taken = taken;
+      conflict.requested = active.size;
+    }
   }
 
-  return null;
+  return conflict;
 }

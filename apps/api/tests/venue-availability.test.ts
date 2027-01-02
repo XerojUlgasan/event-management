@@ -26,9 +26,10 @@ test("venue availability uses peak concurrency, not total overlaps", () => {
   assert.deepEqual(
     peakConflict(occupied, [slot("candidate", "10:00", "12:00")], 1),
     {
-      ...interval("10:00", "11:00"),
+      ...interval("10:00", "12:00"),
       eventDayId: "candidate",
       taken: 1,
+      requested: 1,
     },
   );
 });
@@ -55,12 +56,50 @@ test("proposed days count each other and unrelated over-capacity time does not b
     peakConflict(occupied, [slot("one", "10:00", "11:00")], 1),
     null,
   );
-  assert.equal(
+  // The second day is full because of this same request, not another event.
+  assert.deepEqual(
     peakConflict(
       [],
       [slot("one", "10:00", "11:00"), slot("two", "10:30", "11:30")],
       1,
-    )?.taken,
-    1,
+    ),
+    {
+      ...interval("10:30", "11:00"),
+      eventDayId: "one",
+      taken: 0,
+      requested: 2,
+    },
+  );
+});
+
+test("the reported conflict covers the whole full time at its busiest count", () => {
+  assert.deepEqual(
+    peakConflict(
+      [
+        interval("09:00", "11:00"),
+        interval("10:30", "12:00"),
+        interval("14:00", "15:00"),
+      ],
+      [slot("candidate", "10:00", "16:00")],
+      1,
+    ),
+    {
+      ...interval("10:00", "12:00"),
+      eventDayId: "candidate",
+      taken: 2,
+      requested: 1,
+    },
+  );
+});
+
+test("a zero-gap handover between two events still fits a limit of two", () => {
+  const occupied = [
+    interval("08:00", "10:00"),
+    interval("10:00", "12:00"),
+    interval("12:00", "14:00"),
+  ];
+  assert.equal(
+    peakConflict(occupied, [slot("candidate", "08:00", "14:00")], 2),
+    null,
   );
 });

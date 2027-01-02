@@ -12,7 +12,7 @@ import type { HonoEnv } from "../../types/hono.js";
 import { jsonError } from "../../utils/service-result.js";
 import { idParams } from "../booking-requests/schemas.js";
 import { errors, body, json } from "../booking-requests/http.js";
-import { organizerConflictResponse } from "./venue-conflict.js";
+import { organizerConflictResponse, organizerError } from "./venue-conflict.js";
 
 const path = "/organizer-operations/inquiries/{id}/confirmation";
 
@@ -75,14 +75,13 @@ export function registerInquiryConfirmationRoutes(
         c.req.valid("json"),
       );
 
-      if ("venueConflict" in result)
-        return c.json(
-          { error: result.message, venueConflict: result.venueConflict },
-          409,
-        );
-
       return "status" in result
-        ? jsonError(c, result.message, result.status)
+        ? organizerError(
+            c,
+            result.message,
+            result.status,
+            "venueConflict" in result ? result.venueConflict : undefined,
+          )
         : c.json(result, 200);
     },
   );

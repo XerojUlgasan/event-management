@@ -12,12 +12,11 @@ import { createNotificationData } from "../../data/notifications/create-notifica
 import { organizerAllows } from "../../data/subscriptions/access.js";
 import type { DB } from "../../db/types.js";
 import { serviceError } from "../../utils/service-result.js";
+import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
 import {
-  organizerVenueConflict,
+  organizerSlotFailure,
   reserveBookingSlots,
-  VenueSlotStateError,
-  VenueUnavailableError,
-  venueSlotRulesEnabled,
+  slotTransaction,
 } from "../venue-reservations/booking-slots.js";
 import { loadInquiryWorkflow } from "../booking-requests/inquiry-workflow.js";
 import {
@@ -255,135 +254,125 @@ export function getInquiryConfirmation(db: Kysely<DB>, viewer: Viewer) {
     });
 }
 
+function confirmationFailure(cause: unknown) {
+  const { error, status, venueConflict } = organizerSlotFailure(cause);
+
+  return { ...serviceError(error, status), venueConflict };
+}
+
 export function confirmInquiry(
   db: Kysely<DB>,
   viewer: Viewer,
   input: ConfirmInquiryInput,
 ) {
-  return db
-    .transaction()
-    .execute(async (trx) => {
-      const booking = await findBooking(trx, viewer, true);
+  return slotTransaction(db, confirmationFailure, async (trx) => {
+    const booking = await findBooking(trx, viewer, true);
 
-      if ("message" in booking) return booking;
+    if ("message" in booking) return booking;
 
-      await trx
-        .selectFrom("event_days")
-        .select("id")
-        .where("booking_request_id", "=", booking.id)
-        .where("status", "in", ["requested", "scheduled"])
-        .orderBy("id")
-        .forUpdate()
-        .execute();
+    await trx
+      .selectFrom("event_days")
+      .select("id")
+      .where("booking_request_id", "=", booking.id)
+      .where("status", "in", ["requested", "scheduled"])
+      .orderBy("id")
+      .forUpdate()
+      .execute();
 
-      const review = await loadReview(trx, viewer);
+    const review = await loadReview(trx, viewer);
 
-      if ("message" in review) return review;
+    if ("message" in review) return review;
 
-      const quote = review.state.currentQuotation;
+    const quote = review.state.currentQuotation;
 
-      if (!quote || quote.id !== input.quotationId)
-        return serviceError(
-          "Issue and review a current booking quotation before confirming.",
-          409,
-        );
-
-      if (await quotationWasConfirmed(trx, quote.id)) return review.state;
-
-      if (!review.state.canConfirm)
-        return serviceError(
-          review.state.blockers.map(({ message }) => message).join(" ") ||
-            "Only an open booking can be confirmed",
-          409,
-        );
-
-      if (venueSlotRulesEnabled()) {
-        await trx
-          .selectFrom("booking_quotations")
-          .select("id")
-          .where("id", "=", quote.id)
-          .forKeyShare()
-          .executeTakeFirstOrThrow();
-        await reserveBookingSlots(trx, viewer.organizerId, booking.id, {
-          state: "secured",
-        });
-      }
-
-      await trx
-        .updateTable("event_days")
-        .set({ status: "scheduled", updated_at: sql<Date>`clock_timestamp()` })
-        .where("booking_request_id", "=", booking.id)
-        .where("status", "=", "requested")
-        .execute();
-
-      const followUp = review.workflow.followUp;
-
-      const at = await sql<{ now: Date }>`select clock_timestamp() as now`
-        .execute(trx)
-        .then(({ rows }) => rows[0]!.now);
-
-      const sections = new Map(
-        quote.days.map((day) => [day.eventDayId, day.id]),
+    if (!quote || quote.id !== input.quotationId)
+      return serviceError(
+        "Issue and review a current booking quotation before confirming.",
+        409,
       );
 
+    if (await quotationWasConfirmed(trx, quote.id)) return review.state;
+
+    if (!review.state.canConfirm)
+      return serviceError(
+        review.state.blockers.map(({ message }) => message).join(" ") ||
+          "Only an open booking can be confirmed",
+        409,
+      );
+
+    if (venueSlotRulesEnabled()) {
       await trx
-        .insertInto("inquiry_event_briefs")
-        .values(
-          review.days.map((day) => ({
-            organizer_id: viewer.organizerId,
-            booking_request_id: booking.id,
-            event_day_id: day.id,
-            quotation_id: sections.get(day.id)!,
-            confirmed_by: viewer.actorId,
-            confirmed_at: at,
-            tasks: JSON.stringify(
-              followUp
-                ? [{ action: followUp.action, dueOn: followUp.dueOn }]
-                : [],
-            ),
-          })),
-        )
-        .execute();
-      await touchBookingRevisionData(trx, booking.id);
-      const milestone = await postInquiryMilestone(trx, {
-        ...viewer,
-        kind: "booking_confirmed",
-        body: `Booking confirmed for quotation version ${quote.version}.`,
+        .selectFrom("booking_quotations")
+        .select("id")
+        .where("id", "=", quote.id)
+        .forKeyShare()
+        .executeTakeFirstOrThrow();
+      await reserveBookingSlots(trx, viewer.organizerId, booking.id, {
+        state: "secured",
       });
+    }
 
-      if (booking.customer_id)
-        await createNotificationData(
-          trx,
-          { userId: booking.customer_id, organizerId: viewer.organizerId },
-          milestone,
-          {
-            type: "booking_confirmed",
-            payload: {
-              bookingRequestId: booking.id,
-              quotationId: quote.id,
-              dates: quote.days.map(({ eventDate }) => eventDate),
-            },
-          },
-        );
+    await trx
+      .updateTable("event_days")
+      .set({ status: "scheduled", updated_at: sql<Date>`clock_timestamp()` })
+      .where("booking_request_id", "=", booking.id)
+      .where("status", "=", "requested")
+      .execute();
 
-      const saved = await loadReview(trx, viewer);
+    const followUp = review.workflow.followUp;
 
-      if ("message" in saved) throw new Error(saved.message);
+    const at = await sql<{ now: Date }>`select clock_timestamp() as now`
+      .execute(trx)
+      .then(({ rows }) => rows[0]!.now);
 
-      return saved.state;
-    })
-    .catch((error: unknown) => {
-      if (error instanceof VenueUnavailableError)
-        return {
-          ...serviceError("The venue is unavailable at this time.", 409),
-          venueConflict: organizerVenueConflict(error),
-        };
+    const sections = new Map(quote.days.map((day) => [day.eventDayId, day.id]));
 
-      if (error instanceof VenueSlotStateError)
-        return serviceError(error.message, 409);
-
-      throw error;
+    await trx
+      .insertInto("inquiry_event_briefs")
+      .values(
+        review.days.map((day) => ({
+          organizer_id: viewer.organizerId,
+          booking_request_id: booking.id,
+          event_day_id: day.id,
+          quotation_id: sections.get(day.id)!,
+          confirmed_by: viewer.actorId,
+          confirmed_at: at,
+          tasks: JSON.stringify(
+            followUp
+              ? [{ action: followUp.action, dueOn: followUp.dueOn }]
+              : [],
+          ),
+        })),
+      )
+      .execute();
+    await touchBookingRevisionData(trx, booking.id);
+    const milestone = await postInquiryMilestone(trx, {
+      ...viewer,
+      kind: "booking_confirmed",
+      body: `Booking confirmed for quotation version ${quote.version}.`,
     });
+
+    if (booking.customer_id)
+      await createNotificationData(
+        trx,
+        { userId: booking.customer_id, organizerId: viewer.organizerId },
+        milestone,
+        {
+          type: "booking_confirmed",
+          payload: {
+            bookingRequestId: booking.id,
+            quotationId: quote.id,
+            dates: quote.days.map(({ eventDate }) => eventDate),
+          },
+        },
+      );
+
+    const saved = await loadReview(trx, viewer);
+
+    if ("message" in saved) throw new Error(saved.message);
+
+    return saved.state;
+  });
 }
 
 // Runs after a covered acceptance or a verified payment, for organizers who

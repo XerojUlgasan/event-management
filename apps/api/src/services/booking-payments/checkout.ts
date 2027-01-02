@@ -2,7 +2,7 @@ import {
   MIN_CHECKOUT_WINDOW_MS,
   type BookingCheckout,
 } from "@event-management/contracts/quotations";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import type { DB } from "../../db/types.js";
 import { serviceError } from "../../utils/service-result.js";
 import {
@@ -14,11 +14,12 @@ import {
   bookingQuotationDto,
   matchesBookingPlan,
 } from "../quotations/booking-quotation.js";
+import { releasePaymentHoldsData } from "../../data/venue-reservations/release-venue-slots.js";
+import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
 import {
+  customerSlotFailure,
   reserveBookingSlots,
-  VenueSlotStateError,
-  VenueUnavailableError,
-  venueSlotRulesEnabled,
+  slotTransaction,
 } from "../venue-reservations/booking-slots.js";
 import { CHECKOUT_LIFETIME_MS } from "./deadline.js";
 import { reconcileBookingCheckouts } from "./fulfill.js";
@@ -34,6 +35,14 @@ const processing = () =>
     "A payment is already being processed. Check again in a few minutes.",
     409,
   );
+
+const lockBooking = (trx: Transaction<DB>, bookingId: string) =>
+  trx
+    .selectFrom("booking_requests")
+    .select("id")
+    .where("id", "=", bookingId)
+    .forUpdate()
+    .executeTakeFirstOrThrow();
 
 export async function startBookingCheckout(
   db: Kysely<DB>,
@@ -59,16 +68,12 @@ export async function startBookingCheckout(
   // Commit the reference before asking the provider, so a callback can find it
   // even if the response is lost.
   const enabled = venueSlotRulesEnabled();
-  let reservation;
 
-  try {
-    reservation = await db.transaction().execute(async (trx) => {
-      await trx
-        .selectFrom("booking_requests")
-        .select("id")
-        .where("id", "=", owned.bookingId)
-        .forUpdate()
-        .executeTakeFirstOrThrow();
+  const reservation = await slotTransaction(
+    db,
+    customerSlotFailure,
+    async (trx) => {
+      await lockBooking(trx, owned.bookingId);
 
       if (enabled)
         await trx
@@ -154,13 +159,7 @@ export async function startBookingCheckout(
           .where("id", "=", pending.id)
           .execute();
 
-        if (enabled)
-          await trx
-            .updateTable("venue_reservations")
-            .set({ state: "released", release_reason: "checkout_expired" })
-            .where("booking_payment_id", "=", pending.id)
-            .where("state", "=", "held")
-            .execute();
+        await releasePaymentHoldsData(trx, pending.id, "checkout_expired");
       }
 
       const payment = await trx
@@ -189,19 +188,8 @@ export async function startBookingCheckout(
         });
 
       return { kind: "create", payment } as const;
-    });
-  } catch (error) {
-    if (enabled && error instanceof VenueUnavailableError)
-      return serviceError(
-        "This venue is unavailable at the requested time. Contact the organizer to arrange another time, date, or venue.",
-        409,
-      );
-
-    if (enabled && error instanceof VenueSlotStateError)
-      return serviceError(error.message, 409);
-
-    throw error;
-  }
+    },
+  );
 
   if ("message" in reservation) return reservation;
 
@@ -235,17 +223,21 @@ export async function startBookingCheckout(
       "SALIKHA booking down payment",
     );
   } catch (error) {
+    // Xendit refused the request, so no session exists that could take money.
     if (
-      !enabled &&
       error instanceof XenditRequestError &&
       [400, 401, 403, 404, 422].includes(error.status)
     )
-      await db
-        .updateTable("booking_payments")
-        .set({ status: "canceled" })
-        .where("id", "=", payment.id)
-        .where("status", "=", "pending")
-        .execute();
+      await db.transaction().execute(async (trx) => {
+        await lockBooking(trx, owned.bookingId);
+        await trx
+          .updateTable("booking_payments")
+          .set({ status: "canceled" })
+          .where("id", "=", payment.id)
+          .where("status", "=", "pending")
+          .execute();
+        await releasePaymentHoldsData(trx, payment.id, "checkout_rejected");
+      });
 
     console.error("Could not create booking checkout");
 
@@ -263,7 +255,9 @@ export async function startBookingCheckout(
 
   // Do not expose a checkout that can accept money beyond its promised hold.
   // Retain its ID so reconciliation can confirm the provider has ended it.
-  if (enabled && session.expires_at > payment.checkout_expires_at) {
+  const overrunMs = +session.expires_at - +payment.checkout_expires_at;
+
+  if (enabled && overrunMs >= 1_000) {
     await db
       .updateTable("booking_payments")
       .set({
@@ -277,13 +271,16 @@ export async function startBookingCheckout(
     return unavailable();
   }
 
+  // Xendit may round to a whole second. Never show more than the promised hold.
+  const expiresAt =
+    enabled && overrunMs > 0 ? payment.checkout_expires_at : session.expires_at;
   const saved = await db
     .updateTable("booking_payments")
     .set({
       xendit_session_id: session.payment_session_id,
       xendit_business_id: session.business_id,
       checkout_url: session.payment_link_url,
-      checkout_expires_at: session.expires_at,
+      checkout_expires_at: expiresAt,
     })
     .where("id", "=", payment.id)
     .where("status", "=", "pending")
@@ -293,6 +290,6 @@ export async function startBookingCheckout(
 
   return {
     checkoutUrl: session.payment_link_url,
-    expiresAt: session.expires_at.toISOString(),
+    expiresAt: expiresAt.toISOString(),
   } satisfies BookingCheckout;
 }

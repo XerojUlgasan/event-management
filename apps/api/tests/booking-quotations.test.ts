@@ -1966,6 +1966,7 @@ test("no-deposit confirmation reserves the venue and reports a full interval to 
     startsAt: "2099-01-01T08:00:00.000Z",
     endsAt: "2099-01-01T10:00:00.000Z",
     taken: 1,
+    requested: 1,
     limit: 1,
   });
   assert.deepEqual(

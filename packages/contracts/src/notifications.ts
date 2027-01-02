@@ -144,6 +144,8 @@ const paymentReceived = z.strictObject({
     ...organizerPayload,
     amountMinor: z.int().nonnegative(),
     currency: z.string(),
+    /** The payment was recorded, but its venue time was no longer free. */
+    needsReview: z.literal(true).optional(),
   }),
 });
 

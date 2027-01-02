@@ -222,18 +222,18 @@ test("venue reservation migration backfills and protects tenant storage", async 
         assert.equal(full?.taken, 2);
         assert.equal(full?.limit, 2);
 
-        const existing = (
-          await db.query(
-            "SELECT id FROM venue_reservations WHERE event_day_id=$1",
-            [scheduled],
-          )
-        ).rows[0].id;
+        assert.equal(full?.requested, 1);
+        // The two events end their cleanup at 00:30, so the next one may start.
         assert.equal(
-          await kysely
-            .transaction()
-            .execute((trx) =>
-              findVenueConflict(trx, one, [candidate], [existing]),
-            ),
+          await kysely.transaction().execute((trx) =>
+            findVenueConflict(trx, one, [
+              {
+                ...candidate,
+                start: new Date("2030-01-02T00:30:00Z"),
+                end: new Date("2030-01-02T01:30:00Z"),
+              },
+            ]),
+          ),
           null,
         );
         await assert.rejects(
@@ -466,7 +466,10 @@ test("venue reservation migration backfills and protects tenant storage", async 
         await db.query("DELETE FROM venue_reservations WHERE event_day_id=$1", [
           day,
         ]);
-        await db.query("UPDATE booking_payments SET status='canceled' WHERE id=$1", [paymentId]);
+        await db.query(
+          "UPDATE booking_payments SET status='canceled' WHERE id=$1",
+          [paymentId],
+        );
         await db.query("DELETE FROM event_days WHERE id=$1", [day]);
       },
     );

@@ -15,7 +15,7 @@ import {
   prepareBookingEvent,
   settleBookingPayment,
 } from "../booking-payments/fulfill.js";
-import { venueSlotRulesEnabled } from "../venue-reservations/booking-slots.js";
+import { venueSlotRulesEnabled } from "../../utils/venue-slot-rules.js";
 
 // Philippine civil time is UTC+08:00. Clamp the date before restoring the time.
 function addMonths(date: Date, months: number) {
