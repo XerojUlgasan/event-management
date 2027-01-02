@@ -13,7 +13,7 @@ export function visibleNotification(userId: string) {
       join messages message on message.quotation_id = quote.id
       join conversations conversation on conversation.id = message.conversation_id
       where quote.id = notifications.source_event_id
-        and quote.status in ('sent', 'superseded') and quote.sent_at is not null
+        and quote.status in ('sent', 'superseded', 'outdated') and quote.sent_at is not null
         and booking.submitted_at is not null
         and booking.organizer_id = notifications.organizer_id
         and booking.customer_id = ${userId}::uuid

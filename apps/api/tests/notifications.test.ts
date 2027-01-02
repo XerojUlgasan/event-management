@@ -18,6 +18,7 @@ import { sql } from "kysely";
 import { Pool } from "pg";
 import { matchRouteFamily } from "../src/edge/match-route.js";
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
+import { outdateBookingQuotationData } from "../src/data/quotations/outdate-event-day-quotation.js";
 import { hashSessionToken } from "../src/utils/session.js";
 import { setTestConfig, testDatabaseUrl } from "./helpers/set-test-config.js";
 import {
@@ -478,7 +479,7 @@ test("Node and Edge paginate an account's own notifications and keep exact order
   }
 });
 
-test("booking quotation notifications correlate historical versions and exclude foreign or mismatched records", async () => {
+test("chat and notifications retain outdated and superseded quotations for the booking customer", async () => {
   const admin = await account("admin");
   const customer = await account("customer");
   const foreign = await account("customer");
@@ -640,6 +641,11 @@ test("booking quotation notifications correlate historical versions and exclude 
     assert.equal(item?.total, quote.price);
   }
 
+  assert.equal((await notifications(customer)).unreadCount, 2);
+  await db.transaction().execute((trx) =>
+    outdateBookingQuotationData(trx, bookingId),
+  );
+
   for (const runtime of [app, edge]) {
     const page = await notifications(customer, undefined, runtime);
     assert.equal(page.unreadCount, 2);
@@ -717,6 +723,19 @@ test("booking quotation notifications correlate historical versions and exclude 
     await call(`/messages/conversations/${conversationId}`, foreign),
     404,
   );
+
+  const outdatedNotice = original.notifications.find(
+    (item) =>
+      item.type === "quotation_sent" &&
+      item.payload.quotationId === quoteIds[1],
+  );
+
+  assert.ok(outdatedNotice);
+  await expectStatus(
+    await call(`/notifications/${outdatedNotice.id}/read`, customer, "POST", {}),
+    204,
+  );
+  assert.equal((await notifications(customer)).unreadCount, 1);
 });
 
 test("rolled-back writes leave no notification and replay preserves its read state", async () => {

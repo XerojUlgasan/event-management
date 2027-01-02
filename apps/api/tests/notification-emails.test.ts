@@ -19,6 +19,7 @@ import { after, afterEach, before, beforeEach, test } from "node:test";
 import { Pool, type Client } from "pg";
 import { edgeJobWorkers } from "../src/constants/edge-job-workers.js";
 import { createNotificationData } from "../src/data/notifications/create-notification.js";
+import { outdateBookingQuotationData } from "../src/data/quotations/outdate-event-day-quotation.js";
 import { runOneBackgroundJob } from "../src/services/background-jobs/run-one-background-job.js";
 import { activateOrganizerSubscription } from "./helpers/activate-organizer-subscription.js";
 import { sendSubscriptionRemindersService } from "../src/services/subscriptions/send-subscription-reminders.js";
@@ -207,12 +208,12 @@ const notifyCustomer = (f: Fixture) =>
       ),
     );
 
-async function work() {
+async function work(workerDb = db) {
   await pool.query(
     "update background_jobs set available_at = now() - interval '1 second' where status = 'pending'",
   );
 
-  return runOneBackgroundJob(db, {
+  return runOneBackgroundJob(workerDb, {
     signal: new AbortController().signal,
     jobTypes: edgeJobWorkers.emails.jobTypes,
   });
@@ -228,6 +229,254 @@ const email = (f: Fixture) =>
 
 const jobs = async () =>
   (await pool.query("select status, attempts from background_jobs")).rows;
+
+async function queueQuotationEmail(
+  f: Fixture,
+  previous?: { quoteId: string; conversationId: string },
+) {
+  const organizer = await user("admin");
+  const version = previous ? 2 : 1;
+  const quote = await db
+    .insertInto("booking_quotations")
+    .values({
+      booking_request_id: f.id,
+      created_by: organizer.id,
+      expiry_days: 1,
+      previous_quotation_id: previous?.quoteId ?? null,
+      version,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("event_days_quotations")
+    .values({
+      booking_quotation_id: quote.id,
+      event_day_id: f.day,
+      reviewed_at: new Date(),
+      day_snapshot: JSON.stringify({
+        eventDate: "2027-02-13",
+        guestCount: 120,
+        startsAt: "2027-02-13T06:00:00.000Z",
+        endsAt: "2027-02-13T14:00:00.000Z",
+        setup: null,
+      }),
+    })
+    .execute();
+  const sentAt = new Date();
+  await db
+    .updateTable("booking_quotations")
+    .set({ status: "sent", sent_at: sentAt })
+    .where("id", "=", quote.id)
+    .execute();
+  const conversationId =
+    previous?.conversationId ??
+    (
+      await db
+        .insertInto("conversations")
+        .values({
+          booking_request_id: f.id,
+          customer_id: f.customer.id,
+          organizer_id: f.organizerId,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+  await db.transaction().execute((trx) =>
+    createNotificationData(
+      trx,
+      { userId: f.customer.id, organizerId: f.organizerId },
+      quote.id,
+      {
+        type: "quotation_sent",
+        payload: {
+          bookingRequestId: f.id,
+          conversationId,
+          quotationId: quote.id,
+          version,
+        },
+      },
+    ),
+  );
+
+  return { quoteId: quote.id, conversationId, sentAt };
+}
+
+for (const state of [
+  "valid",
+  "outdated",
+  "expired",
+  "answered",
+  "withdrawn",
+  "answered while rendering",
+] as const) {
+  test(`the worker handles a quotation sent email when the quotation is ${state}`, async (t) => {
+    const f = await fixture();
+    const { quoteId, sentAt } = await queueQuotationEmail(f);
+    const pending = await email(f);
+
+    const notification = () =>
+      db
+        .selectFrom("notifications")
+        .selectAll()
+        .where("id", "=", pending.notification_id)
+        .executeTakeFirstOrThrow();
+
+    const original = await notification();
+
+    if (state === "outdated") {
+      await db.transaction().execute((trx) =>
+        outdateBookingQuotationData(trx, f.id),
+      );
+    }
+
+    if (state === "expired") {
+      t.mock.timers.enable({
+        apis: ["Date"],
+        now: sentAt.getTime() + 86_400_000,
+      });
+    }
+
+    const recordResponse = (response: "accepted" | "declined") =>
+      db
+        .updateTable("booking_quotations")
+        .set({
+          customer_response: response,
+          responded_at: new Date(),
+          responded_by: f.customer.id,
+        })
+        .where("id", "=", quoteId)
+        .execute();
+
+    if (state === "answered") await recordResponse("declined");
+
+    if (state === "withdrawn") {
+      await recordResponse("accepted");
+      await db
+        .updateTable("booking_quotations")
+        .set({ withdrawn_at: new Date() })
+        .where("id", "=", quoteId)
+        .execute();
+    }
+
+    let workerDb = db;
+
+    if (state === "answered while rendering") {
+      workerDb = db.withPlugin({
+        transformQuery: ({ node }) => node,
+        async transformResult({ result }) {
+          if (
+            result.rows.some((row) => row.id === quoteId && row.status === "sent")
+          )
+            await recordResponse("accepted");
+
+          return result;
+        },
+      });
+    }
+
+    assert.equal(await work(workerDb), true);
+    assert.equal(sent.length, state === "valid" ? 1 : 0);
+    const delivered = await email(f);
+
+    if (state === "valid") {
+      assert.equal(sent[0]!.to, f.customer.email);
+      assert.equal(sent[0]!.subject, "Your Wedding quotation is ready");
+      assert.ok(delivered.sent_at);
+    } else {
+      assert.equal(delivered.sent_at, null);
+      assert.equal(delivered.resend_email_id, null);
+    }
+
+    assert.deepEqual(await notification(), original);
+    assert.deepEqual(await jobs(), [{ status: "completed", attempts: 1 }]);
+    assert.equal(await work(), false);
+
+    if (state === "answered" || state === "withdrawn") {
+      assert.equal(
+        await buildNotificationEmail(db, {
+          ...original,
+          organizer_name: 'Lumina "Best" Events',
+        }),
+        null,
+      );
+    }
+  });
+}
+
+test("the worker skips a quotation outdated while rendering a retry", async () => {
+  const f = await fixture();
+  const { quoteId } = await queueQuotationEmail(f);
+  const pending = await email(f);
+  respond = () =>
+    Response.json({ name: "rate_limit_exceeded" }, { status: 429 });
+  assert.equal(await work(), true);
+  assert.deepEqual(await jobs(), [{ status: "pending", attempts: 1 }]);
+  assert.equal(sent.length, 1);
+
+  respond = () => Response.json({ id: "unexpected-delivery" });
+
+  const workerDb = db.withPlugin({
+    transformQuery: ({ node }) => node,
+    async transformResult({ result }) {
+      // Change storage after the renderer has read the original header.
+      if (
+        result.rows.some((row) => row.id === quoteId && row.status === "sent")
+      ) {
+        await db.transaction().execute((trx) =>
+          outdateBookingQuotationData(trx, f.id),
+        );
+      }
+
+      return result;
+    },
+  });
+
+  assert.equal(await work(workerDb), true);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(await email(f), pending);
+  assert.deepEqual(await jobs(), [{ status: "completed", attempts: 2 }]);
+});
+
+test("the worker sends only the replacement quotation email", async () => {
+  const f = await fixture();
+  const previous = await queueQuotationEmail(f);
+  const pending = await email(f);
+
+  const notification = () =>
+    db
+      .selectFrom("notifications")
+      .selectAll()
+      .where("id", "=", pending.notification_id)
+      .executeTakeFirstOrThrow();
+
+  const original = await notification();
+  await db
+    .updateTable("booking_quotations")
+    .set({ status: "superseded", superseded_at: new Date() })
+    .where("id", "=", previous.quoteId)
+    .execute();
+  const replacement = await queueQuotationEmail(f, previous);
+
+  assert.equal(await work(), true);
+  assert.equal(await work(), true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.to, f.customer.email);
+  assert.ok(sent[0]!.text.includes(`quotation=${replacement.quoteId}`));
+  assert.deepEqual(await notification(), original);
+  assert.deepEqual(
+    await db
+      .selectFrom("notification_emails")
+      .selectAll()
+      .where("notification_id", "=", pending.notification_id)
+      .executeTakeFirstOrThrow(),
+    pending,
+  );
+  assert.deepEqual(await jobs(), [
+    { status: "completed", attempts: 1 },
+    { status: "completed", attempts: 1 },
+  ]);
+  assert.equal(await work(), false);
+});
 
 test("every member can be notified, but only managers get an email and a job", async () => {
   const f = await fixture();

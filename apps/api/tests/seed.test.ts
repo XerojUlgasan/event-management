@@ -138,6 +138,7 @@ const expectedCounts = {
   service_versions: 60,
   venues: 15,
   venue_versions: 20,
+  venue_reservations: 0,
   showcase_records: 12,
   media_assets: 321,
   booking_requests: 60,

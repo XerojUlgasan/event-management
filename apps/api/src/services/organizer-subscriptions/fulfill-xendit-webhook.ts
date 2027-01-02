@@ -8,10 +8,11 @@ import {
   readXenditPaymentEvent,
   verifyXenditCapture,
   type ObjectValue,
+  type XenditSessionLookup,
 } from "./xendit-events.js";
 import {
-  applyBookingPaymentUpdate,
   autoConfirmPaidBooking,
+  settleBookingPayment,
 } from "../booking-payments/fulfill.js";
 
 // Philippine civil time is UTC+08:00. Clamp the date before restoring the time.
@@ -33,7 +34,7 @@ async function applyPaymentUpdate(
   event: unknown,
   businessId: unknown,
   value: ObjectValue | undefined,
-  verifiedPayment?: ObjectValue,
+  lookup?: XenditSessionLookup,
 ) {
   const update = readXenditPaymentEvent(event, businessId, value);
 
@@ -124,7 +125,7 @@ async function applyPaymentUpdate(
       currency: payment.currency,
       paymentId: payment.xendit_payment_id,
     },
-    verifiedPayment,
+    lookup,
   );
 
   if (!captured) return;
@@ -252,7 +253,13 @@ export async function reconcilePendingCheckout(
   await db
     .transaction()
     .execute((trx) =>
-      applyPaymentUpdate(trx, event, session.business_id, session, payment),
+      applyPaymentUpdate(
+        trx,
+        event,
+        session.business_id,
+        session,
+        payment && { session, payment },
+      ),
     );
 
   return processingPaymentId;
@@ -282,12 +289,18 @@ export async function processXenditWebhook(
       object(payload.data),
     );
     // Booking payments are separate records; each handler ignores the other's.
-    await applyBookingPaymentUpdate(
-      trx,
+    const paymentEvent = readXenditPaymentEvent(
       payload.event,
       payload.business_id,
       object(payload.data),
     );
+
+    if (paymentEvent)
+      await settleBookingPayment(trx, {
+        source: "webhook",
+        event: paymentEvent,
+      });
+
     await trx
       .updateTable("xendit_webhook_events")
       .set({ processed_at: new Date() })

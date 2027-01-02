@@ -1,8 +1,10 @@
+import { quotationHasExpired } from "@event-management/contracts/quotations";
 import { createPage } from "@event-management/contracts/pagination";
 import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
 import { mapQuotationItem } from "../../data/quotations/find-quotation.js";
 import { bookingQuotationDto } from "../quotations/booking-quotation.js";
+import { quotationDeadline } from "../booking-payments/deadline.js";
 import { reconcileBookingCheckouts } from "../booking-payments/fulfill.js";
 import type { DB } from "../../db/types.js";
 import {
@@ -109,6 +111,45 @@ export async function listOrganizerQuotationsService(
   const ids = page.items.map((row) => row.booking_request_id);
 
   const versions = await query(db, organizerId)
+    .leftJoinLateral(
+      (eb) =>
+        eb
+          .selectFrom("booking_payments as pending")
+          .select(["pending.checkout_expires_at", "pending.xendit_session_id"])
+          .whereRef("pending.booking_request_id", "=", "b.id")
+          .whereRef("pending.booking_quotation_id", "=", "q.id")
+          .where("pending.status", "=", "pending")
+          .as("checkout"),
+      (join) => join.onTrue(),
+    )
+    .select([
+      "q.expiry_days",
+      "q.customer_response",
+      "q.withdrawn_at",
+      "q.down_payment_required",
+      "q.down_payment_minor",
+      "checkout.checkout_expires_at",
+      "checkout.xendit_session_id",
+    ])
+    .select((eb) => [
+      eb
+        .selectFrom("booking_payments as paid")
+        .select((payment) =>
+          payment.fn.sum<string>("paid.amount_minor").as("sum"),
+        )
+        .whereRef("paid.booking_request_id", "=", "b.id")
+        .whereRef("paid.booking_quotation_id", "=", "q.id")
+        .where("paid.status", "=", "paid")
+        .where("paid.review_reason", "is", null)
+        .as("paidMinor"),
+      eb
+        .selectFrom("booking_quotation_credits as credit")
+        .select((credit) =>
+          credit.fn.sum<string>("credit.amount_minor").as("sum"),
+        )
+        .whereRef("credit.booking_quotation_id", "=", "q.id")
+        .as("appliedCreditMinor"),
+    ])
     .where("q.booking_request_id", "in", ids)
     .orderBy(sql`array_position(${ids}::uuid[], q.booking_request_id)`)
     .orderBy("q.version", "desc")
@@ -141,23 +182,72 @@ export async function listOrganizerQuotationsService(
     }
   }
 
-  const quotations = versions.map(({ sentAt, expiredAt, status, ...row }) => {
-    if (status === "draft")
-      throw new Error("Draft quotations must not appear in organizer history");
-
-    const amountMinor = Number(totals.get(row.id));
-
-    if (!Number.isSafeInteger(amountMinor) || amountMinor < 0)
-      throw new Error("Invalid quotation total");
-
-    return {
-      ...row,
+  const quotations = versions.map(
+    ({
+      sentAt,
+      expiredAt,
       status,
-      amountMinor,
-      sentAt: sentAt?.toISOString() ?? null,
-      expiredAt: expiredAt?.toISOString() ?? null,
-    };
-  });
+      expiry_days,
+      customer_response,
+      withdrawn_at,
+      down_payment_required,
+      down_payment_minor,
+      checkout_expires_at,
+      xendit_session_id,
+      paidMinor,
+      appliedCreditMinor,
+      ...row
+    }) => {
+      if (status === "draft")
+        throw new Error(
+          "Draft quotations must not appear in organizer history",
+        );
+
+      const amountMinor = Number(totals.get(row.id));
+
+      if (!Number.isSafeInteger(amountMinor) || amountMinor < 0)
+        throw new Error("Invalid quotation total");
+
+      const deadline = quotationDeadline({ sent_at: sentAt, expiry_days });
+      const expiresAt = deadline?.toISOString() ?? null;
+      // A local reservation can delay expiry until its window ends. A stored
+      // provider session stays pending until reconciliation records its outcome.
+      const cutoff = Math.max(
+        deadline?.getTime() ?? 0,
+        customer_response === "accepted"
+          ? (checkout_expires_at?.getTime() ?? 0)
+          : 0,
+      );
+      const expires = quotationHasExpired(
+        {
+          status,
+          expiresAt,
+          customerResponse: customer_response,
+          withdrawnAt: withdrawn_at?.toISOString() ?? null,
+          payment: {
+            required: down_payment_required,
+            dueMinor: Math.max(
+              0,
+              Number(down_payment_minor) -
+                Number(paidMinor) -
+                Number(appliedCreditMinor),
+            ),
+            pendingCheckout: xendit_session_id !== null,
+          },
+        },
+        cutoff,
+      );
+
+      return {
+        ...row,
+        status,
+        displayExpiresAt: expires ? new Date(cutoff).toISOString() : null,
+        amountMinor,
+        sentAt: sentAt?.toISOString() ?? null,
+        expiredAt: expiredAt?.toISOString() ?? null,
+      };
+    },
+  );
 
   return {
     quotations,

@@ -121,7 +121,10 @@ export async function sendQuotationService(
         active.length !== input.days.length ||
         active.some((day) => !input.days.some((d) => d.eventDayId === day.id))
       )
-        return serviceError("All active event days must be reviewed", 409);
+        return {
+          ...serviceError("All active event days must be reviewed", 409),
+          code: "quotation_days_changed" as const,
+        };
 
       const unconfirmed = active.find(
         (day) => day.status === "requested" && !day.confirmed,

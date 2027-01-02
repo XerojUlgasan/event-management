@@ -69,9 +69,11 @@ export async function listQuotationService(
         encodePageCursor(scope, { version: row.version }),
       );
 
+      const options = { includeCheckoutClock: customer };
+
       const quotations = await Promise.all(
         page.items.map(
-          async (row) => (await bookingQuotationDto(trx, row.id))!,
+          async (row) => (await bookingQuotationDto(trx, row.id, options))!,
         ),
       );
 
@@ -86,7 +88,7 @@ export async function listQuotationService(
         bookingRequestId: bookingId,
         quotations,
         currentOffer: offer
-          ? ((await bookingQuotationDto(trx, offer.id)) ?? null)
+          ? ((await bookingQuotationDto(trx, offer.id, options)) ?? null)
           : null,
         nextCursor: page.nextCursor,
       };

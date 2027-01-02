@@ -15,7 +15,7 @@
     "test:catalog-canvas-removal": "tsx --test tests/catalog-canvas-removal-migration.test.ts",
     "test:rls": "tsx --test tests/rls-migration.test.ts tests/remove-ai-guest-schema-migration.test.ts",
     "test:independent-event-days-contract": "tsx --test tests/independent-event-days-contract.test.ts",
-    "test:independent-event-days-api": "tsx --test --test-concurrency=1 --test-name-pattern='manual submission retains|daily inquiry selections|submission evidence fixes|daily planning keeps|booking confirmation rejects pending' tests/booking-requests.test.ts tests/organizer-inquiries/inquiry-intake.test.ts tests/inquiry-workflow.test.ts tests/organizer-operations.test.ts",
+    "test:independent-event-days-api": "tsx --test --test-concurrency=1 --test-name-pattern='manual submission retains|daily inquiry selections|submission evidence fixes|daily planning keeps|booking confirmation rejects pending' tests/booking-requests.test.ts tests/organizer-inquiries/inquiry-intake.test.ts tests/inquiry-workflow.test.ts tests/organizer-operations/booking-confirmation.test.ts",
     "start": "tsx src/index.ts",
     "db:up": "docker compose --env-file .env -f compose.yaml up -d db",
     "db:down": "docker compose --env-file .env -f compose.yaml down",
@@ -34,7 +34,7 @@
     "test:quotations": "tsx --test tests/quotations.test.ts tests/quotation-service-items.test.ts tests/quotation-schedule.test.ts tests/quotation-acceptance-removal-migration.test.ts tests/quotation-terms-removal-migration.test.ts",
     "test:proposal-migration": "tsx --test tests/proposal-migration.test.ts",
     "test:organizer-subscriptions": "tsx --test --test-concurrency=1 tests/organizer-subscriptions.test.ts tests/organizer-subscription-routes.test.ts tests/subscription-middleware.test.ts tests/subscription-public-access.test.ts",
-    "test:organizer-operations": "tsx --test tests/organizer-operations.test.ts",
+    "test:organizer-operations": "tsx --test --test-concurrency=3 tests/organizer-operations/storefront-inquiries.test.ts tests/organizer-operations/inbox.test.ts tests/organizer-operations/daily-inquiry-pricing.test.ts tests/organizer-operations/preparation.test.ts tests/organizer-operations/booking-confirmation.test.ts",
     "test:organizer-inquiries": "tsx --test --test-concurrency=3 tests/organizer-inquiries/catalog-discovery.test.ts tests/organizer-inquiries/inquiry-intake.test.ts tests/organizer-inquiries/organizer-access.test.ts tests/organizer-inquiries/quotation-workflow.test.ts tests/organizer-inquiries/inquiry-desk-messaging.test.ts",
     "test:platform": "tsx --test tests/platform.test.ts",
     "test:messages": "tsx --test tests/messages.test.ts tests/chat-images.test.ts tests/image-message-jobs-migration.test.ts tests/conversation-activity-migration.test.ts",
@@ -48,6 +48,7 @@
     "test:background-jobs": "tsx --test tests/background-jobs.test.ts tests/background-jobs-worker.test.ts",
     "test:business-information": "tsx --test tests/business-information.test.ts",
     "test:day-change-requests": "tsx --test tests/day-change-requests.test.ts",
+    "test:venue-reservations": "tsx --test tests/venue-reservations-migration.test.ts",
     "test:day-venue-foundations": "tsx --test --test-concurrency=1 tests/day-venue-schema.test.ts tests/issue-261-fixtures.test.ts"
   },
   "dependencies": {

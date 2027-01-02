@@ -1,5 +1,8 @@
 import { sql } from "kysely";
-import { bookingQuotationSchema } from "@event-management/contracts/quotations";
+import {
+  bookingQuotationSchema,
+  MIN_CHECKOUT_WINDOW_MS,
+} from "@event-management/contracts/quotations";
 import type { Database } from "../../data/quotations/quotation-revision.js";
 import {
   findAgreedQuotation,
@@ -11,13 +14,14 @@ import {
   matchesIssuedQuotationRevisions,
 } from "./daily-quotation.js";
 import { quotationDto } from "./review-quotation.js";
-import {
-  MIN_CHECKOUT_WINDOW_MS,
-  quotationDeadline,
-} from "../booking-payments/deadline.js";
+import { quotationDeadline } from "../booking-payments/deadline.js";
 import { quotationMoney } from "../booking-payments/summary.js";
 
-export async function bookingQuotationDto(db: Database, id: string) {
+export async function bookingQuotationDto(
+  db: Database,
+  id: string,
+  { includeCheckoutClock = false }: { includeCheckoutClock?: boolean } = {},
+) {
   const header = await db
     .selectFrom("booking_quotations")
     .selectAll()
@@ -121,14 +125,18 @@ export async function bookingQuotationDto(db: Database, id: string) {
       .executeTakeFirst(),
   );
 
-  const canPay = Boolean(
+  const checkoutDeadline =
     money.dueMinor > 0 &&
     open &&
     !confirmed &&
     header.customer_response === "accepted" &&
-    header.withdrawn_at === null &&
-    expiresAt &&
-    expiresAt.getTime() - now >= MIN_CHECKOUT_WINDOW_MS &&
+    header.withdrawn_at === null
+      ? expiresAt
+      : null;
+
+  const canPay = Boolean(
+    checkoutDeadline &&
+    checkoutDeadline.getTime() - now >= MIN_CHECKOUT_WINDOW_MS &&
     (await matchesBookingPlan(db, header.booking_request_id, id, true)),
   );
 
@@ -159,6 +167,8 @@ export async function bookingQuotationDto(db: Database, id: string) {
     },
     expiryDays: header.expiry_days,
     expiresAt: expiresAt?.toISOString() ?? null,
+    ...(includeCheckoutClock &&
+      checkoutDeadline && { evaluatedAt: new Date(now).toISOString() }),
     customerResponse: header.customer_response,
     responseMessage: header.response_message,
     respondedAt: header.responded_at?.toISOString() ?? null,
