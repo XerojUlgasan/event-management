@@ -637,12 +637,33 @@ export interface Users {
   updated_at: Generated<Timestamp>;
 }
 
+export interface VenueReservations {
+  booking_payment_id: string | null;
+  booking_request_id: string;
+  cleanup_minutes: number;
+  created_at: Generated<Timestamp>;
+  event_day_id: string;
+  hold_deadline: Timestamp | null;
+  id: Generated<string>;
+  legacy_backfill: Generated<boolean>;
+  occupied_end: Timestamp;
+  occupied_start: Timestamp;
+  organizer_id: string;
+  release_reason: string | null;
+  setup_minutes: number;
+  state: string;
+  updated_at: Generated<Timestamp>;
+  venue_id: string;
+  venue_version_id: string;
+}
+
 export interface Venues {
   archived_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   current_version_id: string;
   gallery_media_ids: Generated<string[]>;
   id: Generated<string>;
+  max_simultaneous_events: number | null;
   organizer_id: Generated<string>;
   slug: string;
   thumbnail_media_id: string | null;
@@ -722,6 +743,7 @@ export interface DB {
   sessions: Sessions;
   showcase_records: ShowcaseRecords;
   users: Users;
+  venue_reservations: VenueReservations;
   venue_versions: VenueVersions;
   venues: Venues;
   xendit_webhook_events: XenditWebhookEvents;
