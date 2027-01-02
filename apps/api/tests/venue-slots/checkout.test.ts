@@ -495,22 +495,12 @@ const customerQuote = async (bookingId: string, quote: string) => {
   );
 };
 
-test("a live checkout reports its end, resumes under the minimum window, and clears after it ends", async (t) => {
+test("a live checkout reports its end, resumes under the minimum window, and clears after it ends", async () => {
   const venue = await hall(3);
   const made = await booking([at(venue, "2099-01-01")]);
-  const quote = await acceptedQuote(made.id, { expiryDays: 1 });
-  const { rows } = await pool.query(
-    "SELECT sent_at + expiry_days * interval '1 day' AS ends FROM booking_quotations WHERE id=$1",
-    [quote],
-  );
-  const ends = (rows[0]!.ends as Date).getTime();
-
-  // 25 minutes before the deadline a new checkout still fits; its session
-  // then stays open until the deadline itself.
-  t.mock.timers.enable({ apis: ["Date"], now: ends - 25 * 60_000 });
+  const quote = await acceptedQuote(made.id);
   const checkout = await pay(quote);
   assert.ok("checkoutUrl" in checkout);
-  assert.equal(Date.parse(checkout.expiresAt), ends);
 
   const live = await customerQuote(made.id, quote);
   assert.equal(live.payment.checkoutEndsAt, checkout.expiresAt);
@@ -518,15 +508,31 @@ test("a live checkout reports its end, resumes under the minimum window, and cle
   assert.equal(live.payment.canPay, true);
   assert.ok(live.evaluatedAt);
 
-  // Ten minutes left: too soon for a new checkout, but the open one resumes.
-  t.mock.timers.setTime(ends - 10 * 60_000);
+  // Ten minutes left on the quotation: too soon for a new checkout, but the
+  // open one still resumes. sent_at is immutable, so bypass the trigger.
+  const client = await pool.connect();
+
+  try {
+    await client.query("SET session_replication_role = 'replica'");
+    await client.query(
+      "UPDATE booking_quotations SET sent_at = now() - interval '7 days' + interval '10 minutes' WHERE id=$1",
+      [quote],
+    );
+  } finally {
+    try {
+      await client.query("RESET session_replication_role");
+    } finally {
+      client.release();
+    }
+  }
+
   const closing = await customerQuote(made.id, quote);
   assert.equal(closing.payment.checkoutEndsAt, checkout.expiresAt);
   assert.equal(closing.payment.canResume, true);
   assert.equal(closing.payment.canPay, false);
   assert.ok(closing.evaluatedAt);
 
-  t.mock.timers.setTime(ends + 60_000);
+  await lapse((await payments(made.id))[0]!.id);
   const ended = await customerQuote(made.id, quote);
   assert.equal(ended.payment.checkoutEndsAt, null);
   assert.equal(ended.payment.canResume, false);

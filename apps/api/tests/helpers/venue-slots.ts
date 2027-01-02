@@ -264,12 +264,10 @@ export async function acceptedQuote(
     deposit = 2_000,
     autoConfirm = Boolean(deposit),
     previousPaymentMinor,
-    expiryDays,
   }: {
     deposit?: number;
     autoConfirm?: boolean;
     previousPaymentMinor?: number;
-    expiryDays?: 1 | 3 | 7 | 14 | 21;
   } = {},
 ): Promise<string> {
   const state = await workflow(bookingId);
@@ -319,7 +317,7 @@ export async function acceptedQuote(
     body: {
       requestId: randomUUID(),
       days,
-      expiryDays: expiryDays ?? (deposit ? 7 : null),
+      expiryDays: deposit ? 7 : null,
       downPayment: deposit ? { type: "fixed", value: deposit } : null,
       ...(autoConfirm && { autoConfirm }),
       ...(previousPaymentMinor && { previousPaymentMinor }),
