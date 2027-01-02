@@ -8,6 +8,7 @@ import {
   readXenditPaymentEvent,
   verifyXenditCapture,
   type ObjectValue,
+  type XenditSessionLookup,
 } from "./xendit-events.js";
 import {
   autoConfirmPaidBooking,
@@ -33,7 +34,7 @@ async function applyPaymentUpdate(
   event: unknown,
   businessId: unknown,
   value: ObjectValue | undefined,
-  verifiedPayment?: ObjectValue,
+  lookup?: XenditSessionLookup,
 ) {
   const update = readXenditPaymentEvent(event, businessId, value);
 
@@ -124,7 +125,7 @@ async function applyPaymentUpdate(
       currency: payment.currency,
       paymentId: payment.xendit_payment_id,
     },
-    verifiedPayment,
+    lookup,
   );
 
   if (!captured) return;
@@ -252,7 +253,13 @@ export async function reconcilePendingCheckout(
   await db
     .transaction()
     .execute((trx) =>
-      applyPaymentUpdate(trx, event, session.business_id, session, payment),
+      applyPaymentUpdate(
+        trx,
+        event,
+        session.business_id,
+        session,
+        payment && { session, payment },
+      ),
     );
 
   return processingPaymentId;

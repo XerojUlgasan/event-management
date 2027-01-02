@@ -9,7 +9,7 @@ import {
 import {
   object,
   verifyXenditCapture,
-  verifyXenditPaymentRecord,
+  verifyXenditSessionPayment,
   type ObjectValue,
   type ParsedPaymentEvent,
 } from "../organizer-subscriptions/xendit-events.js";
@@ -51,23 +51,22 @@ async function verifyBookingCapture(
   };
 
   if (evidence.source === "webhook")
-    return verifyXenditCapture(evidence.event, { ...expected, paymentId: null });
+    return verifyXenditCapture(evidence.event, {
+      ...expected,
+      paymentId: null,
+    });
 
   const { session, payment } = evidence;
 
-  if (
-    !session.payment_id ||
-    !payment ||
-    (session.payment_request_id &&
-      session.payment_request_id !== payment.payment_request_id)
-  )
-    return null;
+  if (!payment) return null;
 
-  return verifyXenditPaymentRecord(payment, {
-    ...expected,
-    businessId: session.business_id,
-    paymentId: session.payment_id,
-  });
+  return verifyXenditSessionPayment(
+    { session, payment },
+    {
+      ...expected,
+      businessId: session.business_id,
+    },
+  );
 }
 
 // Why a captured payment must not authorize the version it was made for.
