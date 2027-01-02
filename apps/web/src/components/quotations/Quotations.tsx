@@ -17,7 +17,10 @@ import type {
   BookingQuotation,
   QuotationResponseInput,
 } from "@event-management/contracts/quotations";
-import { MAX_QUOTATION_REASON_LENGTH } from "@event-management/contracts/quotations";
+import {
+  MAX_QUOTATION_REASON_LENGTH,
+  quotationHasExpired,
+} from "@event-management/contracts/quotations";
 import {
   getQuotations,
   payDownPayment,
@@ -349,14 +352,16 @@ function Offer({
     return () => clearTimeout(timer);
   }, [q.expiresAt, q.canRespond, awaitingDeposit]);
   const outdated = q.status === "outdated";
-  const expired =
-    !outdated &&
-    !!q.expiresAt &&
-    Date.parse(q.expiresAt) <= now &&
-    (!q.customerResponse || (!!awaitingDeposit && !q.withdrawnAt));
+  const expired = quotationHasExpired(q, now);
   const old = q.status === "superseded";
   const ready = !old && !outdated && !expired && q.canRespond;
-  const canPay = !admin && !old && !outdated && !expired && payment?.canPay;
+  const canPay =
+    !admin &&
+    !old &&
+    !outdated &&
+    !expired &&
+    (!q.expiresAt || Date.parse(q.expiresAt) > now) &&
+    payment?.canPay;
   const canWithdraw = !old && !outdated && !expired && q.canWithdraw;
 
   const paymentAction = canPay && (
@@ -582,7 +587,12 @@ function Offer({
 
           {old ? (
             <p>Only the latest version can receive a response.</p>
-          ) : outdated ? null : expired ? (
+          ) : outdated ? null : payment?.pendingCheckout ? (
+            <p>
+              Payment is in progress. Approval withdrawal is unavailable until
+              checkout closes.
+            </p>
+          ) : expired ? (
             <p>This quotation has expired. A new version is needed.</p>
           ) : canWithdraw ? (
             <p>
@@ -592,6 +602,8 @@ function Offer({
                   ? "Down payment covered. The booking is awaiting automatic confirmation."
                   : "Quotation accepted. The organizer confirms the booking separately."}
             </p>
+          ) : state === "Accepted" && payment?.required && !awaitingDeposit ? (
+            <p>Down payment covered.</p>
           ) : !admin && q.customerResponse === "changes_requested" ? (
             <p>
               Your changes were requested. Wait for the organizer to respond

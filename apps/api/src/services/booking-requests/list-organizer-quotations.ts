@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 import { sql, type Kysely } from "kysely";
 import { mapQuotationItem } from "../../data/quotations/find-quotation.js";
 import { bookingQuotationDto } from "../quotations/booking-quotation.js";
+import { reconcileBookingCheckouts } from "../booking-payments/fulfill.js";
 import type { DB } from "../../db/types.js";
 import {
   encodePageCursor,
@@ -179,6 +180,9 @@ export async function getOrganizerQuotationService(
   if (row.status === "draft")
     throw new Error("Draft quotations must not appear in organizer history");
 
+  if (row.status === "sent")
+    await reconcileBookingCheckouts(db, row.inquiryId, id);
+
   const quote = await bookingQuotationDto(db, id);
 
   if (!quote) return null;
@@ -206,6 +210,8 @@ export async function getOrganizerQuotationService(
     supersededAt: quote.supersededAt,
     expiredAt: quote.expiredAt,
     expiresAt: quote.expiresAt,
+    customerResponse: quote.customerResponse,
+    withdrawnAt: quote.withdrawnAt,
     downPaymentMinor: quote.downPaymentMinor,
     payment: quote.payment,
     days: quote.days,
