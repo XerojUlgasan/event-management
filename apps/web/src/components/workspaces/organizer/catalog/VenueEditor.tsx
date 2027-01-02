@@ -449,7 +449,9 @@ export function VenueEditor({
   }));
 
   // The editor copies `initial` once, so the loaded limit is kept beside it.
-  const [savedLimit, setSavedLimit] = useState(venue ? undefined : null);
+  const [savedLimit, setSavedLimit] = useState<number | null | undefined>(
+    venue ? undefined : null,
+  );
   const [limitError, setLimitError] = useState(false);
   const [limitAttempt, setLimitAttempt] = useState(0);
   // Kept when only the limit fails, so a retry updates the same venue.

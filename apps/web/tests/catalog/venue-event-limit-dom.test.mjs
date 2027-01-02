@@ -195,7 +195,9 @@ function input(label) {
 
 async function change(label, value) {
   const node = input(label);
+
   if (!node) return;
+
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
       Object.getPrototypeOf(node),
@@ -213,6 +215,7 @@ function button(name) {
       node.textContent.trim() === name ||
       node.getAttribute("aria-label") === name,
   );
+
   return found;
 }
 
