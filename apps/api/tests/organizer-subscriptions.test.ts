@@ -569,6 +569,56 @@ test("a completed session requires capture and late expiry cannot reverse paymen
   assert.deepEqual((await subscriptionRow()).expires_at, expiry);
 });
 
+test("subscription completion retries while the provider session lacks payment linkage", async () => {
+  const attempt = await checkout();
+  const row = await paymentRow(attempt.paymentId);
+  const session = sessions.get(row.xendit_session_id)!;
+  const paid = capture(attempt.paymentId, new Date().toISOString());
+  const completed = {
+    event: "payment_session.completed",
+    business_id: session.business_id,
+    data: {
+      ...session,
+      status: "COMPLETED",
+      payment_id: paid.data.payment_id,
+      payment_request_id: paid.data.payment_request_id,
+    },
+  };
+
+  const recorded = async () =>
+    (
+      await pool.query(
+        "select processed_at is not null as processed from xendit_webhook_events where resource_id = $1 and event_type = $2",
+        [row.xendit_session_id, completed.event],
+      )
+    ).rows;
+
+  const priorExpiry = (await subscriptionRow()).expires_at;
+  session.status = "COMPLETED";
+
+  assert.equal((await webhook(completed)).status, 503);
+  assert.deepEqual(await recorded(), [{ processed: false }]);
+  assert.equal((await paymentRow(attempt.paymentId)).status, "pending");
+  assert.deepEqual((await subscriptionRow()).expires_at, priorExpiry);
+
+  session.payment_id = paid.data.payment_id;
+  assert.equal((await webhook(completed)).status, 503);
+  assert.deepEqual(await recorded(), [{ processed: false }]);
+
+  session.payment_request_id = paid.data.payment_request_id;
+  payments.set(paid.data.payment_id, {
+    ...paid.data,
+    reference_id: randomUUID(),
+  });
+  assert.equal((await webhook(completed)).status, 200);
+  assert.deepEqual(await recorded(), [{ processed: true }]);
+  assert.equal((await paymentRow(attempt.paymentId)).status, "paid");
+  const expiry = (await subscriptionRow()).expires_at;
+  assert.ok(expiry.getTime() > priorExpiry.getTime());
+  assert.equal((await webhook(completed)).status, 200);
+  assert.deepEqual((await subscriptionRow()).expires_at, expiry);
+});
+
 test("reading status recovers a missed callback after verified capture and a later delivery grants no extra time", async () => {
   const attempt = await checkout(betaAdmin, "beta");
   const row = await paymentRow(attempt.paymentId);

@@ -1874,6 +1874,38 @@ for (const order of ["webhook first", "lookup first", "overlap"] as const) {
   });
 }
 
+test("booking completion retries while its provider session is active", async (t) => {
+  const flow = await settlementFixture(t);
+  await flow.start();
+  const created = new Date().toISOString();
+  const lookupSession = flow.provider.lookupSession;
+
+  const recorded = async () =>
+    (
+      await pool.query(
+        "SELECT processed_at IS NOT NULL AS processed FROM xendit_webhook_events WHERE resource_id=$1",
+        [flow.session.payment_session_id],
+      )
+    ).rows;
+
+  flow.provider.lookupSession = () =>
+    Response.json({
+      ...flow.session,
+      status: "ACTIVE",
+      payment_id: null,
+      payment_request_id: null,
+    });
+  await flow.completed(503, created);
+  assert.deepEqual(await recorded(), [{ processed: false }]);
+  assert.equal((await flow.paymentRow()).status, "pending");
+
+  flow.provider.lookupSession = lookupSession;
+  await flow.completed(200, created);
+  await flow.completed(200, created);
+  assert.deepEqual(await recorded(), [{ processed: true }]);
+  await flow.assertSettlement(null, 1);
+});
+
 test("owned quotation lookup ignores missing and mismatched evidence, then recovers from provider outage", async (t) => {
   const flow = await settlementFixture(t);
   await flow.start();
@@ -1952,6 +1984,19 @@ test("completed webhook cannot settle a payment from a different checkout", asyn
     payment_id: paymentFromAnotherCheckout.payment_id,
     payment_request_id: paymentFromAnotherCheckout.payment_request_id,
   });
+  flow.provider.lookupSession = () =>
+    Response.json({
+      ...flow.session,
+      reference_id: randomUUID(),
+      status: "ACTIVE",
+      payment_id: null,
+    });
+  await flow.completed();
+  const events = await pool.query(
+    "SELECT count(*)::int AS count FROM xendit_webhook_events WHERE resource_id=$1 AND processed_at IS NOT NULL",
+    [flow.session.payment_session_id],
+  );
+  assert.equal(events.rows[0].count, 2);
   assert.equal((await flow.paymentRow()).status, "pending");
   assert.equal(await flow.confirmationCount(), 0);
 });

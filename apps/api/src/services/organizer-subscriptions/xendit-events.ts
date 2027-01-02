@@ -133,17 +133,26 @@ function verifyXenditPaymentRecord(
   return { ...captured, paymentId: expected.paymentId };
 }
 
+function matchesSessionReservation(
+  session: XenditSession,
+  expected: ExpectedPayment & { businessId: string },
+) {
+  return (
+    session.reference_id === expected.referenceId &&
+    session.business_id === expected.businessId &&
+    session.amount === expected.amount &&
+    session.currency === expected.currency
+  );
+}
+
 export function verifyXenditSessionPayment(
   { session, payment }: XenditSessionLookup,
   expected: ExpectedPayment & { businessId: string },
 ) {
   if (
     session.status !== "COMPLETED" ||
-    session.reference_id !== expected.referenceId ||
-    session.business_id !== expected.businessId ||
-    session.amount !== expected.amount ||
-    session.currency !== expected.currency ||
-    !session.payment_id
+    !session.payment_id ||
+    !matchesSessionReservation(session, expected)
   )
     return null;
 
@@ -175,27 +184,42 @@ export async function verifyXenditCapture(
     return null;
 
   if (event === "payment_session.completed") {
-    if (typeof data.payment_session_id !== "string") return null;
+    const requestId = data.payment_request_id;
+
+    if (
+      typeof data.payment_session_id !== "string" ||
+      (requestId != null && (typeof requestId !== "string" || !requestId))
+    )
+      return null;
 
     const session =
       lookup?.session ?? (await getXenditSession(data.payment_session_id));
+    const reservation = { ...expected, businessId };
 
     if (
       session.payment_session_id !== data.payment_session_id ||
-      session.payment_id !== data.payment_id ||
-      (data.payment_request_id != null &&
-        session.payment_request_id !== data.payment_request_id)
+      !matchesSessionReservation(session, reservation) ||
+      (session.status !== "ACTIVE" && session.status !== "COMPLETED") ||
+      (session.payment_id && session.payment_id !== data.payment_id) ||
+      (session.payment_request_id &&
+        requestId != null &&
+        session.payment_request_id !== requestId)
     )
       return null;
+
+    // The session lookup can lag behind the completion callback.
+    if (
+      session.status === "ACTIVE" ||
+      !session.payment_id ||
+      (requestId != null && !session.payment_request_id)
+    )
+      throw new Error("Xendit session completion is not yet verifiable");
 
     const payment =
       lookup?.payment ?? object(await getXenditPayment(data.payment_id));
 
     return payment
-      ? verifyXenditSessionPayment(
-          { session, payment },
-          { ...expected, businessId },
-        )
+      ? verifyXenditSessionPayment({ session, payment }, reservation)
       : null;
   }
 
