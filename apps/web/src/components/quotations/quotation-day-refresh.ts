@@ -2,6 +2,7 @@ import type {
   QuotationItemInput,
   QuotationPreparation,
 } from "@event-management/contracts/quotations";
+import type { RecoveredDraftAttempt } from "../../lib/services/quotations/quotation-draft";
 import { isEditableQuotationExtra, quotationLineKey } from "./quotation-lines";
 
 type Adjustment = Extract<QuotationItemInput, { type: "fee" | "discount" }>;
@@ -149,14 +150,14 @@ export function refreshQuotationDay(input: {
   initialItems: readonly QuotationItemInput[];
   currentItems: readonly QuotationItemInput[];
   latestItems?: readonly QuotationItemInput[];
-  savedAttemptItems?: readonly QuotationItemInput[];
+  recoveredAttempt?: RecoveredDraftAttempt;
 }): QuotationDayRefresh {
   const {
     previousPreparation,
     latestPreparation,
     initialItems,
     currentItems,
-    savedAttemptItems,
+    recoveredAttempt,
   } = input;
 
   const savedItems =
@@ -166,20 +167,25 @@ export function refreshQuotationDay(input: {
 
   const previousOrigins = previousPreparation.draft?.adjustmentOrigins;
 
-  // Recovery matches the whole ordered draft. Pair each row by position so
-  // separately added adjustments with identical values keep their identities.
-  const savedOrigins = savedAttemptItems
-    ? Object.fromEntries(
-        savedAttemptItems.flatMap((item, index) =>
-          adjustment(item)
-            ? [[savedItems[index].id, previousOrigins?.[item.id] ?? item.id]]
-            : [],
-        ),
-      )
-    : latestPreparation.draft?.adjustmentOrigins;
+  const recoveredAdjustments = recoveredAttempt?.adjustments ?? [];
 
+  const savedOrigins = {
+    ...latestPreparation.draft?.adjustmentOrigins,
+    ...Object.fromEntries(
+      recoveredAdjustments.map(({ savedId, item }) => [
+        savedId,
+        previousOrigins?.[item.id] ?? item.id,
+      ]),
+    ),
+  };
+
+  // A later save can confirm individual rows from the attempt even when the
+  // draft as a whole has changed.
   const mergedAdjustments = mergeAdjustments(
-    savedAttemptItems ?? initialItems,
+    [
+      ...(recoveredAttempt?.exact ? [] : initialItems),
+      ...recoveredAdjustments.map(({ item }) => item),
+    ],
     currentItems,
     savedItems,
     previousOrigins,

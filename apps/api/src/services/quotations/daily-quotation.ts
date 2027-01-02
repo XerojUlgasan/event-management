@@ -991,6 +991,10 @@ export async function dailyBasis(
     draftAdjustmentOrigins: quotationDraftSchema.shape.adjustmentOrigins.safeParse(
       draftSnapshot?.adjustmentOrigins,
     ).data,
+    draftAdjustmentInputIds:
+      quotationDraftSchema.shape.adjustmentInputIds.safeParse(
+        draftSnapshot?.adjustmentInputIds,
+      ).data,
     ...revisions,
   };
 }
@@ -999,6 +1003,7 @@ export type DailyBasis = NonNullable<Awaited<ReturnType<typeof dailyBasis>>>;
 
 type QuotationSnapshot = {
   adjustmentOrigins?: unknown;
+  adjustmentInputIds?: unknown;
   extraChoices?: Record<string, number | null>;
   linePricingVersion?: number;
   scopeRevision?: string;
@@ -1423,24 +1428,31 @@ export async function writeDraft(
     inherited.set(row.id, row.item_type);
 
   const origins = new Map<string, string>();
+  const inputIds = new Map<string, string>();
 
   for (const { item, id, existing } of draftItems) {
     if (!existing || (item.type !== "fee" && item.type !== "discount")) continue;
 
     const origin = basis.draftAdjustmentOrigins?.[id];
+    const inputId = basis.draftAdjustmentInputIds?.[id];
 
     if (origin) origins.set(id, origin);
+
+    if (inputId) inputIds.set(id, inputId);
   }
 
   const usedOrigins = new Set(origins.values());
+  const usedInputIds = new Set(inputIds.values());
 
   for (const { item, id, existing } of draftItems) {
-    if (
-      existing ||
-      (item.type !== "fee" && item.type !== "discount") ||
-      inherited.get(item.id) !== item.type ||
-      usedOrigins.has(item.id)
-    )
+    if (existing || (item.type !== "fee" && item.type !== "discount")) continue;
+
+    if (!usedInputIds.has(item.id)) {
+      inputIds.set(id, item.id);
+      usedInputIds.add(item.id);
+    }
+
+    if (inherited.get(item.id) !== item.type || usedOrigins.has(item.id))
       continue;
 
     origins.set(id, item.id);
@@ -1449,6 +1461,9 @@ export async function writeDraft(
 
   const adjustmentOrigins = origins.size
     ? Object.fromEntries(origins)
+    : undefined;
+  const adjustmentInputIds = inputIds.size
+    ? Object.fromEntries(inputIds)
     : undefined;
 
   const snapshot = basis.legacyDraftSnapshot ?? {
@@ -1525,7 +1540,11 @@ export async function writeDraft(
     ),
   };
 
-  const daySnapshot = JSON.stringify({ ...snapshot, adjustmentOrigins });
+  const daySnapshot = JSON.stringify({
+    ...snapshot,
+    adjustmentOrigins,
+    adjustmentInputIds,
+  });
 
   if (basis.draft) {
     await trx
@@ -1617,6 +1636,7 @@ export async function writeDraft(
     version: header.version,
     revision: draftRevision(id, saved.revision_timestamp),
     adjustmentOrigins,
+    adjustmentInputIds,
   };
 }
 

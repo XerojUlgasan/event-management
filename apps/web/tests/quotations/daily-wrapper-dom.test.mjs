@@ -162,3 +162,110 @@ test("wrapper forwards navigation and change callbacks", async () => {
   assert.equal(opened, "day-2");
   await cleanup(view);
 });
+
+test("opening Planning from Quotes loads and selects a newly requested day", async () => {
+  const { InquiryDetails } = await server.ssrLoadModule(
+    "/src/components/workspaces/organizer/operations/InquiryDetails.tsx",
+  );
+  const uiPath = fileURLToPath(
+    new URL("../../../../packages/ui/src/index.ts", import.meta.url),
+  );
+  const { NotificationProvider } = await server.ssrLoadModule(`/@fs${uiPath}`);
+  const originalFetch = globalThis.fetch;
+
+  const eventDays = inquiry.eventDays.map((day) => ({
+    ...day,
+    guestCount: 25,
+    services: [],
+  }));
+
+  const added = {
+    id: "day-3",
+    date: "2099-07-10",
+    status: "requested",
+    startsAt: "2099-07-10T06:00:00Z",
+    endsAt: "2099-07-10T09:00:00Z",
+    guestCount: 25,
+    services: [],
+  };
+  let days = eventDays;
+  let workflowReads = 0;
+  const container = document.createElement("div");
+  document.body.append(container);
+  const view = { container, root: createRoot(container) };
+
+  globalThis.fetch = async (url) => {
+    const { pathname } = new URL(url);
+
+    if (pathname.endsWith("/confirmation"))
+      return Response.json({ bookingRequestId: inquiry.id });
+
+    assert.ok(pathname.endsWith("/workflow"), `Unexpected request ${pathname}`);
+    workflowReads++;
+
+    return Response.json({
+      bookingTimeZone: "Asia/Manila",
+      timeZone: "Asia/Manila",
+      canManageDays: true,
+      terminalState: null,
+      days,
+      dayDecisions: days
+        .filter(({ status }) => status === "requested")
+        .map(({ id }) => ({
+          eventDayId: id,
+          confirmedAt: null,
+          blockedReason: null,
+        })),
+      consultations: [],
+      history: [],
+      historyNextCursor: null,
+    });
+  };
+
+  try {
+    await act(async () =>
+      view.root.render(
+        React.createElement(
+          NotificationProvider,
+          null,
+          React.createElement(InquiryDetails, {
+            inquiry: {
+              bookingRequest: {
+                ...inquiry,
+                eventDays,
+                inquiryDetails: { contact: { name: "Customer" } },
+              },
+            },
+            organizerId: "org",
+            organizerSlug: "organizer",
+            canQuote: true,
+            initialTab: "quotes",
+            onChange() {},
+            onClose() {},
+          }),
+        ),
+      ),
+    );
+    assert.equal(workflowReads, 1);
+
+    days = [...eventDays, added];
+    await act(async () =>
+      globalThis.quotationBoundaryProps.onOpenPlanning(added.id),
+    );
+
+    assert.equal(workflowReads, 2);
+    assert.equal(
+      container.querySelector("[data-planning-day]")?.dataset.planningDay,
+      added.id,
+    );
+
+    const confirm = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "Confirm day",
+    );
+
+    assert.equal(confirm?.disabled, false);
+  } finally {
+    await cleanup(view);
+    globalThis.fetch = originalFetch;
+  }
+});

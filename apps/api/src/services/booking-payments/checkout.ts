@@ -1,4 +1,7 @@
-import type { BookingCheckout } from "@event-management/contracts/quotations";
+import {
+  MIN_CHECKOUT_WINDOW_MS,
+  type BookingCheckout,
+} from "@event-management/contracts/quotations";
 import type { Kysely } from "kysely";
 import type { DB } from "../../db/types.js";
 import { serviceError } from "../../utils/service-result.js";
@@ -8,7 +11,7 @@ import {
   XenditRequestError,
 } from "../organizer-subscriptions/xendit.js";
 import { bookingQuotationDto } from "../quotations/booking-quotation.js";
-import { CHECKOUT_LIFETIME_MS, MIN_CHECKOUT_WINDOW_MS } from "./deadline.js";
+import { CHECKOUT_LIFETIME_MS } from "./deadline.js";
 import { reconcileBookingCheckouts } from "./fulfill.js";
 
 const unavailable = () =>

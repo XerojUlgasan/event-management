@@ -8,14 +8,66 @@ import {
 } from "../organizer-subscriptions/xendit.js";
 import {
   object,
-  readXenditPaymentEvent,
   verifyXenditCapture,
+  verifyXenditSessionPayment,
   type ObjectValue,
+  type ParsedPaymentEvent,
 } from "../organizer-subscriptions/xendit-events.js";
 import { quotationDeadline } from "./deadline.js";
 import { quotationMoney } from "./summary.js";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type XenditSession = Awaited<ReturnType<typeof getXenditSession>>;
+
+type ProviderPayment = ObjectValue;
+
+type Evidence =
+  | { source: "webhook"; event: ParsedPaymentEvent }
+  | { source: "lookup"; session: XenditSession; payment?: ProviderPayment };
+
+function matchesLookupSession(
+  session: XenditSession,
+  payment: Selectable<BookingPayments>,
+) {
+  return (
+    session.status !== "ACTIVE" &&
+    session.reference_id === payment.id &&
+    session.payment_session_id === payment.xendit_session_id &&
+    session.business_id === payment.xendit_business_id &&
+    session.amount === Number(payment.amount_minor) / 100 &&
+    session.currency === payment.currency
+  );
+}
+
+async function verifyBookingCapture(
+  evidence: Evidence,
+  row: Selectable<BookingPayments>,
+) {
+  const expected = {
+    referenceId: row.id,
+    amount: Number(row.amount_minor) / 100,
+    currency: row.currency,
+  };
+
+  if (evidence.source === "webhook")
+    return verifyXenditCapture(evidence.event, {
+      ...expected,
+      paymentId: null,
+    });
+
+  const { session, payment } = evidence;
+
+  if (!payment) return null;
+
+  return verifyXenditSessionPayment(
+    { session, payment },
+    {
+      ...expected,
+      businessId: session.business_id,
+    },
+  );
+}
 
 // Why a captured payment must not authorize the version it was made for.
 async function reviewReason(
@@ -54,73 +106,78 @@ async function reviewReason(
     : null;
 }
 
-export async function applyBookingPaymentUpdate(
+export async function settleBookingPayment(
   trx: Transaction<DB>,
-  event: unknown,
-  businessId: unknown,
-  value: ObjectValue | undefined,
-  verifiedPayment?: ObjectValue,
-) {
-  const update = readXenditPaymentEvent(event, businessId, value);
-
-  if (!update) return;
-
-  const { data, sessionEvent } = update;
+  evidence: Evidence,
+): Promise<void> {
+  const { referenceId, businessId, session } =
+    evidence.source === "lookup"
+      ? {
+          referenceId: evidence.session.reference_id,
+          businessId: evidence.session.business_id,
+          session: evidence.session,
+        }
+      : {
+          referenceId: evidence.event.referenceId,
+          businessId: evidence.event.businessId,
+          session: evidence.event.sessionEvent
+            ? evidence.event.data
+            : undefined,
+        };
 
   const find = () =>
     trx
       .selectFrom("booking_payments")
       .selectAll()
-      .where("id", "=", update.referenceId);
+      .where("id", "=", referenceId);
 
   const reserved = await find().executeTakeFirst();
 
   // Subscription references belong to the other handler.
   if (!reserved) return;
 
-  const matches = (payment: Selectable<BookingPayments>) =>
-    payment.status !== "paid" &&
-    (!payment.xendit_business_id ||
-      payment.xendit_business_id === update.businessId) &&
-    (!sessionEvent ||
-      ((!payment.xendit_session_id ||
-        payment.xendit_session_id === data.payment_session_id) &&
-        data.currency === payment.currency &&
-        data.amount === Number(payment.amount_minor) / 100));
+  const matches = (payment: Selectable<BookingPayments>) => {
+    if (payment.status === "paid") return false;
+
+    if (evidence.source === "lookup")
+      return matchesLookupSession(evidence.session, payment);
+
+    return (
+      (!payment.xendit_business_id ||
+        payment.xendit_business_id === businessId) &&
+      (!session ||
+        ((!payment.xendit_session_id ||
+          payment.xendit_session_id === session.payment_session_id) &&
+          session.currency === payment.currency &&
+          session.amount === Number(payment.amount_minor) / 100))
+    );
+  };
 
   if (!matches(reserved)) return;
 
   const closing =
-    update.event === "payment_session.expired" ||
-    update.event === "payment_session.canceled";
+    session?.status === "EXPIRED" || session?.status === "CANCELED";
 
   // Ask the provider before taking the booking lock.
-  if (closing && !reserved.xendit_session_id) {
-    const session = await getXenditSession(data.payment_session_id as string);
+  if (session && closing && !reserved.xendit_session_id) {
+    const verified = await getXenditSession(
+      session.payment_session_id as string,
+    );
 
     if (
-      session.payment_session_id !== data.payment_session_id ||
-      session.reference_id !== reserved.id ||
-      session.business_id !== update.businessId ||
-      session.status !== data.status ||
-      session.amount !== data.amount ||
-      session.currency !== data.currency
+      verified.payment_session_id !== session.payment_session_id ||
+      verified.reference_id !== reserved.id ||
+      verified.business_id !== businessId ||
+      verified.status !== session.status ||
+      verified.amount !== session.amount ||
+      verified.currency !== session.currency
     )
       return;
   }
 
   const captured = closing
     ? null
-    : await verifyXenditCapture(
-        update,
-        {
-          referenceId: reserved.id,
-          amount: Number(reserved.amount_minor) / 100,
-          currency: reserved.currency,
-          paymentId: null,
-        },
-        verifiedPayment,
-      );
+    : await verifyBookingCapture(evidence, reserved);
 
   if (!closing && !captured) return;
 
@@ -140,8 +197,7 @@ export async function applyBookingPaymentUpdate(
       await trx
         .updateTable("booking_payments")
         .set({
-          status:
-            update.event === "payment_session.expired" ? "expired" : "canceled",
+          status: session?.status === "EXPIRED" ? "expired" : "canceled",
         })
         .where("id", "=", payment.id)
         .execute();
@@ -157,10 +213,10 @@ export async function applyBookingPaymentUpdate(
       paid_at: captured.at,
       review_reason: await reviewReason(trx, booking, payment, captured.at),
       xendit_payment_id: captured.paymentId,
-      xendit_business_id: update.businessId,
+      xendit_business_id: businessId,
       xendit_session_id:
         payment.xendit_session_id ??
-        (sessionEvent ? String(data.payment_session_id) : null),
+        (session ? String(session.payment_session_id) : null),
     })
     .where("id", "=", payment.id)
     .execute();
@@ -230,17 +286,9 @@ export async function reconcileBookingCheckouts(
     try {
       const session = await getXenditSession(row.xendit_session_id!);
 
-      if (
-        session.status === "ACTIVE" ||
-        session.reference_id !== row.id ||
-        session.payment_session_id !== row.xendit_session_id ||
-        session.business_id !== row.xendit_business_id ||
-        session.amount !== Number(row.amount_minor) / 100 ||
-        session.currency !== row.currency
-      )
-        continue;
+      if (!matchesLookupSession(session, row)) continue;
 
-      let payment: ObjectValue | undefined;
+      let payment: ProviderPayment | undefined;
 
       if (session.status === "COMPLETED") {
         if (!session.payment_id) continue;
@@ -250,22 +298,10 @@ export async function reconcileBookingCheckouts(
         if (!payment) continue;
       }
 
-      const event = {
-        COMPLETED: "payment_session.completed",
-        EXPIRED: "payment_session.expired",
-        CANCELED: "payment_session.canceled",
-      }[session.status];
-
       await db
         .transaction()
         .execute((trx) =>
-          applyBookingPaymentUpdate(
-            trx,
-            event,
-            session.business_id,
-            session,
-            payment,
-          ),
+          settleBookingPayment(trx, { source: "lookup", session, payment }),
         );
       await autoConfirmPaidBooking(db, row.id);
     } catch {

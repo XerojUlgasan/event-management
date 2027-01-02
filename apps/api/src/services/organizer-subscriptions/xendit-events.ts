@@ -1,6 +1,6 @@
 // Provider checks shared by subscription and booking payments. Each caller owns
 // its records and supplies what a matching payment must look like.
-import { getXenditPayment } from "./xendit.js";
+import { getXenditPayment, getXenditSession } from "./xendit.js";
 
 export type ObjectValue = Record<string, unknown>;
 
@@ -64,6 +64,10 @@ export function readXenditPaymentEvent(
   };
 }
 
+export type ParsedPaymentEvent = NonNullable<
+  ReturnType<typeof readXenditPaymentEvent>
+>;
+
 function capture(value: ObjectValue) {
   if (!Array.isArray(value.captures) || value.captures.length !== 1)
     return null;
@@ -84,33 +88,28 @@ function capture(value: ObjectValue) {
   return { at, amount: item.capture_amount, id: item.capture_id };
 }
 
-// Reads the provider's own record. A callback or redirect is never proof.
-export async function verifyXenditCapture(
-  {
-    event,
-    data,
-    businessId,
-  }: NonNullable<ReturnType<typeof readXenditPaymentEvent>>,
+type XenditSession = Awaited<ReturnType<typeof getXenditSession>>;
+
+export type XenditSessionLookup = {
+  session: XenditSession;
+  payment: ObjectValue;
+};
+
+type ExpectedPayment = {
+  referenceId: string;
+  amount: number;
+  currency: string;
+};
+
+function verifyXenditPaymentRecord(
+  verified: ObjectValue,
   expected: {
-    referenceId: string;
+    businessId: string;
     amount: number;
     currency: string;
-    paymentId: string | null;
-  },
-  verifiedPayment?: ObjectValue,
+    paymentId: string;
+  } & ({ referenceId: string } | { paymentRequestId: string }),
 ) {
-  if (
-    typeof data.payment_id !== "string" ||
-    !data.payment_id ||
-    (expected.paymentId && expected.paymentId !== data.payment_id)
-  )
-    return null;
-
-  const verified =
-    verifiedPayment ?? object(await getXenditPayment(data.payment_id));
-
-  if (!verified) return null;
-
   const captured = capture(verified);
 
   if (
@@ -118,9 +117,11 @@ export async function verifyXenditCapture(
     captured.amount !== expected.amount ||
     typeof captured.id !== "string" ||
     !captured.id ||
-    verified.payment_id !== data.payment_id ||
-    verified.reference_id !== expected.referenceId ||
-    verified.business_id !== businessId ||
+    verified.payment_id !== expected.paymentId ||
+    ("referenceId" in expected
+      ? verified.reference_id !== expected.referenceId
+      : verified.payment_request_id !== expected.paymentRequestId) ||
+    verified.business_id !== expected.businessId ||
     verified.type !== "PAY" ||
     verified.status !== "SUCCEEDED" ||
     verified.capture_method !== "AUTOMATIC" ||
@@ -129,24 +130,125 @@ export async function verifyXenditCapture(
   )
     return null;
 
-  if (event === "payment.capture") {
-    const callbackCapture = capture(data);
+  return { ...captured, paymentId: expected.paymentId };
+}
+
+function matchesSessionReservation(
+  session: XenditSession,
+  expected: ExpectedPayment & { businessId: string },
+) {
+  return (
+    session.reference_id === expected.referenceId &&
+    session.business_id === expected.businessId &&
+    session.amount === expected.amount &&
+    session.currency === expected.currency
+  );
+}
+
+export function verifyXenditSessionPayment(
+  { session, payment }: XenditSessionLookup,
+  expected: ExpectedPayment & { businessId: string },
+) {
+  if (
+    session.status !== "COMPLETED" ||
+    !session.payment_id ||
+    !matchesSessionReservation(session, expected)
+  )
+    return null;
+
+  // Hosted checkout can set a different reference on the payment request.
+  const { businessId, amount, currency } = expected;
+
+  return verifyXenditPaymentRecord(payment, {
+    businessId,
+    amount,
+    currency,
+    paymentId: session.payment_id,
+    ...(session.payment_request_id
+      ? { paymentRequestId: session.payment_request_id }
+      : { referenceId: expected.referenceId }),
+  });
+}
+
+// Reads the provider's own record. A callback or redirect is never proof.
+export async function verifyXenditCapture(
+  { event, data, businessId }: ParsedPaymentEvent,
+  expected: ExpectedPayment & { paymentId: string | null },
+  lookup?: XenditSessionLookup,
+) {
+  if (
+    typeof data.payment_id !== "string" ||
+    !data.payment_id ||
+    (expected.paymentId && expected.paymentId !== data.payment_id)
+  )
+    return null;
+
+  if (event === "payment_session.completed") {
+    const requestId = data.payment_request_id;
 
     if (
-      !callbackCapture ||
-      callbackCapture.id !== captured.id ||
-      callbackCapture.at.getTime() !== captured.at.getTime() ||
-      callbackCapture.amount !== captured.amount ||
-      data.type !== verified.type ||
-      data.status !== verified.status ||
-      data.capture_method !== verified.capture_method ||
-      data.currency !== verified.currency ||
-      data.request_amount !== verified.request_amount ||
-      data.payment_request_id !== verified.payment_request_id
+      typeof data.payment_session_id !== "string" ||
+      (requestId != null && (typeof requestId !== "string" || !requestId))
     )
       return null;
-  } else if (
-    data.payment_request_id &&
+
+    const session =
+      lookup?.session ?? (await getXenditSession(data.payment_session_id));
+    const reservation = { ...expected, businessId };
+
+    if (
+      session.payment_session_id !== data.payment_session_id ||
+      !matchesSessionReservation(session, reservation) ||
+      (session.status !== "ACTIVE" && session.status !== "COMPLETED") ||
+      (session.payment_id && session.payment_id !== data.payment_id) ||
+      (session.payment_request_id &&
+        requestId != null &&
+        session.payment_request_id !== requestId)
+    )
+      return null;
+
+    // The session lookup can lag behind the completion callback.
+    if (
+      session.status === "ACTIVE" ||
+      !session.payment_id ||
+      (requestId != null && !session.payment_request_id)
+    )
+      throw new Error("Xendit session completion is not yet verifiable");
+
+    const payment =
+      lookup?.payment ?? object(await getXenditPayment(data.payment_id));
+
+    return payment
+      ? verifyXenditSessionPayment({ session, payment }, reservation)
+      : null;
+  }
+
+  if (event !== "payment.capture") return null;
+
+  const verified = object(await getXenditPayment(data.payment_id));
+
+  if (!verified) return null;
+
+  const captured = verifyXenditPaymentRecord(verified, {
+    ...expected,
+    businessId,
+    paymentId: data.payment_id,
+  });
+
+  if (!captured) return null;
+
+  const callbackCapture = capture(data);
+
+  if (
+    !callbackCapture ||
+    callbackCapture.id !== captured.id ||
+    callbackCapture.at.getTime() !== captured.at.getTime() ||
+    callbackCapture.amount !== captured.amount ||
+    data.type !== verified.type ||
+    data.status !== verified.status ||
+    data.capture_method !== verified.capture_method ||
+    data.currency !== verified.currency ||
+    data.request_amount !== verified.request_amount ||
     data.payment_request_id !== verified.payment_request_id
   )
     return null;

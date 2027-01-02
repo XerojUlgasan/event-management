@@ -108,7 +108,7 @@ export function listNotificationQuotationsData(
     .innerJoin("messages", "messages.quotation_id", "quotations.id")
     .innerJoin("conversations", "conversations.id", "messages.conversation_id")
     .where("quotations.id", "in", ids)
-    .where("quotations.status", "in", ["sent", "superseded"])
+    .where("quotations.status", "in", ["sent", "superseded", "outdated"])
     .where("quotations.sent_at", "is not", null)
     .whereRef("conversations.booking_request_id", "=", "booking_requests.id")
     .whereRef(
