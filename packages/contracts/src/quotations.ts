@@ -13,6 +13,9 @@ export const MAX_QUOTATION_REASON_LENGTH = 1000;
 export const MAX_QUOTATION_AMOUNT_MINOR = Number.MAX_SAFE_INTEGER;
 export const MAX_QUOTATION_HOURS = 2147483647;
 
+// Xendit needs at least ten minutes to expiry. Keep a minute for the request.
+export const MIN_CHECKOUT_WINDOW_MS = 11 * 60_000;
+
 const id = z.uuid().toLowerCase();
 
 const revision = z.string().min(1).max(100);
@@ -328,6 +331,8 @@ export const quotationDraftSchema = z.strictObject({
   items: quotationInputItemsSchema,
   // Persisted draft adjustment ID to the issued adjustment it inherited.
   adjustmentOrigins: z.record(id, id).optional(),
+  // Persisted draft adjustment ID to the input ID used when it was created.
+  adjustmentInputIds: z.record(id, id).optional(),
   revisionReason: z.string().nullable(),
 });
 
@@ -490,6 +495,7 @@ export const bookingQuotationSchema = quotationSchema
     payment: quotationPaymentSchema,
     expiryDays,
     expiresAt: timestamp.nullable(),
+    evaluatedAt: timestamp.optional(),
     customerResponse: customerResponse.nullable(),
     responseMessage: z.string().nullable(),
     respondedAt: timestamp.nullable(),
